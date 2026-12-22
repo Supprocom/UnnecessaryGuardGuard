@@ -52,8 +52,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock = ResolveCommittedRemovals(ordered, state, context.CancellationToken);
-            state.SetRemovedClassOneConditions(BuildMapExcluding(committedByBlock, excludedBlock: null));
-            EmitWithCommittedRemovals(ordered, committedByBlock, state, context.ReportDiagnostic, context.CancellationToken);
+            Dictionary<SyntaxTree, ImmutableArray<TextSpan>>? fullCommitted = BuildMapExcluding(committedByBlock, excludedBlock: null);
+            state.SetRemovedClassOneConditions(fullCommitted);
+            EmitWithCommittedRemovals(ordered, committedByBlock, fullCommitted, state, context.ReportDiagnostic, context.CancellationToken);
         }
 
         private static void EmitUnfiltered(
@@ -66,10 +67,16 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static void EmitWithCommittedRemovals(
             List<CandidateBlock> ordered,
             Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock,
+            Dictionary<SyntaxTree, ImmutableArray<TextSpan>>? fullCommitted,
             UggCompilationState state,
             System.Action<Diagnostic> report,
             CancellationToken cancellationToken) =>
-            ReportInOrder(ordered, state, report, candidate => BuildMapExcluding(committedByBlock, candidate.Block), cancellationToken);
+            ReportInOrder(
+                ordered,
+                state,
+                report,
+                candidate => committedByBlock[candidate.Block].IsEmpty ? fullCommitted : BuildMapExcluding(committedByBlock, candidate.Block),
+                cancellationToken);
 
         // The blocks are evaluated in parallel and their findings reported in the order of the blocks.
         private static void ReportInOrder(
@@ -124,12 +131,16 @@ namespace UnnecessaryGuardGuard.ClassOne
             Dictionary<IOperation, ImmutableArray<TextSpan>> tentativeByBlock = ordered.ToDictionary(
                 static candidate => candidate.Block,
                 static candidate => candidate.TentativeRemoved);
+            Dictionary<SyntaxTree, ImmutableArray<TextSpan>>? fullTentative = BuildMapExcluding(tentativeByBlock, excludedBlock: null);
             var resolved = new ImmutableArray<TextSpan>[ordered.Count];
             ForEachCandidate(
                 ordered,
                 state,
                 index => resolved[index] = ordered[index].HasRemovable
-                    ? Probe(ordered[index], BuildMapExcluding(tentativeByBlock, ordered[index].Block), state).RemovedSpans
+                    ? Probe(
+                        ordered[index],
+                        tentativeByBlock[ordered[index].Block].IsEmpty ? fullTentative : BuildMapExcluding(tentativeByBlock, ordered[index].Block),
+                        state).RemovedSpans
                     : ImmutableArray<TextSpan>.Empty,
                 cancellationToken);
             var committedByBlock = new Dictionary<IOperation, ImmutableArray<TextSpan>>();
@@ -433,6 +444,22 @@ namespace UnnecessaryGuardGuard.ClassOne
             return builders?.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToImmutable());
         }
 
+        private readonly record struct AnalyzableGuard(GuardSite Site, ImmutableArray<FirePart> Parts, IOperation Function);
+
+        private static List<AnalyzableGuard> CollectAnalyzableGuards(ImmutableArray<GuardSite> guards, IOperation top)
+        {
+            var analyzable = new List<AnalyzableGuard>(guards.Length);
+            foreach (GuardSite guard in guards)
+            {
+                if (CanAnalyzeGuard(guard, out ImmutableArray<FirePart> parts))
+                {
+                    analyzable.Add(new AnalyzableGuard(guard, parts, EnclosingFunction(guard.Operation) ?? top));
+                }
+            }
+
+            return analyzable;
+        }
+
         private static ProbeResult EvaluateGuards(
             IOperation block,
             IMethodSymbol owner,
@@ -447,28 +474,33 @@ namespace UnnecessaryGuardGuard.ClassOne
                 top = parent;
             }
 
+            List<AnalyzableGuard> analyzable = CollectAnalyzableGuards(guards, top);
+            if (analyzable.Count == 0)
+            {
+                return new ProbeResult(false, ImmutableArray<TextSpan>.Empty, ImmutableArray<System.Action<System.Action<Diagnostic>>>.Empty, false, ReferenceEquals(factsView, state.Facts));
+            }
+
             var context = new BlockEvalContext(
                 owner,
                 state,
                 factsView,
                 StatementGuardsOf(guards),
                 nonPrimary,
-                AskedOperationsByFunction(guards, top, exclude: null),
-                AskedOperationsByFunction(guards, top, exclude: nonPrimary));
+                AskedOperationsByFunction(analyzable, exclude: null),
+                AskedOperationsByFunction(analyzable, exclude: nonPrimary));
 
-            Dictionary<IOperation, List<TextSpan>>? precommitted = ResolveMutualGuardOrderIfNeeded(guards, top, context);
-            foreach (GuardSite guard in guards)
+            Dictionary<GuardSite, (ImmutableArray<ClassOneFinding> Findings, Footprint Reads)>? initialResults = null;
+            Dictionary<IOperation, List<TextSpan>>? precommitted = analyzable.Count >= sizeof(short)
+                ? ResolveMutualGuardOrderIfNeeded(analyzable, context, out initialResults)
+                : null;
+            foreach (AnalyzableGuard item in analyzable)
             {
-                IOperation function = EnclosingFunction(guard.Operation) ?? top;
-                if (CanAnalyzeGuard(guard, out ImmutableArray<FirePart> parts))
+                if (precommitted is not null)
                 {
-                    if (precommitted is not null)
-                    {
-                        SetRemovedExcludingSelf(context.Removed, precommitted, function, RemovedConditionSpan(guard));
-                    }
-
-                    EvaluateOneGuard(guard, parts, function, context, keepPrecommitted: precommitted is not null);
+                    SetRemovedExcludingSelf(context.Removed, precommitted, item.Function, RemovedConditionSpan(item.Site));
                 }
+
+                EvaluateOneGuard(item.Site, item.Parts, item.Function, context, initialResults, keepPrecommitted: precommitted is not null);
             }
 
             return new ProbeResult(
@@ -479,23 +511,37 @@ namespace UnnecessaryGuardGuard.ClassOne
                 ReferenceEquals(factsView, state.Facts));
         }
 
-        private static Dictionary<IOperation, List<TextSpan>>? ResolveMutualGuardOrderIfNeeded(
-            ImmutableArray<GuardSite> guards,
-            IOperation top,
-            BlockEvalContext context)
+        private static ImmutableArray<ClassOneFinding> AnalyzePartsWithFootprint(
+            MethodFacts facts,
+            GuardSite guard,
+            ImmutableArray<FirePart> parts,
+            BlockEvalContext context,
+            out Footprint proofReads)
         {
+            bool isNonPrimary = context.NonPrimary.Contains(guard);
+            using (Footprint.Record(out proofReads))
+            {
+                return FilterForSite(guard, AnalyzeParts(facts, guard, parts, context.StatementGuards, isNonPrimary), context.NonPrimary);
+            }
+        }
+
+        private static Dictionary<IOperation, List<TextSpan>>? ResolveMutualGuardOrderIfNeeded(
+            List<AnalyzableGuard> analyzable,
+            BlockEvalContext context,
+            out Dictionary<GuardSite, (ImmutableArray<ClassOneFinding> Findings, Footprint Reads)> initialResults)
+        {
+            initialResults = new Dictionary<GuardSite, (ImmutableArray<ClassOneFinding>, Footprint)>(analyzable.Count);
             var initialWhole = new List<(GuardSite Guard, ImmutableArray<FirePart> Parts, IOperation Function, bool AllNever)>();
             var emptyRemoved = new Dictionary<IOperation, List<TextSpan>>();
-            foreach (GuardSite guard in guards)
+            foreach (AnalyzableGuard item in analyzable)
             {
-                IOperation function = EnclosingFunction(guard.Operation) ?? top;
-                if (CanAnalyzeGuard(guard, out ImmutableArray<FirePart> parts)
-                    && StrictFactsOf(context, function, emptyRemoved, out _, out _) is { } facts)
+                if (StrictFactsOf(context, item.Function, emptyRemoved, out _, out _) is { } facts)
                 {
-                    ImmutableArray<ClassOneFinding> findings = FilterForSite(guard, AnalyzeParts(facts, guard, parts, context.StatementGuards, context.NonPrimary.Contains(guard)), context.NonPrimary);
-                    if (IsWholeGuardRemovable(findings, parts.Length, context.State, out bool allNever))
+                    ImmutableArray<ClassOneFinding> findings = AnalyzePartsWithFootprint(facts, item.Site, item.Parts, context, out Footprint proofReads);
+                    initialResults[item.Site] = (findings, proofReads);
+                    if (IsWholeGuardRemovable(findings, item.Parts.Length, context.State, out bool allNever))
                     {
-                        initialWhole.Add((guard, parts, function, allNever));
+                        initialWhole.Add((item.Site, item.Parts, item.Function, allNever));
                     }
                 }
             }
@@ -582,6 +628,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             ImmutableArray<FirePart> parts,
             IOperation function,
             BlockEvalContext context,
+            Dictionary<GuardSite, (ImmutableArray<ClassOneFinding> Findings, Footprint Reads)>? initialResults,
             bool keepPrecommitted)
         {
             MethodFacts? facts = StrictFactsOf(context, function, context.Removed, out EngineKey key, out List<TextSpan>? removedSpans);
@@ -590,7 +637,18 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return;
             }
 
-            ImmutableArray<ClassOneFinding> findings = FilterForSite(guard, AnalyzeParts(facts, guard, parts, context.StatementGuards, context.NonPrimary.Contains(guard)), context.NonPrimary);
+            ImmutableArray<ClassOneFinding> findings;
+            Footprint proofReads;
+            if (key.Removed.Length == 0 && initialResults is not null && initialResults.TryGetValue(guard, out var cachedInitial))
+            {
+                (findings, proofReads) = cachedInitial;
+                Footprint.Current?.Add(proofReads);
+            }
+            else
+            {
+                findings = AnalyzePartsWithFootprint(facts, guard, parts, context, out proofReads);
+            }
+
             if (!findings.IsEmpty)
             {
                 context.HasAnyCandidate = true;
@@ -601,7 +659,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             if (findings.IsEmpty
                 && !context.NonPrimary.Contains(guard)
                 && context.State.ProofMode == RouteMode.Strict
-                && EvaluateInfoRoutes(guard, parts, facts, key, removedSpans, context))
+                && EvaluateInfoRoutes(guard, parts, facts, proofReads, key, removedSpans, context))
             {
                 context.HasAnyCandidate = true;
             }
@@ -636,14 +694,19 @@ namespace UnnecessaryGuardGuard.ClassOne
             GuardSite guard,
             ImmutableArray<FirePart> parts,
             MethodFacts facts,
+            Footprint proofReads,
             EngineKey key,
             List<TextSpan>? removedSpans,
             BlockEvalContext context)
         {
             IReadOnlyList<IOperation>? asked = context.PrimaryAskedOf(key.Function);
-            bool reportedInfo = context.FactsView.Routes.HasUnresolved
+            bool canDifferWhenMissed = facts.SolveReads is not { DiffersWhenMissed: false } || proofReads.DiffersWhenMissed;
+            bool reportedInfo = canDifferWhenMissed
+                && context.FactsView.Routes.HasUnresolved
                 && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, facts, key, removedSpans, asked, context.AssumedEngines, context.StatementGuards, context.Effects);
+            bool canDifferWhenClosed = facts.SolveReads is not { DiffersWhenClosed: false } || proofReads.DiffersWhenClosed;
             bool closedInfo = !reportedInfo
+                && canDifferWhenClosed
                 && context.FactsView.HasClosedEntryCandidate(facts.Queried)
                 && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, facts, key, removedSpans, asked, context.ClosedEngines, context.StatementGuards, context.Effects);
             context.NamesRoutes |= reportedInfo || closedInfo;
@@ -708,23 +771,21 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         private static Dictionary<IOperation, List<IOperation>> AskedOperationsByFunction(
-            ImmutableArray<GuardSite> guards,
-            IOperation top,
+            List<AnalyzableGuard> analyzable,
             ImmutableHashSet<GuardSite>? exclude)
         {
             var map = new Dictionary<IOperation, List<IOperation>>();
-            foreach (GuardSite guard in guards)
+            foreach (AnalyzableGuard item in analyzable)
             {
-                if (exclude is null || !exclude.Contains(guard))
+                if (exclude is null || !exclude.Contains(item.Site))
                 {
-                    IOperation function = EnclosingFunction(guard.Operation) ?? top;
-                    if (!map.TryGetValue(function, out List<IOperation>? list))
+                    if (!map.TryGetValue(item.Function, out List<IOperation>? list))
                     {
                         list = new List<IOperation>();
-                        map[function] = list;
+                        map[item.Function] = list;
                     }
 
-                    list.Add(guard.Operation);
+                    list.Add(item.Site.Operation);
                 }
             }
 

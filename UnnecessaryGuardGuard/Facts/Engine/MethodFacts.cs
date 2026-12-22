@@ -77,6 +77,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private DialCuts _solveCuts;
         private CrossMethod.Footprint? _solveReads;
 
+        /// <summary>What solving this body read of the compilation's removed checks and route mode.</summary>
+        internal CrossMethod.Footprint? SolveReads => _solveReads;
 
         // The solved states of a run whose solve reads the same under the mode of the other outside facts.
         private MethodFacts(MethodFacts source, ISymbolFacts symbolFacts)

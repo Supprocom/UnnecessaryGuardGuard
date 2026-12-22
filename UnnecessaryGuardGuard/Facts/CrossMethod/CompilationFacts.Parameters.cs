@@ -8,7 +8,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     internal sealed partial class CompilationFacts
     {
-        private readonly ConcurrentDictionary<IMethodSymbol, bool> _noUnknownCallers = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IMethodSymbol, Tracked<bool>> _noUnknownCallers = new(SymbolEqualityComparer.Default);
 
         // Fact 5. A parameter of a method with no unknown callers is the join of the argument at every call.
         private ValueFact ParameterFact(Request request, IParameterSymbol parameter)
@@ -228,8 +228,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>
         /// True when every call of the method is in this compilation (spec 3, item 5): the rules of the parameter facts.
         /// </summary>
-        public bool HasNoUnknownCallers(IMethodSymbol method) =>
-            _noUnknownCallers.GetOrAdd(method.OriginalDefinition, ComputeHasNoUnknownCallers);
+        public bool HasNoUnknownCallers(IMethodSymbol method)
+        {
+            Tracked<bool> tracked = _noUnknownCallers.GetOrAdd(method.OriginalDefinition, TrackHasNoUnknownCallers);
+            Footprint.Current?.Add(tracked.Reads);
+            return tracked.Value;
+        }
+
+        private Tracked<bool> TrackHasNoUnknownCallers(IMethodSymbol method)
+        {
+            using Footprint.Recording recording = Footprint.Record(out Footprint reads);
+            return new Tracked<bool>(ComputeHasNoUnknownCallers(method), reads);
+        }
 
         /// <summary>The calls, method-group conversions and creations of the whole compilation; built on first use.</summary>
         public CallIndex GetCallIndex() => Index;
