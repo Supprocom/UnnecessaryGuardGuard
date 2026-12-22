@@ -4326,12 +4326,10 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsStaticEmptyCollectionFallback(IOperation operation)
         {
             var stripped = ValidityTests.StripConversions(operation);
-            // UGG override: UGG7001
-            // Why: the source of the 1 is the dimensionality of a 1-D zero-length array creation (`new T[0]`).
             return stripped switch
             {
                 ICollectionExpressionOperation { Elements.IsEmpty: true } => true,
-                IArrayCreationOperation { DimensionSizes: [var sz] } when ConstantReads.IsZero(sz) => true,
+                IArrayCreationOperation { Type: IArrayTypeSymbol { IsSZArray: true } } creation when ConstantReads.IsZero(creation.DimensionSizes[0]) => true,
                 IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } field } =>
                     field.Type is IArrayTypeSymbol
                     && field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: var init }

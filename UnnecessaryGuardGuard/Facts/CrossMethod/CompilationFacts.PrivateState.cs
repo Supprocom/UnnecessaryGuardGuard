@@ -948,8 +948,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 || method.MethodKind != MethodKind.Ordinary
                 || method.IsAsync
                 || method.IsExtern
-                || method.Parameters.Length < sizeof(short)
-                || !method.Parameters.Any(static p => p.RefKind == RefKind.None && p.Type is IArrayTypeSymbol { Rank: var r } && r == sizeof(byte))
+                || method.Parameters.Length < 2
+                || !method.Parameters.Any(static p => p.RefKind == RefKind.None && p.Type is IArrayTypeSymbol { IsSZArray: true })
                 || _bodies.BodyOf(method)?.Root is not IMethodBodyOperation { BlockBody: { } block, ExpressionBody: null }
                 || block.DescendantsAndSelf().Any(static n => n.Kind is OperationKind.Try or OperationKind.YieldReturn or OperationKind.YieldBreak or OperationKind.Labeled))
             {
@@ -982,9 +982,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _ => null,
             };
             if (elem is null
-                || elem.Indices.Length != sizeof(byte)
-                || FactContext.Unwrap(elem.ArrayReference) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type: IArrayTypeSymbol { Rank: var rank } } arrParam }
-                || rank != sizeof(byte)
+                || FactContext.Unwrap(elem.ArrayReference) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type: IArrayTypeSymbol { IsSZArray: true } } arrParam }
                 || IsParameterWrittenInBody(body, arrParam)
                 || TryExtractParameterPlusNonNegativeOffset(elem.Indices[0]) is not { } indexAndOffset
                 || IsParameterWrittenInBody(body, indexAndOffset.Param))

@@ -450,13 +450,11 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             containerSymbol = null;
             indexExpr = null;
-            // UGG override: UGG7001
-            // Why: the source of the 1 is the dimensionality of a single-dimensional array element access (`a[i]`), which has one index expression; no .NET symbol or setting defines this syntax shape.
             switch (FactContext.Unwrap(target))
             {
-                case IArrayElementReferenceOperation { Indices: [var onlyIndex] } arrayEl:
+                case IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol { IsSZArray: true } } arrayEl:
                     containerSymbol = StatementSafety.SymbolOf(FactContext.Unwrap(arrayEl.ArrayReference));
-                    indexExpr = onlyIndex;
+                    indexExpr = arrayEl.Indices[0];
                     return containerSymbol is not null;
                 case IPropertyReferenceOperation spanEl when FactContext.IsSpanIndexer(spanEl) && spanEl.Instance is { } inst:
                     containerSymbol = StatementSafety.SymbolOf(FactContext.Unwrap(inst));
