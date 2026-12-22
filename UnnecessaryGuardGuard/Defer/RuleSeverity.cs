@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.Defer
                 && (trees.TryGetDiagnosticValue(tree, rule.Id, CancellationToken.None, out var configured)
                     || trees.TryGetGlobalDiagnosticValue(rule.Id, CancellationToken.None, out configured)))
             {
-                return configured == ReportDiagnostic.Default ? rule.DefaultSeverity : configured;
+                return configured == ReportDiagnostic.Default ? Default(rule) : configured;
             }
 
             if (hasOption && fromOptions != ReportDiagnostic.Default)
@@ -32,15 +32,17 @@ namespace UnnecessaryGuardGuard.Defer
             }
 
             // The bulk settings change rules that are on; they switch none on.
-            if (rule.DefaultSeverity == ReportDiagnostic.Suppress)
+            if (!rule.EnabledByDefault)
             {
                 return ReportDiagnostic.Suppress;
             }
 
             return Bulk(options, tree, "dotnet_analyzer_diagnostic.category-" + rule.Category + ".severity")
                 ?? Bulk(options, tree, "dotnet_analyzer_diagnostic.severity")
-                ?? rule.DefaultSeverity;
+                ?? Default(rule);
         }
+
+        private static ReportDiagnostic Default(OtherRule rule) => rule.EnabledByDefault ? ReportDiagnostic.Warn : ReportDiagnostic.Suppress;
 
         private static ReportDiagnostic? Bulk(AnalyzerConfigOptionsProvider options, SyntaxTree tree, string key)
         {

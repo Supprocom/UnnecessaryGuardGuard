@@ -42,13 +42,7 @@ namespace UnnecessaryGuardGuard.Defer
             _modelOf = modelOf;
             _table = ImmutableArray.Create<OtherRule>(
                 // https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1062
-                new Ca1062(compilation, options),
-                // https://rules.sonarsource.com/csharp/RSPEC-3900
-                new S3900(compilation, options),
-                // https://learn.microsoft.com/dotnet/fundamentals/code-analysis/style-rules/ide0010
-                new MissingDefault("IDE0010", "Style", "Microsoft.CodeAnalysis.CSharp.CodeStyle", ReportDiagnostic.Hidden),
-                // https://rules.sonarsource.com/csharp/RSPEC-131
-                new MissingDefault("S131", "Critical Code Smell", "SonarAnalyzer.CSharp", ReportDiagnostic.Suppress));
+                new Ca1062(compilation, options));
         }
 
         /// <summary>True when another analyzer's rule would demand the code this finding calls unnecessary.</summary>
