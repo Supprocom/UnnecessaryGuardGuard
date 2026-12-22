@@ -14,12 +14,18 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// Reads whether a method's result never falls as one integer argument rises, from the bodies as they are written: the argument
     /// may only be added, multiplied by what is not negative, reduced by a constant that leaves it not negative, or passed on, and no
     /// test, index or divisor may read it. So the same code runs for every value of it, and a call that returned for the largest
-    /// returns for the others. A recursive call is taken to rise when every return of the cycle does; the terms it adds are as many
-    /// as its frames, which the stack ends long before their sum could leave the type.
+    /// returns for the others. A recursive call is taken to rise when every return of the cycle does. Its result may only be passed
+    /// on or added to, and the most a cycle returns, over as many frames as a stack can hold, must stay within the narrowest type it
+    /// goes through: a wrapped result would fall.
     /// </summary>
     internal sealed class RisingCall
     {
+        // A thread's stack size is an int (the maxStackSize of System.Threading.Thread), and a frame holds at least its return
+        // address, four bytes where addresses are shortest. A call whose result is added to is no tail call, so it keeps its frame.
+        private const int MostFrames = int.MaxValue / sizeof(int);
+
         private readonly CompilationFacts _compilation;
+        private decimal _narrowest = decimal.MaxValue;
         private readonly Dictionary<IMethodSymbol, HashSet<int>> _inProgress = new(SymbolEqualityComparer.Default);
 
         private RisingCall(CompilationFacts compilation) => _compilation = compilation;
@@ -30,7 +36,25 @@ namespace UnnecessaryGuardGuard.ClassOne
             var arguments = method.OriginalDefinition.Parameters
                 .Select(parameter => parameter.Ordinal == rising.Ordinal ? new Bounds(true, least, most) : Bounds.Unknown)
                 .ToArray();
-            return new RisingCall(compilation).Call(method.OriginalDefinition, arguments) is not null;
+            var reading = new RisingCall(compilation);
+            return reading.Call(method.OriginalDefinition, arguments) is { } result && reading.StaysWithinItsTypes(result);
+        }
+
+        // True when no frame count a stack allows takes a recursive result out of a type it goes through.
+        private bool StaysWithinItsTypes(Bounds result) =>
+            result.Added is not { } added
+            || (result.Most is { } most && added <= (_narrowest - most) / MostFrames);
+
+        // Notes a type a recursive result goes through; false for one whose largest value is not known.
+        private bool GoesThrough(ITypeSymbol? type)
+        {
+            if (!FactTypes.TryGetRange(type, out Interval range) || range.Hi is not { } largest)
+            {
+                return false;
+            }
+
+            _narrowest = Math.Min(_narrowest, largest);
+            return true;
         }
 
         // What the method returns for these arguments, or null when it is not read or does not rise.
@@ -56,7 +80,10 @@ namespace UnnecessaryGuardGuard.ClassOne
             _inProgress[method] = rising;
             try
             {
-                return Body(block, values) is { } result && (rising.Count == 0 || result.Least >= 0) ? result : null;
+                return Body(block, values) is { } result && (rising.Count == 0 || result.Least >= 0)
+                    && (result.Added is null || GoesThrough(method.ReturnType))
+                    ? result
+                    : null;
             }
             finally
             {
@@ -150,6 +177,15 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
+            // A recursive result is only ever widened.
+            if (operand.Added is not null)
+            {
+                return FactTypes.TryGetRange(conversion.Type, out Interval into) && FactTypes.TryGetRange(conversion.Operand.Type, out Interval from)
+                    && into.Lo <= from.Lo && into.Hi >= from.Hi
+                    ? operand
+                    : null;
+            }
+
             if (operand.Fits(conversion.Type))
             {
                 return operand;
@@ -166,6 +202,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             var rises = left.Rises || right.Rises;
+            if (left.Added is not null || right.Added is not null)
+            {
+                return AddedTo(binary, left, right);
+            }
+
             Bounds? result = binary.OperatorKind switch
             {
                 BinaryOperatorKind.Add when left.Least >= 0 && right.Least >= 0 =>
@@ -182,6 +223,20 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return rises ? null : Bounds.Unknown;
+        }
+
+        // One recursive result and a term that is not negative and has a largest value; nothing else is done with a recursive result.
+        private Bounds? AddedTo(IBinaryOperation binary, Bounds left, Bounds right)
+        {
+            (Bounds recursive, Bounds term) = left.Added is not null ? (left, right) : (right, left);
+            if (binary.OperatorKind != BinaryOperatorKind.Add || term.Added is not null || term.Least is not >= 0 || term.Most is not { } most
+                || !GoesThrough(binary.Type))
+            {
+                return null;
+            }
+
+            var sum = new Bounds(left.Rises || right.Rises, recursive.Least + term.Least, recursive.Most + most, recursive.Added + most);
+            return sum.Fits(binary.Type) ? sum : null;
         }
 
         // Null when the product is beyond what decimal holds; it is then beyond every integer type too.
@@ -217,7 +272,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             var passedOn = true;
             foreach (IArgumentOperation argument in call.Arguments)
             {
-                if (argument.Parameter is not { RefKind: RefKind.None } parameter || Value(argument.Value, values) is not { } value)
+                if (argument.Parameter is not { RefKind: RefKind.None } parameter || Value(argument.Value, values) is not { Added: null } value)
                 {
                     return null;
                 }
@@ -237,7 +292,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            return entered.Count == 0 ? Bounds.Unknown : new Bounds(true, 0, 0);
+            return entered.Count == 0 ? Bounds.Unknown : new Bounds(true, 0, 0, 0);
         }
 
         private static IBlockOperation? BlockOf(IOperation root) =>
@@ -248,8 +303,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 _ => null,
             };
 
-        // The least and the most an integer can be, where known, and whether it grows with the rising argument.
-        private readonly record struct Bounds(bool Rises, decimal? Least, decimal? Most)
+        // The least and the most an integer can be, where known, and whether it grows with the rising argument. Added is null for
+        // a value with no recursive result in it; else the most one trip round the cycle adds to that result.
+        private readonly record struct Bounds(bool Rises, decimal? Least, decimal? Most, decimal? Added = null)
         {
             public static Bounds Unknown => new(false, null, null);
 
@@ -257,7 +313,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 new(
                     Rises || other.Rises,
                     Least is { } a && other.Least is { } b ? Math.Min(a, b) : null,
-                    Most is { } c && other.Most is { } d ? Math.Max(c, d) : null);
+                    Most is { } c && other.Most is { } d ? Math.Max(c, d) : null,
+                    Added is { } e && other.Added is { } f ? Math.Max(e, f) : Added ?? other.Added);
 
             public bool Fits(ITypeSymbol? type) =>
                 FactTypes.TryGetRange(type, out Interval range)
