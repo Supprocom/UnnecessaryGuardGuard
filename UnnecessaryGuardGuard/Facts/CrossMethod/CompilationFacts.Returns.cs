@@ -7,6 +7,30 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     internal sealed partial class CompilationFacts
     {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<CallKey, System.Lazy<Tracked<ValueFact?>>> _callReturns = new(new CallKeyComparer());
+
+        // One call read with its arguments' facts: the body run depends on nothing else but the outside facts and how deep it already is.
+        private readonly record struct CallKey(
+            IMethodSymbol Method,
+            System.Collections.Immutable.ImmutableArray<ValueFact> Arguments,
+            ISymbolFacts? Backing,
+            int Depth);
+
+        private sealed class CallKeyComparer : System.Collections.Generic.IEqualityComparer<CallKey>
+        {
+            public bool Equals(CallKey x, CallKey y) =>
+                x.Depth == y.Depth
+                && ReferenceEquals(x.Backing, y.Backing)
+                && SymbolEqualityComparer.Default.Equals(x.Method, y.Method)
+                && x.Arguments.Length == y.Arguments.Length
+                && x.Arguments.Zip(y.Arguments, static (first, second) => first.SameAs(second)).All(static same => same);
+
+            public int GetHashCode(CallKey obj) =>
+                obj.Arguments.Aggregate(
+                    unchecked((SymbolEqualityComparer.Default.GetHashCode(obj.Method) * 397) ^ obj.Depth),
+                    static (hash, fact) => unchecked((hash * 31) + (fact.Range.GetHashCode() * 7) + fact.Length.GetHashCode() + (int)fact.Nullness));
+        }
+
         // Fact 7. The join of what the method returns at every return of its body. A method an override could replace
         // has no answer.
         private ValueFact ReturnFact(Request request, IMethodSymbol method)
@@ -99,6 +123,34 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
+            // Inside a request the call's questions spend that request's steps, inside another open question they may meet it, and
+            // without a dial counter a cut would go unnoted: those runs are made anew.
+            if (CurrentRequest is not null || Analysis.DialHits.Current is null || IsAnswering)
+            {
+                return ReadCall(definition, body, arguments, backingFacts, returns);
+            }
+
+            var key = new CallKey(definition, arguments, ReferenceEquals(backingFacts, this) ? null : backingFacts, _helperEvalDepth);
+            return Remembered(
+                _callReturns,
+                _across.CallReturns,
+                key,
+                asked => ReadCall(definition, body, asked.Arguments, backingFacts, returns));
+        }
+
+        private static bool IsAnswering =>
+            _activeMemberQueries is { Count: > 0 }
+            || _activeReceiverFieldQueries is { Count: > 0 }
+            || _activeValidatorQueries is { Count: > 0 }
+            || _activeEqualLengthQueries is { Count: > 0 };
+
+        private ValueFact? ReadCall(
+            IMethodSymbol definition,
+            BodyRoot body,
+            System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
+            ISymbolFacts backingFacts,
+            System.Collections.Generic.List<IReturnOperation> returns)
+        {
             _helperEvalDepth++;
             try
             {
