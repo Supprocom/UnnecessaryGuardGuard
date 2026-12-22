@@ -670,6 +670,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (compFacts is not null)
             {
+                for (int i = 0; i < receipt.ValidatorsWithoutFacts.Length; i++)
+                {
+                    if (!compFacts.ValidatorPostFactsOf(receipt.ValidatorsWithoutFacts[i]).IsDefaultOrEmpty)
+                    {
+                        return false;
+                    }
+                }
+
                 for (int i = 0; i < receipt.Calls.Length; i++)
                 {
                     (IMethodSymbol method, ImmutableArray<ValueFact> args, ValueFact? expected) = receipt.Calls[i];

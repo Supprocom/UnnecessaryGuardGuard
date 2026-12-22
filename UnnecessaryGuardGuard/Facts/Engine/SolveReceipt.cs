@@ -23,7 +23,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ImmutableArray<(IParameterSymbol, IPropertySymbol, ValueFact)>.Empty,
             ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ValueFact?)>.Empty,
             ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ImmutableDictionary<int, ValueFact>?)>.Empty,
-            ImmutableArray<(IMethodSymbol, ImmutableArray<SyntaxNode>)>.Empty);
+            ImmutableArray<(IMethodSymbol, ImmutableArray<SyntaxNode>)>.Empty,
+            ImmutableArray<IMethodSymbol>.Empty);
 
         public SolveReceipt(
             ImmutableArray<(ISymbol Symbol, ValueFact EffectiveFact, DialCuts Cuts)> facts,
@@ -32,7 +33,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ImmutableArray<(IParameterSymbol Parameter, IPropertySymbol Member, ValueFact EffectiveFact)> memberFacts,
             ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ValueFact? Returned)> calls,
             ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Arguments, ImmutableDictionary<int, ValueFact>? OutFacts)> outCalls,
-            ImmutableArray<(IMethodSymbol Method, ImmutableArray<SyntaxNode> Conditions)> throwHelpers)
+            ImmutableArray<(IMethodSymbol Method, ImmutableArray<SyntaxNode> Conditions)> throwHelpers,
+            ImmutableArray<IMethodSymbol> validatorsWithoutFacts)
         {
             Facts = facts;
             Pure = pure;
@@ -41,6 +43,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Calls = calls;
             OutCalls = outCalls;
             ThrowHelpers = throwHelpers;
+            ValidatorsWithoutFacts = validatorsWithoutFacts;
         }
 
         public static Builder? Current => _current;
@@ -60,6 +63,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>Each method asked for as a throw helper, with the conditions it answered; none when it is not a helper.</summary>
         public ImmutableArray<(IMethodSymbol Method, ImmutableArray<SyntaxNode> Conditions)> ThrowHelpers { get; }
 
+        /// <summary>Each method asked for its validator post facts that answered none. A solve that was given some is not kept.</summary>
+        public ImmutableArray<IMethodSymbol> ValidatorsWithoutFacts { get; }
+
         public bool IsEmpty =>
             Facts.IsEmpty
             && Pure.IsEmpty
@@ -67,14 +73,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && MemberFacts.IsEmpty
             && Calls.IsEmpty
             && OutCalls.IsEmpty
-            && ThrowHelpers.IsEmpty;
+            && ThrowHelpers.IsEmpty
+            && ValidatorsWithoutFacts.IsEmpty;
 
         public bool IsLocalOnly =>
             Facts.IsEmpty
             && Pure.IsEmpty
             && MemberFacts.IsEmpty
             && Calls.IsEmpty
-            && OutCalls.IsEmpty;
+            && OutCalls.IsEmpty
+            && ValidatorsWithoutFacts.IsEmpty;
 
         /// <summary>A helper's answer as it is kept: the conditions that fire, which the removed checks can take away.</summary>
         public static ImmutableArray<SyntaxNode> ConditionsOf(ThrowHelperSummary? helper) =>
@@ -198,6 +206,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             private HashSet<IMethodSymbol>? _seenHelpers;
             private List<(IMethodSymbol Method, ImmutableArray<SyntaxNode> Conditions)>? _helpers;
 
+            private HashSet<IMethodSymbol>? _seenValidators;
+            private List<IMethodSymbol>? _validators;
+
             public bool Uncacheable { get; set; }
 
             public void RecordFact(ISymbol symbol, ValueFact rawFact, DialCuts cuts)
@@ -311,6 +322,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
+            public void RecordNoValidatorFacts(IMethodSymbol method)
+            {
+                if (Uncacheable)
+                {
+                    return;
+                }
+
+                IMethodSymbol key = method.OriginalDefinition;
+                if ((_seenValidators ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)).Add(key))
+                {
+                    (_validators ??= new List<IMethodSymbol>()).Add(key);
+                }
+            }
+
             public SolveReceipt Build()
             {
                 if (_facts is null
@@ -319,7 +344,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     && _members is null
                     && _calls is null
                     && _outCalls is null
-                    && _helpers is null)
+                    && _helpers is null
+                    && _validators is null)
                 {
                     return Empty;
                 }
@@ -331,7 +357,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     _members is null ? ImmutableArray<(IParameterSymbol, IPropertySymbol, ValueFact)>.Empty : _members.ToImmutableArray(),
                     _calls is null ? ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ValueFact?)>.Empty : _calls.ToImmutableArray(),
                     _outCalls is null ? ImmutableArray<(IMethodSymbol, ImmutableArray<ValueFact>, ImmutableDictionary<int, ValueFact>?)>.Empty : _outCalls.ToImmutableArray(),
-                    _helpers is null ? ImmutableArray<(IMethodSymbol, ImmutableArray<SyntaxNode>)>.Empty : _helpers.ToImmutableArray());
+                    _helpers is null ? ImmutableArray<(IMethodSymbol, ImmutableArray<SyntaxNode>)>.Empty : _helpers.ToImmutableArray(),
+                    _validators is null ? ImmutableArray<IMethodSymbol>.Empty : _validators.ToImmutableArray());
             }
         }
     }

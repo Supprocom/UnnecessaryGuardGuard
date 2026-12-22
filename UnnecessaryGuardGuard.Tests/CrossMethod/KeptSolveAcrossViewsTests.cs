@@ -35,6 +35,23 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
             Assert.Equal(NullState.Either, Probed(probe, Without(probe, "!ok")).Nullness);
         }
 
+        [Fact]
+        public void ASolveThatWasToldNoValidatorFactsIsNotTakenWhereTheValidatorHasThem()
+        {
+            CrossProbe probe = CrossProbe.Create(
+                """
+                    public static void M(D d)
+                    {
+                        d.Check();
+                        Probe(d.N);
+                    }
+                """,
+                after: "public sealed class D { public int N { get; set; } public void Check() { if (N < 0) throw new InvalidOperationException(); } }");
+
+            Assert.True(Probed(probe, Without(probe, "N < 0")).Range.Contains(-1));
+            Assert.False(Probed(probe, probe.Facts).Range.Contains(-1));
+        }
+
         // What the engine knows of the argument of M's probe call, solved over one view. Every view solves the same body.
         private static ValueFact Probed(CrossProbe probe, CompilationFacts view)
         {
@@ -50,6 +67,7 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
 
         private static CompilationFacts Without(CrossProbe probe, string condition)
         {
+            // The harness compiles C and the types written after it as one tree.
             SyntaxTree tree = probe.Type.DeclaringSyntaxReferences[0].SyntaxTree;
             TextSpan span = tree.GetRoot()
                 .DescendantNodes()
