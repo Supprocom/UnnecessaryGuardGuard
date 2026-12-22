@@ -67,7 +67,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 || Passed("a declaration and a call below")
                 || declarator.GetVariableInitializer()?.Value is not { } initial
                 || Passed("the local has an initializer")
-                || FactContext.Unwrap(initial) is not IObjectCreationOperation { Initializer: null, Constructor: { } constructor, Type: INamedTypeSymbol type } creation
+                || Made(initial) is not IObjectCreationOperation { Initializer: null, Constructor: { } constructor, Type: INamedTypeSymbol type } creation
                 || Passed("it is made by a constructor without object initializer")
                 || walk.Instance is not { } walker
                 || Passed("the call has an instance")
@@ -94,6 +94,13 @@ namespace UnnecessaryGuardGuard.ClassOne
             CounterPartition.Trace?.Invoke($"inert: walks={walks}");
             return walks;
         }
+
+        // A target-typed `new` stands in a conversion to its own type, which is neither an identity nor a reference conversion.
+        private static IOperation Made(IOperation initial) =>
+            initial is IConversionOperation { OperatorMethod: null, Operand: IObjectCreationOperation made } conversion
+                && SymbolEqualityComparer.Default.Equals(made.Type, conversion.Type)
+                ? made
+                : FactContext.Unwrap(initial);
 
         // Probe only, to be taken out again.
         private static bool Passed(string condition)
