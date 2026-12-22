@@ -263,6 +263,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol method } parameter:
                     return IsOpenToOutside(method) || Contract.Of(parameter) is not { } own || !IsHeldByEveryCaller(parameter, method, own) ? null : own;
+                // Nothing checks a write through a returned reference, or through an indexer.
+                case IPropertySymbol { RefKind: not RefKind.None }:
+                case IPropertySymbol { IsIndexer: true, SetMethod: not null }:
+                case IMethodSymbol { RefKind: not RefKind.None }:
+                    return null;
                 case IFieldSymbol { AssociatedSymbol: IPropertySymbol property }:
                     return property.SetMethod is { } backed && IsOpenInALibrary(backed) ? null : ReadWithin(property, WrittenWithin(property));
                 case IFieldSymbol { IsReadOnly: false, IsConst: false } open when IsOpenInALibrary(open):
