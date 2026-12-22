@@ -257,7 +257,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IUnaryOperation un:
                     return un.OperatorMethod is null && !StatementSafety.MayThrowInState(un, facts, state);
                 case IConversionOperation conv:
-                    return conv.OperatorMethod is null && !StatementSafety.MayThrowInState(conv, facts, state);
+                    return (conv.OperatorMethod is null || StatementSafety.IsSpanImplicitConversion(conv))
+                        && !StatementSafety.MayThrowInState(conv, facts, state);
                 // A library method given a delegate may call it, and then what the delegate does happens here. A parameter typed
                 // object or Delegate can hold one.
                 case IInvocationOperation { TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty: true } outside

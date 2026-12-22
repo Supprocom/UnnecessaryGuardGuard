@@ -64,13 +64,49 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _assumeDepth++;
             try
             {
-                return Refine(AssumeCore(state, condition, truth));
+                return WithEqualLengthParameters(Refine(AssumeCore(state, condition, truth)));
             }
             finally
             {
                 _assumeDepth--;
             }
         }
+
+        // Two span parameters that every call cuts to one length have one length: what narrows one narrows the other.
+        private FactState WithEqualLengthParameters(FactState state)
+        {
+            if (state.IsBottom
+                || _context.Method.Parameters.Length < sizeof(short)
+                || _context.CompilationFacts is not { } compilationFacts
+                || compilationFacts.EqualLengthParameterPairsOf(_context.Method) is not { IsDefaultOrEmpty: false } pairs
+                || IsAParameterWritten())
+            {
+                return state;
+            }
+
+            FactState current = state;
+            foreach ((int first, int second) in pairs)
+            {
+                TrackedValue one = TrackedValue.ForParameter(_context.Method.Parameters[first]);
+                TrackedValue other = TrackedValue.ForParameter(_context.Method.Parameters[second]);
+                ValueFact oneFact = current.Get(one);
+                ValueFact otherFact = current.Get(other);
+                Interval shared = oneFact.Length.Meet(otherFact.Length);
+                if (shared != oneFact.Length || shared != otherFact.Length)
+                {
+                    current = current.With(one, oneFact.WithLength(shared)).With(other, otherFact.WithLength(shared));
+                }
+            }
+
+            return current;
+        }
+
+        private bool IsAParameterWritten() =>
+            _context.Root is { } root
+            && root.DescendantsAndSelf().Any(static node =>
+                node is IAssignmentOperation { Target: IParameterReferenceOperation }
+                or IIncrementOrDecrementOperation { Target: IParameterReferenceOperation }
+                or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: IParameterReferenceOperation });
 
         /// <summary>The fact of a boolean expression: 1 when it cannot be false, 0 when it cannot be true.</summary>
         public ValueFact TruthOf(FactState state, IOperation operation)
@@ -971,6 +1007,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             updated = current;
             narrowedOwner = null;
+            if (stored.Range == Interval.Point(0) && ProductBound.OfZero(_context, expression) is { } bounded)
+            {
+                ValueFact factor = current.Get(bounded.Owner);
+                ValueFact atMost = factor.WithLength(factor.Length.Meet(Interval.Range(0, bounded.Bound)));
+                if (!atMost.SameAs(factor))
+                {
+                    updated = current.With(bounded.Owner, atMost);
+                    narrowedOwner = bounded.Owner;
+                    return true;
+                }
+            }
+
             if (_context.TryGetTarget(expression, FactFamily.Integer) is { IsLength: true } lengthOf
                 && (lengthOf.Key.Type is IArrayTypeSymbol || FactContext.IsSpanType(lengthOf.Key.Type, _context.Compilation) || lengthOf.Key.Type?.SpecialType == SpecialType.System_String))
             {
