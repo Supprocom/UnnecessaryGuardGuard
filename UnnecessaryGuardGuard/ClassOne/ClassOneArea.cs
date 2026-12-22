@@ -911,7 +911,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             int reportedCount = 0;
             foreach (ClassOneFinding finding in findings)
             {
-                Diagnostic diagnostic = CreateDiagnostic(finding);
+                Diagnostic diagnostic = CreateDiagnostic(finding, NullableEnding.Apply(finding.Message, finding.Syntax, state));
                 bool mark = false;
                 if (!state.Sink.IsHeldBack(diagnostic))
                 {
@@ -1292,7 +1292,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             return localRemoved.Concat(treeRemoved).ToArray();
         }
 
-        private static Diagnostic CreateDiagnostic(ClassOneFinding finding)
+        private static Diagnostic CreateDiagnostic(ClassOneFinding finding) => CreateDiagnostic(finding, finding.Message);
+
+        private static Diagnostic CreateDiagnostic(ClassOneFinding finding, string message)
         {
             DiagnosticDescriptor descriptor = finding.Id switch
             {
@@ -1302,7 +1304,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 DiagnosticIds.AlwaysTrue => UggDescriptors.AlwaysTrue,
                 _ => throw new System.Diagnostics.UnreachableException(),
             };
-            return Diagnostic.Create(descriptor, finding.Syntax.GetLocation(), finding.Properties, finding.Message);
+            return Diagnostic.Create(descriptor, finding.Syntax.GetLocation(), finding.Properties, message);
         }
     }
 }
