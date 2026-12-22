@@ -817,7 +817,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             for (int round = 0; round < Analysis.AnalysisLimits.Current.RefineSteps && !current.IsBottom; round++)
             {
                 bool changed = false;
-                foreach (KeyValuePair<TrackedValue, FactDefinition> pair in current.Definitions)
+                foreach (KeyValuePair<TrackedValue, FactDefinition> pair in current.DefinitionsToRefine())
                 {
                     ValueFact stored = current.Get(pair.Key);
                     if (TryNarrowLengthOwnerFromDefinition(current, pair.Value.Expression, stored, out FactState narrowedOwnerState))
@@ -845,7 +845,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
                 if (!changed)
                 {
-                    break;
+                    return current.Settled();
                 }
             }
 

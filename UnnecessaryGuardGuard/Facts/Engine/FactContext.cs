@@ -16,6 +16,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly HashSet<ISymbol> _untracked;
         private readonly Dictionary<TrackedValue, int> _ids = new();
         private readonly List<TrackedValue> _keys = new();
+
+        // Which element and member keys are built on a key, and which values' definitions read it, over every state of this
+        // engine. Only ever added to: a state is asked what it really holds, so an entry it does not have costs a lookup.
+        private readonly Dictionary<TrackedValue, HashSet<TrackedValue>> _derived = new();
+        private readonly Dictionary<TrackedValue, HashSet<TrackedValue>> _readers = new();
         private readonly HashSet<CaptureId> _thisCaptures = new();
         private readonly Dictionary<CaptureId, IOperation> _locations = new();
 
@@ -86,6 +91,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The number of a key in the difference constraints; 0 is reserved for the zero variable.</summary>
         public int IdOf(TrackedValue key)
         {
+            Note(key);
             lock (_ids)
             {
                 if (!_ids.TryGetValue(key, out int id))
@@ -96,6 +102,90 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
 
                 return id;
+            }
+        }
+
+        /// <summary>The ID of a key that has one, without giving it one.</summary>
+        public bool TryIdOf(TrackedValue key, out int id)
+        {
+            lock (_ids)
+            {
+                return _ids.TryGetValue(key, out id);
+            }
+        }
+
+        /// <summary>The key an ID stands for.</summary>
+        public TrackedValue KeyOfId(int id)
+        {
+            lock (_ids)
+            {
+                return _keys[id - 1];
+            }
+        }
+
+        /// <summary>Notes a key a state holds, so that an element or member key is found from the keys it is built on.</summary>
+        public void Note(TrackedValue key)
+        {
+            if (key.Array is null && key.Index is null && key.Instance is null)
+            {
+                return;
+            }
+
+            lock (_derived)
+            {
+                if (key.Array is { } array)
+                {
+                    Link(_derived, array, key);
+                }
+
+                if (key.Index is { } index)
+                {
+                    Link(_derived, index, key);
+                }
+
+                if (key.Instance is { } instance)
+                {
+                    Link(_derived, instance, key);
+                }
+            }
+        }
+
+        /// <summary>Notes the definition a state holds for a key, so that it is found from the values it reads.</summary>
+        public void NoteDefinition(TrackedValue key, FactDefinition definition)
+        {
+            Note(key);
+            foreach (TrackedValue read in definition.Reads)
+            {
+                Note(read);
+                lock (_derived)
+                {
+                    Link(_readers, read, key);
+                }
+            }
+        }
+
+        /// <summary>The noted element and member keys built on <paramref name="key"/>.</summary>
+        public TrackedValue[] DerivedFrom(TrackedValue key) => Linked(_derived, key);
+
+        /// <summary>The keys that had, in some state, a definition that reads <paramref name="read"/>.</summary>
+        public TrackedValue[] ReadersOf(TrackedValue read) => Linked(_readers, read);
+
+        private static void Link(Dictionary<TrackedValue, HashSet<TrackedValue>> links, TrackedValue from, TrackedValue to)
+        {
+            if (!links.TryGetValue(from, out HashSet<TrackedValue>? linked))
+            {
+                linked = new HashSet<TrackedValue>();
+                links.Add(from, linked);
+            }
+
+            linked.Add(to);
+        }
+
+        private TrackedValue[] Linked(Dictionary<TrackedValue, HashSet<TrackedValue>> links, TrackedValue from)
+        {
+            lock (_derived)
+            {
+                return links.TryGetValue(from, out HashSet<TrackedValue>? linked) ? linked.ToArray() : System.Array.Empty<TrackedValue>();
             }
         }
 

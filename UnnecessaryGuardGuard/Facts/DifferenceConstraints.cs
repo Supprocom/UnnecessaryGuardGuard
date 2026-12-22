@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace UnnecessaryGuardGuard.Facts
@@ -32,6 +33,9 @@ namespace UnnecessaryGuardGuard.Facts
 
         /// <summary>True when a constraint was dropped because the store was full.</summary>
         public bool HasDroppedConstraints { get; private set; }
+
+        /// <summary>The IDs of the variables in the store.</summary>
+        public IEnumerable<int> Variables => _ids.Take(_count);
 
         /// <summary>The number of variables in the store.</summary>
         public int VariableCount => _count;
