@@ -379,6 +379,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumeNull(FactState state, IOperation operand, bool wantNull)
         {
+            if (wantNull)
+            {
+                state = AssumeZeroPartner(state, operand);
+            }
+
             NullState wanted = wantNull ? NullState.Null : NullState.NotNull;
             FactTarget? target = _context.TryGetTarget(operand, FactFamily.Other);
             if (target is null || target.IsLength)
@@ -389,6 +394,28 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             ValueFact current = state.Get(target.Key);
             return Narrow(state, target.Key, current.WithNullness(current.Nullness.Meet(wanted)));
+        }
+
+        // A null pointer parameter whose callers pass it in a pair with its count: the count is 0.
+        private FactState AssumeZeroPartner(FactState state, IOperation operand)
+        {
+            if (FactContext.Unwrap(operand) is not IParameterReferenceOperation { Parameter: var pointer }
+                || !SymbolEqualityComparer.Default.Equals(pointer.ContainingSymbol, _context.Method)
+                || _context.CompilationFacts is not { } facts)
+            {
+                return state;
+            }
+
+            // What the class and the callers write isn't in the solve's receipt, so the solve isn't kept for another compilation.
+            SolveReceipt.NoteUncacheable();
+            if (facts.ZeroWhenNull(pointer) is not { } count)
+            {
+                return state;
+            }
+
+            TrackedValue key = TrackedValue.ForParameter(count);
+            ValueFact current = state.Get(key);
+            return Narrow(state, key, current.WithRange(current.Range.Meet(Interval.Range(0, 0))));
         }
 
         private FactState AssumePattern(FactState state, IOperation value, IPatternOperation pattern, bool truth)
