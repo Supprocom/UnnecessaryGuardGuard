@@ -76,6 +76,17 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(DiagnosticSeverity.Info, guard.Severity);
         }
 
+        // The implied condition records nothing where the call may not run or what it throws is dropped.
+        [Theory]
+        [InlineData("if (x < 0) { for (var i = 0; i < y; i++) { Check(x); } return; }")]
+        [InlineData("if (x < 0) { try { Check(x); } catch (InvalidOperationException) { } return; }")]
+        [InlineData("try { if (x < 0) { Check(x); return; } } catch (InvalidOperationException) { }")]
+        public async Task AnImpliedThrowThatMayNotRecordStaysAnInfoAsync(string branch)
+        {
+            var guard = Assert.Single(await GuardsAsync(Implied(branch, "if (value < 0)")).ConfigureAwait(true));
+            Assert.Equal(DiagnosticSeverity.Info, guard.Severity);
+        }
+
         private static string Implied(string branch, string test) =>
             "using System;\npublic static class C\n{\n"
             + "    static void Check(int value) { " + test + " { throw new InvalidOperationException(\"no\"); } }\n"

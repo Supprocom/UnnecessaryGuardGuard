@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
@@ -112,9 +113,19 @@ namespace UnnecessaryGuardGuard.Guards
             private bool IsConsoleStream(IPropertySymbol property) =>
                 property.Name is "Out" or "Error" && WellKnown.IsType(property.ContainingType, _compilation, "System.Console");
 
-            private static bool IsAutoProperty(IPropertySymbol property) =>
+            // Every accessor is the compiler's: one with a body (the `field` keyword gives it a backing field too) may store or return
+            // another writer. A setter that is some interface's also takes writes that don't name this property.
+            private bool IsAutoProperty(IPropertySymbol property) =>
                 !property.IsAbstract && !property.IsVirtual && !property.IsOverride
+                && property.DeclaringSyntaxReferences.All(reference => !HasWrittenAccessor(reference.GetSyntax()))
+                && (property.SetMethod is not { } setter || !InterfaceImplementations.Includes(_compilation, setter))
                 && property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+
+            private static bool HasWrittenAccessor(SyntaxNode declaration) =>
+                declaration is PropertyDeclarationSyntax property
+                && (property.ExpressionBody is not null
+                    || property.Modifiers.Any(SyntaxKind.PartialKeyword)
+                    || property.AccessorList?.Accessors.Any(accessor => accessor.Body is not null || accessor.ExpressionBody is not null) == true);
 
             private bool Parameter(IParameterSymbol parameter)
             {
@@ -126,6 +137,7 @@ namespace UnnecessaryGuardGuard.Guards
                 if (parameter.ContainingSymbol is not IMethodSymbol method
                     || !Callers.TryGetValue(_compilation, out var facts)
                     || facts.AnalyzedCallersOf(method) is not { Count: > 0 } sites
+                    || IsPartialPrimaryConstructor(method)
                     || !Writes(parameter))
                 {
                     return false;
@@ -133,6 +145,11 @@ namespace UnnecessaryGuardGuard.Guards
 
                 return sites.All(site => site.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal) is { } argument && Value(argument.Value));
             }
+
+            // The writes of a primary constructor's parameter are looked for in the part that declares it; another part may write it too.
+            private static bool IsPartialPrimaryConstructor(IMethodSymbol method) =>
+                method.ContainingType.DeclaringSyntaxReferences.Length > 1
+                && method.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is TypeDeclarationSyntax);
 
             // A field or property that code outside the compilation can reach may be given anything there.
             private bool Member(ISymbol member)
