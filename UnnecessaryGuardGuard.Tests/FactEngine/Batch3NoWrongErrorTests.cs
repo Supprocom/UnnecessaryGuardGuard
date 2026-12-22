@@ -147,70 +147,70 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [Fact]
         public async Task NullCheckAfterConditionalAccessIsNeeded()
         {
-            await AssertNoErrorAsync(ConditionalAccessNull);
+            await AssertNoErrorAsync(ConditionalAccessNull).ConfigureAwait(false);
             Assert.Equal("-1", Run(ConditionalAccessNull, "Go"));
         }
 
         [Fact]
         public async Task RefReadonlyAliasSeesTheWrite()
         {
-            await AssertNoErrorAsync(RefReadonlyAlias);
+            await AssertNoErrorAsync(RefReadonlyAlias).ConfigureAwait(false);
             Assert.Equal("5", Run(RefReadonlyAlias, "Run"));
         }
 
         [Fact]
         public async Task FloatCeilingGuardIsNeeded()
         {
-            await AssertNoErrorAsync(FloatCeiling);
+            await AssertNoErrorAsync(FloatCeiling).ConfigureAwait(false);
             Assert.Contains("InvalidOperation", Run(FloatCeiling, "Pick", 16777219, 1f), StringComparison.Ordinal);
         }
 
         [Fact]
         public async Task SwitchDefaultBehindAWhenClauseIsNeeded()
         {
-            await AssertNoErrorAsync(WhenGuardSwitch);
+            await AssertNoErrorAsync(WhenGuardSwitch).ConfigureAwait(false);
             Assert.Contains("ArgumentOutOfRange", Run(WhenGuardSwitch, "Pick", 1, false), StringComparison.Ordinal);
         }
 
         [Fact]
         public async Task PrivateFieldWrittenInALambdaIsNeeded()
         {
-            await AssertNoErrorAsync(LambdaMutator);
+            await AssertNoErrorAsync(LambdaMutator).ConfigureAwait(false);
             Assert.Equal("0", Run(LambdaMutator, "Run"));
         }
 
         [Fact]
         public async Task PrivateFieldWrittenInALocalFunctionIsNeeded()
         {
-            await AssertNoErrorAsync(LocalFunctionMutator);
+            await AssertNoErrorAsync(LocalFunctionMutator).ConfigureAwait(false);
             Assert.Equal("0", Run(LocalFunctionMutator, "Run"));
         }
 
         [Fact]
         public async Task SettableSiblingPropertyIsNeeded()
         {
-            await AssertNoErrorAsync(SettableSibling);
+            await AssertNoErrorAsync(SettableSibling).ConfigureAwait(false);
             Assert.Equal("-1", Run(SettableSibling, "Run"));
         }
 
         [Fact]
         public async Task SettableComparedPropertyIsNeeded()
         {
-            await AssertNoErrorAsync(SettableMode);
+            await AssertNoErrorAsync(SettableMode).ConfigureAwait(false);
             Assert.Equal("-1", Run(SettableMode, "Run"));
         }
 
         [Fact]
         public async Task GuardBeforeALazyForeachCalleeIsNeeded()
         {
-            await AssertNoErrorAsync(LazyForeachCallee);
+            await AssertNoErrorAsync(LazyForeachCallee).ConfigureAwait(false);
             Assert.Equal("no exception", Run(LazyForeachCallee, "Go"));
         }
 
         [Fact]
         public async Task ListLengthThroughAnAliasIsNotStale()
         {
-            await AssertNoErrorAsync(ListAlias);
+            await AssertNoErrorAsync(ListAlias).ConfigureAwait(false);
             Assert.Equal("1", Run(ListAlias, "Run"));
         }
 
@@ -223,18 +223,18 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             var libOptions = HarnessOptions.Default with { AssemblyName = "LibA" };
             var libCompilation = AnalyzerHarness.Compile(libOptions, library);
             using var stream = new MemoryStream();
-            Assert.True(libCompilation.Emit(stream).Success);
+            Assert.True(libCompilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken).Success);
             var reference = MetadataReference.CreateFromImage(stream.ToArray());
             var appOptions = HarnessOptions.Default with { AssemblyName = "App", ExtraReferences = new List<MetadataReference> { reference } };
             var app = AnalyzerHarness.Compile(appOptions, "public static class P { public static bool NameIsNull(Lib t) { if (t.Name == null) { return true; } return false; } }");
             Assert.Empty(AnalyzerHarness.CompilerErrors(app));
-            var diagnostics = await AnalyzerHarness.RunOnAsync(app, appOptions, new UggAnalyzer());
+            var diagnostics = await AnalyzerHarness.RunOnAsync(app, appOptions, new UggAnalyzer()).ConfigureAwait(false);
             Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
         }
 
         private static async Task AssertNoErrorAsync(string source)
         {
-            var diagnostics = await AnalyzerHarness.RunAsync(source);
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(false);
             var wrong = diagnostics.Where(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)).Select(d => d.Id + " " + d.GetMessage(CultureInfo.InvariantCulture)).ToList();
             Assert.True(wrong.Count == 0, "UGG raised an Error on a guard that is needed: " + string.Join(" | ", wrong));
         }
@@ -243,7 +243,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         {
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default with { AssemblyName = "Exec" + Guid.NewGuid().ToString("N") }, source);
             using var stream = new MemoryStream();
-            Assert.True(compilation.Emit(stream).Success);
+            Assert.True(compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken).Success);
             var type = Assembly.Load(stream.ToArray()).GetType("P")!;
             try
             {
