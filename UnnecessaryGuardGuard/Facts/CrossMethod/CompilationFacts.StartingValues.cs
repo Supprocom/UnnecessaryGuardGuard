@@ -78,10 +78,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     && owner.StaticConstructors.All(constructor => ConstructorLeavesWithin(constructor, member, field, contract));
             }
 
-            if (BaseConstructorCanRead(member))
-            {
-                return false;
-            }
+            return !BaseConstructorCanRead(member) && EveryConstructionLeavesWithin(member, field, contract);
+        }
+
+        // Each instance constructor leaves the member in the range, or every creation through it sets the member.
+        private bool EveryConstructionLeavesWithin(ISymbol member, IFieldSymbol field, Contract contract)
+        {
+            INamedTypeSymbol owner = member.ContainingType;
 
             // Every creation sets a required member, except through a constructor that says it has done so.
             // A derived type's constructor that says it has set them lets its creations leave the member out.
