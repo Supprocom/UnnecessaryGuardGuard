@@ -52,6 +52,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             MethodFacts facts = context.Facts;
+            seed = CounterPartition.Seed(facts, scope, seed);
             if (seed.IsBottom || !TryFindBlocks(facts, scope, ifStatement, loop, seed, out int seedBlock, out int fireBlock))
             {
                 return null;
