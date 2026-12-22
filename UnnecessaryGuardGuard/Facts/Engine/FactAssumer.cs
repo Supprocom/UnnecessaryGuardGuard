@@ -489,10 +489,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // A field of a readonly struct is 0 and every value of the struct keeps another field 0 with it.
         private FactState AssumeZeroFields(FactState state, IOperation operand, IOperation zero)
         {
-            if (FactContext.Unwrap(zero).ConstantValue is not { HasValue: true, Value: System.IConvertible number }
-                || number.ToDecimal(System.Globalization.CultureInfo.InvariantCulture) != decimal.Zero
-                || FactContext.Unwrap(operand) is not IFieldReferenceOperation { Field: var field } reference
+            // The operand first: most comparisons read no such field, and their constants are of every type.
+            if (FactContext.Unwrap(operand) is not IFieldReferenceOperation { Field: var field } reference
                 || !CrossMethod.CompilationFacts.MayHaveZeroPartner(field)
+                || FactContext.Unwrap(zero).ConstantValue is not { HasValue: true, Value: var compared }
+                || Analysis.ConstantReads.IntegerOfConstant(compared) != 0
                 || _context.CompilationFacts is not { } facts
                 || _context.TryGetKey(reference) is not { Kind: TrackedKind.Member, Instance: { } owner })
             {
