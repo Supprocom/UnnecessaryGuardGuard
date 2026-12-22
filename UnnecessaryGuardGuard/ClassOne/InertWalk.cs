@@ -42,57 +42,30 @@ namespace UnnecessaryGuardGuard.ClassOne
         public static bool Holds(MethodFacts facts, GuardScope scope, IOperation test)
         {
             if (scope.Site.FiresWhenConditionFalse
-                || Passed("fires when true")
                 || scope.List is not { } list
-                || Passed("list")
                 || facts.Context.CompilationFacts is not { } compilation
-                || Passed("compilation facts")
-                || EmptyArray(test) is not { } empty
-                || Passed("x.Length == 0 on a local or parameter"))
+                || EmptyArray(test) is not { } empty)
             {
-                CounterPartition.Trace?.Invoke($"inert: refuses after the last condition passed; test={test.Kind} {test.Syntax}");
                 return false;
             }
 
             IOperation[] below = list.Operations.SkipWhile(operation => operation != scope.Statement).Where(operation => operation != scope.Statement).ToArray();
-            if (CounterPartition.Trace is { } trace)
-            {
-                foreach (IOperation each in below)
-                {
-                    trace($"inert: below {each.Kind} {each.Syntax}");
-                }
-            }
-
             if (below is not [IVariableDeclarationGroupOperation { Declarations: [{ Declarators: [var declarator] }] }, IExpressionStatementOperation { Operation: IInvocationOperation walk } statement]
-                || Passed("a declaration and a call below")
                 || declarator.GetVariableInitializer()?.Value is not { } initial
-                || Passed("the local has an initializer")
                 || Made(initial) is not IObjectCreationOperation { Initializer: null, Constructor: { } constructor, Type: INamedTypeSymbol type } creation
-                || Passed("it is made by a constructor without object initializer")
                 || walk.Instance is not { } walker
-                || Passed("the call has an instance")
                 || FactContext.Unwrap(walker) is not ILocalReferenceOperation receiver
-                || Passed("the instance is a local")
                 || !SymbolEqualityComparer.Default.Equals(receiver.Local, declarator.Symbol)
-                || Passed("it is the local just declared")
                 || !string.Equals(walk.TargetMethod.Name, nameof(OperationWalker.Visit), StringComparison.Ordinal)
-                || Passed("the call is Visit")
                 || !WellKnown.IsLibraryType(walk.TargetMethod.ContainingType, Walker, Visitor)
-                || Passed("Visit is the library's")
                 || walk.Arguments is not [var walked]
-                || Passed("one argument")
-                || !IsPlainWalker(type)
-                || Passed("plain walker"))
+                || !IsPlainWalker(type))
             {
-                CounterPartition.Trace?.Invoke("inert: refuses at the condition after the last one passed");
                 return false;
             }
 
-            bool safe = IsSafeRead(walked.Value, facts, statement);
-            CounterPartition.Trace?.Invoke($"inert: safe read={safe} of {walked.Value.Kind} {walked.Value.Syntax}");
-            bool walks = safe && new InertWalk(compilation).Walks(type, constructor, creation, empty);
-            CounterPartition.Trace?.Invoke($"inert: walks={walks}");
-            return walks;
+            return IsSafeRead(walked.Value, facts, statement)
+                && new InertWalk(compilation).Walks(type, constructor, creation, empty);
         }
 
         // A target-typed `new` stands in a conversion to its own type, which is neither an identity nor a reference conversion.
@@ -101,13 +74,6 @@ namespace UnnecessaryGuardGuard.ClassOne
                 && SymbolEqualityComparer.Default.Equals(made.Type, conversion.Type)
                 ? made
                 : FactContext.Unwrap(initial);
-
-        // Probe only, to be taken out again.
-        private static bool Passed(string condition)
-        {
-            CounterPartition.Trace?.Invoke($"inert: passed {condition}");
-            return false;
-        }
 
         // The array local or parameter that "x.Length == 0" tests.
         private static ISymbol? EmptyArray(IOperation test) =>
@@ -149,7 +115,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (IArgumentOperation argument in creation.Arguments)
             {
                 IOperation value = FactContext.Unwrap(argument.Value);
-                CounterPartition.Trace?.Invoke($"inert: argument {value.Kind} {value.Syntax} parameter={argument.Parameter?.Name}");
                 if (argument.Parameter is not { RefKind: RefKind.None } parameter)
                 {
                     return false;
@@ -173,9 +138,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            bool constructs = Constructs(constructor, passed);
-            CounterPartition.Trace?.Invoke($"inert: constructs={constructs}");
-            return constructs
+            return Constructs(constructor, passed)
                 && type.GetMembers().OfType<IMethodSymbol>().Where(static method => method.IsOverride).All(IsInertOverride);
         }
 
@@ -183,21 +146,6 @@ namespace UnnecessaryGuardGuard.ClassOne
         // constructor, which takes nothing.
         private bool Constructs(IMethodSymbol constructor, Dictionary<ISymbol, Known> passed)
         {
-            if (CounterPartition.Trace is { } trace)
-            {
-                IOperation? made = _compilation.BodyRootOf(constructor);
-                trace($"inert: constructor root={made?.Kind} removedConditions={made is not null && _compilation.RemovedConditionsIn(made) is not null}");
-                if (made is IConstructorBodyOperation parts)
-                {
-                    trace($"inert: initializer={parts.Initializer?.Kind} implicit={parts.Initializer?.IsImplicit} {parts.Initializer?.Syntax}");
-                    foreach (IOperation each in (parts.BlockBody ?? parts.ExpressionBody)?.Operations ?? System.Collections.Immutable.ImmutableArray<IOperation>.Empty)
-                    {
-                        string detail = each is IExpressionStatementOperation inner ? inner.Operation.Kind.ToString() : string.Empty;
-                        trace($"inert: constructor statement {each.Kind} {detail} implicit={each.IsImplicit} {each.Syntax}");
-                    }
-                }
-            }
-
             if (RootOf(constructor) is not IConstructorBodyOperation { Initializer: null or { IsImplicit: true } } body
                 || (body.BlockBody ?? body.ExpressionBody) is not { } block)
             {
@@ -234,10 +182,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 values[parameter] = Known.NotNull;
             }
 
-            CounterPartition.Trace?.Invoke($"inert: override {method.Name} root={RootOf(method)?.Kind}");
-            bool inert = BlockOf(RootOf(method)) is { } block && Run(block, values);
-            CounterPartition.Trace?.Invoke($"inert: override {method.Name} inert={inert}");
-            return inert;
+            return BlockOf(RootOf(method)) is { } block && Run(block, values);
         }
 
         private IOperation? RootOf(IMethodSymbol method) =>
@@ -261,17 +206,6 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         // True when the statement does nothing but read; a branch the condition can never take is not looked at.
         private bool Run(IOperation statement, Dictionary<ISymbol, Known> values)
-        {
-            bool ran = Step(statement, values);
-            if (!ran)
-            {
-                CounterPartition.Trace?.Invoke($"inert:   statement not inert: {statement.Kind} {statement.Syntax}");
-            }
-
-            return ran;
-        }
-
-        private bool Step(IOperation statement, Dictionary<ISymbol, Known> values)
         {
             switch (statement)
             {
@@ -313,17 +247,6 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         // What is known of the value, or null when evaluating it may do more than read.
         private Known? Value(IOperation operation, Dictionary<ISymbol, Known> values)
-        {
-            Known? known = Read(operation, values);
-            if (known is null)
-            {
-                CounterPartition.Trace?.Invoke($"inert:   value not inert: {operation.Kind} {operation.Syntax}");
-            }
-
-            return known;
-        }
-
-        private Known? Read(IOperation operation, Dictionary<ISymbol, Known> values)
         {
             if (operation.ConstantValue is { HasValue: true, Value: var constant })
             {

@@ -52,30 +52,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 || _bodies.BodyOf(method)?.Root is not { } body
                 || !MayHaveZeroPartner(pointer, body))
             {
-                if (ClassOne.CounterPartition.Trace is { } trace && pointer.ContainingSymbol is IMethodSymbol refused)
-                {
-                    trace($"pair: search for {refused.Name}({pointer.Name}) refuses: noUnknownCallers={HasNoUnknownCallers(refused)} body={_bodies.BodyOf(refused)?.Root?.Kind}");
-                    trace($"pair:   kind={refused.MethodKind} override={refused.IsOverride} extern={refused.IsExtern} openToOutside={IsOpenToOutside(refused)} entry={IsEntryPoint(refused)} implicitCalls={HasImplicitCalls(refused)} implements={IsInterfaceImplementation(refused)} escaped={Index.IsEscaped(refused)}");
-                }
-
                 return null;
             }
 
             var sites = Index.SitesOf(method);
-            ClassOne.CounterPartition.Trace?.Invoke($"pair: search for {method.Name}({pointer.Name}) sites={sites.Count} parameters={string.Join(",", method.Parameters.Select(static each => $"{each.Name}:{each.Type.SpecialType}"))}");
             return method.Parameters.FirstOrDefault(count =>
                 count.RefKind == RefKind.None
                 && IsInteger(count.Type)
                 && sites.Count != 0
                 && !IsWrittenIn(body, count)
                 && sites.All(site => PassesNullZeroPair(site, pointer, count, method.ContainingType)));
-        }
-
-        // Probe only, to be taken out again: the refusal, written where the trace is on.
-        private static bool Refused(string why)
-        {
-            ClassOne.CounterPartition.Trace?.Invoke($"pair:   refuses: {why}");
-            return false;
         }
 
         private static bool IsInteger(ITypeSymbol type) =>
@@ -112,20 +98,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private bool PassesNullZeroPair(CallSite site, IParameterSymbol pointer, IParameterSymbol count, INamedTypeSymbol owner)
         {
-            if (ClassOne.CounterPartition.Trace is { } trace)
-            {
-                IOperation? caller = site.FunctionRoot;
-                var one = FindParameterArgument(site, pointer);
-                var two = FindParameterArgument(site, count);
-                trace($"pair:  caller root={caller?.Kind} count={count.Name} pointerArgument={one?.Value.Syntax} countArgument={two?.Value.Syntax}");
-                if (caller is not null && one is not null && two is not null)
-                {
-                    var probedPointer = SourceField(caller, one.Value);
-                    var probedCount = SourceField(caller, two.Value);
-                    trace($"pair:   pointerField={probedPointer.Field?.ToDisplayString()} read={probedPointer.Read} countField={probedCount.Field?.ToDisplayString()} read={probedCount.Read} owner={owner.ToDisplayString()}");
-                }
-            }
-
             if (site.FunctionRoot is not { } root
                 || FindParameterArgument(site, pointer) is not { } first
                 || FindParameterArgument(site, count) is not { } second
@@ -134,14 +106,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 || !SymbolEqualityComparer.Default.Equals(pointerField.ContainingType, owner)
                 || !SymbolEqualityComparer.Default.Equals(countField.ContainingType, owner))
             {
-                return Refused("the arguments are not two private fields of the owner");
+                return false;
             }
 
             // Both are read with nothing between: two copies declared one after the other, or two fields among arguments that run nothing.
             bool together = pointerRead is null
                 ? countRead is null && site.Arguments.All(argument => FactContext.Unwrap(argument.Value) is IFieldReferenceOperation or ILocalReferenceOperation or IParameterReferenceOperation or ILiteralOperation)
                 : countRead is not null && AreNeighbours(pointerRead, countRead);
-            return (together || Refused("the two are not read together")) && (KeepsNullZero(pointerField, countField) || Refused("a write does not keep the pair"));
+            return together && KeepsNullZero(pointerField, countField);
         }
 
         // The private instance field of `this` an argument holds: read in place, or a local declared from it and never written again.
@@ -191,7 +163,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     && model.GetDeclaredSymbol(declarator) is IFieldSymbol initialized
                     && (SymbolEqualityComparer.Default.Equals(initialized, pointer) || SymbolEqualityComparer.Default.Equals(initialized, count))))
                 {
-                    return Refused($"a field initializer in {type.SyntaxTree.FilePath} at {type.Span}");
+                    return false;
                 }
 
                 foreach (IdentifierNameSyntax name in type.DescendantNodes().OfType<IdentifierNameSyntax>())
@@ -210,7 +182,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         || assignment.Left != target
                         || !TryReceiver(model, type, target, out ISymbol? receiver))
                     {
-                        return Refused($"a write that is no plain statement with a followed receiver: {target.Parent}");
+                        return false;
                     }
 
                     writes[statement] = (field.OriginalDefinition, receiver, assignment.Right);
@@ -260,7 +232,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     // The second value can't throw, so the pair is never left half written.
                     || !(model.GetConstantValue(second.Value).HasValue || model.GetSymbolInfo(second.Value).Symbol is ILocalSymbol or IParameterSymbol))
                 {
-                    return Refused($"a write without its neighbour: {statements[i - 1]}");
+                    return false;
                 }
 
                 (ExpressionSyntax written, ExpressionSyntax counted) = SymbolEqualityComparer.Default.Equals(first.Field, pointer)
@@ -268,7 +240,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     : (second.Value, first.Value);
                 if (model.GetConstantValue(counted) is not { HasValue: true, Value: 0 } && !IsNeverNull(model, written))
                 {
-                    return Refused($"the pair may be (null, not 0): {written} / {counted}");
+                    return false;
                 }
             }
 
