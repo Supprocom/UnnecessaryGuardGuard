@@ -169,6 +169,51 @@ namespace UnnecessaryGuardGuard.Tests
                 public static class E6b { public static int Run() => new P().M(); }
                 """, a => Run(a, "E6b", "Run")),
 
+            // ---------- E7: conditional property fact from a constructor (CompilationFacts.ConditionalPropertyFactOf), settable properties ----------
+            new("E7a_sibling_settable", """
+                internal sealed class Cfg {
+                    internal int Mode { get; }
+                    internal int Size { get; set; }
+                    internal bool Big => Mode > 5;
+                    internal Cfg(int mode, int size) { Mode = mode; Size = size; }
+                }
+                internal sealed class Src { internal int Level { get; set; } }
+                public static class E7a {
+                    internal static Cfg Make(Src s) => new Cfg(s.Level, s.Level > 5 ? 50 : 10);
+                    internal static void Reset(Cfg c) { c.Size = 0; }
+                    internal static int Use(Cfg c) { if (c.Big) { if (c.Size != 50) { return -1; } return 1; } return 0; }
+                    public static int Run() { var c = Make(new Src { Level = 9 }); Reset(c); return Use(c); }
+                }
+                """, a => Run(a, "E7a", "Run")),
+            new("E7b_sibling_getonly", """
+                internal sealed class Cfg {
+                    internal int Mode { get; }
+                    internal int Size { get; }
+                    internal bool Big => Mode > 5;
+                    internal Cfg(int mode, int size) { Mode = mode; Size = size; }
+                }
+                internal sealed class Src { internal int Level { get; set; } }
+                public static class E7b {
+                    internal static Cfg Make(Src s) => new Cfg(s.Level, s.Level > 5 ? 50 : 10);
+                    internal static int Use(Cfg c) { if (c.Big) { if (c.Size != 50) { return -1; } return 1; } return 0; }
+                    public static int Run() { var c = Make(new Src { Level = 9 }); return Use(c); }
+                }
+                """, a => Run(a, "E7b", "Run")),
+            new("E7c_mode_settable", """
+                internal sealed class Cfg {
+                    internal int Mode { get; set; }
+                    internal int Size { get; }
+                    internal bool Big => Mode > 5;
+                    internal Cfg(int mode, int size) { Mode = mode; Size = size; }
+                }
+                internal sealed class Src { internal int Level { get; set; } }
+                public static class E7c {
+                    internal static Cfg Make(Src s) => new Cfg(s.Level, s.Level > 5 ? 50 : 10);
+                    internal static int Use(Cfg c) { if (c.Big) { if (c.Size != 50) { return -1; } return 1; } return 0; }
+                    public static int Run() { var c = Make(new Src { Level = 1 }); c.Mode = 9; return Use(c); }
+                }
+                """, a => Run(a, "E7c", "Run")),
+
             // ---------- E11: a non-nullable annotation of a referenced library taken as proof of non-null (FactEvaluator.IsNonNullableMetadataReadOnlyProperty) ----------
             new("E11_library_annotation_lie", """
                 public static class E11 {
