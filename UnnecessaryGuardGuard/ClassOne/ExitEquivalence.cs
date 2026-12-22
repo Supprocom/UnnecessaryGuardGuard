@@ -63,6 +63,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return Covered(part, exit);
             }
 
+            if (LeavesAllThatFollows(exit.Kind, scope) && !seed.IsBottom && InertWalk.Holds(facts, scope, part.Source))
+            {
+                return Covered(part, exit);
+            }
+
             if (seed.IsBottom || !TryFindBlocks(facts, scope, ifStatement, loop, seed, out int seedBlock, out int fireBlock))
             {
                 return null;
@@ -86,6 +91,15 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return Covered(part, exit);
         }
+
+        // The statements after the guard in its list are all the exit skips: the list is a loop's body, or a method's with a bare return.
+        private static bool LeavesAllThatFollows(ExitKind kind, GuardScope scope) =>
+            kind switch
+            {
+                ExitKind.Continue => scope.List?.Parent is ILoopOperation,
+                ExitKind.ReturnVoid => scope.List?.Parent is IMethodBodyOperation,
+                _ => false,
+            };
 
         private static ClassOneFinding Covered(FirePart part, Exit exit) =>
             new(
