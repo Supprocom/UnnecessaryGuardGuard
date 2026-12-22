@@ -28,6 +28,155 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             + "    private sealed class Read : IRead\n    {\n    public int M(string? name)\n    {\n" + Check + "        return name.Length;\n    }\n    }\n\n"
             + "    internal static int Use() => new Read().M(\"a\");\n}\n";
 
+        private const string Way = " where the compiler then warns, with '// UGG override: UGG4003' and a Why: that says why it can't be null.";
+
+        private const string Head = "#nullable enable\ninternal static class C\n{\n";
+
+        private const string Throw = "{ throw new System.InvalidOperationException(); }\n";
+
+        private const string Forgiven = "// UGG override: UGG4003\n// Why: the test that stood here now stands where the value is made.\n";
+
+        // A later guard covers the first and reads only what exists there.
+        private const string Later = "if (name == null || loud) " + Throw;
+
+        private const string Movable = Head + "private static int M(string? name, bool loud)\n{\nif (name == null) " + Throw + "var one = name.Length;\n" + Later
+            + "return name.Length + one;\n}\ninternal static int Use(string? any, bool loud) => M(any, loud);\n}\n";
+
+        private const string CoveredPart = Head + "private static int M(string? name)\n{\nif (name == null || name is not { Length: > 0 }) { return 0; }\nreturn name.Length;\n}\n"
+            + "internal static int Use(string? any) => M(any);\n}\n";
+
+        private const string Branch = "if (name != null) { return name.Length; }\nreturn 0;\n";
+
+        private const string AlwaysFromLiteral = Head + "private static int M(string? name)\n{\n" + Branch + "}\ninternal static int Use() => M(\"a\");\n}\n";
+
+        private const string AlwaysFromMarkedField = Head + "private static readonly string? Known = \"a\";\n"
+            + "private static int M(string? name)\n{\n" + Branch + "}\ninternal static int Use() => M(Known);\n}\n";
+
+        // The default is a write of null, though no caller leaves the argument out.
+        private const string WithNullDefault = Head + "private static int M(string? name = null)\n{\n" + Check + "return name.Length;\n}\ninternal static int Use() => M(\"a\");\n}\n";
+
+        private const string Test = "if (name == null) " + Throw;
+
+        private const string BothBranches = Head + "private static int M(string? name, bool c)\n{\nif (c)\n{\n" + Test + "return name.Length;\n}\nelse\n{\n" + Test
+            + "return name.Length + name.Length;\n}\n}\ninternal static int Use(string? any, bool c) => M(any, c);\n}\n";
+
+        private const string Loop = "for (var i = 0; i < count; i++)\n{\n";
+
+        private const string InLoop = Head + "private static int M(string? name, int count)\n{\nvar total = 0;\n" + Loop + Test + "total += name.Length;\n}\nreturn total;\n}\n"
+            + "internal static int Use(string? any, int count) => M(any, count);\n}\n";
+
+        private const string Calls = "return First(name) + Second(name);\n";
+
+        private const string Across = Head + "private static int First(string? s)\n{\nif (s == null) " + Throw + "return s.Length;\n}\n"
+            + "private static int Second(string? s)\n{\nif (s == null) " + Throw + "return s.Length + s.Length;\n}\n"
+            + "private static int Run(string? name)\n{\n" + Calls + "}\ninternal static int Use(string? any) => Run(any);\n}\n";
+
+        private const string Made = "return new Widget(name);";
+
+        private const string Bounded = "#nullable enable\nnamespace UnnecessaryGuardGuard { [System.AttributeUsage(System.AttributeTargets.All)] internal sealed class GuardBoundaryAttribute : System.Attribute { } }\n"
+            + "internal static class C\n{\nprivate sealed class Widget\n{\nprivate Widget(string? name) { Name = name; }\npublic string? Name { get; }\n"
+            + "[UnnecessaryGuardGuard.GuardBoundary]\npublic static Widget Make(string? name)\n{\n" + Made + "\n}\n}\n"
+            + "private static int B(Widget w)\n{\nif (w.Name == null) " + Throw + "return w.Name.Length;\n}\ninternal static int Use(string? any) => B(Widget.Make(any));\n}\n";
+
+        [Fact]
+        public async Task AMovedGuardTakesItsWayOutAsync()
+        {
+            await AssertEndsAsync(Movable, "UGG1002", "Move that guard up to this point, delete this check and write 'name!'" + Way).ConfigureAwait(false);
+
+            var followed = Replace(Replace(Movable, Later, string.Empty), "if (name == null) " + Throw, Later);
+            await AssertCleanAsync(followed).ConfigureAwait(false);
+        }
+
+        [Fact]
+        public async Task ACoveredPartTakesItsWayOutAsync()
+        {
+            await AssertEndsAsync(CoveredPart, "UGG1002", "Delete this check and write 'name!'" + Way).ConfigureAwait(false);
+            await AssertCleanAsync(Replace(CoveredPart, "name == null || ", string.Empty)).ConfigureAwait(false);
+        }
+
+        [Fact]
+        public async Task AnAlwaysTrueBranchDeclaresWithoutTheMarkAsync()
+        {
+            await AssertEndsAsync(AlwaysFromLiteral, "UGG1005", "Make the branch unconditional, delete the code after it and declare 'name' without '?'.").ConfigureAwait(false);
+
+            var followed = Replace(Replace(AlwaysFromLiteral, Branch, "return name.Length;\n"), "string? name", "string name");
+            await AssertCleanAsync(followed).ConfigureAwait(false);
+        }
+
+        [Fact]
+        public async Task AnAlwaysTrueBranchTakesTheOverriddenForgivenessAsync()
+        {
+            await AssertEndsAsync(AlwaysFromMarkedField, "UGG1005", "Make the branch unconditional, delete the code after it and write 'name!'" + Way).ConfigureAwait(false);
+            await AssertCleanAsync(Replace(AlwaysFromMarkedField, Branch, Forgiven + "return name!.Length;\n")).ConfigureAwait(false);
+        }
+
+        [Fact]
+        public async Task ANullDefaultIsAWriteAsync()
+        {
+            await AssertEndsAsync(WithNullDefault, "UGG1001", "Delete this check and write 'name!'" + Way).ConfigureAwait(false);
+            await AssertCleanAsync(Replace(Replace(WithNullDefault, Check, string.Empty), "return name.Length;\n", Forgiven + "return name!.Length;\n")).ConfigureAwait(false);
+        }
+
+        [Fact]
+        public async Task OneTestForBothBranchesLeavesNoWarningAsync()
+        {
+            await AssertEndsAsync(BothBranches, "UGG2002", "does the work of all.").ConfigureAwait(false);
+            await AssertCleanAsync(Replace(Replace(BothBranches, Test, string.Empty), "if (c)\n", Test + "if (c)\n")).ConfigureAwait(false);
+        }
+
+        [Fact]
+        public async Task ATestMovedBeforeItsLoopLeavesNoWarningAsync()
+        {
+            await AssertEndsAsync(InLoop, "UGG2001", ".").ConfigureAwait(false);
+            await AssertCleanAsync(Replace(Replace(InLoop, Test, string.Empty), Loop, Test + Loop)).ConfigureAwait(false);
+        }
+
+        [Fact]
+        public async Task ATestMovedToTheCallerDeclaresWithoutTheMarkAsync()
+        {
+            await AssertEndsAsync(Across, "UGG2002", "The one test belongs in the caller, before the calls, and 's' is declared without '?'.").ConfigureAwait(false);
+
+            var followed = Replace(Replace(Replace(Across, "if (s == null) " + Throw, string.Empty), "string? s", "string s"), Calls, Test + Calls);
+            await AssertCleanAsync(followed).ConfigureAwait(false);
+        }
+
+        [Fact]
+        public async Task ATestMovedToTheCallerTakesTheOverriddenForgivenessAsync()
+        {
+            var source = Replace(Across, "string? s", "string? s = null");
+            await AssertEndsAsync(source, "UGG2002", "The one test belongs in the caller, before the calls, and 's!' is written" + Way).ConfigureAwait(false);
+
+            var followed = Replace(Replace(source, "if (s == null) " + Throw, string.Empty), Calls, Test + Calls);
+            followed = Replace(followed, "return s.Length;\n", Forgiven + "return s!.Length;\n");
+            followed = Replace(followed, "return s.Length + s.Length;\n", Forgiven + "return s!.Length + s.Length;\n");
+            await AssertCleanAsync(followed).ConfigureAwait(false);
+        }
+
+        [Fact]
+        public async Task ABoundMovedIntoItsBoundaryTakesTheOverriddenForgivenessAsync()
+        {
+            var all = await AnalyzerHarness.RunAsync(Bounded).ConfigureAwait(false);
+            var message = Assert.Single(all, d => d.Id == "UGG2003").GetMessage(CultureInfo.InvariantCulture);
+            Assert.Contains("The bound belongs there, and 'w.Name!' is written" + Way, message, StringComparison.Ordinal);
+
+            var followed = Replace(Replace(Bounded, "if (w.Name == null) " + Throw, string.Empty), "return w.Name.Length;\n", Forgiven + "return w.Name!.Length;\n");
+            await AssertCleanAsync(Replace(followed, Made, Test + Made)).ConfigureAwait(false);
+        }
+
+        private static string Replace(string source, string old, string with)
+        {
+            Assert.Contains(old, source, StringComparison.Ordinal);
+            return source.Replace(old, with, StringComparison.Ordinal);
+        }
+
+        private static async Task AssertEndsAsync(string source, string id, string ending)
+        {
+            var found = await AnalyzerHarness.RunAsync(source).ConfigureAwait(false);
+            var messages = found.Where(d => string.Equals(d.Id, id, StringComparison.Ordinal)).Select(d => d.GetMessage(CultureInfo.InvariantCulture)).ToList();
+            Assert.NotEmpty(messages);
+            Assert.All(messages, message => Assert.EndsWith(ending, message, StringComparison.Ordinal));
+        }
+
         private static async Task<string> MessageAsync(string source)
         {
             var found = await AnalyzerHarness.RunAsync(source).ConfigureAwait(false);

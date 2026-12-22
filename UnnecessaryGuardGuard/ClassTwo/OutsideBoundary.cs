@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.ClassOne;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Guards;
 
@@ -51,21 +52,16 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     .ToList();
                 var otherText = others.Count == 0 ? "none" : string.Join("; ", others);
                 var boundaryText = string.Join(", ", entry.Names);
-                string message = entry.IsOpenOutside
-                    ? string.Format(
-                        CultureInfo.InvariantCulture,
-                        "'{0}.{1}' is tested here, and every creation of {0} in this project is inside {2}, though {0} can also be constructed from outside; consider moving the bound into {2}. Other tests of it: {3}.",
-                        type.Name,
-                        member.Name,
-                        boundaryText,
-                        otherText)
-                    : string.Format(
-                        CultureInfo.InvariantCulture,
-                        "'{0}.{1}' is tested here, but values of {0} are only made inside {2}. The bound belongs there. Other tests of it: {3}.",
-                        type.Name,
-                        member.Name,
-                        boundaryText,
-                        otherText);
+                var found = string.Format(
+                    CultureInfo.InvariantCulture,
+                    entry.IsOpenOutside
+                        ? "'{0}.{1}' is tested here, and every creation of {0} in this project is inside {2}, though {0} can also be constructed from outside; "
+                        : "'{0}.{1}' is tested here, but values of {0} are only made inside {2}. ",
+                    type.Name,
+                    member.Name,
+                    boundaryText);
+                var remedy = entry.IsOpenOutside ? "consider moving the bound into " + boundaryText : "The bound belongs there";
+                var message = found + NullableEnding.Moved(remedy, guard, state, argumentsChecked: false) + " Other tests of it: " + otherText + ".";
                 report(guard, message, entry.IsOpenOutside);
             }
         }

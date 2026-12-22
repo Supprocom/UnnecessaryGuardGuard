@@ -911,7 +911,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             int reportedCount = 0;
             foreach (ClassOneFinding finding in findings)
             {
-                Diagnostic diagnostic = CreateDiagnostic(finding, NullableEnding.Apply(finding.Message, finding.Syntax, state));
+                Diagnostic diagnostic = CreateDiagnostic(finding, NullableEnding.Message(finding, state));
                 bool mark = false;
                 if (!state.Sink.IsHeldBack(diagnostic))
                 {
@@ -1292,7 +1292,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return localRemoved.Concat(treeRemoved).ToArray();
         }
 
-        private static Diagnostic CreateDiagnostic(ClassOneFinding finding) => CreateDiagnostic(finding, finding.Message);
+        private static Diagnostic CreateDiagnostic(ClassOneFinding finding) => CreateDiagnostic(finding, NullableEnding.Message(finding, state: null));
 
         private static Diagnostic CreateDiagnostic(ClassOneFinding finding, string message)
         {
