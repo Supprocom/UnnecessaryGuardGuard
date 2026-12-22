@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Operations;
@@ -88,11 +89,16 @@ namespace UnnecessaryGuardGuard.ClassOne
             return true;
         }
 
+        // Whether a condition is quiet whatever ran before it: the walk past later guards asks once for every earlier guard.
+        private static readonly ConditionalWeakTable<IOperation, StrongBox<bool>> NeverThrows = new();
+
         /// <summary>
         /// True when every operation of a condition is pure and can throw only where the same operation already ran.
         /// </summary>
         public static bool IsQuietCondition(IOperation condition, IReadOnlyList<IOperation> ran, ISet<ISymbol> written) =>
-            condition.DescendantsAndSelf().All(node => IsPureNode(node) && !HasWrite(node) && (!CanThrow(node) || RanBefore(node, ran, written)));
+            NeverThrows.GetValue(condition, static key => new StrongBox<bool>(
+                key.DescendantsAndSelf().All(static node => IsPureNode(node) && !HasWrite(node) && !CanThrow(node)))).Value
+            || condition.DescendantsAndSelf().All(node => IsPureNode(node) && !HasWrite(node) && (!CanThrow(node) || RanBefore(node, ran, written)));
 
         /// <summary>
         /// True when a later short-circuited clause of the same guard condition can be evaluated safely in <paramref name="state"/>
