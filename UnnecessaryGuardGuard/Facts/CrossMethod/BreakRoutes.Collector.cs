@@ -286,6 +286,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 type is not null && ShipsWithSdk(type) && Engine.WellKnown.IsLibraryType(type, fullName);
 
             // The symbol is declared in an assembly that ships with the SDK, in a namespace at or under one of the roots.
+            // An exact member of .NET: the ID names the overload, and only an assembly that ships with the SDK is .NET's.
+            private static bool IsListed(ImmutableHashSet<string> members, IMethodSymbol target) =>
+                target.OriginalDefinition.GetDocumentationCommentId() is { } id && members.Contains(id);
+
             private bool UnderSdk(ISymbol? symbol, params string[] roots) =>
                 symbol is not null && ShipsWithSdk(symbol) && UnderAny(NamespaceOf(symbol), roots);
 
@@ -310,7 +314,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // argument starts the delegate; a task-returning call that is not awaited on the spot starts its callee; so does an async void call.
             private void VisitStart(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, INamedTypeSymbol owner, string ns)
             {
-                if (UnderSdk(owner, StartNamespaces) || IsNamed(owner, "System.Linq.ParallelEnumerable"))
+                if ((UnderSdk(owner, StartNamespaces) && !IsListed(MembersThatAreNoRoute.RunsOnTheCaller, target)) || IsNamed(owner, "System.Linq.ParallelEnumerable"))
                 {
                     foreach (IArgumentOperation argument in arguments.Where(TakesDelegate))
                     {

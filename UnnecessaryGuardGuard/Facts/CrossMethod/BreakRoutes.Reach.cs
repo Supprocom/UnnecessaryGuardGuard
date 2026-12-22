@@ -511,7 +511,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // Deserialization: a call or creation in the deserializer namespaces fills a type with any value.
             private void VisitDeserialization(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, IOperation? instance, INamedTypeSymbol owner, string ns)
             {
-                bool deserializing = (ShipsWithSdk(target) && UnderAny(ns, DeserializerNamespaces))
+                bool deserializing = (ShipsWithSdk(target) && UnderAny(ns, DeserializerNamespaces) && !IsListed(MembersThatAreNoRoute.FillsNothing, target))
                     || (Engine.WellKnown.IsType(owner, _compilation, "System.Runtime.CompilerServices.RuntimeHelpers")
                         && string.Equals(target.Name, "GetUninitializedObject", StringComparison.Ordinal));
                 if (!deserializing)
