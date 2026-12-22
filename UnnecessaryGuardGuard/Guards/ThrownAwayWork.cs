@@ -476,6 +476,12 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (ITryOperation guarded in _nodes.OfType<ITryOperation>())
             {
+                // A catch or finally that holds the check is reached from anywhere in the try.
+                if (guarded.Catches.Any(clause => clause.Syntax.Span.Contains(condition)) || guarded.Finally?.Syntax.Span.Contains(condition) == true)
+                {
+                    path.Add(guarded.Body.Syntax.Span);
+                }
+
                 path.AddRange(guarded.Catches.Select(clause => clause.Syntax.Span));
                 if (guarded.Finally is { } cleanup)
                 {
