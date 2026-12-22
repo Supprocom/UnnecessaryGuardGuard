@@ -92,9 +92,12 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [InlineData("r = Lib.Mapper.Make<R>();", false)]
         [InlineData("Lib.Mapper.Fill(typeof(R));", false)]
         [InlineData("Lib.Mapper.Fill(1);", true)]
+        [InlineData("object o = r; Lib.Mapper.Fill(o);", false)]
+        [InlineData("Lib.Mapper.Target = r;", false)]
+        [InlineData("System.Console.WriteLine((object)r);", true)]
         public async Task ATypeGivenToALibraryCanBeFilledByIt(string call, bool unneeded)
         {
-            const string Library = "namespace Lib { public static class Mapper { public static void Fill(object target) { } public static T Make<T>() where T : new() => new T(); } }";
+            const string Library = "namespace Lib { public static class Mapper { public static void Fill(object target) { } public static T Make<T>() where T : new() => new T(); public static object? Target { get; set; } } }";
             var options = new HarnessOptions { ExtraReferences = new[] { InMemoryLibrary.Build("ThirdParty.Mapper", Library) } };
             string source = "internal sealed class R { internal int Position { get; set; } } internal static class P { public static int Read() { var r = new R(); "
                 + call + " if (r.Position > 0) { return r.Position; } return -1; } }";

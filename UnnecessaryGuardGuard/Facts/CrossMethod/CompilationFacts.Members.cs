@@ -74,9 +74,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 // A method of a mutable struct held in a field changes it without setting the field.
                 || member is IFieldSymbol { Type: { IsValueType: true, IsReadOnly: false, SpecialType: SpecialType.None, TypeKind: not TypeKind.Enum } }
                 || Index.IsSet(member)
-                // An object of a derived type holds the member too: what fills the derived type, or is handed it, can fill it.
+                // An object of a derived type holds the member too: what fills the derived type, or is handed it, can fill it. What is
+                // handed a base type or an interface of the type may be handed an object of it.
                 || Routes.Uninvited.Keys.Any(uninvited => IsOrDerivesFrom(uninvited, type))
-                || Index.HandedToLibraries.Any(handed => IsOrDerivesFrom(handed, type))
+                || Index.HandedToLibraries.Any(handed => IsOrDerivesFrom(handed, type)
+                    || IsOrDerivesFrom(type, handed)
+                    || type.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, handed)))
                 || Routes.EdgesOf(member).Count != 0
                 || Routes.EdgesOf(storage).Count != 0
                 || HasUnresolvedRouteTo(member)

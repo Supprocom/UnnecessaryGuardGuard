@@ -51,8 +51,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public bool IsSet(ISymbol member) => _setMembers.Contains(member.OriginalDefinition);
 
         /// <summary>
-        /// The types a method outside both the compilation and the SDK is given, as a type argument or with an argument: it can fill
-        /// their objects by reflection, and no route names it.
+        /// The source types whose objects leave the compilation's sight, where they can be filled by reflection and no route names it:
+        /// a method outside both the compilation and the SDK is given the type, or a value of it is converted to a type the
+        /// compilation doesn't declare.
         /// </summary>
         public IReadOnlyCollection<INamedTypeSymbol> HandedToLibraries => _handedToLibraries;
 
@@ -90,7 +91,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
             else if (type is INamedTypeSymbol named)
             {
-                _ = _handedToLibraries.Add(named.OriginalDefinition);
+                if (IsDeclaredHere(named))
+                {
+                    _ = _handedToLibraries.Add(named.OriginalDefinition);
+                }
+
                 foreach (ITypeSymbol typeArgument in named.TypeArguments)
                 {
                     NoteHanded(typeArgument);
@@ -113,6 +118,35 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _setMembers.Add(member.OriginalDefinition);
             }
         }
+
+        private bool IsDeclaredHere(ITypeSymbol type) =>
+            SymbolEqualityComparer.Default.Equals(type.OriginalDefinition.ContainingAssembly, _compilation?.Assembly);
+
+        // As `object`, a library's interface or its base class the value is out of sight from there on. A comparison, a
+        // concatenation, a `foreach` and the SDK calls that only read what they are given keep it nowhere.
+        private void NoteConverted(IConversionOperation conversion)
+        {
+            if (conversion.Operand.Type is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } from
+                || !IsDeclaredHere(from)
+                || conversion.Type is not { } to
+                || IsDeclaredHere(to)
+                || conversion.Parent is IBinaryOperation or IForEachLoopOperation
+                || (conversion.Parent is IArgumentOperation { Parent: IInvocationOperation call } && FillsNothing(call.TargetMethod)))
+            {
+                return;
+            }
+
+            _ = _handedToLibraries.Add(from.OriginalDefinition);
+        }
+
+        private bool FillsNothing(IMethodSymbol method) =>
+            _compilation is not null
+            && Engine.DotNetAssemblies.ShipsWithSdk(_compilation, method.ContainingAssembly)
+            && (Engine.WellKnown.IsLibraryType(method.ContainingType, "System.Console")
+                || Engine.WellKnown.IsLibraryType(method.ContainingType, "System.String")
+                || Engine.WellKnown.IsLibraryType(method.ContainingType, "System.Object")
+                || Engine.WellKnown.IsLibraryType(method.ContainingType, "System.GC")
+                || Engine.WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentNullException"));
 
         private static bool IsRefExtensionReceiver(IOperation operation) =>
             operation.Parent switch
@@ -254,6 +288,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
             NoteSet(operation);
+            if (operation is IConversionOperation converted)
+            {
+                NoteConverted(converted);
+            }
+
             switch (operation)
             {
                 case IAnonymousFunctionOperation lambda:
