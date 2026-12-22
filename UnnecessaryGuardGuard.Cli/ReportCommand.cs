@@ -302,7 +302,7 @@ namespace UnnecessaryGuardGuard.Cli
 
             await output.WriteLineAsync(string.Format(
                 CultureInfo.InvariantCulture,
-                "Build exit code {0} (UGG errors fail the build; the report is report-only).",
+                "Build exit code {0} (the report is report-only).",
                 exitCode)).ConfigureAwait(false);
             var incomplete = IncompleteBuildLine(exitCode, buildLog);
             if (incomplete is not null)

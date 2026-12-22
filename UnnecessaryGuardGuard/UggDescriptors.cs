@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor SwallowWithoutOverride = Narrowing(DiagnosticIds.SwallowWithoutOverride, "A swallow needs its explanation");
         public static readonly DiagnosticDescriptor DropWithoutOverride = Narrowing(DiagnosticIds.DropWithoutOverride, "A drop needs its explanation");
         public static readonly DiagnosticDescriptor OverrideMissingLine = Reported(DiagnosticIds.OverrideMissingLine, "An override is missing a line its ID requires", "{0}");
-        public static readonly DiagnosticDescriptor StaleOverride = Reported(DiagnosticIds.StaleOverride, "An override matches no error at its statement", "{0}");
+        public static readonly DiagnosticDescriptor StaleOverride = Reported(DiagnosticIds.StaleOverride, "An override matches no finding at its statement", "{0}");
 
         public static readonly DiagnosticDescriptor DynamicDispatch = Reported(DiagnosticIds.DynamicDispatch, "Dynamic dispatch", "{0}");
         public static readonly DiagnosticDescriptor UntypedRead = Reported(DiagnosticIds.UntypedRead, "An untyped value is read outside a boundary", "{0}");
