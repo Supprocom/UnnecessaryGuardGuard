@@ -161,7 +161,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         }
 
         [Fact]
-        public async Task ReadWhoseFailingSideCallsAHelperThatNeverThrowsIsAnErrorAsync()
+        public async Task ReadWhoseFailingSideCallsAHelperThatNeverThrowsIsAWarningAsync()
         {
             var found = await UntypedReadsAsync("""
                 class Reader
@@ -182,7 +182,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                 """).ConfigureAwait(true);
 
             var read = Assert.Single(found);
-            Assert.Equal(DiagnosticSeverity.Error, read.Severity);
+            Assert.Equal(DiagnosticSeverity.Warning, read.Severity);
         }
     }
 }

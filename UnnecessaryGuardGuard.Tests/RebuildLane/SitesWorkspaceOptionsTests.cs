@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 {
     /// <summary>
     /// What the workspace of <c>ugg report --sites</c> hands the analyzer: the project's own options. With the injected targets and
-    /// no analyzer among the project's analyzers, UGG9002 fails the design-time build and the compilation loses its nullable context.
+    /// no analyzer among the project's analyzers, UGG9002 is reported; in locked mode it fails the design-time build and the compilation loses its nullable context.
     /// </summary>
     [Trait("Lane", "Rebuild")]
     [Trait("Slow", "true")]

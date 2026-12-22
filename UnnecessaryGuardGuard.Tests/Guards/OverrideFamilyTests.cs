@@ -52,7 +52,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task RowClassOneClampWithoutOverrideReportsOnlyClassOneAsync()
         {
             var text = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
-            Assert.True(text.StartsWith("diagnostics: [UGG1001 Error", StringComparison.Ordinal) && !text.Contains("UGG7001", StringComparison.Ordinal), "row 2 " + text);
+            Assert.True(text.StartsWith("diagnostics: [UGG1001 Warning", StringComparison.Ordinal) && !text.Contains("UGG7001", StringComparison.Ordinal), "row 2 " + text);
         }
 
         [Fact]
@@ -102,7 +102,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 + "        Use();\n"
                 + "    }\n").ConfigureAwait(true);
             Assert.True(
-                text.StartsWith("diagnostics: [UGG1001 Error", StringComparison.Ordinal)
+                text.StartsWith("diagnostics: [UGG1001 Warning", StringComparison.Ordinal)
                 && !text.Contains("UGG3004", StringComparison.Ordinal),
                 "row 4 " + text);
         }

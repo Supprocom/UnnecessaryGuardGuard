@@ -149,7 +149,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         {
             var built = await PackedConsumer.BuildAsync(One(Usings + "public static class C { public static int One() => 1; }\n"), nullable: "disable").ConfigureAwait(true);
 
-            Assert.Contains(built.Findings, f => string.Equals(f.Id, "UGG4003", StringComparison.Ordinal) && string.Equals(f.Severity, "Error", StringComparison.Ordinal));
+            Assert.Contains(built.Findings, f => string.Equals(f.Id, "UGG4003", StringComparison.Ordinal) && string.Equals(f.Severity, "Warning", StringComparison.Ordinal));
         }
 
         private const string TakerFeeSource = Usings + "public static class Fees\n{\n    public static decimal Fee(decimal? rate) => TakerFee(rate);\n\n    private static decimal TakerFee(decimal? rate) => rate ?? 0m;\n}\n";
@@ -186,6 +186,40 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             var built = await PackedConsumer.BuildAsync(One(TakerFeeSource), extra: xml).ConfigureAwait(true);
 
             Assert.True(built.ExitCode != 0, "the page says warnings fail the build with this setting. " + Describe(built));
+        }
+
+        [Fact]
+        public async Task TreatWarningsAsErrorsMakesUgg1001StopTheBuildAsync()
+        {
+            var source = Usings + "public sealed class Order { }\npublic static class Orders\n{\n    public static void Run() => Submit(new Order());\n\n    private static void Submit(Order order)\n    {\n        ArgumentNullException.ThrowIfNull(order);\n    }\n}\n";
+
+            var plain = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+            var strict = await PackedConsumer.BuildAsync(One(source), extra: "<PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>").ConfigureAwait(true);
+
+            Assert.True(plain.ExitCode == 0, Describe(plain) + "\n" + plain.Log);
+            Assert.Contains(plain.Findings, f => string.Equals(f.Id, "UGG1001", StringComparison.Ordinal) && string.Equals(f.Severity, "Warning", StringComparison.Ordinal));
+            Assert.True(strict.ExitCode != 0, Describe(strict));
+            Assert.Contains(strict.Findings, f => string.Equals(f.Id, "UGG1001", StringComparison.Ordinal) && string.Equals(f.Severity, "Error", StringComparison.Ordinal));
+        }
+
+        // The .targets warnings are MSBuild's own: TreatWarningsAsErrors is a compiler setting that MSBuild does not read, and
+        // WarningsAsErrors is one it does.
+        [Theory]
+        [InlineData("<RunAnalyzers>false</RunAnalyzers>", "UGG9002")]
+        [InlineData("<IsTestProject>true</IsTestProject><IsPackable>true</IsPackable>", "UGG9005")]
+        public async Task ABuildCheckStopsTheBuildOnlyWhenWarningsAsErrorsNamesItAsync(string cause, string id)
+        {
+            var source = Usings + "public static class C { public static int One() => 1; }\n";
+            var treated = "<PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors>" + cause + "</PropertyGroup>";
+            var named = "<PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors><WarningsAsErrors>$(WarningsAsErrors);UGG9002;UGG9004;UGG9005</WarningsAsErrors>" + cause + "</PropertyGroup>";
+
+            var warned = await PackedConsumer.BuildAsync(One(source), extra: treated).ConfigureAwait(true);
+            var stopped = await PackedConsumer.BuildAsync(One(source), extra: named).ConfigureAwait(true);
+
+            Assert.True(warned.ExitCode == 0, Describe(warned) + "\n" + warned.Log);
+            Assert.Contains("warning " + id, warned.Log, StringComparison.Ordinal);
+            Assert.True(stopped.ExitCode != 0, Describe(stopped) + "\n" + stopped.Log);
+            Assert.Contains("error " + id, stopped.Log, StringComparison.Ordinal);
         }
 
         private static async Task<BuiltProject> BuildWithEditorConfigAsync(string source, string editorConfig)
@@ -236,7 +270,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
 
             var clamp = built.Findings.Where(f => f.Line == LineOf(source, "Math.Min") && !string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)).ToList();
             var coalesce = built.Findings.Where(f => f.Line == LineOf(source, "count ?? 0") && !string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)).ToList();
-            Assert.True(clamp.Any(f => string.Equals(f.Severity, "Error", StringComparison.Ordinal)), "docs/narrowings-and-limits.md:29-30: Math.Min((long)i, int.MaxValue) with an int i is an unnecessary guard, an error by default. " + Describe(built));
+            Assert.True(clamp.Any(f => string.Equals(f.Severity, "Warning", StringComparison.Ordinal)), "docs/narrowings-and-limits.md:29-30: Math.Min((long)i, int.MaxValue) with an int i is an unnecessary guard, a warning by default. " + Describe(built));
             Assert.True(coalesce.Any(f => string.Equals(f.Id, "UGG3103", StringComparison.Ordinal)), "docs/narrowings-and-limits.md:32-33: count ?? 0 is a silent narrowing. " + Describe(built));
         }
 
@@ -257,13 +291,13 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task DocsOverrideNoLongerNeededIsAnErrorAsync()
+        public async Task DocsOverrideNoLongerNeededIsReportedAsync()
         {
             var statements = "            // UGG override: UGG3002\n            // Why: a reason.\n            if (row.IsPadding) { throw new InvalidOperationException(\"padding\"); }\n";
 
             var built = await PackedConsumer.BuildAsync(One(RowWith(statements))).ConfigureAwait(true);
 
-            Assert.Contains(built.Findings, f => string.Equals(f.Id, "UGG3004", StringComparison.Ordinal) && string.Equals(f.Severity, "Error", StringComparison.Ordinal));
+            Assert.Contains(built.Findings, f => string.Equals(f.Id, "UGG3004", StringComparison.Ordinal) && string.Equals(f.Severity, "Warning", StringComparison.Ordinal));
         }
     }
 }

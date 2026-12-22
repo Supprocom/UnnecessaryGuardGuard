@@ -82,7 +82,7 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
 
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Source).ConfigureAwait(true);
             var ugg1001 = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.NeverFires, StringComparison.Ordinal));
-            Assert.Equal(DiagnosticSeverity.Error, ugg1001.Severity);
+            Assert.Equal(DiagnosticSeverity.Warning, ugg1001.Severity);
 
             var ugg1004 = diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal)).ToList();
             Assert.Equal(2, ugg1004.Count);

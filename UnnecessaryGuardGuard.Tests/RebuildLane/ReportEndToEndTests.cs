@@ -56,7 +56,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
             var report = output.ToString();
             Assert.True(exit == 0, "ugg report failed: " + error + report);
-            Assert.True(report.Contains("Build exit code 1", StringComparison.Ordinal), report);
+            Assert.True(report.Contains("Build exit code 0", StringComparison.Ordinal), report);
             Assert.True(report.Contains("  LibA: UGG0001 x1, UGG1001 x1, UGG3103 x1, UGGO3105 x1", StringComparison.Ordinal), report);
             Assert.True(report.Contains("  LibB (analyzed in tool; no compile-time share): UGG0001 x1, UGG3103 x1", StringComparison.Ordinal), report);
             Assert.True(report.Contains("  App (analyzed in tool; no compile-time share): UGG0001 x1, UGG1001 x1, UGG3002 x1, UGG3102 x1", StringComparison.Ordinal), report);

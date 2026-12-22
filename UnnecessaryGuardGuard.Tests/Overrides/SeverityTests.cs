@@ -41,12 +41,12 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         };
 
         [Fact]
-        public async Task WithoutSettingsNarrowingsAreWarningsAndOtherFindingsErrorsAsync()
+        public async Task WithoutSettingsEveryFindingIsAWarningAsync()
         {
             var severities = await SeveritiesAsync(HarnessOptions.Default).ConfigureAwait(true);
             Assert.Equal(DiagnosticSeverity.Warning, severities["UGG3105"]);
-            Assert.Equal(DiagnosticSeverity.Error, severities["UGG4002"]);
-            Assert.Equal(DiagnosticSeverity.Error, severities["UGG1001"]);
+            Assert.Equal(DiagnosticSeverity.Warning, severities["UGG4002"]);
+            Assert.Equal(DiagnosticSeverity.Warning, severities["UGG1001"]);
         }
 
         [Theory]
@@ -155,7 +155,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         }
 
         [Fact]
-        public async Task WarningsNotAsErrorsWithCompilerSpecificWarnDoesNotDowngradeAnErrorOrCategoryRaiseAsync()
+        public async Task WarningsNotAsErrorsWithCompilerSpecificWarnKeepsTheNamedIdAndTheCategoryRaiseAsync()
         {
             // MSBuild passes /warnaserror-:ID alongside WarningsNotAsErrors, setting SpecificDiagnosticOptions[ID] = Warn.
             var options = new HarnessOptions
@@ -171,7 +171,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 AnalyzerConfig = "dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Narrowing.Silent.severity = error",
             };
             var severities = await SeveritiesAsync(options).ConfigureAwait(true);
-            Assert.Equal(DiagnosticSeverity.Error, severities["UGG4002"]);
+            Assert.Equal(DiagnosticSeverity.Warning, severities["UGG4002"]);
             Assert.Equal(DiagnosticSeverity.Error, severities["UGG3105"]);
         }
 
