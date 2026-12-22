@@ -128,7 +128,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                     if (s == null) { return n; }
                     return u!.Length;
                 }
-                public static string Go() => Run(null).ToString();
+                public static string Go() => Run(null).ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
             """;
 

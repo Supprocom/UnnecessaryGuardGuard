@@ -92,6 +92,9 @@ A missing rate becomes no fee, and nothing records it. UGG reports:
 UGG3103 Warning line 10: [silent narrowing] When this check fails, the constant 0m takes the tested value's place and nothing records it. Make the failure visible: throw; or log it; or count it or store the reason, and print, log or throw on that. Only if this branch really can't do any of these, explain it with '// UGG override: UGG3103' and Why:.
 ```
 
+UGG also reports the `0m` itself (UGG7001), because the value is written into the code. The fix below removes both
+findings.
+
 The fix makes the case visible:
 
 ```csharp
@@ -138,7 +141,9 @@ warnings fail the build, in one of two ways:
 
 You can raise UnnecessaryGuardGuard's information-level suggestions too. UGG gives one where it can't prove a guard
 unnecessary because the code around it can be reached in ways UGG can't follow, such as reflection, deserializers,
-threads, or public members of a library. Each suggestion names that reason. To make them warnings or errors:
+threads, or the public members of a project with `<IsPackable>false</IsPackable>`. Each suggestion names that reason.
+In a packable project, code outside can call the public members, so a null check on their parameters counts as needed
+and gets no suggestion. To make them warnings or errors:
 
 ```ini
 [*.cs]
@@ -161,8 +166,8 @@ Don't raise the UGGO diagnostics, which mark each override, to errors: every ove
 ## Using it with the .NET analyzers
 
 **CA1062.** With `AnalysisMode` set to `All` (or `latest-all`), the .NET analyzer CA1062 asks for a null check on every
-public method's arguments. UnnecessaryGuardGuard reports those checks when the nullable annotations already
-rule out null. Switch CA1062 off in projects that use UnnecessaryGuardGuard:
+public method's arguments. In a project with `<IsPackable>false</IsPackable>`, UnnecessaryGuardGuard suggests removing
+such a check when the parameter isn't nullable and its callers in the project never pass null. Switch CA1062 off there:
 
 ```ini
 [*.cs]
