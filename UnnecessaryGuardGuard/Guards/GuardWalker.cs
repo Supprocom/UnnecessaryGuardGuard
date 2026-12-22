@@ -657,12 +657,10 @@ namespace UnnecessaryGuardGuard.Guards
                 && (IsBareBoolReturn(afterLoop, expected: true) || AlwaysThrows(afterLoop, depth: 0, out _));
         }
 
-        // UGG override: UGG7001
-        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement return unwraps to its lone statement.
         private static bool IsBareBoolReturn(IOperation operation, bool expected) =>
             operation switch
             {
-                IBlockOperation { Operations: [var only] } => IsBareBoolReturn(only, expected),
+                IBlockOperation when BlockShapes.LoneStatementOf(operation) is { } only => IsBareBoolReturn(only, expected),
                 IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } val } =>
                     ValidityTests.StripConversions(val) is { } stripped
                     && (expected ? ConstantReads.IsTrue(stripped) : ConstantReads.IsFalse(stripped)),
@@ -1373,20 +1371,16 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsSingleAssignment(IOperation? operation, ISymbol symbol)
         {
-            // UGG override: UGG7001
-            // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement lazy-initialization body or lock body unwraps to its lone statement.
             switch (operation)
             {
-                case IBlockOperation { Operations: [var only] }:
+                case IBlockOperation when BlockShapes.LoneStatementOf(operation) is { } only:
                     return IsSingleAssignment(only, symbol);
                 case IExpressionStatementOperation statement:
                     return statement.Operation is ISimpleAssignmentOperation assignment
                         && ReferencedSymbol(assignment.Target) is { } target
                         && SymbolEqualityComparer.Default.Equals(target, symbol);
                 case ILockOperation lockOperation:
-                    // UGG override: UGG7001
-                    // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement lock body unwraps to its lone statement.
-                    var body = lockOperation.Body is IBlockOperation { Operations: [var onlyInLock] } ? onlyInLock : lockOperation.Body;
+                    var body = BlockShapes.LoneStatementOf(lockOperation.Body) ?? lockOperation.Body;
                     return body is IConditionalOperation inner && IsExactLazyForm(inner, symbol);
                 default:
                     return false;
@@ -2591,11 +2585,9 @@ namespace UnnecessaryGuardGuard.Guards
             return true;
         }
 
-        // UGG override: UGG7001
-        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement `return false;` branch unwraps to its lone statement.
         private static bool IsBareReturnFalse(IOperation branch) => branch switch
         {
-            IBlockOperation { Operations: [var only] } => IsBareReturnFalse(only),
+            IBlockOperation when BlockShapes.LoneStatementOf(branch) is { } only => IsBareReturnFalse(only),
             IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } val } =>
                 ValidityTests.StripConversions(val) is { } stripped && ConstantReads.IsFalse(stripped),
             _ => false,
