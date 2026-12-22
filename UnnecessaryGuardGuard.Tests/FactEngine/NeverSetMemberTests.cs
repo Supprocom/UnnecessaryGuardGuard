@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
+using UnnecessaryGuardGuard.Tests.Typing;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.FactEngine
@@ -40,8 +41,8 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
 
         [Theory]
         // An accessor with a body returns what it computes.
-        [InlineData("internal sealed class R { internal int Position { get => field + 1; set; } }", "")]
-        [InlineData("internal sealed class R { private int _p; internal int Position { get => _p + 1; set => _p = value; } }", "")]
+        [InlineData("internal sealed class R { internal int Position { get => System.Environment.TickCount + field; set; } }", "")]
+        [InlineData("internal sealed class R { internal int Position { get => System.Environment.TickCount; set => field = value; } }", "")]
         // A derived class gives an interface's setter to the property.
         [InlineData(
             "internal interface I { int Position { get; set; } } internal class R { public int Position { get; set; } } internal sealed class D : R, I { }",
