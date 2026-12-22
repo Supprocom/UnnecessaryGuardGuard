@@ -168,11 +168,16 @@ Don't raise the UGGO diagnostics, which mark each override, to errors: every ove
 - [Boundaries, overrides and severity](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/boundaries-and-overrides.md): where untyped input is read, how to explain a finding, and how severity is chosen.
 - [The ugg command](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/the-ugg-command.md): `ugg report`.
 
-## Using it with the .NET analyzers
+## Using it with other analyzers
 
-**CA1062.** With `AnalysisMode` set to `All` (or `latest-all`), the .NET analyzer CA1062 asks for a null check on every
-public method's arguments. Where it does, UnnecessaryGuardGuard leaves that check alone. You don't have to switch either of
-them off.
+Some rules of other analyzers ask for code that UnnecessaryGuardGuard would otherwise report as unnecessary. Where one of
+these rules is switched on for a file, UnnecessaryGuardGuard leaves that code alone. You don't have to switch either of them
+off.
+
+- CA1062 (.NET analyzers; `AnalysisMode` `All` or `latest-all` switches it on) and S3900 (SonarAnalyzer.CSharp): a null
+  check of a public method's argument.
+- IDE0010 (.NET code style) and S131 (SonarAnalyzer.CSharp): the `default` section of a `switch` statement.
+- S126 (SonarAnalyzer.CSharp): the `else` that ends an `if` with `else if`.
 
 ## Building from source
 
