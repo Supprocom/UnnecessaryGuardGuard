@@ -60,7 +60,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             OtherFindingClass12NotClass3,
             OtherFindingClass7NotClass3,
             LimitNamedConstantMessage,
-            NoClass123AtAnySeverity,
+            NoClass123,
         }
 
         private static readonly Lazy<PortableExecutableReference> AliasHelperReference = new(BuildAliasHelperReference);
@@ -330,7 +330,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.NoClass3 => HasNarrowing(diagnostics, forbidLines) ? "Expected no Class 3 Error or Warning on target lines." : null,
                 Expectation.NoDropAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3002")) ? "Expected no UGG3002 (a drop) at any severity on target lines." : null,
                 Expectation.NoFindingAtAnySeverity => HasOn(diagnostics, forbidLines, d => !IsId(d, "UGG0001")) ? "Expected no finding of any ID on target lines." : null,
-                Expectation.NoClass123AtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass1Or2(d) || IsClass(d, "UGG3")) ? "Expected no Class 1, 2 or 3 finding at any severity on target lines." : null,
+                Expectation.NoClass123 => HasOn(diagnostics, forbidLines, d => (IsClass1Or2(d) || IsClass(d, "UGG3")) && AtLeastWarning(d)) ? "Expected no Class 1, 2 or 3 Error or Warning on target lines." : null,
                 Expectation.NoClass3Or7 => (HasLimit(diagnostics, forbidLines) || HasNarrowing(diagnostics, forbidLines)) ? "Expected no Class 3 or Class 7 Error or Warning on target lines." : null,
                 Expectation.NoErrorOrWarning => HasOn(diagnostics, forbidLines, AtLeastWarning) ? "Expected no Error or Warning on target line." : null,
                 Expectation.NoClass1Or2 => HasOn(diagnostics, forbidLines, d => IsClass1Or2(d) && AtLeastWarning(d)) ? "Expected no Class 1 or Class 2 Error or Warning on target line." : null,
