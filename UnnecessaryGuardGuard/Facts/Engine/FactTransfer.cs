@@ -634,8 +634,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return state.KillWhere(k => k.Kind == TrackedKind.Element && SymbolEqualityComparer.Default.Equals(k.Type, spanIndexer.Type));
                 case IFieldReferenceOperation field:
                     return state.Kill(TrackedValue.ForField(field.Field));
-                case IPropertyReferenceOperation property when TrackedValue.BackingFieldOf(property.Property) is { } backing:
-                    return state.Kill(TrackedValue.ForField(backing));
+                case IPropertyReferenceOperation property when TrackedValue.WrittenFieldOf(property.Property) is { } written:
+                    return state.Kill(TrackedValue.ForField(written));
                 default:
                     return state;
             }

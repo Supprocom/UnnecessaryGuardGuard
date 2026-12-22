@@ -491,7 +491,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsGetOnlyAutoProperty(IPropertySymbol property) =>
             property is { IsStatic: false, IsIndexer: false, IsVirtual: false, IsAbstract: false, IsOverride: false, SetMethod: null }
             && property.ExplicitInterfaceImplementations.IsEmpty
-            && TrackedValue.HasAssociatedBackingField(property);
+            && TrackedValue.HandsOutItsField(property);
 
         // The calls of a dictionary that change nothing; every other call of a dictionary is taken to change it.
         private static readonly string[] ReadOnlyDictionaryApis =
