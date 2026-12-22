@@ -480,13 +480,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (WellKnown.IsLibraryType(owner, "System.ArgumentOutOfRangeException"))
             {
-                if (FactCalls.NameIs(method.Name, "ThrowIfNegativeOrZero") && _context.TryGetKey(FactContext.Unwrap(first)) is { } posKey)
+                if (FactCalls.NameIs(method.Name, "ThrowIfNegativeOrZero") && _context.TryGetKey(FactContext.Unwrap(first)) is { } posKey && FactTypes.FamilyOf(posKey.Type) == FactFamily.Integer)
                 {
                     ValueFact cur = state.Get(posKey);
                     return state.With(posKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(Interval.AtLeast(sizeof(byte))))));
                 }
 
-                if (FactCalls.NameIs(method.Name, "ThrowIfNegative") && _context.TryGetKey(FactContext.Unwrap(first)) is { } nonNegKey)
+                if (FactCalls.NameIs(method.Name, "ThrowIfNegative") && _context.TryGetKey(FactContext.Unwrap(first)) is { } nonNegKey && FactTypes.FamilyOf(nonNegKey.Type) == FactFamily.Integer)
                 {
                     ValueFact cur = state.Get(nonNegKey);
                     return state.With(nonNegKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(Interval.AtLeast(0)))));

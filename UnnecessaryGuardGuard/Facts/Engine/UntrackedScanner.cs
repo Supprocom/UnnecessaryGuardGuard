@@ -22,11 +22,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     case IAnonymousFunctionOperation or ILocalFunctionOperation when !ReferenceEquals(node, root):
                         AddWrites(node, untracked);
                         break;
-                    case IVariableDeclaratorOperation { Symbol.RefKind: RefKind.Ref, Initializer: { } initializer }:
+                    case IVariableDeclaratorOperation { Symbol.RefKind: not RefKind.None, Initializer: { } initializer }:
                         AddAliasedStorage(initializer.Value, untracked);
                         break;
-                    case ISimpleAssignmentOperation { IsRef: true } assignment
-                        when assignment.Target is not ILocalReferenceOperation { Local.RefKind: RefKind.In }:
+                    case ISimpleAssignmentOperation { IsRef: true } assignment:
                         AddAliasedStorage(assignment.Value, untracked);
                         break;
                     case IAddressOfOperation address:
