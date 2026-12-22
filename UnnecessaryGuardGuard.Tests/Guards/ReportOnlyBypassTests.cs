@@ -151,6 +151,22 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.NotEmpty(diagnostics);
         }
 
+        // A skip: the bypassed code writes a field by deconstruction.
+        [Fact]
+        public async Task ADeconstructionIntoAFieldBesideTheReportIsASkipAsync()
+        {
+            var members = LoopCounts.Replace("_count++;", "(_count, _) = (1, 2);", System.StringComparison.Ordinal);
+            Assert.NotEmpty(await NarrowingsAsync(members + Helper).ConfigureAwait(true));
+        }
+
+        // No narrowing: the same deconstruction writes a local, so the bypassed code still only reports.
+        [Fact]
+        public async Task ADeconstructionIntoALocalBesideTheReportIsNoNarrowingAsync()
+        {
+            var members = LoopCounts.Replace("_count++;", "int seen; (seen, _) = (1, 2);", System.StringComparison.Ordinal);
+            Assert.Empty(await NarrowingsAsync(members + Helper).ConfigureAwait(true));
+        }
+
         private static async Task<IReadOnlyList<Diagnostic>> NarrowingsAsync(string members)
         {
             var source = Head + "\n" + members + "\n}\n";

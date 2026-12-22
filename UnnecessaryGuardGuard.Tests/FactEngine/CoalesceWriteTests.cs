@@ -32,9 +32,37 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [InlineData("void Note(string link) => refused ??= link; Visit(Note);", false)]
         [InlineData("foreach (string link in links) { refused ??= link; }", false)]
         [InlineData("Visit(link => Console.WriteLine(link));", true)]
+        // The check stays: `??=` outside any lambda may have filled the tested local.
+        [InlineData("refused ??= links.Find(static x => x.Length == 0);", false)]
+        // Reported: the same `??=` fills another local, so the tested one is still null.
+        [InlineData("string? other = null; other ??= links.Find(static x => x.Length == 0); Console.WriteLine(other);", true)]
+        // Reported: the callback's `??=` fills another local (the first row above is the same code writing the tested one).
+        [InlineData("string? other = null; Visit(link => other ??= link); Console.WriteLine(other);", true)]
         public async Task ACheckIsUnneededOnlyWhenNothingWritesAsync(string write, bool unneeded)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(Template.Replace("WRITE", write, StringComparison.Ordinal)).ConfigureAwait(true);
+            Assert.Equal(unneeded, diagnostics.Any(d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal)));
+        }
+
+        private const string Sizes = """
+            internal sealed class P {
+                private int _size = 1;
+                private int _other = 1;
+                internal void Reset() { WRITE }
+                internal int Read() {
+                    if (_size < 0) { return _other; }
+                    return 0;
+                }
+            }
+            """;
+
+        // Private field facts: a deconstruction into the tested field keeps its check; the same write into another field leaves it never true.
+        [Theory]
+        [InlineData("(_size, _other) = (-1, 0);", false)]
+        [InlineData("(_other, _) = (-1, 0);", true)]
+        public async Task ADeconstructionIsAWriteOfAPrivateFieldAsync(string write, bool unneeded)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(Sizes.Replace("WRITE", write, StringComparison.Ordinal)).ConfigureAwait(true);
             Assert.Equal(unneeded, diagnostics.Any(d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal)));
         }
 
