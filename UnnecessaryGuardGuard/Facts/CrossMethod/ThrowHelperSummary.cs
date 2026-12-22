@@ -14,9 +14,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     /// </summary>
     internal sealed class ThrowHelperSummary
     {
-        private readonly Lazy<MethodFacts?> _facts;
+        private readonly Lazy<Tracked<MethodFacts?>> _facts;
 
-        public ThrowHelperSummary(IMethodSymbol method, ImmutableArray<IOperation> conditions, ITypeSymbol? exceptionType, Lazy<MethodFacts?> facts)
+        public ThrowHelperSummary(IMethodSymbol method, ImmutableArray<IOperation> conditions, ITypeSymbol? exceptionType, Lazy<Tracked<MethodFacts?>> facts)
         {
             Method = method;
             Conditions = conditions;
@@ -53,7 +53,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>As <see cref="CanFire"/>, for the one condition at <paramref name="index"/>.</summary>
         public bool CanFireCondition(int index, MethodFacts callerFacts, FactState callerState, IInvocationOperation call)
         {
-            MethodFacts? helper = _facts.Value;
+            Tracked<MethodFacts?> tracked = _facts.Value;
+            Footprint.Current?.Add(tracked.Reads);
+            MethodFacts? helper = tracked.Value;
             if (helper is null || callerState.IsBottom)
             {
                 return true;

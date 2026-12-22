@@ -13,10 +13,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     internal sealed partial class CompilationFacts
     {
         private readonly ConcurrentDictionary<INamedTypeSymbol, Lazy<List<IOperation>>> _typeBodies = new(SymbolEqualityComparer.Default);
-        private readonly ConcurrentDictionary<(ISymbol Method, ISymbol Field), Lazy<ValueFact>> _receiverFieldFacts = new(new MemberFactKeyComparer());
-        private readonly ConcurrentDictionary<IMethodSymbol, Lazy<ImmutableArray<(IPropertySymbol Property, ValueFact Fact)>>> _validatorFacts = new(SymbolEqualityComparer.Default);
-        private readonly ConcurrentDictionary<IMethodSymbol, Lazy<ImmutableArray<(int First, int Second)>>> _equalLengthParams = new(SymbolEqualityComparer.Default);
-        private readonly ConcurrentDictionary<IMethodSymbol, Lazy<ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)>>> _arrayIndexPostFacts = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<(ISymbol Method, ISymbol Field), Lazy<Tracked<ValueFact>>> _receiverFieldFacts = new(new MemberFactKeyComparer());
+        private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(IPropertySymbol Property, ValueFact Fact)>>>> _validatorFacts = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(int First, int Second)>>>> _equalLengthParams = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IMethodSymbol, Lazy<Tracked<ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)>>>> _arrayIndexPostFacts = new(SymbolEqualityComparer.Default);
 
         [ThreadStatic]
         private static HashSet<(ISymbol Method, ISymbol Field)>? _activeReceiverFieldQueries;
@@ -125,9 +125,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             try
             {
-                return _receiverFieldFacts.GetOrAdd(
+                return Remembered(
+                    _receiverFieldFacts,
+                    _across.ReceiverFieldFacts,
                     key,
-                    k => new Lazy<ValueFact>(() => ComputeReceiverScopedPrivateFieldFact((IMethodSymbol)k.Method, (IFieldSymbol)k.Field, ownerType), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+                    k => ComputeReceiverScopedPrivateFieldFact((IMethodSymbol)k.Item1, (IFieldSymbol)k.Item2, ownerType));
             }
             finally
             {
@@ -658,9 +660,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             try
             {
-                return _validatorFacts.GetOrAdd(
-                    key,
-                    m => new Lazy<ImmutableArray<(IPropertySymbol, ValueFact)>>(() => ComputeValidatorPostFacts(m), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+                return Remembered(_validatorFacts, _across.ValidatorFacts, key, ComputeValidatorPostFacts);
             }
             finally
             {
@@ -896,9 +896,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             try
             {
-                return _equalLengthParams.GetOrAdd(
-                    key,
-                    m => new Lazy<ImmutableArray<(int, int)>>(() => ComputeEqualLengthParameterPairs(m), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+                return Remembered(_equalLengthParams, _across.EqualLengthParams, key, ComputeEqualLengthParameterPairs);
             }
             finally
             {
@@ -988,9 +986,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             };
 
         internal ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)> ArrayIndexPostFactsOf(IMethodSymbol method) =>
-            _arrayIndexPostFacts.GetOrAdd(
-                method.OriginalDefinition,
-                m => new Lazy<ImmutableArray<(int, int, int)>>(() => ComputeArrayIndexPostFacts(m), System.Threading.LazyThreadSafetyMode.PublicationOnly)).Value;
+            Remembered(_arrayIndexPostFacts, _across.ArrayIndexPostFacts, method.OriginalDefinition, ComputeArrayIndexPostFacts);
 
         private ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)> ComputeArrayIndexPostFacts(IMethodSymbol method)
         {
