@@ -14,9 +14,11 @@ namespace UnnecessaryGuardGuard.Guards
             ImmutableArray<IOperation> conditionParts,
             ISymbol containingSymbol,
             bool insideBoundary,
-            SiteColumns columns)
+            SiteColumns columns,
+            bool leavesTheMethod)
         {
             Columns = columns;
+            LeavesTheMethod = leavesTheMethod;
             Node = node;
             Operation = operation;
             Location = location;
@@ -42,6 +44,9 @@ namespace UnnecessaryGuardGuard.Guards
         public ISymbol ContainingSymbol { get; }
 
         public bool InsideBoundary { get; }
+
+        /// <summary>The branch returns: the rest of the collection is dropped too, not the current element only.</summary>
+        public bool LeavesTheMethod { get; }
 
         /// <summary>The failing, trace and value columns of <c>ugg report --sites</c>.</summary>
         public SiteColumns Columns { get; }
