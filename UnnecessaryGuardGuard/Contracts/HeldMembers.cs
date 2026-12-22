@@ -160,9 +160,19 @@ namespace UnnecessaryGuardGuard.Contracts
                 return false;
             }
 
-            return declarator.Initializer is not { } initializer
-                || (Converted(CompilationModels.Of(state.Compilation, initializer.SyntaxTree), initializer.Value) is { ConstantValue.HasValue: true } constant
-                    && contract.ValueProven(field.Type, FactEvaluator.FromConstant(constant.Type, constant.ConstantValue.Value)));
+            if (declarator.Initializer is not { } initializer)
+            {
+                return true;
+            }
+
+            IOperation? start = Converted(CompilationModels.Of(state.Compilation, initializer.SyntaxTree), initializer.Value);
+            return start switch
+            {
+                { ConstantValue.HasValue: true } constant => contract.ValueProven(field.Type, FactEvaluator.FromConstant(constant.Type, constant.ConstantValue.Value)),
+                // A primary constructor's parameter is checked at each creation.
+                IParameterReferenceOperation { Parameter: { } given } => Contract.Of(given) is { } asked && asked.IsAtLeastAsTightAs(contract),
+                _ => false,
+            };
         }
 
         // The value as the member receives it: an integer constant written into a floating-point member is a floating-point one.

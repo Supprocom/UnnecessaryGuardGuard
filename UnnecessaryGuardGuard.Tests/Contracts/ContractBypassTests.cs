@@ -88,5 +88,12 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("private int _p; [InRange(0, 10)] internal int P { get => _p; set { value++; _p = value; } }", true)]
         public async Task ASettersValueIsAsCheckedAsThePropertysWritesAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG6002").ConfigureAwait(true));
+
+        // Each creation is checked against the parameter's contract.
+        [Theory]
+        [InlineData("internal sealed class K([InRange(0, 10)] int v) { private int _p = v; [InRange(0, 10)] internal int P => _p; }\ninternal K Make() => new K(9);", false)]
+        [InlineData("internal sealed class K(int v) { private int _p = v; [InRange(0, 10)] internal int P => _p; }\ninternal K Make() => new K(9);", true)]
+        public async Task AFieldStartedFromACheckedParameterKeepsTheContractAsync(string members, bool reported) =>
+            Assert.Equal(reported, await FoundAsync(members, "UGG6002").ConfigureAwait(true));
     }
 }
