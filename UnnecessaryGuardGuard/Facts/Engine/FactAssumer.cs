@@ -494,6 +494,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // A field of a readonly struct is 0 and every value of the struct keeps another field 0 with it.
         private FactState AssumeZeroFields(FactState state, IOperation operand, IOperation zero)
         {
+            if (ClassOne.CounterPartition.Trace is not null && FactContext.Unwrap(operand) is IFieldReferenceOperation probed)
+            {
+                TrackedValue? probedKey = _context.TryGetKey(probed);
+                ClassOne.CounterPartition.Trace?.Invoke($"zero: assume {operand.Syntax} == {zero.Syntax} mayHavePartner={CrossMethod.CompilationFacts.MayHaveZeroPartner(probed.Field)} key={probedKey?.Kind} {probedKey?.Symbol?.Name} of={probedKey?.Instance?.Symbol?.Name} facts={_context.CompilationFacts is not null}");
+            }
+
             // The operand first: most comparisons read no such field, and their constants are of every type.
             if (FactContext.Unwrap(operand) is not IFieldReferenceOperation { Field: var field } reference
                 || !CrossMethod.CompilationFacts.MayHaveZeroPartner(field)
