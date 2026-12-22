@@ -178,6 +178,21 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             Assert.Equal(off, await UggAsync(Source(body), new Settings()).ConfigureAwait(true));
         }
 
+        // The real rule says which side a body is on: demanded when it reports the body without the check.
+        [Theory]
+        [InlineData("var u = name?.Length;\n        return name.Length;")]
+        [InlineData("return name?.Length ?? name.Length;")]
+        public async Task ANullTestOfAnAccessIsNoRepeatOfTheCheckAsync(string body)
+        {
+            var source = Source(Check + "\n        " + body);
+            var demanded = await RealReportsAsync(Source(body), new Settings()).ConfigureAwait(true);
+            var off = await UggAsync(source, new Settings { EditorConfig = string.Empty }).ConfigureAwait(true);
+            var on = await UggAsync(source, new Settings()).ConfigureAwait(true);
+
+            Assert.NotEmpty(off);
+            Assert.Equal(demanded ? new List<string>() : off, on);
+        }
+
         [Fact]
         public async Task OfTwoChecksTheSecondAloneIsReportedAsync()
         {
@@ -223,6 +238,32 @@ namespace UnnecessaryGuardGuard.Tests.Defer
 
             Assert.True(await RealReportsAsync(source.Replace("BODY", "return name.Length;", StringComparison.Ordinal), settings).ConfigureAwait(true));
             Assert.Empty(await UggAsync(source.Replace("BODY", Check + " return name.Length;", StringComparison.Ordinal), settings).ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task ZzProbeAsync()
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var body in new[] {
+"return name?.Length ?? 0;",
+"return 1;",
+"var n = name.Length;\n        return n;",
+"var u = name?.Length;\n        return name.Length;",
+"return (name ?? string.Empty).Length;",
+"name?.ToString();\n        return 1;",
+"return name?.Length ?? name.Length;",
+"var x = name?.Length;\n        foreach (var c in name) { return c; }\n        return 1;" })
+            {
+                foreach (var full in new[] { body, Check + "\n        " + body })
+                {
+                    var real = await RealReportsAsync(Source(full), new Settings()).ConfigureAwait(true);
+                    var off = await UggAsync(Source(full), new Settings { EditorConfig = string.Empty }).ConfigureAwait(true);
+                    var on = await UggAsync(Source(full), new Settings()).ConfigureAwait(true);
+                    text.Append("== ").Append(full.Replace("\n        ", " ", StringComparison.Ordinal)).Append("\nreal=").Append(real.ToString()).Append(" off=").Append(string.Join(" / ", off)).Append(" on=").Append(string.Join(" / ", on)).Append('\n');
+                }
+            }
+
+            await File.WriteAllTextAsync("/home/claude/data/unnecessaryguardguard/b4-d24/probe-ca.txt", text.ToString(), TestContext.Current.CancellationToken).ConfigureAwait(true);
         }
 
         private const string Lead = "#nullable enable\npublic class C\n{\n";

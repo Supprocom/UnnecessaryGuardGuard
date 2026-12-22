@@ -41,5 +41,34 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1558);
+
+        private const string Source1559 =
+            """"
+            using System;
+            using System.Linq;
+            namespace CanonicalCase_1559
+            {
+                internal static class Clusters
+                {
+                    // BEGIN_CITED
+                    public static int[] Merge(int[] labelsNow, int[] rerun, int[] innerLabels, int bestClusters)
+                    {
+                        var merged = (int[])labelsNow.Clone();   // <- MUST-NOT-FIRE here
+                        for (var position = 0; position < rerun.Length; position++)
+                            merged[rerun[position]] = bestClusters + innerLabels[position];
+                        return merged;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1559")]
+        public Task CC1559Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1559",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1559);
     }
 }

@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.ClassOne;
 using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
@@ -35,7 +36,56 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private Tracked<ImmutableArray<IFieldSymbol>> TrackZeroWhenZero(IFieldSymbol field)
         {
             using Footprint.Recording recording = Footprint.Record(out Footprint reads);
-            return new Tracked<ImmutableArray<IFieldSymbol>>(ComputeZeroWhenZero(field), reads);
+            ImmutableArray<IFieldSymbol> partners = ComputeZeroWhenZero(field);
+            if (CounterPartition.Trace is not null)
+            {
+                TraceZeroFields(field);
+                CounterPartition.Trace?.Invoke($"zero: ZeroWhenZero({field.Name}) = [{string.Join(",", partners.Select(static partner => partner.Name))}]");
+            }
+
+            return new Tracked<ImmutableArray<IFieldSymbol>>(partners, reads);
+        }
+
+        // Probe only: what each step of the partner proof answers.
+        private void TraceZeroFields(IFieldSymbol field)
+        {
+            CounterPartition.Trace?.Invoke($"zero: field={field.Name} mayHavePartner={MayHaveZeroPartner(field)} openToOutside={IsOpenToOutside(field)} uninvited={Routes.Uninvited.ContainsKey(field.ContainingType.OriginalDefinition)} edges={Routes.EdgesOf(field).Count} unresolved={HasUnresolvedRouteTo(field)} filledOnlyByConstructors={IsFilledOnlyByConstructors(field)}");
+            foreach (IFieldSymbol other in field.ContainingType.GetMembers().OfType<IFieldSymbol>().Where(other => !SymbolEqualityComparer.Default.Equals(other, field)))
+            {
+                CounterPartition.Trace?.Invoke($"zero: other={other.Name} mayHavePartner={MayHaveZeroPartner(other)} filledOnlyByConstructors={IsFilledOnlyByConstructors(other)}");
+                foreach (IMethodSymbol constructor in field.ContainingType.InstanceConstructors.Where(static constructor => !constructor.IsImplicitlyDeclared))
+                {
+                    IParameterSymbol? first = ParameterCopiedInto(constructor, field);
+                    IParameterSymbol? second = ParameterCopiedInto(constructor, other);
+                    CounterPartition.Trace?.Invoke($"zero:   constructor={constructor} noUnknownCallers={HasNoUnknownCallers(constructor)} copied={first?.Name},{second?.Name} sites={Index.SitesOf(constructor).Count}");
+                    if (first is null || second is null)
+                    {
+                        continue;
+                    }
+
+                    foreach (var site in Index.SitesOf(constructor))
+                    {
+                        IArgumentOperation? one = FindParameterArgument(site, first);
+                        IArgumentOperation? two = FindParameterArgument(site, second);
+                        CounterPartition.Trace?.Invoke($"zero:   site root={site.FunctionRoot?.Kind} one={one?.Value.Syntax} two={two?.Value.Syntax}");
+                        if (site.FunctionRoot is { } root && one is not null && two is not null)
+                        {
+                            TraceZeroWrite(root, one.Value, two.Value);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void TraceZeroWrite(IOperation root, IOperation one, IOperation two)
+        {
+            IOperation value = ValueOf(root, one);
+            ISymbol? count = HeldBy(root, two);
+            CounterPartition.Trace?.Invoke($"zero:   write accepted={ZeroImpliesZero(root, one, two)} valueOfOne={value.Kind} {value.Syntax} countHeld={count?.Name}");
+            if (value is IBinaryOperation product && count is not null)
+            {
+                CounterPartition.Trace?.Invoke($"zero:   product op={product.OperatorKind} checked={product.IsChecked} method={product.OperatorMethod?.Name} leftZeroOnlyWhen={IsZeroOnlyWhen(root, product.LeftOperand, count)} leftNeverZero={IsNeverZero(root, product.LeftOperand, new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default))} rightZeroOnlyWhen={IsZeroOnlyWhen(root, product.RightOperand, count)} rightNeverZero={IsNeverZero(root, product.RightOperand, new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default))}");
+            }
         }
 
         private ImmutableArray<IFieldSymbol> ComputeZeroWhenZero(IFieldSymbol field) =>

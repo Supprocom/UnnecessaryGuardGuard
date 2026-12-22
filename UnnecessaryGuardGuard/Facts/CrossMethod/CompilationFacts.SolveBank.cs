@@ -661,11 +661,23 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             for (int i = 0; i < receipt.ThrowHelpers.Length; i++)
             {
-                _ = symbolFacts.ThrowHelperOf(receipt.ThrowHelpers[i]);
+                (IMethodSymbol method, ImmutableArray<SyntaxNode> conditions) = receipt.ThrowHelpers[i];
+                if (!SolveReceipt.SameConditions(conditions, symbolFacts.ThrowHelperOf(method)))
+                {
+                    return false;
+                }
             }
 
             if (compFacts is not null)
             {
+                for (int i = 0; i < receipt.ValidatorsWithoutFacts.Length; i++)
+                {
+                    if (!compFacts.ValidatorPostFactsOf(receipt.ValidatorsWithoutFacts[i]).IsDefaultOrEmpty)
+                    {
+                        return false;
+                    }
+                }
+
                 for (int i = 0; i < receipt.Calls.Length; i++)
                 {
                     (IMethodSymbol method, ImmutableArray<ValueFact> args, ValueFact? expected) = receipt.Calls[i];
