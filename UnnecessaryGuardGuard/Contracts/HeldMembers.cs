@@ -100,18 +100,34 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             // A setter's `value` is checked where the property is written, not where the setter passes it on.
-            return IsCheckedSettersValue(state, model, assignment, contract)
+            return IsCheckedSettersValue(state, model, assignment.Right, contract)
                 || ProvenAtTheWrite(state, model, assignment, field.Type, contract);
         }
 
-        private static bool IsCheckedSettersValue(UggCompilationState state, SemanticModel model, AssignmentExpressionSyntax assignment, Contract contract) =>
-            model.GetSymbolInfo(assignment.Right).Symbol is IParameterSymbol
+        /// <summary>
+        /// True when the expression is a setter's <c>value</c>, unchanged in the setter, and every write of the property is
+        /// checked against a contract at least as tight.
+        /// </summary>
+        public static bool IsCheckedSettersValue(UggCompilationState state, SemanticModel model, ExpressionSyntax expression, Contract contract) =>
+            model.GetSymbolInfo(expression).Symbol is IParameterSymbol
             {
                 ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.PropertySet, AssociatedSymbol: IPropertySymbol { IsIndexer: false } property } setter,
             } value
-            && assignment.FirstAncestorOrSelf<AccessorDeclarationSyntax>() is { } accessor
-            && !accessor.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(other => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(other.Left).Symbol, value))
+            && expression.FirstAncestorOrSelf<AccessorDeclarationSyntax>() is { } accessor
+            && !accessor.DescendantNodes().OfType<IdentifierNameSyntax>().Any(use =>
+                SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(use).Symbol, value) && Changes(use))
             && SetterHolds(state, property, setter, contract);
+
+        private static bool Changes(IdentifierNameSyntax use) =>
+            use.Parent is RefExpressionSyntax
+            || (use.Parent is AssignmentExpressionSyntax assigned && assigned.Left == use)
+            || use.Parent.IsKind(SyntaxKind.PreIncrementExpression)
+            || use.Parent.IsKind(SyntaxKind.PreDecrementExpression)
+            || use.Parent.IsKind(SyntaxKind.PostIncrementExpression)
+            || use.Parent.IsKind(SyntaxKind.PostDecrementExpression)
+            || use.Parent.IsKind(SyntaxKind.AddressOfExpression)
+            || (use.Parent is ArgumentSyntax argument && (argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)))
+            || use.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax { Parent: AssignmentExpressionSyntax } };
 
         // Every way to write the property is checked against a contract at least as tight.
         private static bool SetterHolds(UggCompilationState state, IPropertySymbol property, IMethodSymbol setter, Contract contract)

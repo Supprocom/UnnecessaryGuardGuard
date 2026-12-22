@@ -79,5 +79,14 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get; set; } internal int Q { get => 0; set { if (P < 1) { throw new InvalidOperationException(); } } } }\ninternal static K Make() => new K { Q = 1, P = 2 };\ninternal int Run(K k) { if (k.P < 1) { throw new InvalidOperationException(); } return k.P; }", false)]
         public async Task AnInitializerThatRunsASetterAheadOfTheMemberGivesNoRangeAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
+
+        // What arrives in the setter was checked where P was written, until the setter changes it.
+        [Theory]
+        [InlineData("[InRange(0, 10)] internal int P { get => field; set => field = value; } internal void Set() { P = 9; }", false)]
+        [InlineData("[InRange(0, 10)] internal int Q { get; set; } [InRange(0, 10)] internal int P { get => Q; set => Q = value; }", false)]
+        [InlineData("[InRange(0, 10)] internal int P { get => field; set { value += 90; field = value; } }", true)]
+        [InlineData("private int _p; [InRange(0, 10)] internal int P { get => _p; set { value++; _p = value; } }", true)]
+        public async Task ASettersValueIsAsCheckedAsThePropertysWritesAsync(string members, bool reported) =>
+            Assert.Equal(reported, await FoundAsync(members, "UGG6002").ConfigureAwait(true));
     }
 }
