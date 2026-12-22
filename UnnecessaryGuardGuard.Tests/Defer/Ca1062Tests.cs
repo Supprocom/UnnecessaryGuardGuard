@@ -322,6 +322,22 @@ namespace UnnecessaryGuardGuard.Tests.Defer
                 "public C(int length) { }\npublic class D : C\n{\npublic D(string name) : base(name.Length)\n{\n}\n}\n",
                 "name == null", string.Empty
             },
+            // a null test that belongs to "?.", "??" or "??=" after the check
+            {
+                Member(Get + "\nvar u = name?.Length;\nreturn name.Length;"),
+                Member("var u = name?.Length;\nreturn name.Length;"),
+                "name == null", string.Empty
+            },
+            {
+                Member(Get + "\nreturn name?.Length ?? name.Length;"),
+                Member("return name?.Length ?? name.Length;"),
+                "name == null", string.Empty
+            },
+            {
+                Member(Get + "\nname ??= \"a\";\nreturn name.Length;"),
+                Member("name ??= \"a\";\nreturn name.Length;"),
+                "name == null", string.Empty
+            },
             // a property setter's value
             {
                 "private int _length;\npublic string Name\n{\nset\n{\nif (value == null) { return; }\n_length = value.Length;\n}\n}\n",
