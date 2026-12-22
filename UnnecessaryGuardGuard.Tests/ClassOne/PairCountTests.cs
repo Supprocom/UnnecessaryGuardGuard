@@ -81,6 +81,11 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 + "internal sealed class D : Impl, I { }\n"
                 + "public float Run(" + Spans + ", int width) => new Impl().Core(x.Slice(0, width), y.Slice(0, width));\n"
                 + "public float Other(" + Spans + ") => ((I)new D()).Core(x, y);",
+
+            // m is another name for width, handed back by Same: the second cut is given none.
+            "public float Run(" + Spans + ", int width) { ref int m = ref Same(ref width); return Core(x.Slice(0, width), y.Slice(m = 0, width)); }\n"
+                + "private static ref int Same(ref int value) => ref value;\n"
+                + "private static " + Signature + "\n" + Body(),
         };
 
         [Theory]
