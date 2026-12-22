@@ -581,6 +581,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             IFieldSymbol? backing = HeldField is { } held && SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)
+                && TrackedValue.HandsOutItsField(property) && TrackedValue.StoresInItsField(property)
                 ? held
                 : TrackedValue.BackingFieldOf(property);
             return backing is null || _untracked.Contains(backing) ? null : InternFieldKey(backing);

@@ -47,6 +47,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private ValueFact JoinOverConstructors(Request request, IFieldSymbol field)
         {
+            ValueFact left = JoinOfConstructorExits(request, field);
+            return field.IsStatic ? WithDefaultWhereSeenEarlier(field, left) : left;
+        }
+
+        // A static initializer that runs ahead of the member's own reads the default.
+        private ValueFact WithDefaultWhereSeenEarlier(IFieldSymbol storage, ValueFact fact) =>
+            AnEarlierInitializerSees(storage.AssociatedSymbol ?? storage)
+                ? fact.Join(DefaultValue(storage.Type, FactTypes.TopOf(storage.Type)))
+                : fact;
+
+        private ValueFact JoinOfConstructorExits(Request request, IFieldSymbol field)
+        {
             var type = field.ContainingType;
             if (type is not { TypeKind: TypeKind.Class, IsRecord: false } || !type.DeclaringSyntaxReferences.Any(r => _compilation.ContainsSyntaxTree(r.SyntaxTree)))
             {
