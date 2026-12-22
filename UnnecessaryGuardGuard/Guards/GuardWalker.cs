@@ -3268,21 +3268,10 @@ namespace UnnecessaryGuardGuard.Guards
                 _model.Compilation,
                 comp => new Lazy<System.Collections.Generic.HashSet<ISymbol>>(() =>
                 {
-                    var set = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
-                    foreach (var tree in comp.SyntaxTrees)
-                    {
-                        var model = comp.GetSemanticModel(tree);
-                        var root = model.GetOperation(tree.GetRoot());
-                        if (root is not null)
-                        {
-                            foreach (var w in StateWrites.Of(root, null))
-                            {
-                                set.Add(w.Symbol.OriginalDefinition);
-                            }
-                        }
-                    }
-
-                    return set;
+                    var perTree = ProgramIndex.InParallel(
+                        comp.SyntaxTrees.ToArray(),
+                        tree => comp.GetSemanticModel(tree).GetOperation(tree.GetRoot()) is { } root ? StateWrites.Of(root, null) : new System.Collections.Generic.List<StateWrite>());
+                    return new System.Collections.Generic.HashSet<ISymbol>(perTree.SelectMany(writes => writes).Select(w => w.Symbol.OriginalDefinition), SymbolEqualityComparer.Default);
                 })).Value;
 
             return !written.Contains(member.OriginalDefinition);

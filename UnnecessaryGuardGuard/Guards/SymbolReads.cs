@@ -19,7 +19,6 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class SymbolReads
     {
-        private static readonly ConditionalWeakTable<Compilation, Lazy<Dictionary<string, List<IdentifierNameSyntax>>>> Indexes = new();
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<IdentifierNameSyntax>>> ReferenceCache = new();
 
@@ -590,7 +589,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return FindReferencesInRoots(compilation, definition, scopedRoots);
             }
 
-            var index = Indexes.GetValue(compilation, key => new Lazy<Dictionary<string, List<IdentifierNameSyntax>>>(() => BuildIndex(key))).Value;
+            var index = ProgramIndex.Of(compilation).Names;
             var references = new List<IdentifierNameSyntax>();
             if (!index.TryGetValue(definition.Name, out var candidates))
             {
@@ -663,26 +662,6 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return references;
-        }
-
-        private static Dictionary<string, List<IdentifierNameSyntax>> BuildIndex(Compilation compilation)
-        {
-            var index = new Dictionary<string, List<IdentifierNameSyntax>>(StringComparer.Ordinal);
-            foreach (var tree in compilation.SyntaxTrees)
-            {
-                foreach (var name in tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
-                {
-                    if (!index.TryGetValue(name.Identifier.ValueText, out var list))
-                    {
-                        list = new List<IdentifierNameSyntax>();
-                        index[name.Identifier.ValueText] = list;
-                    }
-
-                    list.Add(name);
-                }
-            }
-
-            return index;
         }
 
         // A use that only writes the symbol (the assigned target, a counted operand, an out argument, a discarded Interlocked

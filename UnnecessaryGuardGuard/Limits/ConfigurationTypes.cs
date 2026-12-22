@@ -117,33 +117,36 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static ImmutableHashSet<INamedTypeSymbol> Scan(Compilation compilation)
         {
+            var perTree = ProgramIndex.InParallel(ProgramIndex.Of(compilation).Trees, nodes => ScanTree(compilation, nodes));
+            return Resolve(compilation, perTree.SelectMany(found => found.Loaders).ToList(), perTree.SelectMany(found => found.GenericCalls).ToList());
+        }
+
+        private static (List<LoaderCall> Loaders, List<GenericCall> GenericCalls) ScanTree(Compilation compilation, ProgramIndex.TreeNodes nodes)
+        {
             var loaders = new List<LoaderCall>();
             var genericCalls = new List<GenericCall>();
-            foreach (var tree in compilation.SyntaxTrees)
+            var model = compilation.GetSemanticModel(nodes.Tree);
+            foreach (var syntax in nodes.Invocations)
             {
-                var model = compilation.GetSemanticModel(tree);
-                foreach (var syntax in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+                if (model.GetOperation(syntax) is not IInvocationOperation invocation)
                 {
-                    if (model.GetOperation(syntax) is not IInvocationOperation invocation)
-                    {
-                        continue;
-                    }
+                    continue;
+                }
 
-                    if (LoadedType(invocation, out var deserializer) is { } loaded)
-                    {
-                        loaders.Add(loaded is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol } parameter
-                            ? new LoaderCall(null, parameter, deserializer)
-                            : new LoaderCall(loaded, null, deserializer));
-                    }
+                if (LoadedType(invocation, out var deserializer) is { } loaded)
+                {
+                    loaders.Add(loaded is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol } parameter
+                        ? new LoaderCall(null, parameter, deserializer)
+                        : new LoaderCall(loaded, null, deserializer));
+                }
 
-                    if (invocation.TargetMethod.IsGenericMethod)
-                    {
-                        genericCalls.Add(new GenericCall(invocation.TargetMethod.OriginalDefinition, invocation.TargetMethod.TypeArguments));
-                    }
+                if (invocation.TargetMethod.IsGenericMethod)
+                {
+                    genericCalls.Add(new GenericCall(invocation.TargetMethod.OriginalDefinition, invocation.TargetMethod.TypeArguments));
                 }
             }
 
-            return Resolve(compilation, loaders, genericCalls);
+            return (loaders, genericCalls);
         }
 
         /// <summary>True when the property or field is declared on a configuration type or on a type one derives from.</summary>

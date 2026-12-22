@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Limits
 {
@@ -60,7 +61,6 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Func<Location, bool>? _isClassOneLocation;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<ISymbol, BoundKind> _memo = new(SymbolEqualityComparer.Default);
         private readonly System.Collections.Concurrent.ConcurrentDictionary<ISymbol, string> _positions = new(SymbolEqualityComparer.Default);
-        private ILookup<string, IdentifierNameSyntax>? _identifiersByName;
         private string _lastPosition = "default";
 
         // The word the finding names for this bound ("comparison", "size", "default", or the .NET API it bounds), as the approved UGG7001 text does.
@@ -166,12 +166,12 @@ namespace UnnecessaryGuardGuard.Limits
                 yield break;
             }
 
-            var index = _identifiersByName ??= _compilation.SyntaxTrees
-                .SelectMany(static tree => tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
-                .ToLookup(static id => id.Identifier.ValueText, StringComparer.Ordinal);
-            foreach (var name in index[symbol.Name])
+            if (ProgramIndex.Of(_compilation).Names.TryGetValue(symbol.Name, out var candidates))
             {
-                yield return name;
+                foreach (var name in candidates)
+                {
+                    yield return name;
+                }
             }
         }
 
