@@ -597,7 +597,8 @@ namespace UnnecessaryGuardGuard.Guards
                 IUnaryOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method),
                 IConversionOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method),
                 IDynamicInvocationOperation or IDynamicMemberReferenceOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation => true,
-                _ => FactCalls.IsKillingCall(node, _compilation),
+                // Only what is written: code that runs unwritten ends facts, and is no work an exit leaves undone.
+                _ => !FactCalls.RunsHiddenCode(node, _compilation) && FactCalls.IsKillingCall(node, _compilation),
             };
 
         private static bool CallsOwnOperator(IOperation node) =>
