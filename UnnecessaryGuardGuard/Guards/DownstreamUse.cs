@@ -18,7 +18,8 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var node = value;
             var parent = node.Parent;
-            while (parent is IConversionOperation or IParenthesizedOperation)
+            while (parent is IConversionOperation or IParenthesizedOperation
+                || (parent is IConditionalOperation ternary && (ReferenceEquals(ternary.WhenTrue, node) || ReferenceEquals(ternary.WhenFalse, node))))
             {
                 node = parent;
                 parent = parent.Parent;
@@ -50,13 +51,32 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var site in sites)
             {
-                if (IsDecidedOn(site.Call))
+                if (IsDecidedOn(site.Call) || CallResultStoredInDecidedLocal(site.Call))
                 {
                     return true;
                 }
             }
 
             return false;
+        }
+
+        private static bool CallResultStoredInDecidedLocal(IOperation call)
+        {
+            var node = call;
+            var parent = node.Parent;
+            while (parent is IConversionOperation or IParenthesizedOperation
+                || (parent is IConditionalOperation ternary && (ReferenceEquals(ternary.WhenTrue, node) || ReferenceEquals(ternary.WhenFalse, node))))
+            {
+                node = parent;
+                parent = parent.Parent;
+            }
+
+            return parent switch
+            {
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => LocalIsDecidedOn(declarator.Symbol, call),
+                ISimpleAssignmentOperation { Target: ILocalReferenceOperation target } assignment when ReferenceEquals(assignment.Value, node) => LocalIsDecidedOn(target.Local, call),
+                _ => false,
+            };
         }
 
         private static bool LocalIsDecidedOn(ILocalSymbol local, IOperation from)
@@ -89,6 +109,8 @@ namespace UnnecessaryGuardGuard.Guards
                 switch (parent)
                 {
                     case IConversionOperation or IParenthesizedOperation or IIsPatternOperation or ITupleBinaryOperation:
+                    case IPropertyReferenceOperation { Property.Type.SpecialType: SpecialType.System_Boolean }:
+                    case IFieldReferenceOperation { Field.Type.SpecialType: SpecialType.System_Boolean }:
                     case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }:
                     case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.And or BinaryOperatorKind.Or }:
                         current = parent;

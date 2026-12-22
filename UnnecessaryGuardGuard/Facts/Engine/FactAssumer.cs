@@ -499,6 +499,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             IMethodSymbol method = invocation.TargetMethod;
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the .NET static predicate signatures (`double.IsNaN(d)`, `string.IsNullOrEmpty(s)`), each taking one argument; the count is of the call's arguments.
             if (invocation.Arguments is not [var onlyArgument] || !method.IsStatic)
             {
                 return state;

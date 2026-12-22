@@ -80,6 +80,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             IOperation? branch = guard.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement branch unwraps to its lone statement; no .NET symbol or setting defines this AST shape.
             return branch switch
             {
                 IBlockOperation { Operations: [var only] } => only,

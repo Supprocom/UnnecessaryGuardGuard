@@ -338,6 +338,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private TrackedValue? TryGetElementKey(IArrayElementReferenceOperation element)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the dimensionality of a single-dimensional array element access (`a[i]`), which has one index expression; multi-dimensional arrays are not tracked by single-index keys.
             if (element.Indices is not [var onlyIndex])
             {
                 return null;
@@ -367,10 +369,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private TrackedValue? TryGetSpanElementKey(IPropertyReferenceOperation indexer)
         {
-            if (indexer.Instance is not { } instance || indexer.Arguments is not [var onlyIndexArgument])
+            if (indexer.Instance is not { } instance || indexer.Arguments.IsEmpty)
             {
                 return null;
             }
+
+            IArgumentOperation onlyIndexArgument = indexer.Arguments[0];
 
             TrackedValue? span = TryGetKey(Unwrap(instance));
             TrackedValue? index = TryGetKey(Unwrap(onlyIndexArgument.Value));

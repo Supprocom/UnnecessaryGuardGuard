@@ -192,6 +192,12 @@ namespace UnnecessaryGuardGuard.Guards
 
                     foreach (var tree in owner.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree).Distinct())
                     {
+                        if (!_compilation.ContainsSyntaxTree(tree))
+                        {
+                            Why = field.Name + ": containing type syntax tree is outside compilation";
+                            return false;
+                        }
+
                         var model = _compilation.GetSemanticModel(tree);
                         foreach (var reference in tree.GetRoot().DescendantNodes())
                         {
@@ -224,8 +230,6 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 switch (node)
                 {
-                    case IConditionalOperation or ILoopOperation or ISwitchOperation when !_inCallee:
-                        return false;
                     case IInvocationOperation call:
                         return CallIsReportOnly(call);
                     case ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation:
@@ -324,6 +328,12 @@ namespace UnnecessaryGuardGuard.Guards
                 foreach (var reference in declared.DeclaringSyntaxReferences)
                 {
                     var syntax = reference.GetSyntax();
+                    if (!_compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+                    {
+                        Why = "unresolvable or empty method body: " + declared.Name;
+                        return false;
+                    }
+
                     var model = _compilation.GetSemanticModel(syntax.SyntaxTree);
                     if (model.GetOperation(syntax) is not { } body || IsEmptyMethodBody(body))
                     {
@@ -459,6 +469,11 @@ namespace UnnecessaryGuardGuard.Guards
                 var systemType = _compilation.GetTypeByMetadataName("System.Type");
                 foreach (var tree in owner.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree).Distinct())
                 {
+                    if (!_compilation.ContainsSyntaxTree(tree))
+                    {
+                        return true;
+                    }
+
                     var model = _compilation.GetSemanticModel(tree);
                     foreach (var syntax in tree.GetRoot().DescendantNodes())
                     {

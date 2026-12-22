@@ -256,6 +256,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static bool IfBranchIsHoistable(GuardSite guard, IOperation diverting, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement guard branch unwraps to its lone statement; no .NET symbol or setting defines this AST shape.
             IOperation single = diverting is IBlockOperation { Operations: [var only] } ? only : diverting;
             if (guard.Kind == GuardKind.Refuse)
             {

@@ -442,6 +442,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             containerSymbol = null;
             indexExpr = null;
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the dimensionality of a single-dimensional array element access (`a[i]`), which has one index expression; no .NET symbol or setting defines this syntax shape.
             switch (FactContext.Unwrap(target))
             {
                 case IArrayElementReferenceOperation { Indices: [var onlyIndex] } arrayEl:
@@ -561,12 +563,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IPropertyReferenceOperation prop => prop.Instance,
                 _ => null,
             };
-            if (container is null || (container.Type is { IsValueType: false } && facts.Evaluate(start, container).Nullness != NullState.NotNull))
-            {
-                return false;
-            }
-
-            return LoopConditionBoundsIndex(forLoop.Condition, indexSymbol, outSymbol);
+            return container is not null
+                && (container.Type is not { IsValueType: false } || facts.Evaluate(start, container).Nullness == NullState.NotNull)
+                && LoopConditionBoundsIndex(forLoop.Condition, indexSymbol, outSymbol);
         }
 
         private static bool LoopConditionBoundsIndex(IOperation? condition, ISymbol indexSymbol, ISymbol containerSymbol)

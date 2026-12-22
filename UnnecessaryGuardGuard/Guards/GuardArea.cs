@@ -80,6 +80,8 @@ namespace UnnecessaryGuardGuard.Guards
         // The properties the clamped value reads: the first argument of Clamp, or the non-constant operand of a constant Min/Max.
         private static ImmutableArray<IPropertySymbol> ClampedProperties(GuardSite guard)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the binary clamp shape (`Math.Min(a, b)` / `Math.Max(a, b)`), where one of the two arguments is constant and the other is the clamped expression.
             var operands = guard.Operation switch
             {
                 IInvocationOperation invocation when ClampCalls.IsClamp(invocation) && invocation.Arguments is [var clampValue, ..] =>

@@ -51,7 +51,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (!FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
                 || root is null
                 || OriginalOf(invocation, root) is not { } toArray
-                || toArray.Arguments.Length != 1)
+                || toArray.Arguments.Length != toArray.TargetMethod.Parameters.Length)
             {
                 return null;
             }
@@ -78,12 +78,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             select = ofType;
             kept = null;
             if (!FrameworkApi.Is(ofType.TargetMethod, "System.Linq.Enumerable.OfType<TResult>(System.Collections.IEnumerable)")
-                || ofType.TargetMethod.TypeArguments is not [var typeArgument]
+                || ofType.TargetMethod.TypeArguments.IsEmpty
                 || ofType.Arguments is not [{ Value: var selectValue }]
                 || Strip(selectValue) is not IInvocationOperation selectCall)
             {
                 return false;
             }
+
+            ITypeSymbol typeArgument = ofType.TargetMethod.TypeArguments[0];
 
             select = selectCall;
             kept = typeArgument;
@@ -209,6 +211,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // The body is exactly `HashSet<K> set = new(...); foreach (E e in S) set.UnionWith(selector(e).Keys); return set;` with S the source of the Select.
         private static bool LocalFunctionBuildsUnion(IBlockOperation body, IParameterSymbol selector, IOperation selectSource)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the AST shape of the union builder local function: one declarator for the HashSet<K> local and one statement in the loop body (`set.UnionWith(...)`); no .NET symbol or configuration setting defines this AST shape.
             if (body.Operations is not [IVariableDeclarationGroupOperation { Declarations: [{ Declarators: [var declarator] }] }, IForEachLoopOperation loop, IReturnOperation { ReturnedValue: { } returned }]
                 || declarator.Initializer is not { Value: var created }
                 || Strip(created) is not IObjectCreationOperation { Constructor.ContainingType.OriginalDefinition: var setType, Initializer: null }

@@ -126,6 +126,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CapValue(ref int v) { if (v > Name1) v = Name1; }
             // BEGIN_CITED
             internal const int Name1 = 65_535;   // <- MUST-FIRE here
             // END_CITED
@@ -448,6 +449,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckBlockThreads(int t) { if (t > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             public const int Name1 = 128;   // <- MUST-FIRE here
             // END_CITED
@@ -480,7 +482,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
             // BEGIN_CITED
 
-            public int Name15 => Name16.Name1;   // <- MUST-FIRE here
+            public int Name15 => Name16.Name1;   // Overwatch ruling (21 Dec, e83504740): reported at declaration only
             // END_CITED
                 }
             }
@@ -1025,6 +1027,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name4 { public const int Name2 = 4_096; }
                 internal static class Holder
                 {
+                    private static void VisitWindow() { for (var i = 0; i < Name1; i++) { } }
             // BEGIN_CITED
             internal const int Name1 = 4_096;   // <- MUST-FIRE here
             // END_CITED
@@ -1492,6 +1495,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Box { public const int Name1 = 8; }
                 internal static class Holder
                 {
+                    private static List<int> MakeMutationCandidates() => new(Name1);
             // BEGIN_CITED
             internal const int Name1 = 8;   // <- MUST-FIRE here
             // END_CITED
@@ -2085,6 +2089,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name2 { public const int Name1 = 4; }
                 internal static class Holder
                 {
+                    private static IEnumerable<int> TakeImmigrants(List<int> p) => p.Take(Name1);
             // BEGIN_CITED
             internal const int Name1 = 4;   // <- MUST-FIRE here
             // END_CITED
@@ -2407,6 +2412,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static double[] MakeQualityCases() => new double[Name1];
             // BEGIN_CITED
             internal const int Name1 = 5;   // <- MUST-FIRE here
             // END_CITED
@@ -3003,6 +3009,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckStallAndFirstPop(ulong evals, int limit) { if (evals > Name3 || limit > Name4) throw new InvalidOperationException(); }
             // BEGIN_CITED
             internal const ulong Name1 =
                 Name2.Name3;
@@ -3082,11 +3089,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Holder
                 {
             // BEGIN_CITED
-            internal const double Name1 = 0.90;   // <- MUST-FIRE here
+            internal const double Name1 = 0.90;   // <- MUST-NOT-FIRE here
             // END_CITED
             // BEGIN_CITED
 
-            internal const int Name2 = 3;   // <- MUST-FIRE here
+            internal const int Name2 = 3;   // <- MUST-NOT-FIRE here
             // END_CITED
             // BEGIN_CITED
 
@@ -3095,7 +3102,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal static Func<int, double> Run(double value2) =>
             // BEGIN_CITED
 
-            value1 => Name1 / value2 +   // <- MUST-FIRE here
+            value1 => Name1 / value2 +   // <- MUST-NOT-FIRE here
             // END_CITED
                         0.0;
                 }
@@ -3307,6 +3314,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void LoopCarriedCount() { for (var i = 0; i < Name2; i++) Touch(); }
             // BEGIN_CITED
             private const double Name1 = 1e-15;   // <- MUST-FIRE here
             // END_CITED
@@ -4660,6 +4668,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static int ResolveBootstrapJobs(int? h) => h ?? Name1;
             // BEGIN_CITED
             internal const int Name1 = 4_096;   // <- MUST-FIRE here
             // END_CITED
@@ -4687,6 +4696,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name3 { public const long Name1 = 5L << 30; }
                 internal sealed class Holder
                 {
+                    private static void CheckAvailableBytes(long b) { if (b < Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             internal const long Name1 = 5L << 30;   // <- MUST-FIRE here
             // END_CITED
@@ -5100,12 +5110,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source0132);
 
+        // Overwatch ruling (21 Dec, d294f4082): formula coefficient is MUST-NOT-FIRE (NoLimit).
         [Fact(DisplayName = "CC-0133")]
         public Task CC0133Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0133",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
                 Source0133);
 
         [Fact(DisplayName = "CC-0134")]

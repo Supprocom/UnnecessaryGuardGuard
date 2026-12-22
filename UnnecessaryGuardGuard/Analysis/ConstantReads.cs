@@ -223,6 +223,20 @@ namespace UnnecessaryGuardGuard.Analysis
             }
         }
 
+        /// <summary>True for a numeric constant strictly less than zero. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
+        [GuardBoundary]
+        public static bool IsNegativeNumber(IOperation operation) =>
+            operation.ConstantValue.HasValue
+            && operation.ConstantValue.Value is not null and not bool
+            && CompareNumbers(operation.ConstantValue.Value, 0) is < 0;
+
+        /// <summary>True when <paramref name="operation"/> is a compile-time constant equal to <paramref name="field"/>'s constant value.</summary>
+        [GuardBoundary]
+        public static bool EqualsFieldConstant(IOperation operation, IFieldSymbol field) =>
+            field.HasConstantValue
+            && operation.ConstantValue.HasValue
+            && Equals(operation.ConstantValue.Value, field.ConstantValue);
+
         /// <summary>The <see cref="System.Numerics.BigInteger"/> value of an operation's compile-time integer or char constant, or null.</summary>
         [GuardBoundary]
         public static System.Numerics.BigInteger? BigIntegerOfOperation(IOperation operation) =>

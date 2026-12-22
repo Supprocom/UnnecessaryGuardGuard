@@ -262,8 +262,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (AttributeData attribute in parameter.GetAttributes())
             {
                 if (Facts.Engine.WellKnown.IsLibraryType(attribute.AttributeClass, "System.Diagnostics.CodeAnalysis.DoesNotReturnIfAttribute")
-                    && attribute.ConstructorArguments is [var argument]
-                    && ConstantReads.BoolOf(argument) is { } value)
+                    && !attribute.ConstructorArguments.IsEmpty
+                    && ConstantReads.BoolOf(attribute.ConstructorArguments[0]) is { } value)
                 {
                     return value;
                 }

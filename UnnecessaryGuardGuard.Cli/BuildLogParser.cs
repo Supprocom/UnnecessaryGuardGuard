@@ -93,6 +93,8 @@ namespace UnnecessaryGuardGuard.Cli
         private static (string Name, double Seconds)? AssemblyLine(string line)
         {
             var tokens = line.Split(Space, 3, StringSplitOptions.RemoveEmptyEntries);
+            // UGG override: UGG7001
+            // Why: the source of the 3 is the fixed column layout of Roslyn's /reportanalyzer line (<seconds> <percent> <assembly-and-version>), which Split(..., 3, ...) cuts into at most three parts.
             if (tokens is not [var secondsText, _, var description])
             {
                 return null;

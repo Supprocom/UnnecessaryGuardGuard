@@ -176,6 +176,8 @@ namespace UnnecessaryGuardGuard.Guards
                 .Select(part => SideOfPattern(part))
                 .Distinct()
                 .ToList();
+            // UGG override: UGG7001
+            // Why: the source of the 1 is unanimity: all distinct failing sides of a binary pattern agree only when their distinct set has one element (`FailSide` unanimous); two distinct sides conflict and yield `Unknown`.
             return sides is [var side] ? side : FailSide.Unknown;
         }
 

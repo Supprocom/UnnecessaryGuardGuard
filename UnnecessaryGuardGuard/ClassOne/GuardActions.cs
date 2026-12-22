@@ -68,8 +68,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (AttributeData attribute in parameter.GetAttributes())
             {
                 if (WellKnown.IsLibraryType(attribute.AttributeClass, CallerArgumentAttributeName)
-                    && attribute.ConstructorArguments is [var argument]
-                    && ConstantReads.StringOf(argument) is { } targetParamName)
+                    && !attribute.ConstructorArguments.IsEmpty
+                    && ConstantReads.StringOf(attribute.ConstructorArguments[0]) is { } targetParamName)
                 {
                     IArgumentOperation? targetArg = invocation.Arguments.FirstOrDefault(a =>
                         string.Equals(a.Parameter?.Name, targetParamName, StringComparison.Ordinal));

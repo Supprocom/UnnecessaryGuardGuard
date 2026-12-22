@@ -245,13 +245,15 @@ namespace UnnecessaryGuardGuard.Limits
         private static void OfTimeLimit(IInvocationOperation invocation, ITypeSymbol? owner, IOperation root, Compilation? compilation, List<BoundCandidate> found)
         {
             var method = invocation.TargetMethod;
-            if (IsOwner(owner, "System.Threading.CancellationTokenSource") && string.Equals(method.Name, "CancelAfter", StringComparison.Ordinal))
-            {
-                Add(found, invocation.Arguments.FirstOrDefault()?.Value, "CancelAfter");
-            }
-            else if (IsOwner(owner, "System.Diagnostics.Process") && string.Equals(method.Name, "WaitForExit", StringComparison.Ordinal) && invocation.Arguments is [var waitArgument])
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the .NET signature of `System.Diagnostics.Process.WaitForExit(int milliseconds)`, which takes one timeout argument (distinct from parameterless `WaitForExit()`).
+            if (IsOwner(owner, "System.Diagnostics.Process") && string.Equals(method.Name, "WaitForExit", StringComparison.Ordinal) && invocation.Arguments is [var waitArgument])
             {
                 Add(found, waitArgument.Value, "WaitForExit");
+            }
+            else if (IsOwner(owner, "System.Threading.CancellationTokenSource") && string.Equals(method.Name, "CancelAfter", StringComparison.Ordinal))
+            {
+                Add(found, invocation.Arguments.FirstOrDefault()?.Value, "CancelAfter");
             }
             else if (IsOwner(owner, "System.Threading.Tasks.Task") && string.Equals(method.Name, "Delay", StringComparison.Ordinal))
             {
@@ -323,15 +325,17 @@ namespace UnnecessaryGuardGuard.Limits
         private static void OfCreation(IObjectCreationOperation creation, Compilation? compilation, List<BoundCandidate> found)
         {
             var type = creation.Type;
-            if (IsOwner(type, SpanLikeTypes) && creation.Constructor?.Parameters.FirstOrDefault()?.Type is IArrayTypeSymbol)
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the .NET single-parameter timeout constructors `CancellationTokenSource(int millisecondsDelay)` and `CancellationTokenSource(TimeSpan delay)`.
+            if (IsOwner(type, "System.Threading.CancellationTokenSource") && creation.Arguments is [var millisecondsArgument])
+            {
+                Add(found, millisecondsArgument.Value, "new CancellationTokenSource");
+            }
+            else if (IsOwner(type, SpanLikeTypes) && creation.Constructor?.Parameters.FirstOrDefault()?.Type is IArrayTypeSymbol)
             {
                 var parameter = IsOwner(type, "System.ArraySegment`1") ? "count" : "length";
                 var value = creation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
                 Add(found, value, "new " + creation.Type?.Name);
-            }
-            else if (IsOwner(type, "System.Threading.CancellationTokenSource") && creation.Arguments is [var millisecondsArgument])
-            {
-                Add(found, millisecondsArgument.Value, "new CancellationTokenSource");
             }
             else if (IsOwner(type, "System.Threading.Timer"))
             {

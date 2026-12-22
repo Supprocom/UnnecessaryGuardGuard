@@ -2292,6 +2292,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static int[] MakeLanes() => new int[Name1];
             // BEGIN_CITED
             internal const int Name1 = 4;   // <- MUST-FIRE here
             // END_CITED
@@ -2765,6 +2766,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
+                    private static void CheckRegisters(int r) { if (r > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             private const int Name1 = 160;   // <- MUST-FIRE here
             // END_CITED
@@ -2899,6 +2901,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckResidentBlocks(int b) { if (b < Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             public const int Name1 = 3;   // <- MUST-FIRE here
             // END_CITED
@@ -2934,6 +2937,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal static class Holder
                 {
+                    private static void CheckSemanticNumerator(int n) { if (n < Name3.Name1) throw new InvalidOperationException(); }
                     private static int Name1(int x) => x;
                     private static int Name4(int x) => x;
             // BEGIN_CITED
@@ -3082,6 +3086,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckFloor(int n) { if (n <= Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             public const int Name1 = 1;   // <- MUST-FIRE here
             // END_CITED
@@ -4030,6 +4035,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static int[] MakeObservationCycles() => new int[Name1];
             // BEGIN_CITED
             public const int Name1 = 64;   // <- MUST-FIRE here
             public const int Name2 = 64;
@@ -4486,6 +4492,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static byte[] MakeGrammarScratch() => new byte[Name1];
             // BEGIN_CITED
             internal const int Name1 = 256 * 1024;   // <- MUST-FIRE here
             // END_CITED
@@ -4586,12 +4593,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Part0
                 {
+                    private static void LaunchPart0(int n) { if (n > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             private const int Name1 = 256;   // <- MUST-FIRE here
             // END_CITED
                 }
                 internal static class Part1
                 {
+                    private static void LaunchPart1(int n) { if (n > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
 
             internal const int Name1 = 128;   // <- MUST-FIRE here
@@ -4830,6 +4839,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class Obj { public Sub Name7 = new(); }
                 internal static class Holder
                 {
+                    private static void CheckOperationNodes(List<int> s) { if (s.Count >= Name1) throw new ArgumentException(); }
             // BEGIN_CITED
             public const int Name1 = 64;   // <- MUST-FIRE here
             public const int Name2 = 16;
@@ -5001,6 +5011,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckScratchBudget(long b) { if (b > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             internal const long Name1 = 256L * 1024 * 1024;   // <- MUST-FIRE here
             // END_CITED
@@ -5139,6 +5150,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static byte[] MakeSlotDescriptorBytes() => new byte[Name1];
             // BEGIN_CITED
             public const int Name1 = 48;   // <- MUST-FIRE here
             public const int Name2 = 0;

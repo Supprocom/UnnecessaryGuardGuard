@@ -236,6 +236,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static IOperation? DefinedValue(IOperation statement, ILocalSymbol local)
         {
             IOperation? value = null;
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the AST shape of a single-variable declaration statement (`var x = expr;`), which holds one declaration with one declarator; no .NET symbol or configuration setting defines this AST shape.
             switch (statement)
             {
                 case IVariableDeclarationGroupOperation { Declarations: [{ Declarators: [var declarator] }] }

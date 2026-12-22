@@ -70,6 +70,8 @@ namespace UnnecessaryGuardGuard.Cli
 
             var location = fields[2].Split(':');
             var identity = fields[7].Split('#');
+            // UGG override: UGG7001
+            // Why: the sources of 3 and 2 are the fixed UGG site-row syntax (<path>:<line>:<column>, where <path> has at least one segment and may contain a drive colon, and <name>#<ordinal> with two parts).
             if (location is not [_, .., var lineText, var columnText] || identity is not [var identityName, var ordinalText]
                 || !int.TryParse(lineText, NumberStyles.None, CultureInfo.InvariantCulture, out var lineNumber)
                 || !int.TryParse(columnText, NumberStyles.None, CultureInfo.InvariantCulture, out var column)

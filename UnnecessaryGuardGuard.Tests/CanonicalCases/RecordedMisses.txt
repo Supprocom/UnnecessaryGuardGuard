@@ -32,66 +32,16 @@ CC-1134
 CC-1135
 CC-1199
 # Class 2: 155 unruled MUST-FIRE misses, all deferred to 0.2.0 wholesale (Overwatch ruling 18 Dec).
-CC-0006
-CC-0007
-CC-0008
-CC-0009
-CC-0019
-CC-0030
-CC-0034
-CC-0035
-CC-0049
-CC-0076
-CC-0077
-CC-0078
-CC-0091
-CC-0094
-CC-0100
-CC-0103
-CC-0110
-CC-0115
-CC-0121
-CC-0123
-CC-0131
-CC-0133
-CC-0140
-CC-0141
-CC-0145
-CC-0148
-CC-0149
-CC-0155
-CC-0156
-CC-0159
-CC-0161
-CC-0166
-CC-0168
-CC-0188
-CC-0190
-CC-0191
-CC-0204
-CC-0225
-CC-0227
-CC-0228
-CC-0231
-CC-0232
-CC-0238
-CC-0239
-CC-0252
-CC-0261
 CC-0317
 # Answer-rule twins whose expected verdict is a Warning (owner, 15 Dec 14:29:29Z: "Narrowing (Warning)"); UGG gives an Info today (fix/twin-verdicts).
 # Literal together with a non-literal term in a bound (fix/class7-composite-info). Overwatch 19 Dec, by the owner's twin rule (18 Dec 12:18:24Z): the finding is an Info; the MUST-FIRE verdict (Error or Warning) is kept.
 # Owner, 18 Dec 12:30:38Z: a MUST-FIRE keeps its verdict until the rule is settled; until then it is a recorded miss.
 # CC-1516: no literal step site yet (b5 declaration/step site); `i += 4` and `scale *= 4` get no UGG7001 today (b9 scratch run, 21 Dec).
 # A list pattern with named elements is not reported as a count yet (b9 probe, 21 Dec: only the discard forms [_] and [_, _] are); Overwatch ruling-2026-12-21-listpattern.
-CC-1517
-CC-1519
 # Every marked line (Overwatch ruling 21 Dec, ruling-2026-12-21-everymarkedline.md): a MUST-FIRE case passes only if its expectation fires at EACH marked line. 107 cases fire on some marked lines but not all; each comment names the first marked line with no finding (case line number and text).
 # CC-0005: no finding at marked line 16: internal const int Name1 = 3;
 # CC-0012: no finding at marked line 17: Name1 = true,
-CC-0012
 # CC-0016: no finding at marked line 117: public int Name1 { get; init; } = 512;
-CC-0016
 # CC-0020: no finding at marked line 120: public const int Name1 = 4;
 # CC-0021: no finding at marked line 15: public const int Name1 = 65;
 # CC-0023: no finding at marked line 115: internal const int Name1 = 8;
@@ -100,37 +50,28 @@ CC-0016
 # CC-0036: no finding at marked line 38: private const int Name8 = 64;
 # CC-0042: no finding at marked line 14: public const int Name1 = 768;
 # CC-0045: no finding at marked line 115: private const int Name1 = 256;
-CC-0045
 # CC-0052: no finding at marked line 14: public const int Name1 = 1_048_576;
 # CC-0055: no finding at marked line 126: public const int Name1 = 4_096;
 # CC-0056: no finding at marked line 37: Name1 ?? (Name2 is null ? 0.75 : 0.25),
-CC-0056
 # CC-0058: no finding at marked line 121: internal const int Name1 = 4096;
 # CC-0062: no finding at marked line 18: public const int Name1 = 4;
 # CC-0063: no finding at marked line 115: internal const int Name1 = 8;
 # CC-0067: no finding at marked line 15: internal const int Name1 = 3;
 # CC-0068: no finding at marked line 15: public const int Name1 = 65;
 # CC-0072: no finding at marked line 125: internal const int Name1 = 4;
-CC-0072
 # CC-0074: no finding at marked line 117: public const int Name1 = 4_096;
 # CC-0075: no finding at marked line 122: public const int Name1 = 64;
 # CC-0079: no finding at marked line 126: public const int Name1 = 1;
-CC-0079
 # CC-0081: no finding at marked line 16: internal const double Name1 = 709.0;
 # CC-0086: no finding at marked line 116: internal const int Name1 = 4;
 # CC-0087: no finding at marked line 116: public const int Name1 = 64;
-CC-0087
 # CC-0089: no finding at marked line 24: Name1 = checked(160 + value1.Name2 * 136);
-CC-0089
 # CC-0090: no finding at marked line 120: internal const int Name1 = 8_192;
 # CC-0092: no finding at marked line 14: public const int Name1 = 65_536;
 # CC-0093: no finding at marked line 14: internal const long Name1 = 64L * 1024 * 1024;
 # CC-0098: no finding at marked line 14: public const int Name1 = 64;
-CC-0098
 # CC-0099: no finding at marked line 132: internal const long Name1 = 256L * 1024 * 1024;
-CC-0099
 # CC-0101: no finding at marked line 120: internal const int Name1 = 65_535;
-CC-0101
 # CC-0102: no finding at marked line 116: private const int Name1 = 4096;
 # CC-0111: no finding at marked line 13: internal const int Name1 = 256;
 # CC-0112: no finding at marked line 23: internal const int Name1 = 64;
@@ -139,18 +80,15 @@ CC-0101
 # CC-0119: no finding at marked line 114: internal const int Name1 = 32;
 # CC-0120: no finding at marked line 17: internal const int Name1 = 5;
 # CC-0124: no finding at marked line 131: internal const int Name1 = 5;
-CC-0124
 # CC-0125: no finding at marked line 118: internal const int Name1 = 5;
 # CC-0129: no finding at marked line 7: internal const int Name1 = 1_024;
 # CC-0130: no finding at marked line 16: internal const int Name1 = 100;
 # CC-0132: no finding at marked line 8: internal const double Name1 = 1e-10;
 # CC-0137: no finding at marked line 119: private const double Name1 = 1e-15;
-CC-0137
 # CC-0147: no finding at marked line 14: internal const double Name1 = 32.0;
 # CC-0150: no finding at marked line 115: internal const int Name1 = 1_000_000;
 # CC-0151: no finding at marked line 115: internal const int Name1 = 5;
 # CC-0153: no finding at marked line 115: public double Name1 { get; init; } = 40.0;
-CC-0153
 # CC-0154: no finding at marked line 13: public const int Name1 = 4_096;
 # CC-0157: no finding at marked line 115: internal const int Name1 = 120;
 # CC-0158: no finding at marked line 119: public const int Name1 = 100_000_000;
@@ -167,13 +105,10 @@ CC-0153
 # CC-0182: no finding at marked line 7: internal const int Name1 = 131072;
 # CC-0183: no finding at marked line 116: internal const long Name1 = 1L << 30;
 # CC-0189: no finding at marked line 10: private const int Name1 = 6;
-CC-0189
 # CC-0193: no finding at marked line 7: internal const long Name6 = 9007199254740992L;
-CC-0193
 # CC-0196: no finding at marked line 127: public const int Name1 = 1_048_576;
 # CC-0197: no finding at marked line 117: private const long Name1 = 8_388_608;
 # CC-0198: no finding at marked line 122: public const int Name1 = 1_024;
-CC-0198
 # CC-0199: no finding at marked line 123: public const int Name1 = 65_536;
 # CC-0207: no finding at marked line 120: public const int Name1 = 64 * 1024 * 1024;
 # CC-0210: no finding at marked line 116: internal const int Name1 = 64 * 1024 * 1024;
@@ -185,13 +120,11 @@ CC-0198
 # CC-0222: no finding at marked line 122: internal const int Name2 = 10_000;
 # CC-0223: no finding at marked line 115: internal const int Name1 = 5;
 # CC-0224: no finding at marked line 14: internal const long Name1 = 65_536;
-CC-0224
 # CC-0226: no finding at marked line 14: private const long Name1 = 256L * 1024 * 1024;
 # CC-0229: no finding at marked line 115: internal const long Name1 = 64L << 20;
 # CC-0230: no finding at marked line 122: private const int Name1 = 2_000;
 # CC-0233: no finding at marked line 114: internal const int Name1 = 2;
 # CC-0234: no finding at marked line 116: private const int Name1 = 6;
-CC-0234
 # CC-0235: no finding at marked line 115: private const int Name1 = 101;
 # CC-0243: no finding at marked line 117: private const int Name1 = 8192;
 # CC-0247: no finding at marked line 121: internal const long Name1 = 64L * 1024 * 1024 / 256;
@@ -199,25 +132,17 @@ CC-0234
 # CC-0249: no finding at marked line 121: public const int Name1 = 1024;
 # CC-0250: no finding at marked line 117: internal const int Name1 = 3;
 # CC-0251: no finding at marked line 14: internal static TimeSpan Name2 => Name4.Name3;
-CC-0251
 # CC-0256: no finding at marked line 7: public const int Name1 = 16;
 # CC-0257: no finding at marked line 14: private const int Name1 = 256;
-CC-0257
 # CC-0259: no finding at marked line 21: internal const int Name1 = 20;
 # CC-0262: no finding at marked line 21: internal const double Name1 = 10_000;
 # CC-0264: no finding at marked line 9: const int value1 = 256;
 # CC-0271: no finding at marked line 122: Name2.Name1 * 6;
-CC-0271
 # CC-0274: no finding at marked line 9: internal const int Name1 = 12;
 # CC-0384: no finding at marked line 17: internal const int Name5 = 4;
 # CC-1249: no finding at marked line 53: && value1.Arguments.Length >= 1
-CC-1249
 # CC-1250: no finding at marked line 72: && value1.Arguments.Length >= 1
-CC-1250
 # CC-1251: no finding at marked line 52: && value1.Arguments.Length >= 1
-CC-1251
 # CC-0022: no finding at marked line 138: Name2.Name3 => value1 = Name1[(int)(
-CC-0022
 # CC-0082: no finding at marked line 127: if (value1.Name3 <= Name1 + Name2)
 # CC-0260: no finding at marked line 17: internal const ulong Name4 = (1UL << (64 - Name3)) - 1UL;
-CC-0260

@@ -29,33 +29,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             symbol.GetAttributes().Any(attribute => IsSdkType(compilation, attribute.AttributeClass, metadataName));
 
         /// <summary>True when the method implements a member of one of the SDK-shipped referenced interfaces with those metadata names.</summary>
-        public static bool ImplementsSdkInterface(Compilation compilation, IMethodSymbol method, params string[] interfaceNames)
-        {
-            if (method.ContainingType is not { } owner)
-            {
-                return false;
-            }
-
-            IMethodSymbol definition = method.OriginalDefinition;
-            foreach (INamedTypeSymbol contract in owner.TypeKind == TypeKind.Interface ? owner.AllInterfaces.Add(owner) : owner.AllInterfaces)
-            {
-                if (!interfaceNames.Any(name => IsSdkType(compilation, contract, name)))
-                {
-                    continue;
-                }
-
-                foreach (IMethodSymbol member in contract.GetMembers().OfType<IMethodSymbol>())
+        public static bool ImplementsSdkInterface(Compilation compilation, IMethodSymbol method, params string[] interfaceNames) =>
+            method.ContainingType is { } owner
+            && (owner.TypeKind == TypeKind.Interface ? owner.AllInterfaces.Add(owner) : owner.AllInterfaces)
+                .Where(contract => interfaceNames.Any(name => IsSdkType(compilation, contract, name)))
+                .SelectMany(static contract => contract.GetMembers().OfType<IMethodSymbol>())
+                .Any(member =>
                 {
                     ISymbol? implementation = owner.TypeKind == TypeKind.Interface ? member : owner.FindImplementationForInterfaceMember(member);
-                    if (SymbolEqualityComparer.Default.Equals(implementation?.OriginalDefinition, definition))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
-        }
+                    return SymbolEqualityComparer.Default.Equals(implementation?.OriginalDefinition, method.OriginalDefinition);
+                });
 
         /// <summary>
         /// True when the type is, by symbol identity, one of the named metadata types (a generic one by its definition): resolved from the

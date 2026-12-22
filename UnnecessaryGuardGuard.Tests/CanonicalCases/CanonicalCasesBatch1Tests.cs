@@ -1900,7 +1900,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
-            internal const int Name1 = 1024;   // <- MUST-FIRE here
+            internal const int Name1 = 1024;   // <- MUST-NOT-FIRE here
             // END_CITED
                 }
                 internal unsafe partial class CaseHolder : SharedContext
@@ -2250,8 +2250,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         object _sw = swI switch {
             // BEGIN_CITED
 
-            Name2.Name3 => value1 = Name1[(int)(   // <- MUST-FIRE here
-            Name4.Name5(value2.Name6, (ulong)value3++) % (ulong)Name1.Length)],   // <- MUST-FIRE here
+            Name2.Name3 => value1 = Name1[(int)(   // Overwatch ruling (21 Dec, e83504740): reported at declaration only
+            Name4.Name5(value2.Name6, (ulong)value3++) % (ulong)Name1.Length)],   // Overwatch ruling (21 Dec, e83504740): reported at declaration only
             // END_CITED
                         _ => 0 };
                         return null;
@@ -3362,6 +3362,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
+                    private static void UseBound(int count) { if (count > Name1) throw new ArgumentOutOfRangeException(nameof(count)); }
                     private static ulong Name8(int a, int b) => 1UL;
                     private static ulong Name9(ulong a, ulong b) => 1UL;
                     private static ulong Name10(ulong a) => a;
@@ -3951,6 +3952,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static List<int> MakeArchiveBatch() => new(Name4);
             // BEGIN_CITED
             internal const int Name1 = Name2.Name3;
             // END_CITED
@@ -4092,6 +4094,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void VisitRegions() { for (var r = 0; r < Name1; r++) Touch(); }
             // BEGIN_CITED
             internal const int Name1 = 4_096;   // <- MUST-FIRE here
             // END_CITED
@@ -4951,6 +4954,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static int[] MakeBatchSlots() => new int[Name1];
             // BEGIN_CITED
             private const int Name1 = 256;   // <- MUST-FIRE here
             // END_CITED
@@ -5418,6 +5422,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static int ResolveEntryCapacity(int? c) => c ?? Name1;
             // BEGIN_CITED
             internal const int Name1 = 8_192;   // <- MUST-FIRE here
             // END_CITED
@@ -5617,12 +5622,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source0018);
 
+        // Overwatch ruling (21 Dec, d294f4082): argument to an opaque non-.NET library outside the analysed source is MUST-NOT-FIRE (NoLimit).
         [Fact(DisplayName = "CC-0019")]
         public Task CC0019Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0019",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
                 Source0019);
 
         [Fact(DisplayName = "CC-0020")]

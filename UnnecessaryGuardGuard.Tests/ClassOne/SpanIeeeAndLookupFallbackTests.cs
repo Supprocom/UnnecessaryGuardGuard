@@ -182,8 +182,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public async Task TryGetValueTernaryWithNonDefaultFallbackReportsUgg3103WhileNullOrDefaultDoesNotAsync()
         {
             var diagnostics = await RunAsync(TryGetValueTernarySource);
+            // CC-0289: non-zero/non-default lookup fallback (spec.FallbackWeights) is a proven Warning replace, while null/default/0 fallbacks are not Warnings.
             var replaces = diagnostics
-                .Where(d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info)
+                .Where(d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning)
                 .ToArray();
             Assert.True(replaces.Length == 1, string.Join("\n", diagnostics.Select(d => d.Id + " " + d.Severity + " line " + (d.Location.GetLineSpan().StartLinePosition.Line + 1) + " " + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))));
             int line = replaces[0].Location.GetLineSpan().StartLinePosition.Line + 1;

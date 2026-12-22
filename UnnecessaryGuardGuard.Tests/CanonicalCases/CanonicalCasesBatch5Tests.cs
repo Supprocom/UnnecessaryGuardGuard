@@ -2406,6 +2406,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
+                    private static void CheckOverheadBytes(long b) { if (b < Name1) throw new InvalidDataException(); }
             // BEGIN_CITED
             internal const long Name1 = 65_536;   // <- MUST-FIRE here
             internal const int Name2 = 115;
@@ -2543,6 +2544,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckMaxRegisters(int r) { if (r > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             private const int Name1 = 160;   // <- MUST-FIRE here
             // END_CITED
@@ -2702,6 +2704,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void StepDeferred(int total) { for (var s = 0; s < total; s += Name1) Touch(); }
             // BEGIN_CITED
             private const int Name1 = 1_024;   // <- MUST-FIRE here
             private const int Name2 = 128;
@@ -2825,6 +2828,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static List<int> MakeSelfRankChunk() => new(Name1);
             // BEGIN_CITED
             private const int Name1 = 256;   // <- MUST-FIRE here
             // END_CITED
@@ -3260,6 +3264,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static ulong[] ReadChunk(int words = Name1) => new ulong[words];
             // BEGIN_CITED
             internal const int Name1 = 1 << 27;   // <- MUST-FIRE here
             // END_CITED
@@ -3673,6 +3678,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckCatalogParallelism(int p) { if (p > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             private const int Name1 = 6;   // <- MUST-FIRE here
             private const long Name2 = 256L * 1024 * 1024;

@@ -15,6 +15,9 @@ namespace UnnecessaryGuardGuard.Guards
     /// <summary>Walks one member body and collects its guards and drops (spec 2.2 and 2.3).</summary>
     internal sealed class GuardWalker
     {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, ImmutableArray<IMethodSymbol>>> PairwiseInequalityMethodsCache = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, Lazy<System.Collections.Generic.HashSet<ISymbol>>> WrittenOriginalSymbolsCache = new();
+
         private readonly ISymbolFacts? _symbolFacts;
         private readonly SemanticModel _model;
         private readonly ISymbol _containing;
@@ -44,12 +47,10 @@ namespace UnnecessaryGuardGuard.Guards
 
         internal static ITypeSymbol? EffectiveReturnType(Compilation compilation, ITypeSymbol? type)
         {
-            if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments: [var resultType] } named)
+            if (type is INamedTypeSymbol { IsGenericType: true, TypeArguments.IsEmpty: false } named
+                && (WellKnown.IsSdkType(compilation, named, "System.Threading.Tasks.Task`1") || WellKnown.IsSdkType(compilation, named, "System.Threading.Tasks.ValueTask`1")))
             {
-                if (WellKnown.IsSdkType(compilation, named, "System.Threading.Tasks.Task`1") || WellKnown.IsSdkType(compilation, named, "System.Threading.Tasks.ValueTask`1"))
-                {
-                    return resultType;
-                }
+                return named.TypeArguments[0];
             }
 
             return type;
@@ -151,6 +152,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsPropertyBoundMinOrMax(IInvocationOperation invocation)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
             if (invocation.Arguments is not [var firstArgument, var secondArgument])
             {
                 return false;
@@ -488,7 +491,11 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 var fills = reference.Parent switch
                 {
-                    IInvocationOperation call => ReferenceEquals(call.Instance, reference) && CollectionStores.IsStore(call),
+                    IInvocationOperation call => (ReferenceEquals(call.Instance, reference) && (CollectionStores.IsStore(call) || CollectionStores.IsDictionaryLookup(call)))
+                        || false,
+                    IArgumentOperation { Parent: IInvocationOperation fwd } =>
+                        SymbolEqualityComparer.Default.Equals(fwd.TargetMethod.ContainingType?.OriginalDefinition, (_containing as IMethodSymbol)?.ContainingType?.OriginalDefinition)
+                        && parameter.Type is { IsReferenceType: true, SpecialType: SpecialType.None },
                     IArrayElementReferenceOperation element => ReferenceEquals(element.ArrayReference, reference) && element.Parent is ISimpleAssignmentOperation assignment && ReferenceEquals(assignment.Target, element),
                     ISimpleAssignmentOperation assignment => parameter.RefKind == RefKind.Out && ReferenceEquals(assignment.Target, reference),
                     _ => false,
@@ -571,6 +578,8 @@ namespace UnnecessaryGuardGuard.Guards
                 && (IsBareBoolReturn(afterLoop, expected: true) || AlwaysThrows(afterLoop, depth: 0, out _));
         }
 
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement return unwraps to its lone statement.
         private static bool IsBareBoolReturn(IOperation operation, bool expected) =>
             operation switch
             {
@@ -1297,6 +1306,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsSingleAssignment(IOperation? operation, ISymbol symbol)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement lazy-initialization body or lock body unwraps to its lone statement.
             switch (operation)
             {
                 case IBlockOperation { Operations: [var only] }:
@@ -1306,6 +1317,8 @@ namespace UnnecessaryGuardGuard.Guards
                         && ReferencedSymbol(assignment.Target) is { } target
                         && SymbolEqualityComparer.Default.Equals(target, symbol);
                 case ILockOperation lockOperation:
+                    // UGG override: UGG7001
+                    // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement lock body unwraps to its lone statement.
                     var body = lockOperation.Body is IBlockOperation { Operations: [var onlyInLock] } ? onlyInLock : lockOperation.Body;
                     return body is IConditionalOperation inner && IsExactLazyForm(inner, symbol);
                 default:
@@ -1473,13 +1486,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool ListIfAssertion(ExitInfo firing, IfStatementSyntax ifStatement, TextSpan span, FailSide side)
         {
-            if (firing.Kind != GuardKind.Refuse || !IsLoudException(_model.Compilation, firing.ExceptionType))
+            var listed = firing.Kind == GuardKind.Refuse && IsLoudException(_model.Compilation, firing.ExceptionType);
+            if (listed)
             {
-                return false;
+                AddListed(ifStatement, Location.Create(ifStatement.SyntaxTree, span), ifStatement.Condition.ToString(), GuardKind.Refuse, SiteColumns.FailingName(side), TraceRule.Assertion, trace: "throws");
             }
 
-            AddListed(ifStatement, Location.Create(ifStatement.SyntaxTree, span), ifStatement.Condition.ToString(), GuardKind.Refuse, SiteColumns.FailingName(side), TraceRule.Assertion, trace: "throws");
-            return true;
+            return listed;
         }
 
         private SiteColumns ColumnsOfIf(IConditionalOperation conditional, GuardKind kind, bool firesWhenConditionFalse, IOperation? statementAfter)
@@ -2051,6 +2064,8 @@ namespace UnnecessaryGuardGuard.Guards
         private static ImmutableArray<IOperation> BodyWithoutClosingBreak(ISwitchCaseOperation section, ISwitchOperation switchStatement)
         {
             var statements = section.Body;
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the C# braced switch-section shape (`case X: { ... }`), where the section body holds one block operation.
             if (statements is [IBlockOperation block])
             {
                 statements = block.Operations;
@@ -2072,14 +2087,14 @@ namespace UnnecessaryGuardGuard.Guards
             var returned = SiteColumnRules.ReturnedValueOf(body.LastOrDefault());
             var isDispatch = body.Any(statement => ReadsSwitchedValue(statement, switchStatement.Value, SwitchPatterns(switchStatement)))
                 || (returned is not null && IsComputedParameterDispatch(switchStatement.Value.Type, SwitchPatterns(switchStatement), SwitchSingleValues(switchStatement), returned));
-            if (exit.Kind != GuardKind.Replace || !isDispatch)
+            var listed = exit.Kind == GuardKind.Replace && isDispatch;
+            if (listed)
             {
-                return false;
+                var read = SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, body, _returnType, returned);
+                AddListed(node, location, text, exit.Kind, "known", TraceRule.DispatchReadsSwitched, read.Trace, read.Value);
             }
 
-            var read = SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, body, _returnType, returned);
-            AddListed(node, location, text, exit.Kind, "known", TraceRule.DispatchReadsSwitched, read.Trace, read.Value);
-            return true;
+            return listed;
         }
 
         private static System.Collections.Generic.IEnumerable<IOperation> SwitchSingleValues(ISwitchOperation switchStatement) =>
@@ -2509,6 +2524,8 @@ namespace UnnecessaryGuardGuard.Guards
             return true;
         }
 
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement `return false;` branch unwraps to its lone statement.
         private static bool IsBareReturnFalse(IOperation branch) => branch switch
         {
             IBlockOperation { Operations: [var only] } => IsBareReturnFalse(only),
@@ -2852,6 +2869,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool IsThreeWayOrderingComparator()
         {
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the two-operand comparator signature (`Compare(T left, T right)`), which compares two values of the same type.
             if (_body is null
                 || _containing is not IMethodSymbol { ReturnsVoid: false } method
                 || method.ReturnType.SpecialType != SpecialType.System_Int32
@@ -3070,7 +3089,7 @@ namespace UnnecessaryGuardGuard.Guards
             || (kind == GuardKind.Skip && operation is IConditionalOperation provenSkip && IsProvenSilentSkip(provenSkip, firesWhenConditionFalse))
             || (kind == GuardKind.Replace && IsHardcodedDefaultCoalesce(operation) && operation is ICoalesceOperation coalesce && CoalesceLeftRootIsParameter(coalesce))
             || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: IfStatementSyntax } flagCond && FlagReplacementOf(flagCond) is not null && !ContainingTypeHasPairwiseInequalityRefusal())
-            || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: ConditionalExpressionSyntax } lookupTernary && LookupFallbackArm(lookupTernary, ValidityTests.StripConversions(lookupTernary.WhenTrue), ValidityTests.StripConversions(lookupTernary.WhenFalse), out _) is not null)
+            || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: ConditionalExpressionSyntax } lookupTernary && ConditionHasDictionaryLookup(lookupTernary.Condition) && LookupFallbackArm(lookupTernary, ValidityTests.StripConversions(lookupTernary.WhenTrue), ValidityTests.StripConversions(lookupTernary.WhenFalse), out _) is { } lookupFallback && !ConstantReads.IsZero(lookupFallback) && !IsStaticEmptyCollectionFallback(lookupFallback))
             || (kind == GuardKind.Replace && operation is ICatchClauseOperation catchReplace && IsConstructedFallbackCatchReplace(catchReplace))
             || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: IfStatementSyntax } replaceIf && IsProvenIfReplace(replaceIf, firesWhenConditionFalse))
             || (kind == GuardKind.Swallow && operation is ICatchClauseOperation clause && (ProvenLoss.HandlerOnlyLeaves(clause) || IsUntracedStoredReasonCatchSwallow(clause) || IsReachableParameterOverflowSwallow(clause)))
@@ -3178,17 +3197,28 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            foreach (var tree in _model.Compilation.SyntaxTrees)
-            {
-                var model = _model.Compilation.GetSemanticModel(tree);
-                var root = model.GetOperation(tree.GetRoot());
-                if (root is not null && StateWrites.Of(root, null).Any(w => SymbolEqualityComparer.Default.Equals(w.Symbol.OriginalDefinition, member.OriginalDefinition)))
+            var written = WrittenOriginalSymbolsCache.GetValue(
+                _model.Compilation,
+                comp => new Lazy<System.Collections.Generic.HashSet<ISymbol>>(() =>
                 {
-                    return false;
-                }
-            }
+                    var set = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                    foreach (var tree in comp.SyntaxTrees)
+                    {
+                        var model = comp.GetSemanticModel(tree);
+                        var root = model.GetOperation(tree.GetRoot());
+                        if (root is not null)
+                        {
+                            foreach (var w in StateWrites.Of(root, null))
+                            {
+                                set.Add(w.Symbol.OriginalDefinition);
+                            }
+                        }
+                    }
 
-            return true;
+                    return set;
+                })).Value;
+
+            return !written.Contains(member.OriginalDefinition);
         }
 
         private bool IsSealedOffFromOutsideAssemblies(INamedTypeSymbol type)
@@ -3261,7 +3291,9 @@ namespace UnnecessaryGuardGuard.Guards
                 || RegionEndsWithUnconditionalReturn(region)
                 || EnclosingDescendantsLoopVisitsChildren(conditional)
                 || RegionIsPureValidator(region)
-                || BypassedOnlyBuildsLocalResult(region, isDrop: true))
+                || IsPureBooleanExistenceScanLoop(conditional.Condition, region)
+                || (!ConditionCallsOpaqueNonSdkMethod(conditional.Condition) && BypassedOnlyBuildsLocalResult(region, isDrop: true))
+                || (LastBranchOperation(dropBranch) is { BranchKind: BranchKind.Continue } && IsInternalNonStubHelperOrSinkBypass(conditional.Condition, region)))
             {
                 return true;
             }
@@ -3325,8 +3357,10 @@ namespace UnnecessaryGuardGuard.Guards
             SkipExit skipExit)
         {
             if (region.Count == 0
+                || IsIteratorYieldBreak(exitingBranch)
                 || IsConstantOutParameterReturn(conditional, firesWhenConditionFalse)
                 || ConditionHasDictionaryLookup(conditional.Condition)
+                || ConditionReadsAnalyzerConfigOptions(conditional.Condition)
                 || ConditionHasConcurrencyPrimitive(conditional.Condition)
                 || ConditionIsEnumeratorMoveNext(conditional.Condition)
                 || ConditionHasFloatingPointArithmeticComparison(conditional.Condition)
@@ -3338,7 +3372,8 @@ namespace UnnecessaryGuardGuard.Guards
                 || (skipExit == SkipExit.Continue && IsBitwiseOrZeroFastPathContinue(conditional, firesWhenConditionFalse, region))
                 || (skipExit == SkipExit.Continue && IsBooleanScanLoopFlagContinue(conditional, firesWhenConditionFalse))
                 || (skipExit == SkipExit.Return && IsPureBooleanWalkerPredicateVisit(exitingBranch, region))
-                || RegionIsPureValidator(region))
+                || RegionIsPureValidator(region)
+                || IsInternalNonStubHelperOrSinkBypass(conditional.Condition, region))
             {
                 return true;
             }
@@ -3347,13 +3382,24 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 return IsUnprovenReturnBoundaryCondition(conditional.Condition)
                     || ConditionIsCallerBoolParameterSwitch(conditional.Condition)
-                    || IsEmptyOrZeroGuardForLoopOnlyRegion(conditional, firesWhenConditionFalse, region);
+                    || IsEmptyOrZeroGuardForLoopOnlyRegion(conditional, firesWhenConditionFalse, region)
+                    || (!firesWhenConditionFalse
+                        && !ConditionHasZeroOrLiteralLengthOrFloatValidity(conditional.Condition)
+                        && _containing is IMethodSymbol retMethod
+                        && ((retMethod.ReturnsVoid && retMethod.Parameters.Any(IsOutputOnlyParameter))
+                            || (!retMethod.ReturnsVoid && retMethod.ReturnType.SpecialType != SpecialType.System_Boolean))
+                        && BypassedOnlyBuildsLocalResult(region, isDrop: false));
             }
 
-            return !IsIncompleteOrResetBranchWork(exitingBranch, region, skipExit)
-                && (RegionEndsWithUnconditionalReturn(region)
-                    || IsPureBooleanExistenceScanLoop(region)
-                    || (!firesWhenConditionFalse && !ConditionHasZeroOrLiteralLengthOrFloatValidity(conditional.Condition) && BypassedOnlyBuildsLocalResult(region, isDrop: false)));
+                if (!IsIncompleteOrResetBranchWork(exitingBranch, region, skipExit)
+                    && (RegionEndsWithUnconditionalReturn(region)
+                        || IsPureBooleanExistenceScanLoop(conditional.Condition, region)
+                        || (!firesWhenConditionFalse && !ConditionHasZeroOrLiteralLengthOrFloatValidity(conditional.Condition) && BypassedOnlyBuildsLocalResult(region, isDrop: false))))
+                {
+                    return true;
+                }
+
+                return false;
         }
 
         private bool IsIncompleteOrResetBranchWork(IOperation exitingBranch, System.Collections.Generic.List<IOperation> region, SkipExit exit)
@@ -3376,11 +3422,14 @@ namespace UnnecessaryGuardGuard.Guards
                 var branchContainers = new System.Collections.Generic.HashSet<ISymbol>(
                     preExit.SelectMany(s => StateWrites.Of(s, null)).Select(w => w.Symbol),
                     SymbolEqualityComparer.Default);
-                if (preExit.Length == 1
+                var lastRegionStmt = region.LastOrDefault();
+                if (HasSingleElement(preExit)
+                    && HasMultipleElements(region)
+                    && preExit.All(s => s is IExpressionStatementOperation)
                     && branchContainers.Count > 0
-                    && region.Count >= 2
-                    && StateWrites.Of(region[region.Count - 1], null).Any(w => branchContainers.Contains(w.Symbol))
-                    && region.Take(region.Count - 1).Any(s => s is IConditionalOperation or IExpressionStatementOperation { Operation: IInvocationOperation }))
+                    && lastRegionStmt is not null
+                    && StateWrites.Of(lastRegionStmt, null).Any(w => branchContainers.Contains(w.Symbol))
+                    && region.Any(s => !ReferenceEquals(s, lastRegionStmt) && s is IConditionalOperation or IExpressionStatementOperation { Operation: IInvocationOperation }))
                 {
                     return true;
                 }
@@ -3536,14 +3585,14 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool IsEmptyOrZeroGuardForLoopOnlyRegion(IConditionalOperation conditional, bool firesWhenConditionFalse, System.Collections.Generic.List<IOperation> region)
         {
-            if (firesWhenConditionFalse)
+            if (firesWhenConditionFalse
+                || ValidityTests.StripConversions(conditional.Condition) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr })
             {
                 return false;
             }
 
             var arms = SplitOrArms(conditional.Condition);
-            if (arms.Count < 2
-                || !arms.All(IsNullOrZeroCheck)
+            if (!arms.All(IsNullOrZeroCheck)
                 || !arms.Any(arm => arm.DescendantsAndSelf().Any(IsSizePropertyRead) || IsZeroNumericSymbolUsedInRegion(arm, region)))
             {
                 return false;
@@ -3561,11 +3610,11 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             IOperation? other = null;
-            if (bin.LeftOperand.ConstantValue is { HasValue: true, Value: var lv } && lv is not null and not bool && ConstantReads.CompareNumbers(lv, 0) == 0)
+            if (ConstantReads.IsZero(bin.LeftOperand))
             {
                 other = bin.RightOperand;
             }
-            else if (bin.RightOperand.ConstantValue is { HasValue: true, Value: var rv } && rv is not null and not bool && ConstantReads.CompareNumbers(rv, 0) == 0)
+            else if (ConstantReads.IsZero(bin.RightOperand))
             {
                 other = bin.LeftOperand;
             }
@@ -3597,26 +3646,29 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var idx = parentBlock.Operations.IndexOf(conditional);
-            if (idx < 2 || parentBlock.Operations[idx - 1] is not ILoopOperation scanLoop)
+            ILoopOperation? scanLoop = null;
+            bool sawDeclBeforePrevious = false;
+            IOperation? previous = null;
+            foreach (var op in parentBlock.Operations)
             {
-                return false;
-            }
+                if (ReferenceEquals(op, conditional))
+                {
+                    scanLoop = previous as ILoopOperation;
+                    break;
+                }
 
-            bool declaredWithConstBeforeLoop = false;
-            for (var i = 0; i < idx - 1; i++)
-            {
-                if (parentBlock.Operations[i] is IVariableDeclarationGroupOperation declGroup
+                if (previous is IVariableDeclarationGroupOperation declGroup
                     && declGroup.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>().Any(d =>
                         SymbolEqualityComparer.Default.Equals(d.Symbol, flag)
                         && d.Initializer?.Value.ConstantValue is { HasValue: true, Value: bool }))
                 {
-                    declaredWithConstBeforeLoop = true;
-                    break;
+                    sawDeclBeforePrevious = true;
                 }
+
+                previous = op;
             }
 
-            if (!declaredWithConstBeforeLoop)
+            if (scanLoop is null || !sawDeclBeforePrevious)
             {
                 return false;
             }
@@ -3682,8 +3734,10 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 IIsPatternOperation { Pattern: IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } } } => true,
                 IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.LessThanOrEqual } bin =>
-                    (bin.LeftOperand.ConstantValue is { HasValue: true, Value: var lv } && (lv is null || ConstantReads.CompareNumbers(lv, 0) == 0))
-                    || (bin.RightOperand.ConstantValue is { HasValue: true, Value: var rv } && (rv is null || ConstantReads.CompareNumbers(rv, 0) == 0)),
+                    ConstantReads.IsNull(bin.LeftOperand)
+                    || ConstantReads.IsZero(bin.LeftOperand)
+                    || ConstantReads.IsNull(bin.RightOperand)
+                    || ConstantReads.IsZero(bin.RightOperand),
                 _ => false,
             };
 
@@ -3698,11 +3752,25 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var loops = StateWrites.EnclosingLoops(conditional, scope).OfType<IForEachLoopOperation>().ToList();
-            return loops.Count >= 2
-                && loops.Skip(1).Any(outer => outer.Collection.DescendantsAndSelf().OfType<IInvocationOperation>().Any(c =>
+            bool skippedInnermost = false;
+            foreach (var outer in loops)
+            {
+                if (!skippedInnermost)
+                {
+                    skippedInnermost = true;
+                    continue;
+                }
+
+                if (outer.Collection.DescendantsAndSelf().OfType<IInvocationOperation>().Any(c =>
                     (UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(_model.Compilation, c.TargetMethod)
                         || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(c.TargetMethod.ContainingType, "Microsoft.CodeAnalysis.Operations.OperationExtensions"))
-                    && string.Equals(c.TargetMethod.Name, "DescendantsAndSelf", StringComparison.Ordinal)));
+                    && string.Equals(c.TargetMethod.Name, "DescendantsAndSelf", StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
 
             static IOperation? _Scope(IOperation op) => StateWrites.ScopeOf(op);
         }
@@ -3714,15 +3782,25 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
+            var map = PairwiseInequalityMethodsCache.GetValue(
+                _model.Compilation,
+                static _ => new System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, ImmutableArray<IMethodSymbol>>(SymbolEqualityComparer.Default));
+            var methods = map.GetOrAdd(owner.OriginalDefinition, ComputePairwiseInequalityMethods);
+            var ownDef = _containing.OriginalDefinition;
+            return methods.Any(m => !SymbolEqualityComparer.Default.Equals(m, ownDef));
+        }
+
+        private ImmutableArray<IMethodSymbol> ComputePairwiseInequalityMethods(INamedTypeSymbol owner)
+        {
+            var builder = ImmutableArray.CreateBuilder<IMethodSymbol>();
             foreach (var member in owner.GetMembers().OfType<IMethodSymbol>())
             {
-                if (SymbolEqualityComparer.Default.Equals(member, _containing)
-                    || !TryGetCompilationMethodBody(member, out var body)
-                    || body is null)
+                if (!TryGetCompilationMethodBody(member, out var body) || body is null)
                 {
                     continue;
                 }
 
+                var found = false;
                 foreach (var loop in body.DescendantsAndSelf().OfType<ILoopOperation>())
                 {
                     foreach (var check in loop.Body.DescendantsAndSelf().OfType<IConditionalOperation>())
@@ -3730,16 +3808,23 @@ namespace UnnecessaryGuardGuard.Guards
                         if (check.Condition.DescendantsAndSelf().OfType<IBinaryOperation>().Any(b => b.OperatorKind == BinaryOperatorKind.NotEquals)
                             && (check.WhenTrue.DescendantsAndSelf().OfType<IThrowOperation>().Any()
                                 || check.WhenTrue.DescendantsAndSelf().OfType<IReturnOperation>().Any(r =>
-                                    r.ReturnedValue?.ConstantValue is { HasValue: true, Value: var v }
-                                    && (v is false || (v is not null and not bool && ConstantReads.CompareNumbers(v, 0) < 0)))))
+                                    r.ReturnedValue is { } retVal
+                                    && (ConstantReads.IsFalse(retVal) || ConstantReads.IsNegativeNumber(retVal)))))
                         {
-                            return true;
+                            builder.Add(member.OriginalDefinition);
+                            found = true;
+                            break;
                         }
+                    }
+
+                    if (found)
+                    {
+                        break;
                     }
                 }
             }
 
-            return false;
+            return builder.ToImmutable();
         }
 
         private static bool IsBitwiseOrZeroFastPathContinue(IConditionalOperation conditional, bool firesWhenConditionFalse, System.Collections.Generic.List<IOperation> region)
@@ -3820,11 +3905,14 @@ namespace UnnecessaryGuardGuard.Guards
             return hasThrow;
         }
 
-        private bool IsPureBooleanExistenceScanLoop(System.Collections.Generic.List<IOperation> region)
+        private bool IsPureBooleanExistenceScanLoop(IOperation condition, System.Collections.Generic.List<IOperation> region)
         {
             if (_containing is not IMethodSymbol { ReturnType.SpecialType: SpecialType.System_Boolean } method
                 || method.Parameters.Any(p => p.RefKind is RefKind.Out or RefKind.Ref)
-                || region.Any(r => StateWrites.Of(r, null).Any(w => w.Symbol is not ILocalSymbol and not IParameterSymbol { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Boolean })))
+                || ConditionCallsOpaqueNonSdkMethod(condition)
+                || region.Any(r => StateWrites.Of(r, null).Any(w => w.Symbol is not ILocalSymbol
+                    && w.Symbol is not IParameterSymbol { RefKind: RefKind.None, Type.SpecialType: SpecialType.System_Boolean }
+                    && !(w.Symbol is IParameterSymbol { RefKind: RefKind.None } setParam && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(setParam.Type, "System.Collections.Generic.HashSet`1")))))
             {
                 return false;
             }
@@ -3847,7 +3935,10 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var call in region.SelectMany(r => r.DescendantsAndSelf().OfType<IInvocationOperation>()))
             {
-                if (StateWrites.ChangesItsReceiver(call) && call.Instance is not null && StateWrites.Referenced(call.Instance).Any(s => s is not ILocalSymbol))
+                if (StateWrites.ChangesItsReceiver(call)
+                    && call.Instance is not null
+                    && StateWrites.Referenced(call.Instance).Any(s => s is not ILocalSymbol
+                        && !(s is IParameterSymbol { RefKind: RefKind.None } sp && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(sp.Type, "System.Collections.Generic.HashSet`1"))))
                 {
                     return false;
                 }
@@ -3855,6 +3946,14 @@ namespace UnnecessaryGuardGuard.Guards
 
             return true;
         }
+
+        private bool ConditionCallsOpaqueNonSdkMethod(IOperation condition) =>
+            condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
+                call.TargetMethod.MethodKind != MethodKind.DelegateInvoke
+                && !UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(_model.Compilation, call.TargetMethod)
+                && (!TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody)
+                    || calleeBody is null
+                    || TreeCallsExternOrOpaqueField(calleeBody, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))));
 
         private bool ConditionHasZeroOrLiteralLengthOrFloatValidity(IOperation condition)
         {
@@ -3865,8 +3964,8 @@ namespace UnnecessaryGuardGuard.Guards
                     var l = ValidityTests.StripConversions(bin.LeftOperand);
                     var r = ValidityTests.StripConversions(bin.RightOperand);
                     if (bin.OperatorKind == BinaryOperatorKind.Equals
-                        && ((l is { ConstantValue: { HasValue: true, Value: var lv } } && lv is not bool && ConstantReads.CompareNumbers(lv, 0) == 0 && l.Type?.TypeKind != TypeKind.Enum)
-                            || (r is { ConstantValue: { HasValue: true, Value: var rv } } && rv is not bool && ConstantReads.CompareNumbers(rv, 0) == 0 && r.Type?.TypeKind != TypeKind.Enum)))
+                        && ((l is not null && ConstantReads.IsZero(l) && l.Type?.TypeKind != TypeKind.Enum)
+                            || (r is not null && ConstantReads.IsZero(r) && r.Type?.TypeKind != TypeKind.Enum)))
                     {
                         return true;
                     }
@@ -3894,10 +3993,293 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
+        private static bool HasSingleElement(ImmutableArray<IOperation> items)
+        {
+            var enumerator = items.GetEnumerator();
+            return enumerator.MoveNext() && !enumerator.MoveNext();
+        }
+
+        private static bool HasMultipleElements(System.Collections.Generic.List<IOperation> items)
+        {
+            using var enumerator = items.GetEnumerator();
+            return enumerator.MoveNext() && enumerator.MoveNext();
+        }
+
+        private static bool IsIteratorYieldBreak(IOperation exitingBranch) =>
+            exitingBranch.DescendantsAndSelf().OfType<IReturnOperation>().Any(static ret => ret.Kind == OperationKind.YieldBreak);
+
+        private bool ConditionReadsAnalyzerConfigOptions(IOperation condition)
+        {
+            if (_model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptions") is not { } optionsType)
+            {
+                return false;
+            }
+
+            var visited = new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            return TreeCallsAnalyzerConfigTryGetValue(condition, optionsType, visited);
+        }
+
+        private bool TreeCallsAnalyzerConfigTryGetValue(IOperation root, INamedTypeSymbol optionsType, System.Collections.Generic.HashSet<IMethodSymbol> visited)
+        {
+            foreach (var call in root.DescendantsAndSelf().OfType<IInvocationOperation>())
+            {
+                if (SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType?.OriginalDefinition, optionsType)
+                    && string.Equals(call.TargetMethod.Name, "TryGetValue", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (visited.Add(call.TargetMethod.OriginalDefinition)
+                    && TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody)
+                    && calleeBody is not null
+                    && TreeCallsAnalyzerConfigTryGetValue(calleeBody, optionsType, visited))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsInternalNonStubHelperOrSinkBypass(IOperation condition, System.Collections.Generic.List<IOperation> region)
+        {
+            if (_containing is not IMethodSymbol { ContainingType: { } owner } containingMethod
+                || UnnecessaryGuardGuard.Facts.Engine.FactContext.IsExternallyVisible(owner)
+                || UnnecessaryGuardGuard.Facts.Engine.FactContext.IsExternallyVisible(containingMethod)
+                || TypeOrEnclosingDerivesFromDiagnosticAnalyzer(owner)
+                || ConditionTestsNumericOrNativeZero(condition)
+                || ConditionCallsSourceStubMethod(condition)
+                || (containingMethod.ReturnType.SpecialType == SpecialType.System_Boolean
+                    && !RegionMutatesNonLocalState(region, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)))
+                || region.Any(static r => r.DescendantsAndSelf().Any(static n => n is ITryOperation || n.Type?.TypeKind == TypeKind.Pointer)))
+            {
+                return false;
+            }
+
+            var visited = new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            return region.All(r => RegionTreeIsInternalNonStubOrSink(r, visited, depth: 0));
+        }
+
+        private bool ConditionCallsSourceStubMethod(IOperation condition) =>
+            TreeCallsExternOrOpaqueField(condition, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))
+            || condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
+                call.TargetMethod.Locations.Any(static l => l.IsInSource)
+                && !call.TargetMethod.IsAbstract
+                && !call.TargetMethod.IsVirtual
+                && call.TargetMethod.ContainingType?.TypeKind != TypeKind.Interface
+                && (!TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody) || calleeBody is null || IsEmptyOrDefaultStubBody(calleeBody)));
+
+        private bool TreeCallsExternOrOpaqueField(IOperation root, System.Collections.Generic.HashSet<IMethodSymbol> visited)
+        {
+            foreach (var call in root.DescendantsAndSelf().OfType<IInvocationOperation>())
+            {
+                if (call.TargetMethod.IsExtern)
+                {
+                    return true;
+                }
+
+                if (call.TargetMethod.Locations.Any(static l => l.IsInSource)
+                    && visited.Add(call.TargetMethod.OriginalDefinition)
+                    && TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody)
+                    && calleeBody is not null
+                    && TreeCallsExternOrOpaqueField(calleeBody, visited))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool RegionMutatesNonLocalState(System.Collections.Generic.List<IOperation> roots, System.Collections.Generic.HashSet<IMethodSymbol> visited)
+        {
+            foreach (var root in roots)
+            {
+                if (StateWrites.Of(root, null).Any(static w => w.Symbol is not ILocalSymbol))
+                {
+                    return true;
+                }
+
+                foreach (var call in root.DescendantsAndSelf().OfType<IInvocationOperation>())
+                {
+                    if (call.Instance is { } receiver
+                        && CollectionStores.IsStore(call)
+                        && StateWrites.Referenced(receiver).Any(static s => s is not ILocalSymbol))
+                    {
+                        return true;
+                    }
+
+                    if (call.TargetMethod.Locations.Any(static l => l.IsInSource)
+                        && visited.Add(call.TargetMethod.OriginalDefinition)
+                        && TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody)
+                        && calleeBody is not null
+                        && RegionMutatesNonLocalState(new System.Collections.Generic.List<IOperation> { calleeBody }, visited))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private bool TypeOrEnclosingDerivesFromDiagnosticAnalyzer(INamedTypeSymbol type)
+        {
+            for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+            {
+                if (DerivesFromDiagnosticAnalyzer(current))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool RegionTreeIsInternalNonStubOrSink(IOperation root, System.Collections.Generic.HashSet<IMethodSymbol> visited, int depth)
+        {
+            if ((depth == 0 && root.DescendantsAndSelf().Any(static n => n is ITryOperation || n.Type?.TypeKind == TypeKind.Pointer))
+                || StateWrites.Of(root, null).Any(write => !IsAllowedInternalBypassWrite(write)))
+            {
+                return false;
+            }
+
+            var consoleType = _model.Compilation.GetTypeByMetadataName("System.Console");
+            var cfgType = depth == 0 ? _model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph") : null;
+            foreach (var call in root.DescendantsAndSelf().OfType<IInvocationOperation>())
+            {
+                var target = call.TargetMethod;
+                if (target.IsExtern
+                    || (consoleType is not null && SymbolEqualityComparer.Default.Equals(target.ContainingType, consoleType))
+                    || (cfgType is not null && SymbolEqualityComparer.Default.Equals(target.ContainingType, cfgType)))
+                {
+                    return false;
+                }
+
+                if (target.MethodKind == MethodKind.DelegateInvoke
+                    || !target.Locations.Any(static l => l.IsInSource)
+                    || target.IsAbstract
+                    || target.IsVirtual
+                    || (target.IsOverride && !target.IsSealed)
+                    || target.ContainingType?.TypeKind == TypeKind.Interface)
+                {
+                    continue;
+                }
+
+                if (!TryGetCompilationMethodBody(target, out var calleeBody)
+                    || calleeBody is null
+                    || (depth == 0 && !target.IsVirtual && IsEmptyOrDefaultStubBody(calleeBody))
+                    || (visited.Add(target.OriginalDefinition) && !RegionTreeIsInternalNonStubOrSink(calleeBody, visited, depth + 1)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool IsAllowedInternalBypassWrite(StateWrite write) =>
+            write.Symbol is ILocalSymbol
+            || (write.Symbol is IParameterSymbol p
+                && p.Type is not IArrayTypeSymbol
+                && !UnnecessaryGuardGuard.Facts.Engine.FactContext.IsSpanType(p.Type, _model.Compilation))
+            || ((write.Symbol is IFieldSymbol or IPropertySymbol)
+                && write.Symbol.ContainingType is { } wt
+                && SymbolEqualityComparer.Default.Equals(wt.ContainingAssembly, _model.Compilation.Assembly)
+                && !UnnecessaryGuardGuard.Facts.Engine.FactContext.IsExternallyVisible(wt)
+                && !TypeOrEnclosingDerivesFromDiagnosticAnalyzer(wt));
+
+        private bool DerivesFromDiagnosticAnalyzer(INamedTypeSymbol type)
+        {
+            if (_model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer") is not { } analyzerBase)
+            {
+                return false;
+            }
+
+            for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, analyzerBase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool ConditionTestsNumericOrNativeZero(IOperation condition)
+        {
+            foreach (var bin in condition.DescendantsAndSelf().OfType<IBinaryOperation>())
+            {
+                if (bin.OperatorKind is not (BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals))
+                {
+                    continue;
+                }
+
+                var l = ValidityTests.StripConversions(bin.LeftOperand);
+                var r = ValidityTests.StripConversions(bin.RightOperand);
+                if ((l is not null && l.Type?.TypeKind != TypeKind.Enum && (ConstantReads.IsZero(l) || IsNativeZeroField(l)) && !IsLocalSizePropertyRead(r))
+                    || (r is not null && r.Type?.TypeKind != TypeKind.Enum && (ConstantReads.IsZero(r) || IsNativeZeroField(r)) && !IsLocalSizePropertyRead(l)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsLocalSizePropertyRead(IOperation? op) =>
+            op is IPropertyReferenceOperation { Instance: var inst } && IsSizePropertyRead(op) && ValidityTests.StripConversions(inst) is ILocalReferenceOperation;
+
+        private static bool IsNativeZeroField(IOperation op) =>
+            op is IFieldReferenceOperation { Field: { IsStatic: true, Name: "Zero", ContainingType.SpecialType: SpecialType.System_IntPtr or SpecialType.System_UIntPtr } };
+
+        private static bool IsEmptyOrDefaultStubBody(IOperation body)
+        {
+            var block = body switch
+            {
+                IMethodBodyOperation m => m.BlockBody ?? m.ExpressionBody,
+                IConstructorBodyOperation c => c.BlockBody ?? c.ExpressionBody,
+                ILocalFunctionOperation l => l.Body,
+                IBlockOperation b => b,
+                _ => null,
+            };
+            if (block is null || block.Operations.IsEmpty)
+            {
+                return true;
+            }
+
+            if (!HasSingleElement(block.Operations) || block.Operations[0] is not IReturnOperation { ReturnedValue: { } ret })
+            {
+                return false;
+            }
+
+            return ValidityTests.StripConversions(ret) is IDefaultValueOperation
+                || (ValidityTests.StripConversions(ret) is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } });
+        }
+
+        private static bool IsStaticEmptyCollectionFallback(IOperation operation)
+        {
+            var stripped = ValidityTests.StripConversions(operation);
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the dimensionality of a 1-D zero-length array creation (`new T[0]`).
+            return stripped switch
+            {
+                ICollectionExpressionOperation { Elements.IsEmpty: true } => true,
+                IArrayCreationOperation { DimensionSizes: [var sz] } when ConstantReads.IsZero(sz) => true,
+                IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } field } =>
+                    field.Type is IArrayTypeSymbol
+                    && field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: var init }
+                    && init.ToString().Contains("Empty", StringComparison.Ordinal),
+                IPropertyReferenceOperation { Property: { IsStatic: true, Name: "Empty" } } => true,
+                _ => false,
+            };
+        }
+
         private bool BypassedOnlyBuildsLocalResult(System.Collections.Generic.List<IOperation> region, bool isDrop)
         {
             if (_containing is not IMethodSymbol method
-                || (method.ReturnsVoid && !method.Parameters.Any(p => p.RefKind == RefKind.Out))
+                || (method.ReturnsVoid && !method.Parameters.Any(p => p.RefKind == RefKind.Out || IsOutputOnlyParameter(p)))
                 || _body is null)
             {
                 return false;
@@ -3910,13 +4292,8 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 foreach (var write in StateWrites.Of(root, null))
                 {
-                    if (write.Symbol is ILocalSymbol local && _body.Syntax.Span.Contains(local.DeclaringSyntaxReferences.FirstOrDefault()?.Span ?? default))
-                    {
-                        sawLocalOrOutWrite = true;
-                        continue;
-                    }
-
-                    if (write.Symbol is IParameterSymbol { RefKind: RefKind.Out })
+                    if ((write.Symbol is ILocalSymbol local && _body.Syntax.Span.Contains(local.DeclaringSyntaxReferences.FirstOrDefault()?.Span ?? default))
+                        || (write.Symbol is IParameterSymbol outOrAcc && (outOrAcc.RefKind == RefKind.Out || IsOutputOnlyParameter(outOrAcc))))
                     {
                         sawLocalOrOutWrite = true;
                         continue;
@@ -3925,33 +4302,26 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                foreach (var call in root.DescendantsAndSelf().OfType<IInvocationOperation>())
+                sawLocalOrOutWrite |= !method.ReturnsVoid && root.DescendantsAndSelf().OfType<IReturnOperation>().Any(ret => ret.ReturnedValue is not null);
+                if (root.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call => IsDisqualifyingResultCall(call, method, diagnosticType, cfgType, isDrop)))
                 {
-                    if ((diagnosticType is not null && (SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType?.OriginalDefinition, diagnosticType)
-                            || call.Arguments.Any(a => TypeMentions(a.Value.Type, diagnosticType))))
-                        || (cfgType is not null && SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType?.OriginalDefinition, cfgType)))
-                    {
-                        return false;
-                    }
-
-                    if (SiteColumnRules.IsDiagnosticReport(_model.Compilation, call) || SiteColumnRules.IsLogging(_model.Compilation, call, 0))
-                    {
-                        return false;
-                    }
-
-                    // An unresolved instance method on `this` in the same compilation (e.g. an analyzer helper stubbed or reading instance fields) may do more than project the element.
-                    if (isDrop
-                        && !call.TargetMethod.IsStatic
-                        && call.Instance is IInstanceReferenceOperation
-                        && SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType?.OriginalDefinition, method.ContainingType?.OriginalDefinition))
-                    {
-                        return false;
-                    }
+                    return false;
                 }
             }
 
             return sawLocalOrOutWrite;
         }
+
+        private bool IsDisqualifyingResultCall(IInvocationOperation call, IMethodSymbol method, INamedTypeSymbol? diagnosticType, INamedTypeSymbol? cfgType, bool isDrop) =>
+            (diagnosticType is not null && (SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType?.OriginalDefinition, diagnosticType)
+                    || call.Arguments.Any(a => TypeMentions(a.Value.Type, diagnosticType))))
+            || (cfgType is not null && SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType?.OriginalDefinition, cfgType))
+            || SiteColumnRules.IsDiagnosticReport(_model.Compilation, call)
+            || SiteColumnRules.IsLogging(_model.Compilation, call, 0)
+            || (isDrop
+                && !call.TargetMethod.IsStatic
+                && call.Instance is IInstanceReferenceOperation
+                && SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType?.OriginalDefinition, method.ContainingType?.OriginalDefinition));
 
         private static bool TypeMentions(ITypeSymbol? type, INamedTypeSymbol target)
         {
@@ -4078,10 +4448,13 @@ namespace UnnecessaryGuardGuard.Guards
                 node is IConversionOperation { IsTryCast: true }
                 || node.Syntax is BinaryExpressionSyntax { RawKind: (int)SyntaxKind.AsExpression });
 
-        private bool IsDirectCfgBranchDestinationAbsentCheck(IOperation condition)
+        private bool IsDirectCfgBranchDestinationAbsentCheck(IOperation condition) =>
+            SplitOrArms(condition).Any(IsSingleCfgBranchDestinationAbsentArm);
+
+        private bool IsSingleCfgBranchDestinationAbsentArm(IOperation arm)
         {
-            var operand = TestedNullOperand(condition)
-                ?? (ValidityTests.StripConversions(condition) is IIsPatternOperation { Pattern: INegatedPatternOperation, Value: var patVal } ? patVal : null);
+            var operand = TestedNullOperand(arm)
+                ?? (ValidityTests.StripConversions(arm) is IIsPatternOperation { Pattern: INegatedPatternOperation, Value: var patVal } ? patVal : null);
             var stripped = ValidityTests.StripConversions(operand);
             if (stripped is IConditionalAccessOperation condAccess)
             {
@@ -4346,16 +4719,29 @@ namespace UnnecessaryGuardGuard.Guards
         // "static T P { get; } = <hardcoded>;" declared in source: no setter, so the initializer is the only value it ever holds.
         private bool IsStaticGetOnlyHardcodedProperty(IPropertySymbol property, int depth)
         {
-            if (!property.IsStatic || property.SetMethod is not null || property.DeclaringSyntaxReferences is not [var declarationReference]
-                || declarationReference.GetSyntax() is not PropertyDeclarationSyntax { Initializer: { } initializer, AccessorList: { } accessors }
-                || accessors.Accessors.Any(accessor => accessor.Body is not null || accessor.ExpressionBody is not null)
-                || !_model.Compilation.ContainsSyntaxTree(initializer.SyntaxTree))
+            if (!property.IsStatic || property.SetMethod is not null)
             {
                 return false;
             }
 
-            var initializerOperation = _model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetOperation(initializer.Value);
-            return IsHardcodedValue(initializerOperation, depth + 1);
+            foreach (var declarationReference in property.DeclaringSyntaxReferences)
+            {
+                if (declarationReference.GetSyntax() is not PropertyDeclarationSyntax { Initializer: { } initializer, AccessorList: { } accessors })
+                {
+                    continue;
+                }
+
+                if (accessors.Accessors.Any(accessor => accessor.Body is not null || accessor.ExpressionBody is not null)
+                    || !_model.Compilation.ContainsSyntaxTree(initializer.SyntaxTree))
+                {
+                    return false;
+                }
+
+                var initializerOperation = _model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetOperation(initializer.Value);
+                return IsHardcodedValue(initializerOperation, depth + 1);
+            }
+
+            return false;
         }
 
         // "foreach (int size in new[] { 16, 64 }) { if (only is not null && only != size) continue; ... }": the loop walks constants
@@ -5279,6 +5665,8 @@ namespace UnnecessaryGuardGuard.Guards
                 .Where(t => t is not null)
                 .Distinct(SymbolEqualityComparer.Default)
                 .ToList();
+            // UGG override: UGG7001
+            // Why: the source of the 1 is uniqueness: a throw helper identifies a single exception type only when all throw statements in its body throw that one distinct exception type.
             if (thrownTypes is [var thrownType])
             {
                 exceptionType = thrownType as ITypeSymbol;
@@ -5301,13 +5689,21 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var reference in symbol.DeclaringSyntaxReferences)
             {
-                var initializer = reference.GetSyntax() switch
+                ExpressionSyntax? initializer;
+                switch (reference.GetSyntax())
                 {
-                    PropertyDeclarationSyntax property => property.Initializer?.Value,
-                    VariableDeclaratorSyntax declarator => declarator.Initializer?.Value,
-                    _ => null,
-                };
+                    case PropertyDeclarationSyntax property:
+                        initializer = property.Initializer?.Value;
+                        break;
+                    case VariableDeclaratorSyntax declarator:
+                        initializer = declarator.Initializer?.Value;
+                        break;
+                    default:
+                        continue;
+                }
+
                 if (initializer is not null
+                    && _model.Compilation.ContainsSyntaxTree(initializer.SyntaxTree)
                     && _model.Compilation.GetSemanticModel(initializer.SyntaxTree).GetConstantValue(initializer) is { HasValue: true, Value: bool value })
                 {
                     return value;
@@ -5349,6 +5745,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 IMethodBodyOperation { BlockBody: { } blockBody } => blockBody,
                 IMethodBodyOperation { ExpressionBody: { } exprBody } => exprBody,
+                ILocalFunctionOperation { Body: { } localBody } => localBody,
                 _ => op,
             };
             return true;

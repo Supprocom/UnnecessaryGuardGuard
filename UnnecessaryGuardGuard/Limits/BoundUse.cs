@@ -60,6 +60,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Func<Location, bool>? _isClassOneLocation;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<ISymbol, BoundKind> _memo = new(SymbolEqualityComparer.Default);
         private readonly System.Collections.Concurrent.ConcurrentDictionary<ISymbol, string> _positions = new(SymbolEqualityComparer.Default);
+        private ILookup<string, IdentifierNameSyntax>? _identifiersByName;
         private string _lastPosition = "default";
 
         // The word the finding names for this bound ("comparison", "size", "default", or the .NET API it bounds), as the approved UGG7001 text does.
@@ -70,7 +71,15 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         /// <summary>The position word of the first bounding use found for the constant ("comparison", "size", "default", the API name).</summary>
-        public string PositionOf(ISymbol constant) => _positions.TryGetValue(constant.OriginalDefinition, out var position) ? position : "default";
+        public string PositionOf(ISymbol constant)
+        {
+            if (_positions.TryGetValue(constant.OriginalDefinition, out var position))
+            {
+                return position;
+            }
+
+            return "default";
+        }
 
 
         public BoundUse(Compilation compilation, Func<SyntaxTree, SemanticModel> modelOf, Func<Location, bool>? isClassOneLocation = null)
@@ -86,13 +95,25 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>Whether some use of the constant bounds or decides something.</summary>
         public BoundKind Of(ISymbol constant)
         {
+            var root = constant.OriginalDefinition;
+            if (_memo.TryGetValue(root, out var cached))
+            {
+                return cached;
+            }
+
             var cuts = 0;
-            return Evaluate(constant.OriginalDefinition, new HashSet<ISymbol>(SymbolEqualityComparer.Default), ref cuts);
+            var result = Evaluate(
+                root,
+                new HashSet<ISymbol>(SymbolEqualityComparer.Default),
+                new HashSet<ISymbol>(SymbolEqualityComparer.Default),
+                ref cuts);
+            _memo[root] = result;
+            return result;
         }
 
-        // Every use is followed through the callee's body, memoised and cycle-safe (as H2 follows a callee to its end). A result reached
-        // while a cycle was cut is not memoised unless it is a Bound, which no cut can change.
-        private BoundKind Evaluate(ISymbol symbol, HashSet<ISymbol> visiting, ref int cuts)
+        // Every use is followed through the callee's body, memoised and cycle-safe (as H2 follows a callee to its end). Within one top-level
+        // Of(root) search, `explored` ensures each reachable symbol is expanded at most once (linear O(V + E) even across call cycles).
+        private BoundKind Evaluate(ISymbol symbol, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts)
         {
             symbol = symbol.OriginalDefinition;
             if (_memo.TryGetValue(symbol, out var known))
@@ -100,14 +121,14 @@ namespace UnnecessaryGuardGuard.Limits
                 return known;
             }
 
-            if (!visiting.Add(symbol))
+            if (!visiting.Add(symbol) || !explored.Add(symbol))
             {
                 cuts++;
                 return BoundKind.None;
             }
 
             var cutsBefore = cuts;
-            var result = ClassifyUses(symbol, visiting, ref cuts);
+            var result = ClassifyUses(symbol, visiting, explored, ref cuts);
             visiting.Remove(symbol);
             if (result == BoundKind.Bound)
             {
@@ -127,56 +148,83 @@ namespace UnnecessaryGuardGuard.Limits
                 ? recordType.GetMembers(recordParam.Name).OfType<IPropertySymbol>().FirstOrDefault()
                 : null;
 
-        private BoundKind ClassifyUses(ISymbol symbol, HashSet<ISymbol> visiting, ref int cuts)
+        private IEnumerable<IdentifierNameSyntax> MatchingIdentifiers(ISymbol symbol)
         {
-            var result = RecordPropertyOf(symbol) is { } recordProperty ? FollowTarget(recordProperty, visiting, ref cuts, direct: true) : BoundKind.None;
+            if (symbol is ILocalSymbol or IParameterSymbol)
+            {
+                foreach (var scope in LocalScopesOf(symbol))
+                {
+                    foreach (var name in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
+                    {
+                        if (string.Equals(name.Identifier.ValueText, symbol.Name, StringComparison.Ordinal))
+                        {
+                            yield return name;
+                        }
+                    }
+                }
+
+                yield break;
+            }
+
+            var index = _identifiersByName ??= _compilation.SyntaxTrees
+                .SelectMany(static tree => tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
+                .ToLookup(static id => id.Identifier.ValueText, StringComparer.Ordinal);
+            foreach (var name in index[symbol.Name])
+            {
+                yield return name;
+            }
+        }
+
+        private BoundKind ClassifyUses(ISymbol symbol, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts)
+        {
+            var result = RecordPropertyOf(symbol) is { } recordProperty ? FollowTarget(recordProperty, visiting, explored, ref cuts, direct: true) : BoundKind.None;
             if (result == BoundKind.Bound)
             {
                 return result;
             }
 
             string? firstPosition = null;
-            foreach (var scope in ScopesOf(symbol))
+            SyntaxTree? lastTree = null;
+            SemanticModel? model = null;
+            foreach (var name in MatchingIdentifiers(symbol))
             {
-                SemanticModel? model = null;
-                foreach (var name in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
+                var tree = name.SyntaxTree;
+                if (!ReferenceEquals(tree, lastTree))
                 {
-                    if (!string.Equals(name.Identifier.ValueText, symbol.Name, StringComparison.Ordinal))
+                    lastTree = tree;
+                    model = _modelOf(tree);
+                }
+
+                if (model is null
+                    || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol)
+                    || (_isClassOneLocation is not null && _isClassOneLocation(name.GetLocation())))
+                {
+                    continue;
+                }
+
+                var kind = Classify(name, model, visiting, explored, ref cuts);
+                if (kind > result)
+                {
+                    result = kind;
+                }
+
+                if (kind == BoundKind.Bound && symbol is IFieldSymbol { IsConst: true } or ILocalSymbol { IsConst: true })
+                {
+                    // The role of a constant's declaration is the use that makes it a site: a use as a loop step (ruling-2026-12-21-class7step) wins
+                    // over a bound that applies the same constant, so the scan goes on past the first bounding use to look for a step.
+                    firstPosition ??= _lastPosition;
+                    if (IsLoopStep(name))
                     {
-                        continue;
+                        _lastPosition = "loop step";
+                        return BoundKind.Bound;
                     }
 
-                    model ??= _modelOf(scope.SyntaxTree);
-                    if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol)
-                        || (_isClassOneLocation is not null && _isClassOneLocation(name.GetLocation())))
-                    {
-                        continue;
-                    }
+                    continue;
+                }
 
-                    var kind = Classify(name, model, visiting, ref cuts);
-                    if (kind > result)
-                    {
-                        result = kind;
-                    }
-
-                    if (kind == BoundKind.Bound && symbol is IFieldSymbol { IsConst: true } or ILocalSymbol { IsConst: true })
-                    {
-                        // The role of a constant's declaration is the use that makes it a site: a use as a loop step (ruling-2026-12-21-class7step) wins
-                        // over a bound that applies the same constant, so the scan goes on past the first bounding use to look for a step.
-                        firstPosition ??= _lastPosition;
-                        if (IsLoopStep(name))
-                        {
-                            _lastPosition = "loop step";
-                            return BoundKind.Bound;
-                        }
-
-                        continue;
-                    }
-
-                    if (result == BoundKind.Bound)
-                    {
-                        return result;
-                    }
+                if (result == BoundKind.Bound)
+                {
+                    return result;
                 }
             }
 
@@ -212,35 +260,44 @@ namespace UnnecessaryGuardGuard.Limits
                     return false;
                 }
 
-                if (ancestor is ForStatementSyntax or WhileStatementSyntax or DoStatementSyntax or ForEachStatementSyntax)
+                switch (ancestor)
                 {
-                    return true;
+                    case ForStatementSyntax forStmt:
+                        return forStmt.Incrementors.Any(inc => inc.Span.Contains(assignment.Span))
+                            || LoopConditionReferencesTarget(forStmt.Condition, assignment.Left);
+                    case WhileStatementSyntax whileStmt:
+                        return LoopConditionReferencesTarget(whileStmt.Condition, assignment.Left);
+                    case DoStatementSyntax doStmt:
+                        return LoopConditionReferencesTarget(doStmt.Condition, assignment.Left);
+                    default:
+                        break;
                 }
             }
 
             return false;
         }
 
-        // Where to look for the uses: a local or a parameter is used inside its member; a field or a constant anywhere in the compilation.
-        private IEnumerable<SyntaxNode> ScopesOf(ISymbol symbol)
+        private static bool LoopConditionReferencesTarget(ExpressionSyntax? condition, ExpressionSyntax target)
         {
-            if (symbol is ILocalSymbol or IParameterSymbol)
+            if (condition is null || target is not IdentifierNameSyntax id)
             {
-                foreach (var reference in symbol.DeclaringSyntaxReferences)
-                {
-                    var member = reference.GetSyntax().AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault();
-                    if (member is not null)
-                    {
-                        yield return member;
-                    }
-                }
-
-                yield break;
+                return false;
             }
 
-            foreach (var tree in _compilation.SyntaxTrees)
+            return condition.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(n =>
+                string.Equals(n.Identifier.ValueText, id.Identifier.ValueText, StringComparison.Ordinal));
+        }
+
+        // Where to look for the uses of a local or parameter: inside its declaring member.
+        private static IEnumerable<SyntaxNode> LocalScopesOf(ISymbol symbol)
+        {
+            foreach (var reference in symbol.DeclaringSyntaxReferences)
             {
-                yield return tree.GetRoot();
+                var member = reference.GetSyntax().AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+                if (member is not null)
+                {
+                    yield return member;
+                }
             }
         }
 
@@ -269,14 +326,14 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private BoundKind Classify(ExpressionSyntax use, SemanticModel model, HashSet<ISymbol> visiting, ref int cuts, bool direct = true)
+        private BoundKind Classify(ExpressionSyntax use, SemanticModel model, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts, bool direct = true)
         {
             SyntaxNode node = UnwrapUseExpression(use);
 
             switch (node.Parent)
             {
                 case BinaryExpressionSyntax binary:
-                    return ClassifyBinary(binary, node, model, visiting, ref cuts, direct);
+                    return ClassifyBinary(binary, node, model, visiting, explored, ref cuts, direct);
                 case RelationalPatternSyntax pattern:
                     return Bound(ComparisonPosition(pattern));
                 case ForStatementSyntax forStmt when ReferenceEquals(forStmt.Condition, node):
@@ -287,24 +344,24 @@ namespace UnnecessaryGuardGuard.Limits
                 case ArgumentSyntax { Parent: BracketedArgumentListSyntax }:
                     return Bound("index");
                 case ArgumentSyntax { Parent: TupleExpressionSyntax tuple }:
-                    return Classify(tuple, model, visiting, ref cuts, direct);
+                    return Classify(tuple, model, visiting, explored, ref cuts, direct);
                 case ArgumentSyntax argument:
-                    return ClassifyArgument(argument, model, visiting, ref cuts);
+                    return ClassifyArgument(argument, model, visiting, explored, ref cuts);
                 case ConditionalExpressionSyntax conditional when ReferenceEquals(conditional.WhenTrue, node) || ReferenceEquals(conditional.WhenFalse, node):
-                    return Classify(conditional, model, visiting, ref cuts, direct);
+                    return Classify(conditional, model, visiting, explored, ref cuts, direct);
                 case SwitchExpressionArmSyntax arm when ReferenceEquals(arm.Expression, node) && arm.Parent is SwitchExpressionSyntax switchExpr:
-                    return Classify(switchExpr, model, visiting, ref cuts, direct);
+                    return Classify(switchExpr, model, visiting, explored, ref cuts, direct);
                 case EqualsValueClauseSyntax { Parent: ParameterSyntax }:
                     return Bound("default");
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
-                    return model.GetDeclaredSymbol(declarator) is { } declared ? FollowTarget(declared, visiting, ref cuts, direct) : BoundKind.None;
+                    return model.GetDeclaredSymbol(declarator) is { } declared ? FollowTarget(declared, visiting, explored, ref cuts, direct) : BoundKind.None;
                 case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property }:
-                    return model.GetDeclaredSymbol(property) is { } declaredProperty ? FollowTarget(declaredProperty, visiting, ref cuts, direct) : BoundKind.None;
+                    return model.GetDeclaredSymbol(property) is { } declaredProperty ? FollowTarget(declaredProperty, visiting, explored, ref cuts, direct) : BoundKind.None;
                 case ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax arrowProperty }:
-                    return model.GetDeclaredSymbol(arrowProperty) is { } bodyProperty ? FollowTarget(bodyProperty, visiting, ref cuts, direct) : BoundKind.None;
+                    return model.GetDeclaredSymbol(arrowProperty) is { } bodyProperty ? FollowTarget(bodyProperty, visiting, explored, ref cuts, direct) : BoundKind.None;
                 case ReturnStatementSyntax:
                 case ArrowExpressionClauseSyntax { Parent: MethodDeclarationSyntax or LocalFunctionStatementSyntax }:
-                    return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol returningMethod ? Evaluate(returningMethod, visiting, ref cuts) : BoundKind.None;
+                    return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol returningMethod ? Evaluate(returningMethod, visiting, explored, ref cuts) : BoundKind.None;
                 case AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Right, node):
                     if (node is ExpressionSyntax stepExpr && IsLoopStep(stepExpr))
                     {
@@ -316,7 +373,7 @@ namespace UnnecessaryGuardGuard.Limits
                         return Bound("default");
                     }
 
-                    return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, visiting, ref cuts, direct) : BoundKind.None;
+                    return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, visiting, explored, ref cuts, direct) : BoundKind.None;
                 default:
                     return BoundKind.None;
             }
@@ -325,11 +382,11 @@ namespace UnnecessaryGuardGuard.Limits
         // Overwatch 21 Dec, rows 45 and 46: a store into a target that other code can set later (a non-readonly field, or a settable property
         // that isn't private) is a default, and a site under L1a ("a default"). A store into a readonly, get-only or const target is followed to
         // that target's uses, and they decide; if every use is outside the analysed code, it isn't a site.
-        private BoundKind FollowTarget(ISymbol target, HashSet<ISymbol> visiting, ref int cuts, bool direct)
+        private BoundKind FollowTarget(ISymbol target, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts, bool direct)
         {
             if (CannotBeSetLater(target))
             {
-                return Evaluate(target, visiting, ref cuts);
+                return Evaluate(target, visiting, explored, ref cuts);
             }
 
             if (CanOtherCodeSetLater(target))
@@ -340,14 +397,31 @@ namespace UnnecessaryGuardGuard.Limits
             if (!direct)
             {
                 // The result of arithmetic stored in a local or a private member bounds what its own uses bound.
-                return Evaluate(target, visiting, ref cuts);
+                return Evaluate(target, visiting, explored, ref cuts);
             }
 
-            var own = Evaluate(target, visiting, ref cuts);
-            return own == BoundKind.Bound ? own : HasNonIdentityRead(target) ? Bound("default") : BoundKind.None;
+            var own = Evaluate(target, visiting, explored, ref cuts);
+            if (own == BoundKind.Bound)
+            {
+                return own;
+            }
+
+            if (target is ILocalSymbol && !HasPlainReassignment(target))
+            {
+                return BoundKind.None;
+            }
+
+            return HasNonIdentityRead(target) ? Bound("default") : BoundKind.None;
         }
 
-        private BoundKind ClassifyBinary(BinaryExpressionSyntax binary, SyntaxNode node, SemanticModel model, HashSet<ISymbol> visiting, ref int cuts, bool direct)
+        private bool HasPlainReassignment(ISymbol local) =>
+            MatchingIdentifiers(local).Any(name =>
+                name.Parent is AssignmentExpressionSyntax assign
+                && assign.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                && ReferenceEquals(assign.Left, name)
+                && SymbolEqualityComparer.Default.Equals(_modelOf(name.SyntaxTree).GetSymbolInfo(name).Symbol?.OriginalDefinition, local.OriginalDefinition));
+
+        private BoundKind ClassifyBinary(BinaryExpressionSyntax binary, SyntaxNode node, SemanticModel model, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts, bool direct)
         {
             if (binary.IsKind(SyntaxKind.LessThanExpression) || binary.IsKind(SyntaxKind.LessThanOrEqualExpression)
                 || binary.IsKind(SyntaxKind.GreaterThanExpression) || binary.IsKind(SyntaxKind.GreaterThanOrEqualExpression)
@@ -361,7 +435,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return ReferenceEquals(binary.Right, node) ? Bound("default") : BoundKind.None;
             }
 
-            return IsArithmetic(binary) ? Classify(binary, model, visiting, ref cuts, direct: false) : BoundKind.None;
+            return IsArithmetic(binary) ? Classify(binary, model, visiting, explored, ref cuts, direct: false) : BoundKind.None;
         }
 
         private static string ComparisonPosition(SyntaxNode comparisonNode)
@@ -428,40 +502,39 @@ namespace UnnecessaryGuardGuard.Limits
         // A read of the symbol that is neither the target of a plain assignment nor an identity use (== or !=, a constant pattern, a case label).
         private bool HasNonIdentityRead(ISymbol symbol)
         {
-            foreach (var scope in ScopesOf(symbol))
+            SyntaxTree? lastTree = null;
+            SemanticModel? model = null;
+            foreach (var name in MatchingIdentifiers(symbol))
             {
-                SemanticModel? model = null;
-                foreach (var name in scope.DescendantNodes().OfType<IdentifierNameSyntax>())
+                var tree = name.SyntaxTree;
+                if (!ReferenceEquals(tree, lastTree))
                 {
-                    if (!string.Equals(name.Identifier.ValueText, symbol.Name, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
+                    lastTree = tree;
+                    model = _modelOf(tree);
+                }
 
-                    model ??= _modelOf(scope.SyntaxTree);
-                    if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol.OriginalDefinition))
-                    {
-                        continue;
-                    }
+                if (model is null || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol.OriginalDefinition))
+                {
+                    continue;
+                }
 
-                    SyntaxNode node = name;
-                    if (node.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, node))
-                    {
-                        node = access;
-                    }
+                SyntaxNode node = name;
+                if (node.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, node))
+                {
+                    node = access;
+                }
 
-                    var isIdentity = node.Parent switch
-                    {
-                        AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) => ReferenceEquals(assignment.Left, node),
-                        BinaryExpressionSyntax binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression),
-                        ConstantPatternSyntax or CaseSwitchLabelSyntax => true,
-                        SwitchStatementSyntax or SwitchExpressionSyntax => true,
-                        _ => false,
-                    };
-                    if (!isIdentity)
-                    {
-                        return true;
-                    }
+                var isIdentity = node.Parent switch
+                {
+                    AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) => ReferenceEquals(assignment.Left, node),
+                    BinaryExpressionSyntax binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression),
+                    ConstantPatternSyntax or CaseSwitchLabelSyntax => true,
+                    SwitchStatementSyntax or SwitchExpressionSyntax => true,
+                    _ => false,
+                };
+                if (!isIdentity)
+                {
+                    return true;
                 }
             }
 
@@ -473,7 +546,7 @@ namespace UnnecessaryGuardGuard.Limits
             || binary.IsKind(SyntaxKind.DivideExpression) || binary.IsKind(SyntaxKind.ModuloExpression)
             || binary.IsKind(SyntaxKind.LeftShiftExpression) || binary.IsKind(SyntaxKind.RightShiftExpression);
 
-        private BoundKind ClassifyArgument(ArgumentSyntax argument, SemanticModel model, HashSet<ISymbol> visiting, ref int cuts)
+        private BoundKind ClassifyArgument(ArgumentSyntax argument, SemanticModel model, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts)
         {
             var passed = model.GetOperation(argument.Expression)?.Parent;
             while (passed is IConversionOperation or IParenthesizedOperation)
@@ -490,7 +563,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (IsApi(method, BoundingApis))
                 {
-                    if (method.Name.StartsWith("ThrowIf", StringComparison.Ordinal))
+                    if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentOutOfRangeException"))
                     {
                         return Bound("refusal");
                     }
@@ -502,7 +575,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return BoundKind.None;
             }
 
-            return Evaluate(parameter, visiting, ref cuts);
+            return Evaluate(parameter, visiting, explored, ref cuts);
         }
     }
 }

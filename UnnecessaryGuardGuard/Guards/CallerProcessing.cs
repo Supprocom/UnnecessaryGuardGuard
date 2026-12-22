@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
@@ -13,10 +15,22 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class CallerProcessing
     {
-        public static bool EveryCallerProcessedItFirst(Compilation compilation, IConditionalOperation conditional) =>
-            conditional.SemanticModel?.GetEnclosingSymbol(conditional.Syntax.SpanStart) is IMethodSymbol own
-            && CallersOf(compilation, conditional) is { Count: > 0 } calls
-            && calls.All(call => ProcessedBefore(call.Model, call.Syntax, own));
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, List<(SemanticModel Model, InvocationExpressionSyntax Syntax)>?>> CallersCache = new();
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> ProcessedFirstCache = new();
+
+        public static bool EveryCallerProcessedItFirst(Compilation compilation, IConditionalOperation conditional)
+        {
+            if (conditional.SemanticModel?.GetEnclosingSymbol(conditional.Syntax.SpanStart) is not IMethodSymbol own)
+            {
+                return false;
+            }
+
+            var map = ProcessedFirstCache.GetValue(compilation, static _ => new ConcurrentDictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default));
+            return map.GetOrAdd(
+                own.OriginalDefinition,
+                method => CallersOfMethod(compilation, method) is { Count: > 0 } calls
+                    && calls.All(call => ProcessedBefore(call.Model, call.Syntax, method)));
+        }
 
         /// <summary>
         /// Every call of the method the conditional sits in, when all of them are known: the method cannot be reached from outside the
@@ -25,38 +39,47 @@ namespace UnnecessaryGuardGuard.Guards
         public static List<(SemanticModel Model, InvocationExpressionSyntax Syntax)>? CallersOf(Compilation compilation, IConditionalOperation conditional)
         {
             if (conditional.SemanticModel is not { } model
-                || model.GetEnclosingSymbol(conditional.Syntax.SpanStart) is not IMethodSymbol { } own
-                || !IsReachableOnlyFromTheAnalysedCode(own))
+                || model.GetEnclosingSymbol(conditional.Syntax.SpanStart) is not IMethodSymbol own)
             {
                 return null;
             }
 
-            var calls = new List<(SemanticModel Model, InvocationExpressionSyntax Syntax)>();
-            foreach (var tree in compilation.SyntaxTrees)
+            return CallersOfMethod(compilation, own);
+        }
+
+        private static List<(SemanticModel Model, InvocationExpressionSyntax Syntax)>? CallersOfMethod(Compilation compilation, IMethodSymbol own)
+        {
+            var definition = own.OriginalDefinition;
+            if (!IsReachableOnlyFromTheAnalysedCode(definition))
             {
-                var treeModel = compilation.GetSemanticModel(tree);
-                foreach (var identifier in tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
+                return null;
+            }
+
+            var map = CallersCache.GetValue(
+                compilation,
+                static _ => new ConcurrentDictionary<IMethodSymbol, List<(SemanticModel Model, InvocationExpressionSyntax Syntax)>?>(SymbolEqualityComparer.Default));
+            return map.GetOrAdd(definition, method => ComputeCallersOfMethod(compilation, method));
+        }
+
+        private static List<(SemanticModel Model, InvocationExpressionSyntax Syntax)>? ComputeCallersOfMethod(Compilation compilation, IMethodSymbol definition)
+        {
+            var calls = new List<(SemanticModel Model, InvocationExpressionSyntax Syntax)>();
+            foreach (var identifier in SymbolReads.ReferencesTo(compilation, definition))
+            {
+                // A use that is not a call (a delegate, a method group) could be reached from anywhere.
+                var invocation = identifier.AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault(candidate => candidate.Expression == identifier || candidate.Expression.DescendantNodesAndSelf().Contains(identifier));
+                if (invocation is null || !IsTheCalledName(invocation, identifier))
                 {
-                    if (!SymbolEqualityComparer.Default.Equals((treeModel.GetSymbolInfo(identifier).Symbol as IMethodSymbol)?.OriginalDefinition, own.OriginalDefinition))
-                    {
-                        continue;
-                    }
-
-                    // A use that is not a call (a delegate, a method group) could be reached from anywhere.
-                    var invocation = identifier.AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault(candidate => candidate.Expression == identifier || candidate.Expression.DescendantNodesAndSelf().Contains(identifier));
-                    if (invocation is null || !IsTheCalledName(invocation, identifier))
-                    {
-                        return null;
-                    }
-
-                    calls.Add((treeModel, invocation));
+                    return null;
                 }
+
+                calls.Add((compilation.GetSemanticModel(identifier.SyntaxTree), invocation));
             }
 
             bool hasNonRecursiveCaller = calls.Any(call =>
                 !SymbolEqualityComparer.Default.Equals(
                     (call.Model.GetEnclosingSymbol(call.Syntax.SpanStart) as IMethodSymbol)?.OriginalDefinition,
-                    own.OriginalDefinition));
+                    definition));
             return hasNonRecursiveCaller ? calls : null;
         }
 
@@ -90,14 +113,30 @@ namespace UnnecessaryGuardGuard.Guards
             var current = (IOperation)call;
             while (current.Parent is { } parent)
             {
-                if (parent is IBlockOperation block)
+                System.Collections.Immutable.ImmutableArray<IOperation> statements = parent switch
                 {
-                    var index = block.Operations.IndexOf(StatementOf(current, block));
-                    for (var i = 0; i < index; i++)
+                    IBlockOperation block => block.Operations,
+                    ISwitchCaseOperation switchCase => switchCase.Body,
+                    _ => default,
+                };
+                if (!statements.IsDefault)
+                {
+                    var index = statements.IndexOf(StatementOf(current, parent));
+                    for (var i = 0; i < statements.Length; i++)
                     {
-                        if (block.Operations[i].DescendantsAndSelf().OfType<IInvocationOperation>().Any(earlier =>
-                                !SymbolEqualityComparer.Default.Equals(earlier.TargetMethod.OriginalDefinition, own.OriginalDefinition)
-                                && earlier.Arguments.SelectMany(argument => StateWrites.RootsOf(argument.Value)).Concat(StateWrites.RootsOf(earlier.Instance)).Any(inputs.Contains)))
+                        if (i == index)
+                        {
+                            continue;
+                        }
+
+                        if (i > index && HasUnconditionalExitBetween(statements, index, i))
+                        {
+                            break;
+                        }
+
+                        if (statements[i].DescendantsAndSelf().OfType<IInvocationOperation>().Any(sibling =>
+                                !SymbolEqualityComparer.Default.Equals(sibling.TargetMethod.OriginalDefinition, own.OriginalDefinition)
+                                && sibling.Arguments.SelectMany(argument => StateWrites.RootsOf(argument.Value)).Concat(StateWrites.RootsOf(sibling.Instance)).Any(inputs.Contains)))
                         {
                             return true;
                         }
@@ -110,10 +149,24 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        private static IOperation StatementOf(IOperation operation, IBlockOperation block)
+        private static bool HasUnconditionalExitBetween(System.Collections.Immutable.ImmutableArray<IOperation> statements, int from, int to)
+        {
+            for (var k = from; k < to; k++)
+            {
+                if (statements[k] is IReturnOperation or IThrowOperation or IBranchOperation
+                    or IExpressionStatementOperation { Operation: IThrowOperation })
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static IOperation StatementOf(IOperation operation, IOperation container)
         {
             var current = operation;
-            while (current.Parent is { } parent && !ReferenceEquals(parent, block))
+            while (current.Parent is { } parent && !ReferenceEquals(parent, container))
             {
                 current = parent;
             }

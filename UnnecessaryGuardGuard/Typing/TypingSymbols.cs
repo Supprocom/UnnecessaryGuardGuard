@@ -212,6 +212,8 @@ namespace UnnecessaryGuardGuard.Typing
                 return true;
             }
 
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET signature of `MemoryMarshal.Cast<TFrom, TTo>(...)`, which takes two type arguments (`TFrom` and `TTo`).
             // Cast between different types. A cast whose target is byte writes typed data out as bytes: not a read.
             return string.Equals(name, "Cast", StringComparison.Ordinal)
                 && method.TypeArguments is [var fromType, var toType]
@@ -268,6 +270,8 @@ namespace UnnecessaryGuardGuard.Typing
             "ReadInt32", "ReadInt64", "ReadSByte", "ReadSingle", "ReadString", "ReadUInt16", "ReadUInt32", "ReadUInt64",
         };
 
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the arity of a single-element sequence/span type (`Span<byte>`, `ReadOnlySpan<byte>`, `Memory<byte>`, `IEnumerable<byte>`), which carries one element type argument.
         private static bool IsByteSequence(ITypeSymbol type) =>
             type switch
             {

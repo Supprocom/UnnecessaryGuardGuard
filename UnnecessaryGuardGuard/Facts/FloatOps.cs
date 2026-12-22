@@ -357,14 +357,23 @@ namespace UnnecessaryGuardGuard.Facts
                 _ => throw new System.Diagnostics.UnreachableException(),
             };
 
-        private static int Order(int c) =>
+        private enum FloatOrder
+        {
+            NegInf,
+            Neg,
+            Zero,
+            Pos,
+            PosInf,
+        }
+
+        private static FloatOrder Order(int c) =>
             c switch
             {
-                NegInf => 0,
-                Neg => 1,
-                Zero => 2,
-                Pos => 3,
-                PosInf => 4,
+                NegInf => FloatOrder.NegInf,
+                Neg => FloatOrder.Neg,
+                Zero => FloatOrder.Zero,
+                Pos => FloatOrder.Pos,
+                PosInf => FloatOrder.PosInf,
                 _ => throw new System.Diagnostics.UnreachableException(),
             };
 

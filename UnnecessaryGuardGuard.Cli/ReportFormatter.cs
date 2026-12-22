@@ -13,6 +13,8 @@ namespace UnnecessaryGuardGuard.Cli
         public const string InToolMark = " (analyzed in tool; no compile-time share)";
 
         /// <summary>The share of compile time the analyzer may take (spec 14).</summary>
+        // UGG override: UGG7001
+        // Why: the source is spec 14, the share of compile time the analyzer may take: the constant TargetPercent (100), which ReportFormatter prints as "at most 100%" in the approved summary. It limits nothing UGG analyses, so no ugg_limit_* setting applies, and a constant is still a literal bound to UGG7001.
         public const double TargetPercent = 100;
 
         /// <summary>The report lines.</summary>
@@ -164,8 +166,6 @@ namespace UnnecessaryGuardGuard.Cli
             if (analyzerTimes.Count > 0 && coreCompileMilliseconds is > 0)
             {
                 var percent = analyzerSeconds * 100.0 / (coreCompileMilliseconds.Value / 1000.0);
-                // UGG override: UGG7001
-                // Why: the source is spec 14, the share of compile time the analyzer may take: the constant TargetPercent (100), which this same line prints as "at most 100%" in the approved summary. It limits nothing UGG analyses, so no ugg_limit_* setting applies, and a constant is still a literal bound to UGG7001. The comparison only decides whether " - over the target" is appended.
                 lines.Add(string.Format(
                     CultureInfo.InvariantCulture,
                     "UnnecessaryGuardGuard share of compile time: {0:F1}% (target: at most {1:F0}%){2}",

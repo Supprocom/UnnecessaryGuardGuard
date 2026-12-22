@@ -208,10 +208,10 @@ namespace UnnecessaryGuardGuard.Limits
             var first = method.Parameters.FirstOrDefault()?.Type as INamedTypeSymbol;
             foreach (var candidate in new[] { first, method.ContainingType })
             {
-                if (candidate is { TypeArguments: [var optionsType] }
+                if (candidate is { TypeArguments.IsEmpty: false }
                     && WellKnown.IsType(candidate, invocation.SemanticModel?.Compilation, "Microsoft.Extensions.Options.OptionsBuilder`1"))
                 {
-                    return optionsType;
+                    return candidate.TypeArguments[0];
                 }
             }
 

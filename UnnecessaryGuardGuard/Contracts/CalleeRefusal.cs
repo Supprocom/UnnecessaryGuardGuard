@@ -29,41 +29,49 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             var method = callee.OriginalDefinition;
-            if (method.DeclaringSyntaxReferences is not [var declarationReference]
-                || declarationReference.GetSyntax() is not BaseMethodDeclarationSyntax { Body: { } body } declaration
-                || !state.Compilation.ContainsSyntaxTree(declaration.SyntaxTree)
-                || parameter.Ordinal >= method.Parameters.Length
-                || state.GetSemanticModel(declaration.SyntaxTree).GetOperation(body) is not IBlockOperation block)
+            foreach (var declarationReference in method.DeclaringSyntaxReferences)
             {
-                return false;
-            }
-
-            var target = method.Parameters[parameter.Ordinal];
-            var coverage = new Coverage(contract, FactTypes.FamilyOf(type) == FactFamily.Float);
-            foreach (var statement in block.Operations.TakeWhile(operation => !ChangesOrPassesOn(operation, target)))
-            {
-                if (state.IsClassOneGuard(statement.Syntax.GetLocation()))
+                if (declarationReference.GetSyntax() is not BaseMethodDeclarationSyntax { Body: { } body } declaration)
                 {
                     continue;
                 }
 
-                switch (statement)
+                if (!state.Compilation.ContainsSyntaxTree(declaration.SyntaxTree)
+                    || parameter.Ordinal >= method.Parameters.Length
+                    || state.GetSemanticModel(declaration.SyntaxTree).GetOperation(body) is not IBlockOperation block)
                 {
-                    case IConditionalOperation conditional when ThrowExits.EndsInThrow(conditional.WhenTrue):
-                        coverage.Add(conditional.Condition, true, target);
-                        break;
-                    case IConditionalOperation { WhenFalse: { } otherwise } conditional when ThrowExits.EndsInThrow(otherwise):
-                        coverage.Add(conditional.Condition, false, target);
-                        break;
-                    case IExpressionStatementOperation { Operation: IInvocationOperation helper }:
-                        coverage.AddHelper(helper, target);
-                        break;
-                    default:
-                        break;
+                    return false;
                 }
+
+                var target = method.Parameters[parameter.Ordinal];
+                var coverage = new Coverage(contract, FactTypes.FamilyOf(type) == FactFamily.Float);
+                foreach (var statement in block.Operations.TakeWhile(operation => !ChangesOrPassesOn(operation, target)))
+                {
+                    if (state.IsClassOneGuard(statement.Syntax.GetLocation()))
+                    {
+                        continue;
+                    }
+
+                    switch (statement)
+                    {
+                        case IConditionalOperation conditional when ThrowExits.EndsInThrow(conditional.WhenTrue):
+                            coverage.Add(conditional.Condition, true, target);
+                            break;
+                        case IConditionalOperation { WhenFalse: { } otherwise } conditional when ThrowExits.EndsInThrow(otherwise):
+                            coverage.Add(conditional.Condition, false, target);
+                            break;
+                        case IExpressionStatementOperation { Operation: IInvocationOperation helper }:
+                            coverage.AddHelper(helper, target);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+
+                return coverage.Covers(type);
             }
 
-            return coverage.Covers(type);
+            return false;
         }
 
         // An override or an interface implementation is reached through the base member; a callee that can be replaced says nothing.
@@ -151,7 +159,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 }
 
                 var owner = method.ContainingType;
-                var other = helper.Arguments is [_, var second, ..] ? second.Value.ConstantValue : default;
+                var other = helper.Arguments.FirstOrDefault(static a => string.Equals(a.Parameter?.Name, "other", StringComparison.Ordinal))?.Value.ConstantValue ?? default;
                 var limit = other.HasValue ? ConstantReads.DoubleOfValue(other.Value) : null;
                 string? helperName = WellKnown.IsLibraryType(owner, "System.ArgumentOutOfRangeException") ? "ArgumentOutOfRangeException." + method.Name
                     : WellKnown.IsLibraryType(owner, "System.ArgumentException") ? "ArgumentException." + method.Name

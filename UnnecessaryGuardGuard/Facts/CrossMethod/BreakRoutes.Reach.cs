@@ -397,6 +397,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             private TypeReach ResolveTypeArgument(IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments)
             {
+                // UGG override: UGG7001
+                // Why: the source of the 1 is the .NET generic factory signature (`Activator.CreateInstance<T>()`, `Delegate.CreateDelegate<T>(...)`), which carries the single target type as its lone type argument.
                 if (target.TypeArguments is [var onlyTypeArgument])
                 {
                     return onlyTypeArgument is ITypeParameterSymbol ? TypeReach.Unknown : ReachOf(onlyTypeArgument);

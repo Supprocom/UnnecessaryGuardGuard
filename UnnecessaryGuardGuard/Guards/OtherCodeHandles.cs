@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -13,6 +16,8 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class OtherCodeHandles
     {
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<INamedTypeSymbol, bool>> RegistersOperationActionCache = new();
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<INamedTypeSymbol, ImmutableArray<(IMethodSymbol Method, bool Reached, ImmutableArray<ISymbol> Kinds)>>> HandledKindsCache = new();
         /// <summary>The way other code handles the input the exit of <paramref name="conditional"/> skips, or <see cref="HandledBy.None"/>.</summary>
         /// <param name="compilation">The compilation, to follow callees to the cross-method depth.</param>
         /// <param name="conditional">The if whose branch exits.</param>
@@ -203,13 +208,37 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
+            var map = HandledKindsCache.GetValue(
+                compilation,
+                static _ => new ConcurrentDictionary<INamedTypeSymbol, ImmutableArray<(IMethodSymbol Method, bool Reached, ImmutableArray<ISymbol> Kinds)>>(SymbolEqualityComparer.Default));
+            var entries = map.GetOrAdd(type.OriginalDefinition, t => ComputeHandledKindsByType(compilation, t));
+            foreach (var entry in entries)
+            {
+                if (!SymbolEqualityComparer.Default.Equals(entry.Method, own.OriginalDefinition)
+                    && entry.Kinds.Any(kind => predicates.Contains(kind, SymbolEqualityComparer.Default)))
+                {
+                    return entry.Reached;
+                }
+            }
+
+            return false;
+        }
+
+        private static ImmutableArray<(IMethodSymbol Method, bool Reached, ImmutableArray<ISymbol> Kinds)> ComputeHandledKindsByType(Compilation compilation, INamedTypeSymbol type)
+        {
+            var builder = ImmutableArray.CreateBuilder<(IMethodSymbol Method, bool Reached, ImmutableArray<ISymbol> Kinds)>();
             foreach (var syntaxReference in type.DeclaringSyntaxReferences)
             {
                 var declaration = syntaxReference.GetSyntax();
+                if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))
+                {
+                    continue;
+                }
+
                 var otherModel = compilation.GetSemanticModel(declaration.SyntaxTree);
                 foreach (var member in declaration.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.BaseMethodDeclarationSyntax>())
                 {
-                    if (otherModel.GetDeclaredSymbol(member) is not IMethodSymbol method || SymbolEqualityComparer.Default.Equals(method.OriginalDefinition, own.OriginalDefinition))
+                    if (otherModel.GetDeclaredSymbol(member) is not IMethodSymbol method)
                     {
                         continue;
                     }
@@ -220,22 +249,34 @@ namespace UnnecessaryGuardGuard.Guards
                         continue;
                     }
 
+                    bool? reached = null;
                     foreach (var other in body.DescendantsAndSelf().OfType<IConditionalOperation>())
                     {
-                        var trueKinds = PositiveKindsOnPath(compilation, other.Condition, whenTrue: true);
-                        var falseKinds = PositiveKindsOnPath(compilation, other.Condition, whenTrue: false);
-                        if ((trueKinds.Any(kind => predicates.Contains(kind, SymbolEqualityComparer.Default)) && !IsExitOnly(other.WhenTrue) && (BranchDoesOwnWork(compilation, other, other.WhenTrue) || !IsExitOnly(other)))
-                            || (other.WhenFalse is not null && falseKinds.Any(kind => predicates.Contains(kind, SymbolEqualityComparer.Default)) && BranchDoesOwnWork(compilation, other, other.WhenFalse)))
+                        var kinds = ImmutableArray.CreateBuilder<ISymbol>();
+                        if (!IsExitOnly(other.WhenTrue) && (BranchDoesOwnWork(compilation, other, other.WhenTrue) || !IsExitOnly(other)))
                         {
-                            return IsReached(compilation, type, method);
+                            kinds.AddRange(PositiveKindsOnPath(compilation, other.Condition, whenTrue: true));
+                        }
+
+                        if (other.WhenFalse is not null && BranchDoesOwnWork(compilation, other, other.WhenFalse))
+                        {
+                            kinds.AddRange(PositiveKindsOnPath(compilation, other.Condition, whenTrue: false));
+                        }
+
+                        if (kinds.Count > 0)
+                        {
+                            reached ??= IsReached(compilation, type, method);
+                            builder.Add((method.OriginalDefinition, reached.Value, kinds.ToImmutable()));
                         }
                     }
                 }
             }
 
-            return false;
+            return builder.ToImmutable();
         }
 
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement branch unwraps to its lone statement; no .NET symbol or setting defines this AST shape.
         private static bool IsExitOnly(IOperation branch) =>
             branch switch
             {
@@ -262,11 +303,11 @@ namespace UnnecessaryGuardGuard.Guards
             // In OperationWalker.VisitArgument(IArgumentOperation), an `out` argument of an invocation whose branch still delegates to base.VisitArgument is handled as an out-write on the invocation.
             if (isWalker
                 && own.IsOverride
-                && own.Parameters.Length == 1
-                && SymbolEqualityComparer.Default.Equals(own.Parameters[0].Type, argOpType)
+                && !own.Parameters.IsEmpty
+                && own.Parameters.All(p => SymbolEqualityComparer.Default.Equals(p.Type, argOpType))
                 && ReferenceEquals(exitingBranch, conditional.WhenTrue)
                 && TopLevelAndRequiresRefKindOut(compilation, conditional.Condition, own.Parameters[0])
-                && BranchCallsBaseVisit(exitingBranch, walkerBase!, visitorBase))
+                && BranchCallsBaseVisit(exitingBranch, walkerBase, visitorBase))
             {
                 return true;
             }
@@ -285,7 +326,7 @@ namespace UnnecessaryGuardGuard.Guards
                 && invSyntaxType is not null
                 && loops[0] is IForEachLoopOperation innerInvLoop
                 && innerInvLoop.Locals.Any(l => SymbolEqualityComparer.Default.Equals(l.Type, invSyntaxType))
-                && loops.Skip(1).OfType<IForEachLoopOperation>().Any(outer => outer.Locals.Any(l => SymbolEqualityComparer.Default.Equals(l.Type, argOpType)));
+                && loops.Where(l => !ReferenceEquals(l, loops[0])).OfType<IForEachLoopOperation>().Any(outer => outer.Locals.Any(l => SymbolEqualityComparer.Default.Equals(l.Type, argOpType)));
             if (!innerIsArgLoop && !innerIsCallbackInvocationLoopUnderArgLoop)
             {
                 return false;
@@ -308,7 +349,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var outField = refKindType.GetMembers("Out").OfType<IFieldSymbol>().FirstOrDefault();
-            if (outField?.ConstantValue is null)
+            if (outField is null || !outField.HasConstantValue)
             {
                 return false;
             }
@@ -327,15 +368,16 @@ namespace UnnecessaryGuardGuard.Guards
                     case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } eq:
                         var left = StateWrites.Strip(eq.LeftOperand);
                         var right = StateWrites.Strip(eq.RightOperand);
-                        return (left is not null && right is not null
-                                && SymbolEqualityComparer.Default.Equals(UnwrapNullable(left.Type), refKindType)
-                                && right.ConstantValue.HasValue
-                                && Equals(right.ConstantValue.Value, outField.ConstantValue)
+                        if (left is null || right is null)
+                        {
+                            return false;
+                        }
+
+                        return (SymbolEqualityComparer.Default.Equals(UnwrapNullable(left.Type), refKindType)
+                                && UnnecessaryGuardGuard.Analysis.ConstantReads.EqualsFieldConstant(right, outField)
                                 && StateWrites.Referenced(left).Contains(argParam, SymbolEqualityComparer.Default))
-                            || (left is not null && right is not null
-                                && SymbolEqualityComparer.Default.Equals(UnwrapNullable(right.Type), refKindType)
-                                && left.ConstantValue.HasValue
-                                && Equals(left.ConstantValue.Value, outField.ConstantValue)
+                            || (SymbolEqualityComparer.Default.Equals(UnwrapNullable(right.Type), refKindType)
+                                && UnnecessaryGuardGuard.Analysis.ConstantReads.EqualsFieldConstant(left, outField)
                                 && StateWrites.Referenced(right).Contains(argParam, SymbolEqualityComparer.Default));
                     default:
                         return false;
@@ -345,12 +387,20 @@ namespace UnnecessaryGuardGuard.Guards
             return Check(condition);
         }
 
-        private static bool BranchCallsBaseVisit(IOperation branch, INamedTypeSymbol walkerBase, INamedTypeSymbol? visitorBase) =>
+        private static bool BranchCallsBaseVisit(IOperation branch, INamedTypeSymbol? walkerBase, INamedTypeSymbol? visitorBase) =>
             branch.DescendantsAndSelf().OfType<IInvocationOperation>().Any(inv =>
-                SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, walkerBase)
+                (walkerBase is not null && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, walkerBase))
                 || (visitorBase is not null && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, visitorBase)));
 
         private static bool TypeRegistersOperationAction(Compilation compilation, INamedTypeSymbol type)
+        {
+            var map = RegistersOperationActionCache.GetValue(
+                compilation,
+                static _ => new ConcurrentDictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default));
+            return map.GetOrAdd(type.OriginalDefinition, t => ComputeTypeRegistersOperationAction(compilation, t));
+        }
+
+        private static bool ComputeTypeRegistersOperationAction(Compilation compilation, INamedTypeSymbol type)
         {
             var analysisCtx = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostics.AnalysisContext");
             var compStartCtx = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostics.CompilationStartAnalysisContext");
@@ -362,6 +412,11 @@ namespace UnnecessaryGuardGuard.Guards
             foreach (var syntaxReference in type.DeclaringSyntaxReferences)
             {
                 var decl = syntaxReference.GetSyntax();
+                if (!compilation.ContainsSyntaxTree(decl.SyntaxTree))
+                {
+                    continue;
+                }
+
                 var model = compilation.GetSemanticModel(decl.SyntaxTree);
                 foreach (var member in decl.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.BaseMethodDeclarationSyntax>())
                 {
@@ -473,6 +528,11 @@ namespace UnnecessaryGuardGuard.Guards
             foreach (var syntaxReference in type.DeclaringSyntaxReferences)
             {
                 var declaration = syntaxReference.GetSyntax();
+                if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))
+                {
+                    continue;
+                }
+
                 var model = compilation.GetSemanticModel(declaration.SyntaxTree);
                 if (declaration.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
                     .Any(call => SymbolEqualityComparer.Default.Equals((model.GetSymbolInfo(call).Symbol as IMethodSymbol)?.OriginalDefinition, method.OriginalDefinition)))

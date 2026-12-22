@@ -240,6 +240,8 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         public static string? OneSidedClamp(IOperation clamp)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
             switch (clamp)
             {
                 case IInvocationOperation { TargetMethod: { IsStatic: true } method, Arguments: [var first, var second] }
@@ -276,6 +278,8 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var method = invocation.TargetMethod;
             var arguments = invocation.Arguments;
+            // UGG override: UGG7001
+            // Why: the source of the 3 is the .NET signature of `System.Math.Clamp(value, min, max)`, which takes three arguments.
             if (ClampCalls.IsClamp(invocation) && arguments is [_, var clampLow, var clampHigh])
             {
                 return clampLow.Value.Syntax.ToString() + " to " + clampHigh.Value.Syntax.ToString();
@@ -283,6 +287,8 @@ namespace UnnecessaryGuardGuard.Guards
 
             // The member is System.Math or System.MathF Min or Max by the compilation's symbols (FactCalls.IsMathMember), as in OneSidedClamp: a lookalike gives no range.
             bool outerIsMin = UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min");
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
             if (!method.IsStatic
                 || (!outerIsMin && !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Max"))
                 || arguments is not [var firstArgument, var secondArgument])
@@ -292,6 +298,8 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var (inner, outer) in new[] { (firstArgument, secondArgument), (secondArgument, firstArgument) })
             {
+                // UGG override: UGG7001
+                // Why: the source of the 2 is the .NET signatures of nested `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
                 if (ValidityTests.StripConversions(inner.Value) is IInvocationOperation { Arguments: [var nestedFirst, var nestedSecond] } nested
                     && UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(nested.TargetMethod, outerIsMin ? "Max" : "Min")
                     && SymbolEqualityComparer.Default.Equals(nested.TargetMethod.ContainingType, method.ContainingType))
@@ -605,16 +613,10 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            if (!CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
-            {
-                return false;
-            }
-
-            // UGG override: UGG4003
-            // Why: CanInspectHelperBody ends `bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax); return bodyOperation is not null;`, and the condition above returns when it gave false, so helperOp is not null here.
-            var helperOp = helperBody!;
             return FollowedOnce(ThrowingMemo, compilation, call.TargetMethod, false, () =>
-                EndPointUnreachable(compilation, helperOp)
+                CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody)
+                && helperBody is { } helperOp
+                && EndPointUnreachable(compilation, call.TargetMethod, helperOp)
                 && Nodes(helperOp).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner)));
         }
 
@@ -622,28 +624,48 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> SomePathsMemo = new();
 
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> ReportsMemo = new();
+        private enum OuterDescriptorState : byte
+        {
+            None = 0,
+            NonHidden = 1,
+            Hidden = 2,
+        }
+
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<(IMethodSymbol Method, OuterDescriptorState OuterKind), bool>> ReportsStateMemo = new();
+
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, IOperation?>> HelperBodyMemo = new();
+
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> EndPointUnreachableMemo = new();
 
         [ThreadStatic]
         private static HashSet<IMethodSymbol>? _helpersInProgress;
 
         [ThreadStatic]
+        private static HashSet<IMethodSymbol>? _helpersExplored;
+
+        [ThreadStatic]
         private static bool _helperCycleCut;
 
-        // A helper chain is followed to its end, each helper once on the path (a call back into one being read is the cycle and
-        // answers cycleValue). A verdict is kept for the compilation only when no cycle cut it short, so it is the same whichever
-        // helper the walk entered by.
+        // A helper chain is followed to its end, each helper once per top-level search (a call back into one already explored on
+        // this search answers cycleValue in O(V + E)). A verdict is kept for the compilation only when no cycle cut it short.
         private static bool FollowedOnce(ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> table, Compilation compilation, IMethodSymbol method, bool cycleValue, Func<bool> read)
         {
             var key = method.OriginalDefinition;
-            var memo = table.GetValue(compilation, _ => new ConcurrentDictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default));
+            var memo = table.GetValue(compilation, static _ => new ConcurrentDictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default));
             if (memo.TryGetValue(key, out var known))
             {
                 return known;
             }
 
             var inProgress = _helpersInProgress ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-            if (!inProgress.Add(key))
+            var isRoot = inProgress.Count == 0;
+            var explored = _helpersExplored ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            if (isRoot)
+            {
+                explored.Clear();
+            }
+
+            if (!inProgress.Add(key) || !explored.Add(key))
             {
                 _helperCycleCut = true;
                 return cycleValue;
@@ -654,7 +676,7 @@ namespace UnnecessaryGuardGuard.Guards
             try
             {
                 var verdict = read();
-                if (!_helperCycleCut)
+                if (verdict || !_helperCycleCut)
                 {
                     memo[key] = verdict;
                 }
@@ -664,6 +686,11 @@ namespace UnnecessaryGuardGuard.Guards
             finally
             {
                 inProgress.Remove(key);
+                if (isRoot)
+                {
+                    explored.Clear();
+                }
+
                 _helperCycleCut |= outerCut;
             }
         }
@@ -678,17 +705,15 @@ namespace UnnecessaryGuardGuard.Guards
         {
             if (node is not IInvocationOperation call
                 || GuardWalker.IsThrowHelper(compilation, call)
-                || GuardWalker.IsDoesNotReturn(compilation, call)
-                || !CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
+                || GuardWalker.IsDoesNotReturn(compilation, call))
             {
                 return null;
             }
 
-            // UGG override: UGG4003
-            // Why: CanInspectHelperBody ends `bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax); return bodyOperation is not null;`, and the condition above returns when it gave false, so helperOp is not null here.
-            var helperOp = helperBody!;
             var someThrow = FollowedOnce(SomePathsMemo, compilation, call.TargetMethod, false, () =>
-                !EndPointUnreachable(compilation, helperOp)
+                CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody)
+                && helperBody is { } helperOp
+                && !EndPointUnreachable(compilation, call.TargetMethod, helperOp)
                 && !Nodes(helperOp).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
                 && Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp))
                     .Any(inner => inner is IThrowOperation || IsThrowing(compilation, inner) || ReadHelperChain(compilation, inner) is not null));
@@ -697,7 +722,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A helper throws only when no path reaches its end and no return statement leaves it. A conditional throw
         // (if (!ok) throw ...) lets the call return, so it is no throw at its call site. An expression body counts only as a throw expression.
-        private static bool EndPointUnreachable(Compilation compilation, IOperation helperOp)
+        private static bool EndPointUnreachable(Compilation compilation, IMethodSymbol method, IOperation helperOp)
+        {
+            var memo = EndPointUnreachableMemo.GetValue(compilation, static _ => new ConcurrentDictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default));
+            return memo.GetOrAdd(method.OriginalDefinition, _ => ComputeEndPointUnreachable(compilation, helperOp));
+        }
+
+        private static bool ComputeEndPointUnreachable(Compilation compilation, IOperation helperOp)
         {
             var syntax = helperOp.Syntax;
             ArrowExpressionClauseSyntax? arrow;
@@ -770,7 +801,6 @@ namespace UnnecessaryGuardGuard.Guards
 
         internal static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)
         {
-            bodyOperation = null;
             var definition = method.OriginalDefinition;
             if (definition.IsAbstract
                 || definition.IsVirtual
@@ -779,16 +809,18 @@ namespace UnnecessaryGuardGuard.Guards
                 || !SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, compilation.Assembly)
                 || definition.DeclaringSyntaxReferences.IsEmpty)
             {
+                bodyOperation = null;
                 return false;
             }
 
-            var syntax = definition.DeclaringSyntaxReferences[0].GetSyntax();
-            if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+            var memo = HelperBodyMemo.GetValue(compilation, static _ => new ConcurrentDictionary<IMethodSymbol, IOperation?>(SymbolEqualityComparer.Default));
+            bodyOperation = memo.GetOrAdd(definition, def =>
             {
-                return false;
-            }
-
-            bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax);
+                var syntax = def.DeclaringSyntaxReferences[0].GetSyntax();
+                return compilation.ContainsSyntaxTree(syntax.SyntaxTree)
+                    ? compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax)
+                    : null;
+            });
             return bodyOperation is not null;
         }
 
@@ -829,26 +861,108 @@ namespace UnnecessaryGuardGuard.Guards
             return SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(call));
         }
 
+        private sealed class ReportStateKeyComparer : IEqualityComparer<(IMethodSymbol Method, OuterDescriptorState OuterKind)>
+        {
+            public static readonly ReportStateKeyComparer Instance = new();
+
+            public bool Equals((IMethodSymbol Method, OuterDescriptorState OuterKind) x, (IMethodSymbol Method, OuterDescriptorState OuterKind) y) =>
+                x.OuterKind == y.OuterKind && SymbolEqualityComparer.Default.Equals(x.Method, y.Method);
+
+            public int GetHashCode((IMethodSymbol Method, OuterDescriptorState OuterKind) obj) =>
+                unchecked((SymbolEqualityComparer.Default.GetHashCode(obj.Method) * 397) ^ (int)obj.OuterKind);
+        }
+
+        [ThreadStatic]
+        private static HashSet<(IMethodSymbol Method, OuterDescriptorState OuterKind)>? _reportsInProgress;
+
+        [ThreadStatic]
+        private static HashSet<(IMethodSymbol Method, OuterDescriptorState OuterKind)>? _reportsExplored;
+
+        [ThreadStatic]
+        private static bool _reportCycleCut;
+
         internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, IOperation? outerDescriptor = null)
         {
-            if (IsRoslynReport(compilation, call.TargetMethod))
-            {
-                return !IsHiddenDiagnosticReport(compilation, call, outerDescriptor);
-            }
-
-            if (!CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody))
+            if (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostic") is null)
             {
                 return false;
             }
 
-            // UGG override: UGG4003
-            // Why: CanInspectHelperBody ends `bodyOperation = compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax); return bodyOperation is not null;`, and the condition above returns when it gave false, so helperOp is not null here.
-            var helperOp = helperBody!;
-            var forwarded = outerDescriptor ?? FindDescriptorArgument(compilation, call);
-            bool Reads() => Nodes(helperOp).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReport(compilation, inner, forwarded));
+            var outerKind = OuterDescriptorKind(compilation, outerDescriptor);
+            return IsDiagnosticReportCore(compilation, call, outerKind);
+        }
 
-            // Only a call that forwards no descriptor reads the same whoever calls it, so only that verdict is kept.
-            return forwarded is null ? FollowedOnce(ReportsMemo, compilation, call.TargetMethod, false, Reads) : FollowedOnceUnkept(call.TargetMethod, Reads);
+        private static OuterDescriptorState OuterDescriptorKind(Compilation compilation, IOperation? descriptor)
+        {
+            if (descriptor is null)
+            {
+                return OuterDescriptorState.None;
+            }
+
+            return ResolveDescriptorCreation(compilation, descriptor) is { } creation && IsHiddenDescriptorCreation(compilation, creation)
+                ? OuterDescriptorState.Hidden
+                : OuterDescriptorState.NonHidden;
+        }
+
+        private static bool IsDiagnosticReportCore(Compilation compilation, IInvocationOperation call, OuterDescriptorState outerKind)
+        {
+            if (IsRoslynReport(compilation, call.TargetMethod))
+            {
+                return !IsHiddenDiagnosticReport(compilation, call, outerKind);
+            }
+
+            var forwardedKind = outerKind != OuterDescriptorState.None ? outerKind : OuterDescriptorKind(compilation, FindDescriptorArgument(compilation, call));
+            return FollowedReportOnce(compilation, call.TargetMethod, forwardedKind, () =>
+                CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody)
+                && helperBody is { } helperOp
+                && Nodes(helperOp).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReportCore(compilation, inner, forwardedKind)));
+        }
+
+        private static bool FollowedReportOnce(Compilation compilation, IMethodSymbol method, OuterDescriptorState outerKind, Func<bool> read)
+        {
+            var key = (method.OriginalDefinition, outerKind);
+            var memo = ReportsStateMemo.GetValue(compilation, static _ => new ConcurrentDictionary<(IMethodSymbol Method, OuterDescriptorState OuterKind), bool>(ReportStateKeyComparer.Instance));
+            if (memo.TryGetValue(key, out var known))
+            {
+                return known;
+            }
+
+            var inProgress = _reportsInProgress ??= new HashSet<(IMethodSymbol Method, OuterDescriptorState OuterKind)>(ReportStateKeyComparer.Instance);
+            var isRoot = inProgress.Count == 0;
+            var explored = _reportsExplored ??= new HashSet<(IMethodSymbol Method, OuterDescriptorState OuterKind)>(ReportStateKeyComparer.Instance);
+            if (isRoot)
+            {
+                explored.Clear();
+            }
+
+            if (!inProgress.Add(key) || !explored.Add(key))
+            {
+                _reportCycleCut = true;
+                return false;
+            }
+
+            var outerCut = _reportCycleCut;
+            _reportCycleCut = false;
+            try
+            {
+                var verdict = read();
+                if (verdict || !_reportCycleCut)
+                {
+                    memo[key] = verdict;
+                }
+
+                return verdict;
+            }
+            finally
+            {
+                inProgress.Remove(key);
+                if (isRoot)
+                {
+                    explored.Clear();
+                }
+
+                _reportCycleCut |= outerCut;
+            }
         }
 
         // ReportDiagnostic of one of Roslyn's analysis contexts, each a referenced type compared as a symbol.
@@ -866,33 +980,12 @@ namespace UnnecessaryGuardGuard.Guards
             string.Equals(method.Name, "ReportDiagnostic", StringComparison.Ordinal)
             && AnalysisContexts.Any(context => WellKnown.IsType(method.ContainingType, compilation, context));
 
-        // The same walk with no kept verdict: the helper is read once on the path, and a cycle cuts the verdicts above it.
-        private static bool FollowedOnceUnkept(IMethodSymbol method, Func<bool> read)
-        {
-            var key = method.OriginalDefinition;
-            var inProgress = _helpersInProgress ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-            if (!inProgress.Add(key))
-            {
-                _helperCycleCut = true;
-                return false;
-            }
-
-            try
-            {
-                return read();
-            }
-            finally
-            {
-                inProgress.Remove(key);
-            }
-        }
-
         private static IOperation? FindDescriptorArgument(Compilation compilation, IInvocationOperation call) =>
             call.Arguments
                 .Select(arg => ValidityTests.StripConversions(arg.Value))
                 .FirstOrDefault(val => WellKnown.IsSdkType(compilation, val?.Type, "Microsoft.CodeAnalysis.DiagnosticDescriptor"));
 
-        private static bool IsHiddenDiagnosticReport(Compilation compilation, IInvocationOperation reportCall, IOperation? outerDescriptor)
+        private static bool IsHiddenDiagnosticReport(Compilation compilation, IInvocationOperation reportCall, OuterDescriptorState outerKind)
         {
             IOperation? descriptorOp = null;
             if (!reportCall.Arguments.IsEmpty
@@ -906,7 +999,10 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (descriptorOp is null or IParameterReferenceOperation)
             {
-                descriptorOp = outerDescriptor ?? descriptorOp;
+                if (outerKind != OuterDescriptorState.None)
+                {
+                    return outerKind == OuterDescriptorState.Hidden;
+                }
             }
 
             return ResolveDescriptorCreation(compilation, descriptorOp) is { } creation
@@ -1011,13 +1107,20 @@ namespace UnnecessaryGuardGuard.Guards
             var best = LoudSinkOutcome.ProvenSilent;
             foreach (var part in assignment.Target.DescendantsAndSelf())
             {
-                ISymbol? symbol = part switch
+                ISymbol symbol;
+                switch (part)
                 {
-                    IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation local } => local.Local,
-                    IArrayElementReferenceOperation { ArrayReference: IParameterReferenceOperation parameter } => parameter.Parameter,
-                    _ => null,
-                };
-                if (symbol is not null && !EnclosingLoopWritesElementOnNormalPath(assignment, symbol))
+                    case IArrayElementReferenceOperation { ArrayReference: ILocalReferenceOperation local }:
+                        symbol = local.Local;
+                        break;
+                    case IArrayElementReferenceOperation { ArrayReference: IParameterReferenceOperation parameter }:
+                        symbol = parameter.Parameter;
+                        break;
+                    default:
+                        continue;
+                }
+
+                if (!EnclosingLoopWritesElementOnNormalPath(assignment, symbol))
                 {
                     best = SymbolReads.Max(best, SymbolReads.EvaluateLoudSink(compilation, symbol, statement));
                 }

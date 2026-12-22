@@ -80,6 +80,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     continue;
                 }
 
+                // UGG override: UGG7001
+                // Why: the source of the 2 is the signature of `UnnecessaryGuardGuard.InRangeAttribute(double minimum, double maximum)`, which takes the lower and upper bounds as its two constructor arguments.
                 switch (name.Substring(Namespace.Length))
                 {
                     case "FiniteAttribute":

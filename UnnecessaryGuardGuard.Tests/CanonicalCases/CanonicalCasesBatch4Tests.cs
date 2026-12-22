@@ -577,6 +577,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckColumnBytes(long b) { if (b > Name1) throw new ArgumentOutOfRangeException(nameof(b)); }
             // BEGIN_CITED
             private const long Name1 = 64L * 1024 * 1024;   // <- MUST-FIRE here
             // END_CITED
@@ -591,6 +592,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class Name3 { }
                 internal static class Holder
                 {
+                    private static bool PassesDebouncedMcc(double m) => m >= Name1;
                     private static Name3 Name5(string a, double b) => new();
             // BEGIN_CITED
             internal const double Name1 = 0.05;   // <- MUST-FIRE here
@@ -1017,6 +1019,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static List<int> MakeRankBatch() => new(Name1);
             // BEGIN_CITED
             internal const int Name1 = 64;   // <- MUST-FIRE here
             // END_CITED
@@ -1294,6 +1297,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void StepDeferredBatches(int total) { for (var s = 0; s < total; s += Name1) Touch(); }
             // BEGIN_CITED
             private const int Name1 = 1_024;   // <- MUST-FIRE here
             private const int Name2 = 128;
@@ -1746,6 +1750,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckHistogramRows(int r) { if (r > (int)(uint.MaxValue / Name1)) throw new InvalidOperationException(); }
             // BEGIN_CITED
             internal const uint Name1 = 1U << 8;   // <- MUST-FIRE here
             // END_CITED
@@ -1907,6 +1912,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static bool QualifiesThreshold(double v) => v >= Name1;
             // BEGIN_CITED
             public const double Name1 = 0.05;   // <- MUST-FIRE here
             // END_CITED
@@ -1931,7 +1937,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         object _sw = swI switch {
             // BEGIN_CITED
 
-            Name3.Name4 => Name5(value1, Name1),   // <- MUST-FIRE here
+            Name3.Name4 => Name5(value1, Name1),   // Overwatch ruling (21 Dec, e83504740): reported at declaration only
             // END_CITED
                         _ => 0 };
                         return null;
@@ -4043,6 +4049,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckCanonicalBytes(long b) { if (b > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             private const long Name1 = 256L * 1024 * 1024;   // <- MUST-FIRE here
             private const int Name2 = 128;
@@ -4060,6 +4067,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class Name5 { }
                 internal static class Holder
                 {
+                    private static void CheckReadParallelism(int p) { if (p > Name1) throw new InvalidOperationException(); }
                     private const int Name6 = 8;
             // BEGIN_CITED
             private const int Name1 = 6;   // <- MUST-FIRE here
@@ -4196,6 +4204,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static byte[] MakeResultBytes() => new byte[Name2];
             // BEGIN_CITED
             internal const long Name1 = 1_000_000_000L;
             // END_CITED
@@ -4324,6 +4333,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckBlockThreads(int t) { if (t > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
             internal const int Name1 = 128;   // <- MUST-FIRE here
             // END_CITED
@@ -4495,6 +4505,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name4 { public const int Name5 = 16; }
                 internal static class Holder
                 {
+                    private static void CheckExactRows(long rows) { if (rows > Name6) throw new global::System.InvalidOperationException(); }
             // BEGIN_CITED
             internal const long Name6 = 9007199254740992L;   // <- MUST-FIRE here
             // END_CITED
@@ -5186,6 +5197,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckItemLimit(int c) { if (c > Name1) throw new InvalidDataException(); }
             // BEGIN_CITED
             public const int Name1 = 1_024;   // <- MUST-FIRE here
             // END_CITED

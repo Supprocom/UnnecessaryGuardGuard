@@ -11,6 +11,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class ProvenLoss
     {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, Lazy<System.Collections.Generic.HashSet<ISymbol>>> SpreadWritersCache = new();
         /// <summary>
         /// A catch whose handler only leaves: an empty block, or a lone return of nothing or of a constant, continue or break.
         /// The exception, its type and its message reach nothing, so what it carried is lost. A handler that assigns,
@@ -45,6 +46,8 @@ namespace UnnecessaryGuardGuard.Guards
         internal static bool IsDataClampAgainstLiteral(IInvocationOperation invocation)
         {
             var method = invocation.TargetMethod;
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
             if (!method.IsStatic
                 || !IsSystemMathMinOrMax(method)
                 || invocation.Arguments is not [var first, var second])
@@ -122,6 +125,8 @@ namespace UnnecessaryGuardGuard.Guards
                     && !init.DescendantsAndSelf().OfType<IInvocationOperation>().Any());
         }
 
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement return branch unwraps to its lone statement.
         private static bool OnlyReturns(IOperation? branch) =>
             branch switch
             {
@@ -419,6 +424,8 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         internal static bool IsClampInsideAcceptedRange(IInvocationOperation invocation, IOperation? methodBody)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
             if (methodBody is null
                 || !IsSystemMathMinOrMax(invocation.TargetMethod)
                 || invocation.Arguments is not [var first, var second])
@@ -432,7 +439,7 @@ namespace UnnecessaryGuardGuard.Guards
             var secondIsConstant = secondValue is not null && secondValue.ConstantValue.HasValue;
             var constantOperand = firstIsConstant ? firstValue : secondValue;
             if (firstIsConstant == secondIsConstant
-                || (firstIsConstant ? secondValue : firstValue) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter }
+                || !TryExtractParameterAndDivisor(firstIsConstant ? secondValue : firstValue, out var parameter, out var divisor)
                 || !IsIntegralType(parameter.Type)
                 || constantOperand is null
                 || ToLong(constantOperand.ConstantValue.Value) is not { } constant
@@ -459,18 +466,49 @@ namespace UnnecessaryGuardGuard.Guards
                     if (earlier is IConditionalOperation { WhenFalse: null } guard
                         && OnlyThrows(guard.WhenTrue)
                         && AcceptedRange(guard.Condition, parameter) is { } accepted
-                        && (accepted.Lo is not null || accepted.Hi is not null)
-                        && (isMax
-                            ? (accepted.Lo is null || accepted.Lo < constant) && (accepted.Hi is null || constant <= accepted.Hi)
-                            : (accepted.Lo is null || accepted.Lo <= constant) && (accepted.Hi is null || constant < accepted.Hi))
-                        && (accepted.Lo is null || accepted.Hi is null || accepted.Lo <= accepted.Hi)
-                        && (isMax ? accepted.Lo is not null : accepted.Hi is not null))
+                        && (accepted.Lo is not null || accepted.Hi is not null))
                     {
-                        return true;
+                        var effectiveLo = accepted.Lo is { } lo ? lo / divisor : (long?)null;
+                        var effectiveHi = accepted.Hi is { } hi ? hi / divisor : (long?)null;
+                        if ((isMax
+                                ? (effectiveLo is null || effectiveLo < constant) && (effectiveHi is null || constant <= effectiveHi)
+                                : (effectiveLo is null || effectiveLo <= constant) && (effectiveHi is null || constant < effectiveHi))
+                            && (accepted.Lo is null || accepted.Hi is null || accepted.Lo <= accepted.Hi)
+                            && (isMax ? accepted.Lo is not null : accepted.Hi is not null))
+                        {
+                            return true;
+                        }
                     }
                 }
             }
 
+            return false;
+        }
+
+        private static bool TryExtractParameterAndDivisor(
+            IOperation? operand,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IParameterSymbol? parameter,
+            out long divisor)
+        {
+            if (operand is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } directParam })
+            {
+                parameter = directParam;
+                divisor = 1L;
+                return true;
+            }
+
+            if (operand is IBinaryOperation { OperatorKind: BinaryOperatorKind.Divide, LeftOperand: var divLeft, RightOperand: var divRight }
+                && ValidityTests.StripConversions(divLeft) is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } divParam }
+                && ValidityTests.StripConversions(divRight) is { ConstantValue.HasValue: true } divConst
+                && ToLong(divConst.ConstantValue.Value) is > 0 and var posDivisor)
+            {
+                parameter = divParam;
+                divisor = posDivisor;
+                return true;
+            }
+
+            parameter = null;
+            divisor = 1L;
             return false;
         }
 
@@ -487,6 +525,8 @@ namespace UnnecessaryGuardGuard.Guards
             return null;
         }
 
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement throw branch unwraps to its lone statement.
         private static bool OnlyThrows(IOperation? branch) =>
             branch switch
             {
@@ -622,7 +662,14 @@ namespace UnnecessaryGuardGuard.Guards
                 || methodBody is null
                 || !invocation.TargetMethod.IsStatic
                 || !IsSystemMathMinOrMax(invocation.TargetMethod)
-                || invocation.Arguments is not [var first, var second])
+                || invocation.Arguments.IsEmpty)
+            {
+                return false;
+            }
+
+            var first = invocation.Arguments[0];
+            var second = invocation.Arguments[invocation.Arguments.Length - 1];
+            if (ReferenceEquals(first, second))
             {
                 return false;
             }
@@ -700,8 +747,15 @@ namespace UnnecessaryGuardGuard.Guards
         {
             if (!invocation.TargetMethod.IsStatic
                 || !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(invocation.TargetMethod, "Max")
-                || invocation.Arguments is not [var first, var second]
+                || invocation.Arguments.IsEmpty
                 || !IsIntegralType(invocation.TargetMethod.ReturnType))
+            {
+                return false;
+            }
+
+            var first = invocation.Arguments[0];
+            var second = invocation.Arguments[invocation.Arguments.Length - 1];
+            if (ReferenceEquals(first, second))
             {
                 return false;
             }
@@ -748,7 +802,14 @@ namespace UnnecessaryGuardGuard.Guards
         {
             if (!invocation.TargetMethod.IsStatic
                 || !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(invocation.TargetMethod, "Min")
-                || invocation.Arguments is not [var first, var second])
+                || invocation.Arguments.IsEmpty)
+            {
+                return false;
+            }
+
+            var first = invocation.Arguments[0];
+            var second = invocation.Arguments[invocation.Arguments.Length - 1];
+            if (ReferenceEquals(first, second))
             {
                 return false;
             }
@@ -767,7 +828,10 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var measuredMember = firstMeasured ?? secondMeasured!;
+            if ((firstMeasured ?? secondMeasured) is not { } measuredMember)
+            {
+                return false;
+            }
             var boundOperand = firstMeasured is not null ? secondValue : firstValue;
             if (!IsMemberRead(boundOperand) && boundOperand is not IParameterReferenceOperation)
             {
@@ -795,21 +859,33 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool HasSpreadWriter(Compilation compilation, ISymbol member)
         {
-            foreach (var tree in compilation.SyntaxTrees)
-            {
-                var model = compilation.GetSemanticModel(tree);
-                foreach (var assign in tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax>())
+            var writers = SpreadWritersCache.GetValue(
+                compilation,
+                comp => new Lazy<System.Collections.Generic.HashSet<ISymbol>>(() =>
                 {
-                    if (assign.Right is Microsoft.CodeAnalysis.CSharp.Syntax.CollectionExpressionSyntax collection
-                        && collection.Elements.OfType<Microsoft.CodeAnalysis.CSharp.Syntax.SpreadElementSyntax>().Any()
-                        && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(assign.Left).Symbol, member))
+                    var set = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                    foreach (var tree in comp.SyntaxTrees)
                     {
-                        return true;
+                        Microsoft.CodeAnalysis.SemanticModel? model = null;
+                        foreach (var assign in tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax>())
+                        {
+                            if (assign.Right is Microsoft.CodeAnalysis.CSharp.Syntax.CollectionExpressionSyntax collection
+                                && collection.Elements.OfType<Microsoft.CodeAnalysis.CSharp.Syntax.SpreadElementSyntax>().Any())
+                            {
+                                model ??= comp.GetSemanticModel(tree);
+                                if (model.GetSymbolInfo(assign.Left).Symbol is { } assigned)
+                                {
+                                    set.Add(assigned);
+                                    set.Add(assigned.OriginalDefinition);
+                                }
+                            }
+                        }
                     }
-                }
-            }
 
-            return false;
+                    return set;
+                })).Value;
+
+            return writers.Contains(member) || writers.Contains(member.OriginalDefinition);
         }
     }
 }

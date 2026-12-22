@@ -421,18 +421,18 @@ namespace UnnecessaryGuardGuard.ClassOne
         public static bool IndexIsInRange(IArrayElementReferenceOperation element, MethodFacts facts, FactState state)
         {
             ValueFact array = facts.Evaluate(state, element.ArrayReference);
-            if (array.Nullness != NullState.NotNull || array.Length.Lo is not { } minLength || minLength <= 0)
-            {
-                return false;
-            }
+            return array.Nullness == NullState.NotNull
+                && array.Length.Lo is { } minLength
+                && minLength > 0
+                && AllIndicesWithin(element, facts, state, Interval.Range(0, minLength - 1));
+        }
 
-            Interval valid = Interval.Range(0, minLength - 1);
-            return element.Indices.All(index =>
+        private static bool AllIndicesWithin(IArrayElementReferenceOperation element, MethodFacts facts, FactState state, Interval valid) =>
+            element.Indices.All(index =>
             {
                 Interval range = facts.Evaluate(state, index).Range;
                 return !range.IsEmpty && range.Lo is { } lo && range.Hi is { } hi && valid.Contains(lo) && valid.Contains(hi);
             });
-        }
 
         private static bool CanIntegerBinaryThrow(IBinaryOperation binary, MethodFacts facts, FactState state)
         {
@@ -477,11 +477,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             if (FactCalls.IsMathMember(method, "Abs")
-                && invocation.Arguments is [var absArgument]
+                && !invocation.Arguments.IsEmpty
                 && FactTypes.FamilyOf(method.ReturnType) == FactFamily.Integer
                 && FactTypes.TryGetRange(method.ReturnType, out Interval tr))
             {
-                return tr.Lo is not < 0 || !facts.Evaluate(state, absArgument.Value).Range.Contains(tr.Lo.Value);
+                return tr.Lo is not < 0 || !facts.Evaluate(state, invocation.Arguments[0].Value).Range.Contains(tr.Lo.Value);
             }
 
             if (type.SpecialType == SpecialType.System_String

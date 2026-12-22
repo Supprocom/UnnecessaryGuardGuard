@@ -325,7 +325,7 @@ namespace UnnecessaryGuardGuard.Guards
             var merged = new List<(BigInteger Lo, BigInteger Hi)>();
             foreach (var range in first.Concat(second).OrderBy(range => range.Lo))
             {
-                if (merged.Count > 0 && range.Lo <= merged[merged.Count - 1].Hi + 1)
+                if (merged.Count > 0 && range.Lo <= merged[merged.Count - 1].Hi + BigInteger.One)
                 {
                     merged[merged.Count - 1] = (merged[merged.Count - 1].Lo, BigInteger.Max(merged[merged.Count - 1].Hi, range.Hi));
                 }

@@ -15,6 +15,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class SkippedElementFate
     {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Lazy<ImmutableArray<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)>>> ConsumingForEachLoopsCache = new();
         public static ElementFate Of(Compilation compilation, IConditionalOperation conditional, IOperation exitingBranch, IReadOnlyList<IOperation> bypassedRegion)
         {
             var scope = StateWrites.ScopeOf(conditional);
@@ -153,22 +154,43 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            foreach (var tree in compilation.SyntaxTrees)
+            var candidates = ConsumingForEachLoopsCache.GetValue(
+                compilation,
+                static comp => new System.Lazy<ImmutableArray<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)>>(() => ComputeConsumingForEachLoops(comp))).Value;
+
+            foreach (var (other, refs) in candidates)
             {
-                var model = compilation.GetSemanticModel(tree);
-                foreach (var syntax in tree.GetRoot().DescendantNodes().OfType<ForEachStatementSyntax>())
+                if (!(other.Syntax.SyntaxTree == scope.Syntax.SyntaxTree && scope.Syntax.Span.Contains(other.Syntax.Span))
+                    && members.All(refs.Contains))
                 {
-                    if (model.GetOperation(syntax) is IForEachLoopOperation other
-                        && !(other.Syntax.SyntaxTree == scope.Syntax.SyntaxTree && scope.Syntax.Span.Contains(other.Syntax.Span))
-                        && members.All(member => StateWrites.Referenced(other.Collection).Contains(member, SymbolEqualityComparer.Default))
-                        && ConsumesIn(compilation, other.Body, ElementSymbols(other)))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
             }
 
             return false;
+        }
+
+        private static ImmutableArray<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)> ComputeConsumingForEachLoops(Compilation comp)
+        {
+            var builder = ImmutableArray.CreateBuilder<(IForEachLoopOperation Loop, HashSet<ISymbol> CollectionRefs)>();
+            foreach (var tree in comp.SyntaxTrees)
+            {
+                var model = comp.GetSemanticModel(tree);
+                foreach (var syntax in tree.GetRoot().DescendantNodes().OfType<ForEachStatementSyntax>())
+                {
+                    if (model.GetOperation(syntax) is IForEachLoopOperation other)
+                    {
+                        var refs = new HashSet<ISymbol>(StateWrites.Referenced(other.Collection), SymbolEqualityComparer.Default);
+                        if (refs.Any(s => s is IFieldSymbol or IPropertySymbol)
+                            && ConsumesIn(comp, other.Body, ElementSymbols(other)))
+                        {
+                            builder.Add((other, refs));
+                        }
+                    }
+                }
+            }
+
+            return builder.ToImmutable();
         }
 
         internal static bool IsConditionallyGuardedRelativeTo(IOperation candidate, IOperation own, IOperation scope)

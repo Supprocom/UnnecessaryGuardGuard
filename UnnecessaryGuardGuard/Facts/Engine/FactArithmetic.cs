@@ -242,13 +242,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // so the ends map to the ends. Only the 32 and 64 bit widths, whose shift count is masked to 31 and 63 and is in range here.
         private static Interval? ShiftRightRange(Interval value, Interval count, ITypeSymbol? type)
         {
-            int? width = type?.SpecialType switch
+            int width;
+            switch (type?.SpecialType)
             {
-                SpecialType.System_Int32 or SpecialType.System_UInt32 => 32,
-                SpecialType.System_Int64 => 64,
-                _ => null,
-            };
-            if (width is null || count.Lo is not { } low || count.Hi is not { } high || low != high || low < 0 || low >= width
+                case SpecialType.System_Int32 or SpecialType.System_UInt32:
+                    width = sizeof(int) * Limits.LimitsCollector.BitsPerByte;
+                    break;
+                case SpecialType.System_Int64:
+                    width = sizeof(long) * Limits.LimitsCollector.BitsPerByte;
+                    break;
+                default:
+                    return null;
+            }
+
+            if (count.Lo is not { } low || count.Hi is not { } high || low != high || low < 0 || low >= width
                 || value.Lo is not { } valueLo || value.Hi is not { } valueHi)
             {
                 return null;
@@ -266,7 +273,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             // A divisor that is never zero and keeps one sign: the quotient truncates toward zero, is monotone in the dividend and, for a
             // dividend, monotone in the divisor, so its extremes are at the corners.
-            if (b.Lo is { } divisorLo && b.Hi is { } divisorHi && divisorLo != long.MinValue && (divisorLo >= 1 || divisorHi <= -1))
+            if (b.Lo is { } divisorLo && b.Hi is { } divisorHi && divisorLo != long.MinValue && (divisorLo > 0 || divisorHi < 0))
             {
                 long first = lo / divisorLo;
                 long second = lo / divisorHi;

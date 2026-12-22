@@ -182,7 +182,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
             var skipFinding = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.SkipWithoutOverride, StringComparison.Ordinal));
-            Assert.Equal(DiagnosticSeverity.Info, skipFinding.Severity);
+            Assert.Equal(DiagnosticSeverity.Warning, skipFinding.Severity);
         }
 
         [Fact]

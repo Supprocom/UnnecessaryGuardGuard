@@ -86,25 +86,69 @@ namespace UnnecessaryGuardGuard.Limits
                         _ => null,
                     };
                 case IObjectCreationOperation { Constructor: { } constructor } creation when IsTimeSpanConstructor(constructor)
-                    && creation.Arguments.All(argument => argument.Value.ConstantValue.HasValue)
-                    && creation.Arguments.Select(argument => ConstantReads.DoubleOfValue(argument.Value.ConstantValue.Value)).ToList() is var parts
-                    && parts.All(part => part is not null):
-                    return TimeSpanConstructorMilliseconds(parts);
+                    && creation.Arguments.All(argument => argument.Value.ConstantValue.HasValue):
+                    return TimeSpanConstructorMilliseconds(creation.Arguments);
                 default:
                     return null;
             }
         }
 
-        private static double? TimeSpanConstructorMilliseconds(List<double?> parts) =>
-            parts switch
+        private static double? TimeSpanConstructorMilliseconds(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments)
+        {
+            double? ticks = null;
+            double? days = null;
+            double? hours = null;
+            double? minutes = null;
+            double? seconds = null;
+            double? milliseconds = null;
+            double? microseconds = null;
+            foreach (var argument in arguments)
             {
-                [var ticks] => ticks / 10000,
-                [var hours, var minutes, var seconds] => (hours * 3600000) + (minutes * 60000) + (seconds * 1000),
-                [var days, var hours, var minutes, var seconds] => (days * 86400000) + (hours * 3600000) + (minutes * 60000) + (seconds * 1000),
-                [var days, var hours, var minutes, var seconds, var milliseconds] =>
-                    (days * 86400000) + (hours * 3600000) + (minutes * 60000) + (seconds * 1000) + milliseconds,
-                _ => null,
-            };
+                if (argument.Parameter is not { } parameter || ConstantReads.DoubleOfValue(argument.Value.ConstantValue.Value) is not { } number)
+                {
+                    return null;
+                }
+
+                switch (parameter.Name)
+                {
+                    case "ticks":
+                        ticks = number;
+                        break;
+                    case "days":
+                        days = number;
+                        break;
+                    case "hours":
+                        hours = number;
+                        break;
+                    case "minutes":
+                        minutes = number;
+                        break;
+                    case "seconds":
+                        seconds = number;
+                        break;
+                    case "milliseconds":
+                        milliseconds = number;
+                        break;
+                    case "microseconds":
+                        microseconds = number;
+                        break;
+                    default:
+                        return null;
+                }
+            }
+
+            if (ticks is { } tickCount)
+            {
+                return tickCount / 10000;
+            }
+
+            if (hours is { } h && minutes is { } m && seconds is { } s)
+            {
+                return ((days ?? 0) * 86400000) + (h * 3600000) + (m * 60000) + (s * 1000) + (milliseconds ?? 0) + ((microseconds ?? 0) / 1000);
+            }
+
+            return null;
+        }
 
         /// <summary>True for <c>TimeSpan.Zero</c> and <c>default(TimeSpan)</c>.</summary>
         public static bool IsZeroTimeSpanValue(IOperation operation) =>
@@ -423,7 +467,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 switch (pattern)
                 {
-                    case IDiscardPatternOperation:
+                    case IDiscardPatternOperation or IDeclarationPatternOperation:
                         count++;
                         break;
                     case ISlicePatternOperation { Pattern: null }:

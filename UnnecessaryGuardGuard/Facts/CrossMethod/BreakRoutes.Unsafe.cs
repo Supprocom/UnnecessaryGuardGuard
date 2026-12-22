@@ -207,7 +207,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     "Field" => MemberKinds.Field,
                     "Property" => MemberKinds.Property,
                     "PropertyOrField" => MemberKinds.FieldOrProperty,
-                    _ => MemberKinds.Method,
+                    "Call" => MemberKinds.Method,
+                    _ => throw new System.Diagnostics.UnreachableException(),
                 };
                 IArgumentOperation? typeArgument = arguments.FirstOrDefault(argument => argument.Parameter?.Type is INamedTypeSymbol named && IsNamed(named, "System.Type"));
                 IArgumentOperation? receiver = arguments.FirstOrDefault(argument => argument.Parameter?.Type is INamedTypeSymbol named && IsNamed(named, "System.Linq.Expressions.Expression"));

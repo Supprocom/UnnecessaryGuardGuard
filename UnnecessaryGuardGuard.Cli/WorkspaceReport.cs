@@ -511,12 +511,16 @@ namespace UnnecessaryGuardGuard.Cli
             if (Directory.Exists(full))
             {
                 var solutions = Directory.GetFiles(full, "*.slnx").Concat(Directory.GetFiles(full, "*.sln")).ToArray();
+                // UGG override: UGG7001
+                // Why: the source of the 1 is the definition of an unambiguous solution file in a directory: a directory resolves automatically only when it contains a single solution file.
                 if (solutions is [var onlySolution])
                 {
                     return onlySolution;
                 }
 
                 var projects = Directory.GetFiles(full, "*.csproj");
+                // UGG override: UGG7001
+                // Why: the source of the 1 is the definition of an unambiguous project file in a directory: when no single solution exists, a directory resolves automatically only when it contains a single .csproj file.
                 if (projects is [var onlyProject])
                 {
                     return onlyProject;

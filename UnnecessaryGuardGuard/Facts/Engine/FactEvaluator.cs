@@ -274,6 +274,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
             string name = invocation.TargetMethod.Name;
             bool single = FactTypes.IsSingle(invocation.Type);
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the .NET unary System.Math / System.MathF signatures (`Abs(x)`, `Sqrt(x)`), which take one argument; the count is of the call's arguments.
             if (arguments is [var onlyArgument] && FactTypes.FamilyOf(onlyArgument.Value.Type) == FactFamily.Float)
             {
                 FloatInterval a = Evaluate(state, onlyArgument.Value).FloatRange;
@@ -285,6 +287,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 };
             }
 
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET binary System.Math / System.MathF signatures (`Min(a, b)`, `Max(a, b)`), which take two arguments; the count is of the call's arguments.
             if (arguments is [var firstArgument, var secondArgument] && arguments.All(argument => FactTypes.FamilyOf(argument.Value.Type) == FactFamily.Float))
             {
                 FloatInterval a = Evaluate(state, firstArgument.Value).FloatRange;
@@ -304,6 +308,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             ImmutableArray<IArgumentOperation> arguments = invocation.Arguments;
             string name = invocation.TargetMethod.Name;
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the .NET unary System.Math / System.MathF signatures (`Abs`, `Sqrt`, `Log`, `Floor`, `Round`, `Sin`, `Cos`, `Exp`, `Atan`, `Tanh`), which take one argument.
             if (arguments is [var onlyArgument])
             {
                 FloatClass a = Evaluate(state, onlyArgument.Value).Floats;
@@ -323,6 +329,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 };
             }
 
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET binary System.Math / System.MathF signatures (`Pow(x, y)`, `Min(a, b)`, `Max(a, b)`), which take two arguments.
             if (arguments is [var firstArgument, var secondArgument])
             {
                 FloatClass a = Evaluate(state, firstArgument.Value).Floats;
@@ -345,11 +353,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             string name = invocation.TargetMethod.Name;
             ITypeSymbol returnType = invocation.TargetMethod.ReturnType;
             FactTypes.TryGetRange(returnType, out Interval typeRange);
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the .NET signature of `System.Math.Abs(x)`, which takes one argument.
             if (arguments is [var onlyArgument] && FactCalls.NameIs(name, "Abs"))
             {
                 return FactArithmetic.AbsRange(Evaluate(state, onlyArgument.Value).Range).Meet(typeRange);
             }
 
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
             if (arguments is [var firstArgument, var secondArgument] && name is "Min" or "Max")
             {
                 Interval a = Evaluate(state, firstArgument.Value).Range;
@@ -404,6 +416,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact EvaluateArrayCreation(FactState state, IArrayCreationOperation creation)
         {
             ValueFact result = NotNullOf(creation.Type);
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the dimensionality of a single-dimensional array allocation (`new T[n]`), whose `Length` equals its lone dimension size.
             if (creation.DimensionSizes is not [var onlySize])
             {
                 return result;

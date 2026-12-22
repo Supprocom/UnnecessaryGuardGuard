@@ -123,6 +123,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             ReportNarrowings(narrowings);
             ReportParameterDefaults();
+            ReportPropertyAndReturnLiterals();
             ReportLiteralWrites();
             ReportRefusals();
             ReportUnprovenRefusalLiterals();
@@ -457,7 +458,8 @@ namespace UnnecessaryGuardGuard.Limits
                 if ((site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
                     || _state.IsInsideClassOnePart(site.At)
                     || (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal)))
-                    || (_identityUse.IsIdentityOnlyConstant(site.Origin)))
+                    || (_identityUse.IsIdentityOnlyConstant(site.Origin))
+                    || (string.Equals(site.Position, "choice", StringComparison.Ordinal) && site.ContainingType is { } choiceOwner && _resolver.IsConfigurationType(choiceOwner)))
                 {
                     // Class 1 already reported this guard or condition part as useless, a .NET API defines the value, or the value is a named constant used only for identity.
                     continue;
@@ -644,6 +646,107 @@ namespace UnnecessaryGuardGuard.Limits
                         literal.Origin.Syntax.GetLocation(),
                         string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase, site.Position));
                 }
+            }
+
+            ReportConstructorThresholdLiterals();
+        }
+
+        private void ReportConstructorThresholdLiterals()
+        {
+            var orderingMembers = new HashSet<ISymbol>(_store.OrderingComparedMembers, SymbolEqualityComparer.Default);
+            foreach (var (_, ctorParam) in _store.CtorMemberAssignments
+                .Where(pair => orderingMembers.Contains(pair.Member) && !_resolver.IsConfigurationType(pair.Parameter.ContainingType))
+                .OrderBy(pair => pair.Parameter.ToDisplayString(), StringComparer.Ordinal))
+            {
+                var found = _resolver.DirectConstructorLiteralsPassedTo(ctorParam);
+                foreach (var literal in found.OrderBy(literal => Order(literal.Origin.Syntax.GetLocation())))
+                {
+                    if (!Resolved(literal.PendingFields)
+                        || (Literals.IsZero(literal.Origin) && LimitsCollector.IsIntegerType(literal.Origin.Type))
+                        || Literals.ContainsNamedSource(literal.Origin, _state.Compilation, _state.GetSemanticModel)
+                        || IsReportedAtDeclaration(literal.Origin))
+                    {
+                        continue;
+                    }
+
+                    var phrase = Literals.DemonstrativeNounPhrase(literal.Origin, Literals.TextOf(literal.Origin), _store.LiteralFields);
+                    Emit(
+                        UggDescriptors.LiteralBound,
+                        literal.Origin.Syntax.GetLocation(),
+                        string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a comparison bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase));
+                }
+            }
+        }
+
+        private void ReportPropertyAndReturnLiterals()
+        {
+            ReportPropertyInitializers();
+            ReportMethodReturnLiterals();
+        }
+
+        private void ReportPropertyInitializers()
+        {
+            var usedAsBound = new HashSet<IPropertySymbol>(
+                _store.ReachedValues.SelectMany(v => v.Properties)
+                    .Concat(_store.Narrowings.SelectMany(n => n.From.Properties))
+                    .Concat(_store.LiteralBounds.SelectMany(b => b.NarrowedFrom.Properties)),
+                SymbolEqualityComparer.Default);
+            var literalStaticProps = new HashSet<IPropertySymbol>(
+                _store.PropertyInitializers.Where(p => !p.IsStaticForwarding && p.Property.IsStatic).Select(p => p.Property),
+                SymbolEqualityComparer.Default);
+
+            foreach (var site in _store.PropertyInitializers.OrderBy(site => Order(site.At)))
+            {
+                if (ConfigurationTypes.IsMemberOf(site.Property, _state.ConfigurationTypes))
+                {
+                    continue;
+                }
+
+                if (site.IsStaticForwarding)
+                {
+                    if (ValidityTests.StripConversions(site.Initializer) is IPropertyReferenceOperation { Property: var target }
+                        && literalStaticProps.Contains(target.OriginalDefinition)
+                        && (usedAsBound.Contains(site.Property) || _boundUse.Of(site.Property) == BoundKind.Bound))
+                    {
+                        Emit(
+                            UggDescriptors.LiteralBound,
+                            site.At,
+                            string.Format(CultureInfo.InvariantCulture, "This default bound is {0}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Text));
+                    }
+
+                    continue;
+                }
+
+                var shouldReport = site.Property.IsStatic
+                    ? (usedAsBound.Contains(site.Property) || _boundUse.Of(site.Property) == BoundKind.Bound)
+                    : (site.Property.SetMethod is { IsInitOnly: true } && !usedAsBound.Contains(site.Property));
+                if (!shouldReport || IsReportedAtDeclaration(site.Initializer))
+                {
+                    continue;
+                }
+
+                var phrase = Literals.NounPhrase(site.Initializer, site.Text, _store.LiteralFields);
+                Emit(
+                    UggDescriptors.LiteralBound,
+                    site.At,
+                    string.Format(CultureInfo.InvariantCulture, "This default bound is {0}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase));
+            }
+        }
+
+        private void ReportMethodReturnLiterals()
+        {
+            foreach (var (method, at, text, origin) in _store.MethodReturnLiterals.OrderBy(entry => Order(entry.At)))
+            {
+                if (_boundUse.Of(method) != BoundKind.Bound || IsReportedAtDeclaration(origin))
+                {
+                    continue;
+                }
+
+                var phrase = Literals.NounPhrase(origin, text, _store.LiteralFields);
+                Emit(
+                    UggDescriptors.LiteralBound,
+                    at,
+                    string.Format(CultureInfo.InvariantCulture, "This switch bound is {0}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase));
             }
         }
 

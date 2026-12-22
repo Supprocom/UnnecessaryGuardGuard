@@ -80,9 +80,23 @@ namespace UnnecessaryGuardGuard.ClassOne
             if (method.MethodKind != MethodKind.Ordinary
                 || invocation.Instance is not (null or IInstanceReferenceOperation)
                 || method.IsAbstract || canBeOverridden || method.IsExtern || method.IsAsync
-                || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None)
-                || method.DeclaringSyntaxReferences is not [var declaration]
-                || declaration.GetSyntax() is not Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax syntax)
+                || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None))
+            {
+                return false;
+            }
+
+            Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax? syntax = null;
+            foreach (SyntaxReference declaration in method.DeclaringSyntaxReferences)
+            {
+                if (declaration.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax candidate
+                    && (candidate.Body is not null || candidate.ExpressionBody is not null))
+                {
+                    syntax = candidate;
+                    break;
+                }
+            }
+
+            if (syntax is null)
             {
                 return false;
             }

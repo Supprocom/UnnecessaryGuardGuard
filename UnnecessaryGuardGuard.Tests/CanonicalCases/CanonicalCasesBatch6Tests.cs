@@ -42,9 +42,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System;
             namespace CanonicalCase_0252
             {
-                internal sealed class Name7
+                internal static class OpaqueStub { internal static extern T Value<T>(); }
+                public sealed class Name7
                 {
                     public int Name1, Name2, Name3, Name4, Name5, Name6;
+                    public static Name7 CreateFromTest() => new Name7(OpaqueStub.Value<int>());
                     public Name7(int value1)
                     {
             // BEGIN_CITED
@@ -470,6 +472,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
+                    private static void CheckCacheLimits(int items, long bytes) { if (items >= Name2 || bytes > Name3) throw new InvalidOperationException(); }
             // BEGIN_CITED
             private const int Name1 = 256;   // <- MUST-FIRE here
             // END_CITED
@@ -687,6 +690,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
+                    private static void CheckCycleMask(ulong c) { if (c > Name4) throw new InvalidOperationException(); }
             // BEGIN_CITED
             internal const int Name1 = 8;
             internal const int Name2 = 8;
@@ -829,6 +833,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
+                    private static void CheckViewBytes(long written, int len) { if (len > Name1 - written) throw new InvalidDataException(); }
                     public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
@@ -1559,8 +1564,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            if (value1.Length > Name3)   // <- MUST-FIRE here
-            if (value1.Length > Name3)   // <- MUST-FIRE here
+            if (value1.Length > Name3)   // Overwatch ruling (21 Dec, e83504740): reported at declaration only
+            if (value1.Length > Name3)   // Overwatch ruling (21 Dec, e83504740): reported at declaration only
             // END_CITED
                         { throw new InvalidDataException("…"); }
                         return null;

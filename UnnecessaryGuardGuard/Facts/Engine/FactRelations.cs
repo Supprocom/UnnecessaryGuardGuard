@@ -70,14 +70,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return false;
         }
 
-        private static int Rank(int c) =>
+        private enum FloatRank
+        {
+            NegativeInfinity,
+            Negative,
+            Zero,
+            Positive,
+            PositiveInfinity,
+        }
+
+        private static FloatRank Rank(int c) =>
             c switch
             {
-                FloatClass.NegativeInfinityBit => 0,
-                FloatClass.NegativeBit => 1,
-                FloatClass.ZeroBit => 2,
-                FloatClass.PositiveBit => 3,
-                FloatClass.PositiveInfinityBit => 4,
+                FloatClass.NegativeInfinityBit => FloatRank.NegativeInfinity,
+                FloatClass.NegativeBit => FloatRank.Negative,
+                FloatClass.ZeroBit => FloatRank.Zero,
+                FloatClass.PositiveBit => FloatRank.Positive,
+                FloatClass.PositiveInfinityBit => FloatRank.PositiveInfinity,
                 _ => throw new System.Diagnostics.UnreachableException(),
             };
 
@@ -90,8 +99,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return kind == BinaryOperatorKind.NotEquals;
             }
 
-            int rx = Rank(x);
-            int ry = Rank(y);
+            FloatRank rx = Rank(x);
+            FloatRank ry = Rank(y);
             return kind switch
             {
                 BinaryOperatorKind.LessThan => rx < ry || (rx == ry && Spreads(x)),
@@ -111,8 +120,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return kind != BinaryOperatorKind.NotEquals;
             }
 
-            int rx = Rank(x);
-            int ry = Rank(y);
+            FloatRank rx = Rank(x);
+            FloatRank ry = Rank(y);
             return kind switch
             {
                 BinaryOperatorKind.LessThan => rx >= ry,

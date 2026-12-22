@@ -16,8 +16,9 @@ namespace UnnecessaryGuardGuard.Limits
     /// <summary>Looks at one member's bodies and stores what the limits rules need (spec 20). Nothing is reported here.</summary>
     internal sealed class LimitsCollector
     {
-        // sizeof(x) * BitsPerByte is a size in bits.
-        private const int BitsPerByte = 8;
+        // UGG override: UGG7001
+        // Why: the source of the 8 is the definition of an octet (8 bits per byte) used with sizeof(T) to compute a type's bit width; .NET netstandard2.0 exposes no named constant or API for bits per byte.
+        internal const int BitsPerByte = 8;
 
         private readonly UggCompilationState _state;
         private readonly LimitsStore _store;
@@ -92,6 +93,8 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static IEnumerable<(IOperation Left, IOperation Right, bool IsEquality)> ComparisonsWithOperator(IOperation part)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET `ArgumentOutOfRangeException.ThrowIf*(value, other, ...)` signatures, whose first two arguments are the tested value and the bound.
             switch (part)
             {
                 case IBinaryOperation binary when binary.OperatorKind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual
@@ -215,8 +218,10 @@ namespace UnnecessaryGuardGuard.Limits
                     InlineTimeSpanCreation(creation, root, flow, owner);
                     break;
                 case IBinaryOperation binary:
-                    RecursionBound(binary, flow);
-                    StandaloneComparisonBound(binary, memberBlocks, flow, owner, guardNodes);
+                    VisitBinary(binary, memberBlocks, flow, owner, guardNodes);
+                    break;
+                case ICollectionExpressionOperation or IArrayCreationOperation:
+                    TwoDimensionalChoiceGrid(operation, flow);
                     break;
                 case IIsPatternOperation isPattern:
                     RecursionBound(isPattern, flow);
@@ -262,6 +267,20 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        private void VisitBinary(
+            IBinaryOperation binary,
+            ImmutableArray<IOperation> memberBlocks,
+            ValueFlow flow,
+            ISymbol owner,
+            HashSet<SyntaxNode> guardNodes)
+        {
+            RecursionBound(binary, flow);
+            RecordOrderingComparedMembers(binary);
+            CheckedAffineSizeBound(binary, flow);
+            SubWidthBitmaskBound(binary);
+            StandaloneComparisonBound(binary, memberBlocks, flow, owner, guardNodes);
+        }
+
         private void VisitMutation(IOperation operation, ValueFlow flow, ISymbol owner)
         {
             switch (operation)
@@ -269,6 +288,8 @@ namespace UnnecessaryGuardGuard.Limits
                 case ISimpleAssignmentOperation assignment:
                     LiteralWrite(assignment, flow);
                     RecordPropertyWrite(assignment.Target, assignment.Value, flow);
+                    ObjectInitializerBoolChoice(assignment);
+                    RecordCtorMemberAssignment(assignment, flow, owner);
                     break;
                 case IAssignmentOperation assignment:
                     RecordPropertyWrite(assignment.Target, null, flow);
@@ -500,6 +521,9 @@ namespace UnnecessaryGuardGuard.Limits
         private void VisitSwitchExpression(ISwitchExpressionOperation switchExpression, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
         {
             var containingType = owner.ContainingType?.OriginalDefinition;
+            var methodOwner = owner is IMethodSymbol m && m.ReturnType.TypeKind != TypeKind.Enum && Literals.IsQuantityType(m.ReturnType) && IsReturnedSwitchExpression(switchExpression)
+                ? m.OriginalDefinition
+                : null;
             foreach (var arm in switchExpression.Arms)
             {
                 foreach (var (target, constant, isEquality) in PatternComparisons(switchExpression.Value, arm.Pattern))
@@ -511,7 +535,27 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     DecisionComparisonParts(whenGuard, arm.Syntax.GetLocation(), memberBlocks, flow, owner);
                 }
+
+                if (methodOwner is not null
+                    && ValidityTests.StripConversions(arm.Value) is { } armVal
+                    && Literals.IsConstant(armVal)
+                    && !Literals.IsZero(armVal)
+                    && !Literals.ContainsNamedSource(armVal, _state.Compilation))
+                {
+                    _store.MethodReturnLiterals.Add((methodOwner, armVal.Syntax.GetLocation(), Literals.TextOf(armVal), armVal));
+                }
             }
+        }
+
+        private static bool IsReturnedSwitchExpression(ISwitchExpressionOperation switchExpression)
+        {
+            IOperation? current = switchExpression.Parent;
+            while (current is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            return current is IReturnOperation;
         }
 
         private void VisitSwitchStatement(ISwitchOperation switchStatement, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
@@ -1097,6 +1141,291 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 _store.LiteralBounds.Add(new LiteralBoundSite(collectionOrigin.Syntax.GetLocation(), Literals.TextOf(collectionOrigin), "?? fallback", pendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: collectionOrigin));
             }
+            else if (ValidityTests.StripConversions(coalesce.WhenNull) is IConditionalOperation condFallback && IsNumberLike(coalesce.WhenNull))
+            {
+                RecordConditionalCoalesceFallback(condFallback, from, coalesce.Syntax.GetLocation(), flow);
+            }
+        }
+
+        private void RecordConditionalCoalesceFallback(IOperation armOp, Provenance from, Location coalesceLocation, ValueFlow flow)
+        {
+            var stripped = ValidityTests.StripConversions(armOp);
+            if (stripped is IConditionalOperation nested)
+            {
+                RecordConditionalCoalesceFallback(nested.WhenTrue, from, coalesceLocation, flow);
+                if (nested.WhenFalse is not null)
+                {
+                    RecordConditionalCoalesceFallback(nested.WhenFalse, from, coalesceLocation, flow);
+                }
+
+                return;
+            }
+
+            if (stripped is not null
+                && flow.Classify(stripped) is { IsLiteral: true, Origin: { } armOrigin } armLit
+                && !IsNamedZero(armOrigin)
+                && !Literals.IsZero(armOrigin))
+            {
+                if (from.IsFromProperty)
+                {
+                    _store.Narrowings.Add(new NarrowingSite(armOrigin.Syntax.GetLocation(), Literals.TextOf(armOrigin), "?? fallback", armLit.PendingFields, from, armOrigin, coalesceLocation, ZeroExempt: false, ZeroUnproven: false));
+                }
+                else
+                {
+                    _store.LiteralBounds.Add(new LiteralBoundSite(armOrigin.Syntax.GetLocation(), Literals.TextOf(armOrigin), "?? fallback", armLit.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: armOrigin));
+                }
+            }
+        }
+
+        private void RecordOrderingComparedMembers(IBinaryOperation binary)
+        {
+            if (binary.OperatorKind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual
+                or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual)
+            {
+                foreach (var member in MembersOf(binary.LeftOperand).Concat(MembersOf(binary.RightOperand)))
+                {
+                    _store.OrderingComparedMembers.Add(member);
+                }
+            }
+        }
+
+        private void RecordCtorMemberAssignment(ISimpleAssignmentOperation assignment, ValueFlow flow, ISymbol owner)
+        {
+            if (owner is not IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { } ctorType })
+            {
+                return;
+            }
+
+            var targetMember = ValidityTests.StripConversions(assignment.Target) switch
+            {
+                IFieldReferenceOperation { Field: { IsReadOnly: true } f } when SymbolEqualityComparer.Default.Equals(f.ContainingType.OriginalDefinition, ctorType.OriginalDefinition) => (ISymbol)f.OriginalDefinition,
+                IPropertyReferenceOperation { Property: { IsIndexer: false, SetMethod: null } p } when SymbolEqualityComparer.Default.Equals(p.ContainingType.OriginalDefinition, ctorType.OriginalDefinition) => p.OriginalDefinition,
+                _ => null,
+            };
+            if (targetMember is null
+                || ValidityTests.StripConversions(assignment.Value) is not IParameterReferenceOperation { Parameter: var param }
+                || flow.IsParameterWritten(param)
+                || !IsNumericOrTimeSpan(param.Type))
+            {
+                return;
+            }
+
+            _store.CtorMemberAssignments.Add((targetMember, param.OriginalDefinition));
+        }
+
+        private void ObjectInitializerBoolChoice(ISimpleAssignmentOperation assignment)
+        {
+            if (assignment.Parent is not IObjectOrCollectionInitializerOperation { Parent: IObjectCreationOperation }
+                || assignment.Syntax.AncestorsAndSelf().Any(static node => node is AttributeSyntax or AttributeArgumentSyntax)
+                || ValidityTests.StripConversions(assignment.Value) is not ILiteralOperation { Type.SpecialType: SpecialType.System_Boolean } boolLit
+                || MembersOf(assignment.Target).FirstOrDefault() is not { } member
+                || member.DeclaredAccessibility == Accessibility.Private
+                || UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(_state.Compilation, member))
+            {
+                return;
+            }
+
+            _store.LiteralBounds.Add(new LiteralBoundSite(
+                boolLit.Syntax.GetLocation(),
+                Literals.TextOf(boolLit),
+                "choice",
+                ImmutableArray<IFieldSymbol>.Empty,
+                Provenance.Unknown,
+                GuardLocation: null,
+                WrittenProperty: null,
+                ContainingType: member.ContainingType?.OriginalDefinition,
+                Origin: boolLit));
+        }
+
+        private void CheckedAffineSizeBound(IBinaryOperation binary, ValueFlow flow)
+        {
+            if (binary.OperatorKind != BinaryOperatorKind.Add
+                || !binary.IsChecked
+                || IsInsideHandledCondition(binary.Syntax, binary.SemanticModel))
+            {
+                return;
+            }
+
+            foreach (var (term, offsetSide) in new[] { (binary.LeftOperand, binary.RightOperand), (binary.RightOperand, binary.LeftOperand) })
+            {
+                var offset = flow.Classify(offsetSide);
+                if (offset is not { IsLiteral: true, Origin: { } offsetOrigin }
+                    || Literals.IsZero(offsetOrigin)
+                    || ValidityTests.StripConversions(term) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul)
+                {
+                    continue;
+                }
+
+                var mulLeft = flow.Classify(mul.LeftOperand);
+                var mulRight = flow.Classify(mul.RightOperand);
+                var mulLit = mulLeft.IsLiteral && !mulRight.IsLiteral ? mulLeft : (mulRight.IsLiteral && !mulLeft.IsLiteral ? mulRight : Provenance.Unknown);
+                if (mulLit is { IsLiteral: true, Origin: { } mulOrigin } && !Literals.IsZero(mulOrigin))
+                {
+                    _store.LiteralBounds.Add(new LiteralBoundSite(
+                        offsetOrigin.Syntax.GetLocation(),
+                        Literals.TextOf(offsetOrigin),
+                        "size",
+                        Provenance.Union(offset.PendingFields, mulLit.PendingFields),
+                        Provenance.Unknown,
+                        GuardLocation: null,
+                        WrittenProperty: null,
+                        Origin: offsetOrigin));
+                    return;
+                }
+            }
+        }
+
+        private void SubWidthBitmaskBound(IBinaryOperation binary)
+        {
+            if (binary.OperatorKind != BinaryOperatorKind.And)
+            {
+                return;
+            }
+
+            var parent = binary.Parent;
+            while (parent is IParenthesizedOperation or IConversionOperation)
+            {
+                parent = parent.Parent;
+            }
+
+            if (parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals })
+            {
+                return;
+            }
+
+            foreach (var (valSide, maskSide) in new[] { (binary.LeftOperand, binary.RightOperand), (binary.RightOperand, binary.LeftOperand) })
+            {
+                if (ValidityTests.StripConversions(maskSide) is not ILiteralOperation { ConstantValue.HasValue: true } maskLit
+                    || !TryUnsignedMaskBits(maskLit.ConstantValue.Value, out var maskBits, out var maskVal)
+                    || maskVal <= byte.MaxValue)
+                {
+                    continue;
+                }
+
+                var rawVal = ValidityTests.StripConversions(valSide);
+                var valBitWidth = IntegerBitWidth(rawVal?.Type);
+                if (valBitWidth > maskBits)
+                {
+                    _store.LiteralBounds.Add(new LiteralBoundSite(
+                        maskLit.Syntax.GetLocation(),
+                        Literals.TextOf(maskLit),
+                        "cap",
+                        ImmutableArray<IFieldSymbol>.Empty,
+                        Provenance.Unknown,
+                        GuardLocation: null,
+                        WrittenProperty: null,
+                        Origin: maskLit));
+                    return;
+                }
+            }
+        }
+
+        [GuardBoundary]
+        private static bool TryUnsignedMaskBits(object? value, out int bits, out ulong maskValue)
+        {
+            bits = 0;
+            ulong mask = value switch
+            {
+                int v when v > 0 => (ulong)v,
+                uint v when v > 0 => v,
+                long v when v > 0 => (ulong)v,
+                ulong v when v > 0 && v < ulong.MaxValue => v,
+                _ => 0UL,
+            };
+            maskValue = mask;
+            if (mask == 0UL || (mask & (mask + 1UL)) != 0UL)
+            {
+                return false;
+            }
+
+            while (mask != 0UL)
+            {
+                bits++;
+                mask &= mask - 1UL;
+            }
+
+            return true;
+        }
+
+        private static int IntegerBitWidth(ITypeSymbol? type) =>
+            type?.SpecialType switch
+            {
+                SpecialType.System_Byte or SpecialType.System_SByte => sizeof(byte) * BitsPerByte,
+                SpecialType.System_Int16 or SpecialType.System_UInt16 => sizeof(short) * BitsPerByte,
+                SpecialType.System_Int32 or SpecialType.System_UInt32 => sizeof(int) * BitsPerByte,
+                SpecialType.System_Int64 or SpecialType.System_UInt64 => sizeof(long) * BitsPerByte,
+                _ => 0,
+            };
+
+        private void TwoDimensionalChoiceGrid(IOperation operation, ValueFlow flow)
+        {
+            if (operation.Type is not IArrayTypeSymbol { ElementType: IArrayTypeSymbol { ElementType: var leafType } }
+                || !IsNumericOrTimeSpan(leafType))
+            {
+                return;
+            }
+
+            var parent = operation.Parent;
+            while (parent is IConversionOperation or IParenthesizedOperation)
+            {
+                parent = parent.Parent;
+            }
+
+            if (parent is not (ISimpleAssignmentOperation or IPropertyInitializerOperation or IArgumentOperation))
+            {
+                return;
+            }
+
+            var rows = operation switch
+            {
+                ICollectionExpressionOperation coll => coll.Elements,
+                IArrayCreationOperation { Initializer: { } init } => init.ElementValues,
+                _ => ImmutableArray<IOperation>.Empty,
+            };
+            if (!rows.IsEmpty && TryCollectGridLiterals(rows, flow, out var pending))
+            {
+                _store.LiteralBounds.Add(new LiteralBoundSite(
+                    operation.Syntax.GetLocation(),
+                    Literals.TextOf(operation),
+                    "table",
+                    pending,
+                    Provenance.Unknown,
+                    GuardLocation: null,
+                    WrittenProperty: null,
+                    Origin: operation));
+            }
+        }
+
+        private static bool TryCollectGridLiterals(ImmutableArray<IOperation> rows, ValueFlow flow, out ImmutableArray<IFieldSymbol> pending)
+        {
+            pending = ImmutableArray<IFieldSymbol>.Empty;
+            var hasNonZero = false;
+            foreach (var row in rows)
+            {
+                var cells = ValidityTests.StripConversions(row) switch
+                {
+                    ICollectionExpressionOperation rColl => rColl.Elements,
+                    IArrayCreationOperation { Initializer: { } rInit } => rInit.ElementValues,
+                    _ => ImmutableArray<IOperation>.Empty,
+                };
+                if (cells.IsEmpty)
+                {
+                    return false;
+                }
+
+                foreach (var cell in cells)
+                {
+                    if (flow.Classify(cell) is not { IsLiteral: true, Origin: { } cellOrigin } cellProv)
+                    {
+                        return false;
+                    }
+
+                    hasNonZero |= !Literals.IsZero(cellOrigin);
+                    pending = Provenance.Union(pending, cellProv.PendingFields);
+                }
+            }
+
+            return hasNonZero;
         }
 
         // x.GetValueOrDefault() is x ?? 0 (owner, 20 Dec): it gets the verdict and the exemptions of that fallback.
@@ -1160,6 +1489,8 @@ namespace UnnecessaryGuardGuard.Limits
             return hasNonZeroLiteral;
         }
 
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the arity of a single-element generic collection type (`T` in `IEnumerable<T>`, `List<T>`, `HashSet<T>`), as opposed to multi-parameter map types.
         private static ITypeSymbol? CollectionElementType(ITypeSymbol? type) =>
             type switch
             {
@@ -1242,13 +1573,20 @@ namespace UnnecessaryGuardGuard.Limits
                 case IInvocationOperation invocation:
                     var arguments = invocation.Arguments.Select(argument => argument.Value).ToList();
                     operandType = invocation.TargetMethod.Parameters.Length > 0 ? invocation.TargetMethod.Parameters[0].Type : null;
+                    // UGG override: UGG7001
+                    // Why: the source of the 3 is the .NET signature of `Math.Clamp(value, min, max)`, which takes three arguments.
                     if (Guards.ClampCalls.IsClamp(invocation) && arguments is [var clampValue, var clampLow, var clampHigh])
                     {
                         value = clampValue;
                         bounds.Add(clampLow);
                         bounds.Add(clampHigh);
                     }
-                    else if (arguments is [var leftArgument, var rightArgument] && flow.Classify(leftArgument).IsLiteral != flow.Classify(rightArgument).IsLiteral)
+
+                    // UGG override: UGG7001
+                    // Why: the source of the 2 is the .NET signatures of `Math.Min(a, b)` and `Math.Max(a, b)`, which take two arguments.
+                    if (!Guards.ClampCalls.IsClamp(invocation)
+                        && arguments is [var leftArgument, var rightArgument]
+                        && flow.Classify(leftArgument).IsLiteral != flow.Classify(rightArgument).IsLiteral)
                     {
                         var firstIsLiteral = flow.Classify(leftArgument).IsLiteral;
                         bounds.Add(firstIsLiteral ? leftArgument : rightArgument);
@@ -1883,8 +2221,8 @@ namespace UnnecessaryGuardGuard.Limits
             && (ValidityTests.IsNumeric(type) || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(type, "System.TimeSpan"));
 
         private static ITypeSymbol? UnwrapNullableType(ITypeSymbol? type) =>
-            type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlyingType] }
-                ? underlyingType
+            type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.IsEmpty: false } nullable
+                ? nullable.TypeArguments[0]
                 : type;
 
         private static bool IsBareIntegerLiteralOrigin(IOperation origin)
@@ -1898,7 +2236,7 @@ namespace UnnecessaryGuardGuard.Limits
             return (stripped is ILiteralOperation && IsIntegerType(stripped.Type)) || Literals.IsCountListPattern(stripped);
         }
 
-        private static bool IsIntegerType(ITypeSymbol? type) =>
+        internal static bool IsIntegerType(ITypeSymbol? type) =>
             type is not null
             && (type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte
                     or SpecialType.System_Int16 or SpecialType.System_UInt16
@@ -2001,13 +2339,13 @@ namespace UnnecessaryGuardGuard.Limits
                     && IsLiteralInitializer(constOperation))
                 {
                     var constText = ConstantReads.DisplayOfOperationConstant(constOperation) ?? constInitializer.Value.ToString();
-                    _store.DeclaredConstants.Add(new DeclaredConstantSite(constant.OriginalDefinition, variable.Identifier.GetLocation(), constText, constOperation));
+                    _store.DeclaredConstants.Add(new DeclaredConstantSite(constant.OriginalDefinition, FieldDeclarationLocation(variable), constText, constOperation));
                 }
 
                 if (variable.Initializer is { } tableInitializer
                     && context.SemanticModel.GetDeclaredSymbol(variable, context.CancellationToken) is IFieldSymbol { IsStatic: true, IsReadOnly: true, IsConst: false } table)
                 {
-                    RecordLiteralTable(table, variable.Identifier.GetLocation(), tableInitializer.Value, context.SemanticModel, context.CancellationToken);
+                    RecordLiteralTable(table, FieldDeclarationLocation(variable), tableInitializer.Value, context.SemanticModel, context.CancellationToken);
                 }
 
                 if (variable.Initializer is { } initializer
@@ -2022,38 +2360,150 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        /// <summary>Records a get-only <c>static</c> auto-property initialized from a table of literals.</summary>
+        /// <summary>Records a get-only <c>static</c> auto-property initialized from a table of literals, and literal property initializers.</summary>
         public void CollectProperty(SyntaxNodeAnalysisContext context)
         {
             var declaration = (PropertyDeclarationSyntax)context.Node;
-            if (declaration.Initializer is { } initializer
-                && _state.IsAnalyzed(declaration.SyntaxTree)
-                && context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is IPropertySymbol { IsStatic: true, SetMethod: null } property)
-            {
-                RecordLiteralTable(property, declaration.Identifier.GetLocation(), initializer.Value, context.SemanticModel, context.CancellationToken);
-            }
-        }
-
-        // A static readonly array (or get-only static array property) whose elements are all numeric literals is a table of tuning values: a site at its declaration.
-        private void RecordLiteralTable(ISymbol symbol, Location at, ExpressionSyntax value, SemanticModel model, System.Threading.CancellationToken token)
-        {
-            var type = symbol is IFieldSymbol field ? field.Type : ((IPropertySymbol)symbol).Type;
-            if (type is not IArrayTypeSymbol { ElementType: { } element } || !Literals.IsQuantityType(element)
-                || model.GetOperation(value, token) is not { } operation)
+            if (!_state.IsAnalyzed(declaration.SyntaxTree)
+                || context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is not IPropertySymbol property)
             {
                 return;
             }
 
-            var elements = ValidityTests.StripConversions(operation) switch
+            if (declaration.Initializer is { } initializer)
             {
-                IArrayCreationOperation { Initializer: { } init } => init.ElementValues,
-                ICollectionExpressionOperation collection => collection.Elements,
-                _ => default,
-            };
-            if (!elements.IsDefaultOrEmpty && elements.All(item => IsLiteralInitializer(item)))
+                var spanAt = Location.Create(declaration.SyntaxTree, Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(declaration.Identifier.SpanStart, initializer.Value.Span.End));
+                if (property is { IsStatic: true, SetMethod: null })
+                {
+                    RecordLiteralTable(property, spanAt, initializer.Value, context.SemanticModel, context.CancellationToken);
+                }
+
+                if (IsNumericOrTimeSpan(UnwrapNullableType(property.Type))
+                    && context.SemanticModel.GetOperation(initializer.Value, context.CancellationToken) is { } initOp
+                    && !ConstantReads.IsNull(initOp)
+                    && !IsDefaultNotZeroNumber(initOp)
+                    && !Literals.IsZero(initOp)
+                    && ContainsLiteral(initOp)
+                    && IsLiteralInitializer(initOp))
+                {
+                    var text = ConstantReads.DisplayOfOperationConstant(initOp) ?? initializer.Value.ToString();
+                    _store.PropertyInitializers.Add((property.OriginalDefinition, spanAt, text, initOp, IsStaticForwarding: false));
+                }
+            }
+            else if (declaration.ExpressionBody is { Expression: { } arrowExpr }
+                && property is { IsStatic: true, SetMethod: null }
+                && IsNumericOrTimeSpan(property.Type)
+                && context.SemanticModel.GetOperation(arrowExpr, context.CancellationToken) is { } arrowOp
+                && ValidityTests.StripConversions(arrowOp) is IPropertyReferenceOperation { Property: { IsStatic: true, SetMethod: null } })
+            {
+                var spanAt = Location.Create(declaration.SyntaxTree, Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(declaration.Identifier.SpanStart, arrowExpr.Span.End));
+                _store.PropertyInitializers.Add((property.OriginalDefinition, spanAt, arrowExpr.ToString(), arrowOp, IsStaticForwarding: true));
+            }
+        }
+
+        // A static readonly array/list/dictionary (or get-only static property) whose elements are all numeric literals is a table of tuning values: a site at its declaration.
+        private void RecordLiteralTable(ISymbol symbol, Location at, ExpressionSyntax value, SemanticModel model, System.Threading.CancellationToken token)
+        {
+            var type = symbol is IFieldSymbol field ? field.Type : ((IPropertySymbol)symbol).Type;
+            if (model.GetOperation(value, token) is not { } operation)
+            {
+                return;
+            }
+
+            if (TryGetSequenceTableElement(type) is { } seqElement && Literals.IsQuantityType(seqElement))
+            {
+                var unwrapped = ValidityTests.StripConversions(operation);
+                if (unwrapped is IInvocationOperation { TargetMethod: { Name: "AsReadOnly" } asReadOnly, Arguments: [var wrappedArg] }
+                    && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(asReadOnly.ContainingType, "System.Array"))
+                {
+                    unwrapped = ValidityTests.StripConversions(wrappedArg.Value);
+                }
+
+                var elements = unwrapped switch
+                {
+                    IArrayCreationOperation { Initializer: { } init } => init.ElementValues,
+                    ICollectionExpressionOperation collection => collection.Elements,
+                    _ => default,
+                };
+                if (!elements.IsDefaultOrEmpty
+                    && elements.All(item => IsLiteralInitializer(item))
+                    && (type is IArrayTypeSymbol || elements.Any(item => !Literals.IsZero(item))))
+                {
+                    _store.DeclaredConstants.Add(new DeclaredConstantSite(symbol.OriginalDefinition, at, value.ToString(), operation));
+                }
+
+                return;
+            }
+
+            RecordDictionaryLiteralTable(symbol, type, at, value, operation);
+        }
+
+        private static ITypeSymbol? TryGetSequenceTableElement(ITypeSymbol type)
+        {
+            if (type is IArrayTypeSymbol { ElementType: var arrayEl })
+            {
+                return arrayEl;
+            }
+
+            if (type is INamedTypeSymbol { TypeArguments.IsEmpty: false } namedSeq
+                && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(
+                    namedSeq,
+                    "System.Collections.Generic.IReadOnlyList`1",
+                    "System.Collections.Generic.IReadOnlyCollection`1",
+                    "System.Collections.Generic.IList`1",
+                    "System.Collections.Generic.ICollection`1",
+                    "System.Collections.Generic.IEnumerable`1",
+                    "System.Collections.ObjectModel.ReadOnlyCollection`1"))
+            {
+                return namedSeq.TypeArguments[0];
+            }
+
+            return null;
+        }
+
+        private void RecordDictionaryLiteralTable(ISymbol symbol, ITypeSymbol type, Location at, ExpressionSyntax value, IOperation operation)
+        {
+            if (type is not INamedTypeSymbol { TypeArguments.IsEmpty: false } dictType
+                || !UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(
+                    dictType,
+                    "System.Collections.Generic.Dictionary`2",
+                    "System.Collections.Generic.IReadOnlyDictionary`2",
+                    "System.Collections.Generic.IDictionary`2")
+                || !Literals.IsQuantityType(dictType.TypeArguments.Last())
+                || ValidityTests.StripConversions(operation) is not IObjectCreationOperation { Initializer.Initializers: { Length: > 0 } inits })
+            {
+                return;
+            }
+
+            var hasNonZero = false;
+            foreach (var init in inits)
+            {
+                var mapped = init switch
+                {
+                    ISimpleAssignmentOperation assign => assign.Value,
+                    IInvocationOperation { TargetMethod.Name: "Add", Arguments: { Length: > 0 } args } => args[args.Length - 1].Value,
+                    _ => null,
+                };
+                if (mapped is null || !IsLiteralInitializer(mapped))
+                {
+                    return;
+                }
+
+                hasNonZero |= !Literals.IsZero(mapped);
+            }
+
+            if (hasNonZero)
             {
                 _store.DeclaredConstants.Add(new DeclaredConstantSite(symbol.OriginalDefinition, at, value.ToString(), operation));
             }
+        }
+
+        private static Location FieldDeclarationLocation(VariableDeclaratorSyntax variable)
+        {
+            var span = variable.GetLocation().GetLineSpan();
+            return span.StartLinePosition.Line == span.EndLinePosition.Line
+                ? variable.Identifier.GetLocation()
+                : variable.GetLocation();
         }
 
         private static bool ContainsLiteral(IOperation operation) =>

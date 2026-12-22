@@ -280,7 +280,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>True for a tree UGG analyzes: one of the project's Compile items (spec 2.7).</summary>
         public bool IsAnalyzed(SyntaxTree tree) =>
-            _analyzed.GetOrAdd(tree, key => BuildProperties.IsCompileItem(Options.AnalyzerConfigOptionsProvider, key));
+            _analyzed.GetOrAdd(tree, key => Compilation.ContainsSyntaxTree(key) && BuildProperties.IsCompileItem(Options.AnalyzerConfigOptionsProvider, key));
 
         /// <summary>
         /// The guards and drops of one operation block, found once and shared by every area that needs them (the guard area and

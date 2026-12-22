@@ -60,5 +60,17 @@ namespace UnnecessaryGuardGuard.Limits
 
         /// <summary>Direct unwritten parameter-to-parameter forwarding edges inside the compilation.</summary>
         public ConcurrentBag<(IParameterSymbol From, IParameterSymbol To)> ParameterForwardings { get; } = new();
+
+        /// <summary>Property initializers and static expression-bodied property forwardings evaluated once configuration types are resolved.</summary>
+        public ConcurrentBag<(IPropertySymbol Property, Location At, string Text, IOperation Initializer, bool IsStaticForwarding)> PropertyInitializers { get; } = new();
+
+        /// <summary>Constructor assignments from an unwritten quantity parameter to a readonly field or get-only property of the type.</summary>
+        public ConcurrentBag<(ISymbol Member, IParameterSymbol Parameter)> CtorMemberAssignments { get; } = new();
+
+        /// <summary>Fields and get-only properties compared in an ordering comparison.</summary>
+        public ConcurrentBag<ISymbol> OrderingComparedMembers { get; } = new();
+
+        /// <summary>Non-zero literal arms of switch expressions in quantity-returning methods.</summary>
+        public ConcurrentBag<(IMethodSymbol Method, Location At, string Text, IOperation Origin)> MethodReturnLiterals { get; } = new();
     }
 }

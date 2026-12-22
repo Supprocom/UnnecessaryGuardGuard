@@ -22,6 +22,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Compilation _compilation;
         private readonly Func<SyntaxTree, SemanticModel> _modelOf;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<IFieldSymbol, bool> _verdicts = new(SymbolEqualityComparer.Default);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<ISymbol, bool> _constantComparisonOnly = new(SymbolEqualityComparer.Default);
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, IdentityUse> ForCompilation = new();
 
@@ -51,10 +52,12 @@ namespace UnnecessaryGuardGuard.Limits
         /// True when every use of the field or local in the compilation is a comparison with a constant (== or !=, a constant pattern, a
         /// case label) or an assignment of a constant: a tag that is never counted, ordered or computed with, so it is not a quantity.
         /// </summary>
-        public bool IsOnlyComparedWithConstants(ISymbol symbol)
+        public bool IsOnlyComparedWithConstants(ISymbol symbol) =>
+            _constantComparisonOnly.GetOrAdd(symbol.OriginalDefinition, ComputeIsOnlyComparedWithConstants);
+
+        private bool ComputeIsOnlyComparedWithConstants(ISymbol definition)
         {
-            var definition = symbol.OriginalDefinition;
-            foreach (var reference in symbol.DeclaringSyntaxReferences)
+            foreach (var reference in definition.DeclaringSyntaxReferences)
             {
                 // A pattern variable, an out variable, a foreach variable or a parameter gets its value from somewhere else: not proven.
                 if (reference.GetSyntax() is not VariableDeclaratorSyntax)
@@ -70,32 +73,8 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
 
-            var uses = 0;
-            foreach (var tree in symbol is ILocalSymbol ? symbol.Locations.Select(location => location.SourceTree).OfType<SyntaxTree>() : _compilation.SyntaxTrees)
-            {
-                SemanticModel? model = null;
-                foreach (var name in tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
-                {
-                    if (!string.Equals(name.Identifier.ValueText, symbol.Name, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    model ??= _modelOf(tree);
-                    if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, definition))
-                    {
-                        continue;
-                    }
-
-                    uses++;
-                    if (!IsConstantComparisonOrAssignment(name, model))
-                    {
-                        return false;
-                    }
-                }
-            }
-
-            return uses > 0;
+            var references = SymbolReads.ReferencesTo(_compilation, definition);
+            return references.Count > 0 && references.All(name => IsConstantComparisonOrAssignment(name, _modelOf(name.SyntaxTree)));
         }
 
         private static bool IsConstantComparisonOrAssignment(IdentifierNameSyntax name, SemanticModel model)
@@ -130,32 +109,8 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            var uses = 0;
-            foreach (var tree in _compilation.SyntaxTrees)
-            {
-                SemanticModel? model = null;
-                foreach (var name in tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
-                {
-                    if (!string.Equals(name.Identifier.ValueText, field.Name, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    model ??= _modelOf(tree);
-                    if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, field))
-                    {
-                        continue;
-                    }
-
-                    uses++;
-                    if (!IsIdentityUse(name, model))
-                    {
-                        return false;
-                    }
-                }
-            }
-
-            return uses > 0;
+            var references = SymbolReads.ReferencesTo(_compilation, field);
+            return references.Count > 0 && references.All(name => IsIdentityUse(name, _modelOf(name.SyntaxTree)));
         }
 
         // A pattern's governing expression: the tested value of an is-pattern, the switch value, or the property a subpattern reads.

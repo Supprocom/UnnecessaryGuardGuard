@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Limits
 {
@@ -20,7 +21,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly ImmutableHashSet<INamedTypeSymbol> _configurationTypes;
         private readonly ILookup<IPropertySymbol, PropertyWriteSite> _writes;
         private readonly Dictionary<IOperation, ValueFlow> _flows = new();
-        private readonly ValueFlow _noFlow = new(System.Array.Empty<IOperation>());
+        private readonly ValueFlow _noFlow;
         private readonly HashSet<ISymbol> _active = new(SymbolEqualityComparer.Default);
         private bool _cut;
 
@@ -29,6 +30,7 @@ namespace UnnecessaryGuardGuard.Limits
             _state = state;
             _configurationTypes = configurationTypes;
             _writes = store.PropertyWrites.ToLookup<PropertyWriteSite, IPropertySymbol>(write => write.Property, SymbolEqualityComparer.Default);
+            _noFlow = new ValueFlow(System.Array.Empty<IOperation>(), state.Compilation);
         }
 
         /// <summary>True when <paramref name="type"/> is one of the resolved configuration types or derives from one.</summary>
@@ -62,6 +64,47 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             return (found, _cut);
+        }
+
+        /// <summary>Literals explicitly passed at analyzed call sites to a closed constructor parameter.</summary>
+        public IReadOnlyList<CallerLiteral> DirectConstructorLiteralsPassedTo(IParameterSymbol parameter)
+        {
+            var found = new List<CallerLiteral>();
+            if (parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Constructor } ctor
+                || _state.Facts.IsOpenToOutside(ctor)
+                || _state.Facts.GetCallIndex().IsEscaped(ctor))
+            {
+                return found;
+            }
+
+            _cut = false;
+            _active.Clear();
+            foreach (var site in _state.Facts.GetCallIndex().SitesOf(ctor))
+            {
+                if (ArgumentOf(site, parameter) is not { } argument
+                    || argument.ArgumentKind == ArgumentKind.DefaultValue
+                    || !_state.IsAnalyzed(argument.Syntax.SyntaxTree))
+                {
+                    continue;
+                }
+
+                var passed = FlowOf(site).Classify(argument.Value);
+                if (passed.IsLiteral && passed.Origin is { } origin && Literals.IsQuantityType(argument.Value.Type))
+                {
+                    found.Add(new CallerLiteral(origin, passed.PendingFields));
+                }
+                else if (ValidityTests.StripConversions(argument.Value) is IInvocationOperation helperCall)
+                {
+                    CollectHelperReturnedLiterals(site, helperCall, found);
+                }
+
+                foreach (var next in passed.Parameters)
+                {
+                    CollectLiterals(next, 1, found);
+                }
+            }
+
+            return found;
         }
 
         private static IArgumentOperation? ArgumentOf(CallSite site, IParameterSymbol parameter) =>
@@ -204,6 +247,10 @@ namespace UnnecessaryGuardGuard.Limits
                     {
                         found.Add(new CallerLiteral(origin, passed.PendingFields));
                     }
+                    else if (ValidityTests.StripConversions(argument.Value) is IInvocationOperation helperCall)
+                    {
+                        CollectHelperReturnedLiterals(site, helperCall, found);
+                    }
 
                     foreach (var next in passed.Parameters)
                     {
@@ -214,6 +261,74 @@ namespace UnnecessaryGuardGuard.Limits
             finally
             {
                 _active.Remove(parameter);
+            }
+        }
+
+        private void CollectHelperReturnedLiterals(CallSite outerSite, IInvocationOperation helperCall, List<CallerLiteral> found)
+        {
+            var helper = helperCall.TargetMethod.OriginalDefinition;
+            if (!SymbolEqualityComparer.Default.Equals(helper.ContainingAssembly, _state.Compilation.Assembly))
+            {
+                return;
+            }
+
+            foreach (var syntaxRef in helper.DeclaringSyntaxReferences)
+            {
+                var syntax = syntaxRef.GetSyntax();
+                if (!_state.IsAnalyzed(syntax.SyntaxTree))
+                {
+                    continue;
+                }
+
+                var model = _state.GetSemanticModel(syntax.SyntaxTree);
+                IOperation? bodyOp = syntax switch
+                {
+                    Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax { Body: { } blockBody } => model.GetOperation(blockBody),
+                    Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax { ExpressionBody: { } exprBody } => model.GetOperation(exprBody),
+                    _ => null,
+                };
+                if (bodyOp is null)
+                {
+                    continue;
+                }
+
+                var helperFlow = new ValueFlow(new[] { bodyOp }, _state.Compilation);
+                var returnedParams = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
+                foreach (var ret in bodyOp.DescendantsAndSelf().OfType<IReturnOperation>())
+                {
+                    CollectReturnedParameters(ret.ReturnedValue, helperFlow, returnedParams);
+                }
+
+                foreach (var retParam in returnedParams)
+                {
+                    var arg = helperCall.Arguments.FirstOrDefault(a => a.Parameter is { } p && SymbolEqualityComparer.Default.Equals(p.OriginalDefinition, retParam.OriginalDefinition));
+                    if (arg is null || arg.ArgumentKind == ArgumentKind.DefaultValue)
+                    {
+                        continue;
+                    }
+
+                    var argFlow = FlowOf(outerSite).Classify(arg.Value);
+                    if (argFlow.IsLiteral && argFlow.Origin is { } argOrigin && Literals.IsQuantityType(arg.Value.Type))
+                    {
+                        found.Add(new CallerLiteral(argOrigin, argFlow.PendingFields));
+                    }
+                }
+            }
+        }
+
+        private static void CollectReturnedParameters(IOperation? value, ValueFlow flow, HashSet<IParameterSymbol> parameters)
+        {
+            switch (ValidityTests.StripConversions(value))
+            {
+                case IConditionalOperation { WhenTrue: var wt, WhenFalse: var wf }:
+                    CollectReturnedParameters(wt, flow, parameters);
+                    CollectReturnedParameters(wf, flow, parameters);
+                    break;
+                case IParameterReferenceOperation { Parameter: var p } when !flow.IsParameterWritten(p) && p.RefKind == RefKind.None:
+                    parameters.Add(p.OriginalDefinition);
+                    break;
+                default:
+                    break;
             }
         }
     }

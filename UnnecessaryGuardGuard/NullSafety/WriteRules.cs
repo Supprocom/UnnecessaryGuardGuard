@@ -132,11 +132,13 @@ namespace UnnecessaryGuardGuard.NullSafety
             var annotation = method.ReturnNullableAnnotation;
             if (returned.Kind == OperationKind.YieldReturn)
             {
-                return type is INamedTypeSymbol { TypeArguments: [var elementType] } sequence && IsGenericSequence(sequence)
-                    ? new NullTarget(elementType, elementType.NullableAnnotation, null)
+                return type is INamedTypeSymbol { TypeArguments.IsEmpty: false } sequence && IsGenericSequence(sequence)
+                    ? new NullTarget(sequence.TypeArguments[0], sequence.TypeArguments[0].NullableAnnotation, null)
                     : null;
             }
 
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the .NET generic async return shape (`Task<TResult>`, `ValueTask<TResult>`, `IAsyncEnumerable<T>`), which carries one result type argument (unlike non-generic `Task`).
             if (isAsync && type is INamedTypeSymbol { TypeArguments: [var resultType] })
             {
                 type = resultType;
@@ -208,6 +210,8 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void AnalyzeCollectionExpression(OperationAnalysisContext context, ICollectionExpressionOperation collection)
         {
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the C# collection-expression target shape: a collection expression constructs a single-element-type sequence (`IEnumerable<T>`, `List<T>`, `Span<T>`).
             var element = collection.Type switch
             {
                 IArrayTypeSymbol array => new NullTarget(array.ElementType, array.ElementNullableAnnotation, null),

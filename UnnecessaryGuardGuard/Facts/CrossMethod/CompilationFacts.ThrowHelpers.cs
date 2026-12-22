@@ -74,17 +74,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // A cheap syntactic test first, so most methods never reach the operation tree.
         private static bool HasOnlyThrowingTests(IMethodSymbol method)
         {
-            if (method.DeclaringSyntaxReferences is not [var declarationReference]
-                || declarationReference.GetSyntax() is not MethodDeclarationSyntax { Body: { } body })
+            foreach (var declarationReference in method.DeclaringSyntaxReferences)
             {
-                return false;
+                if (declarationReference.GetSyntax() is MethodDeclarationSyntax { Body: { } body })
+                {
+                    return body.Statements.Count > 0 && body.Statements.All(static statement =>
+                        statement is IfStatementSyntax { Else: null, Statement: { } inner }
+                        && (inner is ThrowStatementSyntax || inner is BlockSyntax { Statements: [ThrowStatementSyntax] }));
+                }
             }
 
-            return body.Statements.Count > 0 && body.Statements.All(static statement =>
-                statement is IfStatementSyntax { Else: null, Statement: { } inner }
-                && (inner is ThrowStatementSyntax || inner is BlockSyntax { Statements: [ThrowStatementSyntax] }));
+            return false;
         }
 
+        // UGG override: UGG7001
+        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement `if (...) { throw ...; }` holds one operation; no .NET symbol or setting defines this AST shape.
         private static IThrowOperation? ThrowOf(IOperation operation) =>
             operation switch
             {

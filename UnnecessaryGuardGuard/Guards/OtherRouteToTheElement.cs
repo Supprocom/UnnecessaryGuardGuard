@@ -13,6 +13,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class OtherRouteToTheElement
     {
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, System.Collections.Immutable.ImmutableArray<(IMethodSymbol Method, HashSet<ISymbol> CollectionRefs)>>> TypeForEachLoopsCache = new();
         public static OtherRoute Find(Compilation compilation, IConditionalOperation conditional, IReadOnlyList<IOperation> bypassedRegion)
         {
             var scope = StateWrites.ScopeOf(conditional);
@@ -157,23 +158,50 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            var map = TypeForEachLoopsCache.GetValue(
+                compilation,
+                static _ => new System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, System.Collections.Immutable.ImmutableArray<(IMethodSymbol Method, HashSet<ISymbol> CollectionRefs)>>(SymbolEqualityComparer.Default));
+            var entries = map.GetOrAdd(type.OriginalDefinition, t => ComputeTypeForEachLoops(compilation, t));
+            var ownDef = method.OriginalDefinition;
+            foreach (var (otherMethod, refs) in entries)
             {
-                var declaration = syntaxReference.GetSyntax();
-                var model = compilation.GetSemanticModel(declaration.SyntaxTree);
-                foreach (var loop in declaration.DescendantNodes().OfType<ForEachStatementSyntax>())
+                if (!SymbolEqualityComparer.Default.Equals(otherMethod, ownDef)
+                    && members.All(refs.Contains))
                 {
-                    if (model.GetEnclosingSymbol(loop.SpanStart) is IMethodSymbol other
-                        && !SymbolEqualityComparer.Default.Equals(other.OriginalDefinition, method.OriginalDefinition)
-                        && model.GetOperation(loop) is IForEachLoopOperation otherLoop
-                        && members.All(member => StateWrites.Referenced(otherLoop.Collection).Contains(member, SymbolEqualityComparer.Default)))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
             }
 
             return false;
+        }
+
+        private static System.Collections.Immutable.ImmutableArray<(IMethodSymbol Method, HashSet<ISymbol> CollectionRefs)> ComputeTypeForEachLoops(Compilation compilation, INamedTypeSymbol type)
+        {
+            var builder = System.Collections.Immutable.ImmutableArray.CreateBuilder<(IMethodSymbol Method, HashSet<ISymbol> CollectionRefs)>();
+            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            {
+                var declaration = syntaxReference.GetSyntax();
+                if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))
+                {
+                    continue;
+                }
+
+                var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+                foreach (var loop in declaration.DescendantNodes().OfType<ForEachStatementSyntax>())
+                {
+                    if (model.GetEnclosingSymbol(loop.SpanStart) is IMethodSymbol other
+                        && model.GetOperation(loop) is IForEachLoopOperation otherLoop)
+                    {
+                        var refs = new HashSet<ISymbol>(StateWrites.Referenced(otherLoop.Collection), SymbolEqualityComparer.Default);
+                        if (refs.Any(s => s is IFieldSymbol or IPropertySymbol))
+                        {
+                            builder.Add((other.OriginalDefinition, refs));
+                        }
+                    }
+                }
+            }
+
+            return builder.ToImmutable();
         }
     }
 }

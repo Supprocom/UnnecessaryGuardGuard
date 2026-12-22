@@ -46,6 +46,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return string.Empty;
             }
 
+            // UGG override: UGG7001
+            // Why: the source of the 1 is English conjunction grammar: a list of one item needs neither commas nor "or"; the count is of the items being formatted.
             if (items is [var only])
             {
                 return only;
