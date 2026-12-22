@@ -202,24 +202,48 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             Assert.Contains(strict.Findings, f => string.Equals(f.Id, "UGG1001", StringComparison.Ordinal) && string.Equals(f.Severity, "Error", StringComparison.Ordinal));
         }
 
-        // The .targets warnings are MSBuild's own: TreatWarningsAsErrors is a compiler setting that MSBuild does not read, and
-        // WarningsAsErrors is one it does.
+        // The .targets read TreatWarningsAsErrors, WarningsAsErrors and WarningsNotAsErrors themselves: MSBuild does not apply the first to its own warnings.
         [Theory]
-        [InlineData("<RunAnalyzers>false</RunAnalyzers>", "UGG9002")]
-        [InlineData("<IsTestProject>true</IsTestProject><IsPackable>true</IsPackable>", "UGG9005")]
-        public async Task ABuildCheckStopsTheBuildOnlyWhenWarningsAsErrorsNamesItAsync(string cause, string id)
+        [InlineData("UGG9002")]
+        [InlineData("UGG9004")]
+        [InlineData("UGG9005")]
+        public async Task ABuildCheckStopsTheBuildWhereWarningsAreRaisedToErrorsAsync(string id)
         {
             var source = Usings + "public static class C { public static int One() => 1; }\n";
-            var treated = "<PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors>" + cause + "</PropertyGroup>";
-            var named = "<PropertyGroup><TreatWarningsAsErrors>true</TreatWarningsAsErrors><WarningsAsErrors>$(WarningsAsErrors);UGG9002;UGG9004;UGG9005</WarningsAsErrors>" + cause + "</PropertyGroup>";
+            var tested = System.IO.Directory.CreateTempSubdirectory("ugg-tested-").FullName;
+            var reference = System.IO.Path.Combine(tested, "Tested.csproj");
+            await System.IO.File.WriteAllTextAsync(
+                reference,
+                "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup>"
+                + "<Target Name=\"UnnecessaryGuardGuardGetTestProjectState\" Returns=\"@(UnnecessaryGuardGuardTestProjectState)\"><ItemGroup>"
+                + "<UnnecessaryGuardGuardTestProjectState Include=\"$(MSBuildProjectFullPath)\" IsTestProject=\"$(IsTestProject)\" /></ItemGroup></Target></Project>").ConfigureAwait(true);
+            var cause = id switch
+            {
+                "UGG9002" => "<PropertyGroup><RunAnalyzers>false</RunAnalyzers></PropertyGroup>",
+                "UGG9004" => "<ItemGroup><ProjectReference Include=\"" + reference + "\" /></ItemGroup>",
+                _ => "<PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>true</IsPackable></PropertyGroup>",
+            };
+            string With(string properties) => "<PropertyGroup>" + properties + "</PropertyGroup>" + cause;
+            const string Treat = "<TreatWarningsAsErrors>true</TreatWarningsAsErrors>";
 
-            var warned = await PackedConsumer.BuildAsync(One(source), extra: treated).ConfigureAwait(true);
-            var stopped = await PackedConsumer.BuildAsync(One(source), extra: named).ConfigureAwait(true);
+            var plain = await PackedConsumer.BuildAsync(One(source), extra: cause).ConfigureAwait(true);
+            var treated = await PackedConsumer.BuildAsync(One(source), extra: With(Treat)).ConfigureAwait(true);
+            var named = await PackedConsumer.BuildAsync(One(source), extra: With("<WarningsAsErrors>$(WarningsAsErrors);" + id + "</WarningsAsErrors>")).ConfigureAwait(true);
+            var spared = await PackedConsumer.BuildAsync(One(source), extra: With(Treat + "<WarningsNotAsErrors>$(WarningsNotAsErrors);" + id + "</WarningsNotAsErrors>")).ConfigureAwait(true);
 
-            Assert.True(warned.ExitCode == 0, Describe(warned) + "\n" + warned.Log);
-            Assert.Contains("warning " + id, warned.Log, StringComparison.Ordinal);
-            Assert.True(stopped.ExitCode != 0, Describe(stopped) + "\n" + stopped.Log);
-            Assert.Contains("error " + id, stopped.Log, StringComparison.Ordinal);
+            foreach (var warned in new[] { plain, spared })
+            {
+                Assert.True(warned.ExitCode == 0, Describe(warned) + "\n" + warned.Log);
+                Assert.Contains("warning " + id, warned.Log, StringComparison.Ordinal);
+            }
+
+            foreach (var stopped in new[] { treated, named })
+            {
+                Assert.True(stopped.ExitCode != 0, Describe(stopped) + "\n" + stopped.Log);
+                Assert.Contains("error " + id, stopped.Log, StringComparison.Ordinal);
+            }
+
+            System.IO.Directory.Delete(tested, recursive: true);
         }
 
         private static async Task<BuiltProject> BuildWithEditorConfigAsync(string source, string editorConfig)
