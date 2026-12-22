@@ -1463,7 +1463,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The logging APIs, each one a symbol: ILogger.Log and the LoggerExtensions methods that log (they return void; BeginScope returns the
         // scope), System.Console (also through Console.Out and Console.Error), System.Diagnostics.Trace and Debug, a [LoggerMessage] method.
-        private static bool IsKnownLoggingApi(Compilation compilation, IInvocationOperation call)
+        internal static bool IsKnownLoggingApi(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
             return IsLoggerCall(compilation, method)

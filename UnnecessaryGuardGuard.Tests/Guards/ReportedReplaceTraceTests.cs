@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
 
@@ -124,6 +126,28 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var one = Assert.Single(found);
             Assert.Equal(expected, one.Severity);
             Assert.Contains(expectedText, one.Properties["UggSiteFlow"], StringComparison.Ordinal);
+        }
+
+        // Printing the replaced value records nothing: a printed 0 looks like a real 0. A text of the branch's own does.
+        [Theory]
+        [InlineData(OutputKind.DynamicallyLinkedLibrary, "public static decimal Fee(decimal? rate) => TakerFee(rate);\nprivate static decimal TakerFee(decimal? rate) => rate ?? 0m;", "", true)]
+        [InlineData(OutputKind.ConsoleApplication, "public static decimal Fee(decimal? rate) => TakerFee(rate);\nprivate static decimal TakerFee(decimal? rate) => rate ?? 0m;", "Console.WriteLine(Fees.Fee(null));", true)]
+        [InlineData(OutputKind.ConsoleApplication, "public static int Count(int? count) => count ?? 0;", "Console.WriteLine(Fees.Count(null));", true)]
+        [InlineData(OutputKind.ConsoleApplication, "private static void Show(int value) { Console.WriteLine(value); }\npublic static void Run(int? count) => Show(count ?? 0);", "Fees.Run(null);", true)]
+        [InlineData(OutputKind.ConsoleApplication, "public static string Fee(decimal? rate) => rate?.ToString() ?? \"no rate is known\";", "Console.WriteLine(Fees.Fee(null));", false)]
+        [InlineData(OutputKind.ConsoleApplication, "public static decimal Fee(decimal? rate) { if (rate is null) { Console.WriteLine(\"no rate is known\"); } return rate ?? 0m; }", "Console.WriteLine(Fees.Fee(null));", false)]
+        public async Task APrintedReplacementIsNotARecordAsync(OutputKind outputKind, string members, string program, bool reported)
+        {
+            var source = "using System;\n" + program + "\npublic static class Fees\n{\n" + members + "\n}\n";
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default with { OutputKind = outputKind }, null, source).ConfigureAwait(true);
+            var found = diagnostics.Where(d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal)).ToList();
+            if (reported)
+            {
+                Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning, Assert.Single(found).Severity);
+                return;
+            }
+
+            Assert.Empty(found);
         }
     }
 }

@@ -14,7 +14,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// Follows the value itself (not what is derived from it) from where it is produced to where it ends. Only the language's own
     /// operations carry a value on: conversion, parentheses, <c>??</c>, the arms of <c>?:</c>, <c>await</c>, interpolation, <c>+</c> concatenation,
     /// assignment and initialization (the target's reads are followed), a source method's parameter (its reads are followed), a
-    /// creation's stored members and a return (every caller is followed). An argument of a call without a body, that is no sink,
+    /// creation's stored members and a return (every caller is followed). A print or log call is a sink only when the fallback is a non-empty text. An argument of a call without a body, that is no sink,
     /// is unfollowable: a call may change or lose the value. A language operation that only uses the value (comparison, arithmetic,
     /// a condition, a member read) ends the path silently.
     /// </summary>
@@ -249,9 +249,9 @@ namespace UnnecessaryGuardGuard.Guards
                     return Unnamed("an argument of " + argument.Parent.Syntax.ToString().Split('(')[0] + " with no parameter (dynamic, params or arglist)", argument.Syntax);
                 }
 
-                if (SiteColumnRules.IsLogging(_compilation, call, depth))
+                if (SiteColumnRules.IsLogging(_compilation, call, depth) && PrintEnd(call) is { } printed)
                 {
-                    return Loud("print or log", call.Syntax);
+                    return printed;
                 }
 
                 if (SiteColumnRules.IsDiagnosticReport(_compilation, call))
@@ -295,6 +295,18 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 return method.ContainingType?.SpecialType == SpecialType.System_String && method.Name is "Format" or "Concat" or "Join" ? TextCall(call, method, depth) : Stopped(method, call.Syntax);
+            }
+
+            // Printing or logging the replaced value records nothing: a printed 0 looks like a real 0. Only a text of the branch's own
+            // travels as the reason. Null for a source helper that logs: what it does with the value is followed.
+            private Flow? PrintEnd(IInvocationOperation call)
+            {
+                if (_default is { IsText: true, Text.Length: > 0 })
+                {
+                    return Loud("print or log", call.Syntax);
+                }
+
+                return SiteColumnRules.IsKnownLoggingApi(_compilation, call) ? new Flow(FlowEnd.Silent) : null;
             }
 
             // The text may hold the value or may not: it counts only when its own path is seen to end in a sink.
