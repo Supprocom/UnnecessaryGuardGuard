@@ -262,6 +262,7 @@ namespace UnnecessaryGuardGuard.Limits
                     break;
             }
 
+            TimeLimitFlow.Record(operation, owner, _state.Compilation, _store);
             foreach (var candidate in BoundPositions.Of(operation, root, flow))
             {
                 Bound(candidate, flow);
@@ -785,9 +786,8 @@ namespace UnnecessaryGuardGuard.Limits
                 _store.ParameterBounds.Add(new ParameterBoundSite(provenance, candidate.Position, candidate.Value.Syntax.GetLocation()));
             }
 
-            if (ZeroTimeSpanBound(candidate) is { } zeroTimeSpan)
+            if (BoundByTimeTarget(candidate, provenance))
             {
-                AddZeroTimeSpanSite(candidate, zeroTimeSpan);
                 return;
             }
 
@@ -835,6 +835,46 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // "timeout" is the position of any TimeSpan by its type: whether it is a time limit depends on what takes it. Returns true when
+        // the candidate is a zero of a TimeSpan, or a parameter whose default is one, and nothing more is to be done with it here.
+        private bool BoundByTimeTarget(BoundCandidate candidate, Provenance provenance)
+        {
+            var target = string.Equals(candidate.Position, "timeout", StringComparison.Ordinal) ? TimeLimitFlow.TargetOf(candidate.Value) : null;
+            var ownTarget = target is not null && TimeLimitFlow.IsOwn(target, _state.Compilation);
+            var canBeLimit = target is null || TimeLimitFlow.CanBeTimeLimit(target, _state.Compilation);
+            if (IsTimePosition(candidate.Position) && canBeLimit && !ownTarget)
+            {
+                TimeLimitFlow.RecordLimit(candidate.Value, _state.Compilation, _store);
+            }
+
+            if (ZeroTimeSpanBound(candidate) is { } zeroTimeSpan)
+            {
+                if (ownTarget && canBeLimit)
+                {
+                    _store.OwnTimeZeros.Add((target!, ZeroTimeSpanSite(candidate, zeroTimeSpan), null));
+                }
+                else if (canBeLimit)
+                {
+                    _store.LiteralBounds.Add(ZeroTimeSpanSite(candidate, zeroTimeSpan));
+                }
+
+                return true;
+            }
+
+            if ((ownTarget || !canBeLimit) && provenance.DefaultOf is { } parameter && IsZeroTimeSpanDefault(parameter))
+            {
+                if (canBeLimit)
+                {
+                    _store.OwnTimeZeros.Add((target!, null, new ParameterDefaultSite(parameter, candidate.Position)));
+                }
+
+                AddReached(provenance);
+                return true;
+            }
+
+            return false;
+        }
+
         // TimeSpan.Zero and default(TimeSpan) as a time limit where zero makes a choice and no documentation gives it a meaning: a limit of the caller's own.
         // (They are .NET-named values, so they never reach the literal branch of Bound.)
         private IOperation? ZeroTimeSpanBound(BoundCandidate candidate)
@@ -848,8 +888,8 @@ namespace UnnecessaryGuardGuard.Limits
                     : null;
         }
 
-        private void AddZeroTimeSpanSite(BoundCandidate candidate, IOperation origin) =>
-            _store.LiteralBounds.Add(new LiteralBoundSite(
+        private static LiteralBoundSite ZeroTimeSpanSite(BoundCandidate candidate, IOperation origin) =>
+            new(
                 origin.Syntax.GetLocation(),
                 Literals.TextOf(origin),
                 candidate.Position,
@@ -857,7 +897,16 @@ namespace UnnecessaryGuardGuard.Limits
                 Provenance.Unknown,
                 GuardLocation: null,
                 candidate.WrittenProperty,
-                Origin: origin));
+                Origin: origin);
+
+        // `TimeSpan t = default`: the zero of a TimeSpan written as a parameter default.
+        private static bool IsZeroTimeSpanDefault(IParameterSymbol parameter) =>
+            parameter is { HasExplicitDefaultValue: true, ExplicitDefaultValue: null }
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(parameter.Type, "System.TimeSpan");
+
+        private static bool IsTimePosition(string position) =>
+            position is "extern argument" or "CancelAfter" or "WaitForExit" or "Task.Delay" or "Task.Delay in WhenAny" or "timeout" or "new CancellationTokenSource"
+            || position.StartsWith("Timer ", StringComparison.Ordinal);
 
         private void SteppedClampWindow(IInvocationOperation invocation, ValueFlow flow)
         {
