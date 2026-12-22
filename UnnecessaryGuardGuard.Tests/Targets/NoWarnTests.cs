@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             var outcome = Raise(id, p => p);
 
             Assert.False(outcome.Success);
-            Assert.Contains(id, outcome.ErrorCodes);
+            Assert.Contains(outcome.ErrorCodes, code => string.Equals(code, id, StringComparison.Ordinal));
         }
 
         [Theory]
@@ -90,7 +90,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             var outcome = Raise(raised, p => p.Property("NoWarn", "CS1591;" + noWarn));
 
             Assert.False(outcome.Success);
-            Assert.Contains(raised, outcome.ErrorCodes);
+            Assert.Contains(outcome.ErrorCodes, code => string.Equals(code, raised, StringComparison.Ordinal));
         }
 
         [Theory]
@@ -102,7 +102,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             var outcome = Raise(id, p => p.Property(Locked, "true").Property("NoWarn", id));
 
             Assert.False(outcome.Success);
-            Assert.Contains(id, outcome.ErrorCodes);
+            Assert.Contains(outcome.ErrorCodes, code => string.Equals(code, id, StringComparison.Ordinal));
         }
     }
 }

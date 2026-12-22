@@ -147,70 +147,70 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [Fact]
         public async Task NullCheckAfterConditionalAccessIsNeeded()
         {
-            await AssertNoErrorAsync(ConditionalAccessNull).ConfigureAwait(false);
+            await AssertNoErrorAsync(ConditionalAccessNull).ConfigureAwait(true);
             Assert.Equal("-1", Run(ConditionalAccessNull, "Go"));
         }
 
         [Fact]
         public async Task RefReadonlyAliasSeesTheWrite()
         {
-            await AssertNoErrorAsync(RefReadonlyAlias).ConfigureAwait(false);
+            await AssertNoErrorAsync(RefReadonlyAlias).ConfigureAwait(true);
             Assert.Equal("5", Run(RefReadonlyAlias, "Run"));
         }
 
         [Fact]
         public async Task FloatCeilingGuardIsNeeded()
         {
-            await AssertNoErrorAsync(FloatCeiling).ConfigureAwait(false);
+            await AssertNoErrorAsync(FloatCeiling).ConfigureAwait(true);
             Assert.Contains("InvalidOperation", Run(FloatCeiling, "Pick", 16777219, 1f), StringComparison.Ordinal);
         }
 
         [Fact]
         public async Task SwitchDefaultBehindAWhenClauseIsNeeded()
         {
-            await AssertNoErrorAsync(WhenGuardSwitch).ConfigureAwait(false);
+            await AssertNoErrorAsync(WhenGuardSwitch).ConfigureAwait(true);
             Assert.Contains("ArgumentOutOfRange", Run(WhenGuardSwitch, "Pick", 1, false), StringComparison.Ordinal);
         }
 
         [Fact]
         public async Task PrivateFieldWrittenInALambdaIsNeeded()
         {
-            await AssertNoErrorAsync(LambdaMutator).ConfigureAwait(false);
+            await AssertNoErrorAsync(LambdaMutator).ConfigureAwait(true);
             Assert.Equal("0", Run(LambdaMutator, "Run"));
         }
 
         [Fact]
         public async Task PrivateFieldWrittenInALocalFunctionIsNeeded()
         {
-            await AssertNoErrorAsync(LocalFunctionMutator).ConfigureAwait(false);
+            await AssertNoErrorAsync(LocalFunctionMutator).ConfigureAwait(true);
             Assert.Equal("0", Run(LocalFunctionMutator, "Run"));
         }
 
         [Fact]
         public async Task SettableSiblingPropertyIsNeeded()
         {
-            await AssertNoErrorAsync(SettableSibling).ConfigureAwait(false);
+            await AssertNoErrorAsync(SettableSibling).ConfigureAwait(true);
             Assert.Equal("-1", Run(SettableSibling, "Run"));
         }
 
         [Fact]
         public async Task SettableComparedPropertyIsNeeded()
         {
-            await AssertNoErrorAsync(SettableMode).ConfigureAwait(false);
+            await AssertNoErrorAsync(SettableMode).ConfigureAwait(true);
             Assert.Equal("-1", Run(SettableMode, "Run"));
         }
 
         [Fact]
         public async Task GuardBeforeALazyForeachCalleeIsNeeded()
         {
-            await AssertNoErrorAsync(LazyForeachCallee).ConfigureAwait(false);
+            await AssertNoErrorAsync(LazyForeachCallee).ConfigureAwait(true);
             Assert.Equal("no exception", Run(LazyForeachCallee, "Go"));
         }
 
         [Fact]
         public async Task ListLengthThroughAnAliasIsNotStale()
         {
-            await AssertNoErrorAsync(ListAlias).ConfigureAwait(false);
+            await AssertNoErrorAsync(ListAlias).ConfigureAwait(true);
             Assert.Equal("1", Run(ListAlias, "Run"));
         }
 
@@ -228,7 +228,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             var appOptions = HarnessOptions.Default with { AssemblyName = "App", ExtraReferences = new List<MetadataReference> { reference } };
             var app = AnalyzerHarness.Compile(appOptions, "public static class P { public static bool NameIsNull(Lib t) { if (t.Name == null) { return true; } return false; } }");
             Assert.Empty(AnalyzerHarness.CompilerErrors(app));
-            var diagnostics = await AnalyzerHarness.RunOnAsync(app, appOptions, new UggAnalyzer()).ConfigureAwait(false);
+            var diagnostics = await AnalyzerHarness.RunOnAsync(app, appOptions, new UggAnalyzer()).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
         }
 

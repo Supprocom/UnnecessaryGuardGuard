@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
 
         private static int LineOf(string source, string text) => Array.FindIndex(source.Split('\n'), l => l.Contains(text, StringComparison.Ordinal)) + 1;
 
-        private static IReadOnlyDictionary<string, string> One(string source) => new Dictionary<string, string> { ["A.cs"] = source };
+        private static Dictionary<string, string> One(string source) => new(StringComparer.Ordinal) { ["A.cs"] = source };
 
         private static string Describe(BuiltProject built) =>
             "findings: " + (built.Findings.Count == 0 ? "(none)" : string.Join(" | ", built.Findings.Select(f => f.PageLine))) + "; compiler errors: " + (built.CompilerErrors.Count == 0 ? "(none)" : string.Join(" | ", built.CompilerErrors)) + "; exit " + built.ExitCode.ToString(CultureInfo.InvariantCulture);
@@ -248,7 +248,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             var lines = PublicPages.Lines(PublicPages.Narrowings);
             var claim = lines.Select((t, i) => (t, i)).Single(x => x.t.Contains("Limit findings are", StringComparison.Ordinal));
             Assert.True(
-                claim.t.Contains(limit.Severity.ToLowerInvariant() + "s by default", StringComparison.Ordinal),
+                claim.t.ToUpperInvariant().Contains(limit.Severity.ToUpperInvariant() + "S BY DEFAULT", StringComparison.Ordinal),
                 PublicPages.Narrowings + ":" + (claim.i + 1).ToString(CultureInfo.InvariantCulture) + " says: \"" + claim.t.Trim() + "\"; the build reports UGG7001 as " + limit.Severity + ".");
         }
 
@@ -261,11 +261,5 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
 
             Assert.Contains(built.Findings, f => string.Equals(f.Id, "UGG3004", StringComparison.Ordinal) && string.Equals(f.Severity, "Error", StringComparison.Ordinal));
         }
-    }
-
-    /// <summary>The class of the README's fix, as written there.</summary>
-    public sealed class ReadmeCancelOptions
-    {
-        public required int MaxCancelsPerRun { get; init; }
     }
 }

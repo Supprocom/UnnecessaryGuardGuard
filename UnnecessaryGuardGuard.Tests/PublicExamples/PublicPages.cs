@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
 
         public const string UggCommand = "docs/the-ugg-command.md";
 
-        private static readonly Regex FindingLine = new(@"^(UGG[O0-9]\d{3,4}) (Error|Warning|Info|Information) line (\d+): (.*)$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(5));
+        private static readonly Regex FindingLine = new(@"^(?<id>UGG[O0-9]\d{3,4}) (?<severity>Error|Warning|Info|Information) line (?<line>\d+): (?<text>.*)$", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(5));
 
         private static string PathOf(string page) => Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), page.Replace('/', Path.DirectorySeparatorChar));
 
@@ -67,7 +67,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             var hits = lines.Select((text, index) => (text, index)).Where(x => FindingLine.IsMatch(x.text) && x.text.StartsWith(id + " ", StringComparison.Ordinal)).ToList();
             var hit = hits.Single();
             var match = FindingLine.Match(hit.text);
-            return (hit.text, hit.index + 1, int.Parse(match.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture));
+            return (hit.text, hit.index + 1, int.Parse(match.Groups["line"].Value, System.Globalization.CultureInfo.InvariantCulture));
         }
 
         /// <summary>The setting lines of the first block of the given language that contains the marker, as a file's text.</summary>
