@@ -262,7 +262,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol method } parameter:
                     return IsOpenToOutside(method) || Contract.Of(parameter) is not { } own || !IsHeldByEveryCaller(parameter, method, own) ? null : own;
                 case IFieldSymbol { AssociatedSymbol: IPropertySymbol property }:
-                    return Contract.Of(property);
+                    return property.SetMethod is { } backed && IsOpenInALibrary(backed) ? null : Contract.Of(property);
+                case IFieldSymbol { IsReadOnly: false, IsConst: false } open when IsOpenInALibrary(open):
+                    return null;
+                case IPropertySymbol { SetMethod: { } written } when IsOpenInALibrary(written):
+                    return null;
                 case IPropertySymbol property:
                     return IsHeldByEveryImplementation(property) ? Contract.Of(property) : null;
                 case IParameterSymbol:
@@ -271,6 +275,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return Contract.Of(key);
             }
         }
+
+        /// <summary>Code outside a packable library writes what it likes into what it can reach (spec 18).</summary>
+        internal bool IsOpenInALibrary(ISymbol member) => _isPackable && IsOpenToOutside(member);
+
+        /// <summary>True when reflection or a deserializer can give the member a value no statement shows.</summary>
+        internal bool IsWrittenBehindTheCode(ISymbol member) =>
+            IsReached(member.OriginalDefinition) || Routes.Uninvited.ContainsKey(member.ContainingType.OriginalDefinition);
 
         // A caller is checked against the member it names. The body may take the parameter's contract as given only when every member
         // it can be called through asks at least as much; a delegate asks nothing.
