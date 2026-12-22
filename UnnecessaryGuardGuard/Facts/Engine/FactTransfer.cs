@@ -636,8 +636,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return state.ForgetMutableLengths();
                 case IFieldReferenceOperation field:
                     return state.Kill(TrackedValue.ForField(field.Field));
-                case IPropertyReferenceOperation property when TrackedValue.BackingFieldOf(property.Property) is { } backing:
-                    return state.Kill(TrackedValue.ForField(backing));
+                case IPropertyReferenceOperation property when TrackedValue.WrittenFieldOf(property.Property) is { } written:
+                    return state.Kill(TrackedValue.ForField(written));
                 default:
                     return state;
             }

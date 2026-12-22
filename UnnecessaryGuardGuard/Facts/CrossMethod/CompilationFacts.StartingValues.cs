@@ -25,8 +25,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IFieldSymbol? field = member switch
             {
                 IFieldSymbol { AssociatedSymbol: null } declared => declared,
-                IPropertySymbol property when TrackedValue.HasAssociatedBackingField(property) =>
-                    property.ContainingType.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(held => SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)),
+                IPropertySymbol property when TrackedValue.HandsOutItsField(property) => TrackedValue.WrittenFieldOf(property),
                 _ => null,
             };
 
@@ -240,7 +239,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return true;
                 }
 
-                if (!(target is IFieldSymbol || (target is IPropertySymbol plain && TrackedValue.HasAssociatedBackingField(plain))))
+                if (!(target is IFieldSymbol || (target is IPropertySymbol plain && TrackedValue.StoresInItsField(plain))))
                 {
                     return false;
                 }
