@@ -285,7 +285,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (lhs is not IConversionOperation { Type.SpecialType: SpecialType.System_Int32, Operand: var ceilOp }
                 || FactContext.Unwrap(ceilOp) is not IInvocationOperation ceilCall
                 || !FactCalls.IsMathMember(ceilCall.TargetMethod, "Ceiling")
-                || ceilCall.Arguments.Length != sizeof(byte)
+                || ceilCall.Arguments.IsEmpty
                 || FactContext.Unwrap(ceilCall.Arguments[0].Value) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul)
             {
                 return false;
@@ -304,7 +304,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return ratioFact.Floats.Intersect(FloatClass.NaN).IsEmpty
                 && !ratioFact.FloatRange.IsEmpty
                 && ratioFact.FloatRange.Lo >= 0.0
-                && ratioFact.FloatRange.Hi <= sizeof(byte)
+                && ratioFact.FloatRange.Hi <= 1
                 && lenFact.Range.Lo is >= 0;
         }
 
@@ -550,7 +550,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             expectedInterface = null;
             if (_context.Compilation is not { } compilation
                 || _context.Method.MethodKind != MethodKind.AnonymousFunction
-                || _context.Method.Parameters.Length != sizeof(byte)
+                || _context.Method.Parameters.Length != 1
                 || FactContext.Unwrap(value) is not IPropertyReferenceOperation { Property.Name: "Operation", Instance: { } inst }
                 || FactContext.Unwrap(inst) is not IParameterReferenceOperation { Parameter: var ctxParam }
                 || !SymbolEqualityComparer.Default.Equals(ctxParam.OriginalDefinition, _context.Method.Parameters[0].OriginalDefinition)
@@ -575,13 +575,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            if (registerCall is null || registerCall.Arguments.Length < sizeof(short))
+            if (registerCall is null || registerCall.Arguments.Length < 2)
             {
                 return false;
             }
 
-            List<string> kindNames = ExtractOperationKindNames(registerCall.Arguments[sizeof(byte)].Value);
-            if (kindNames.Count != sizeof(byte))
+            List<string> kindNames = ExtractOperationKindNames(registerCall.Arguments[1].Value);
+            if (kindNames.Count != 1)
             {
                 return false;
             }
@@ -844,7 +844,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static IOperation? ExtractSingleReturnedExpression(IOperation body)
         {
             var returns = body.DescendantsAndSelf().OfType<IReturnOperation>().ToList();
-            if (returns.Count == sizeof(byte))
+            if (returns.Count == 1)
             {
                 return returns[0].ReturnedValue;
             }
@@ -918,7 +918,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            return writes == sizeof(byte);
+            return writes == 1;
         }
 
         // Narrows a key; a flow capture is a copy of a tracked value, so what holds for the copy holds for the value.
@@ -1027,7 +1027,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (stored.Range.Equals(Interval.Point(0)) && TryExtractPairCountLengthOwner(expression) is { } pairLenOwner)
             {
                 ValueFact ownerFact = current.Get(pairLenOwner);
-                ValueFact narrowedPairOwner = ownerFact.WithLength(ownerFact.Length.Meet(Interval.Range(0, sizeof(byte))));
+                ValueFact narrowedPairOwner = ownerFact.WithLength(ownerFact.Length.Meet(Interval.Range(0, 1)));
                 if (!narrowedPairOwner.SameAs(ownerFact))
                 {
                     updated = current.With(pairLenOwner, narrowedPairOwner);
@@ -1043,7 +1043,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IOperation core = expr is IConversionOperation outerConv ? outerConv.Operand : expr;
             if (FactContext.Unwrap(core) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Divide } div
                 || div.RightOperand.ConstantValue is not { HasValue: true } twoCv
-                || Analysis.ConstantReads.IntegerOfConstant(twoCv.Value) != sizeof(short)
+                || Analysis.ConstantReads.IntegerOfConstant(twoCv.Value) != 2
                 || FactContext.Unwrap(div.LeftOperand) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul)
             {
                 return null;
@@ -1052,7 +1052,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (_context.TryGetTarget(mul.LeftOperand, FactFamily.Integer) is not { IsLength: true } firstLen
                 || FactContext.Unwrap(mul.RightOperand) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract } sub
                 || sub.RightOperand.ConstantValue is not { HasValue: true } oneCv
-                || Analysis.ConstantReads.IntegerOfConstant(oneCv.Value) != sizeof(byte)
+                || Analysis.ConstantReads.IntegerOfConstant(oneCv.Value) != 1
                 || _context.TryGetTarget(sub.LeftOperand, FactFamily.Integer) is not { IsLength: true } secondLen
                 || !firstLen.Key.Equals(secondLen.Key))
             {

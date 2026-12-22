@@ -14,8 +14,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// </summary>
     internal static class HalfRelation
     {
-        private const long SingleExactCeiling = (long)sizeof(byte) << ((sizeof(short) + sizeof(byte)) * Limits.LimitsCollector.BitsPerByte);
-        private const long DoubleExactCeiling = (long)sizeof(byte) << ((sizeof(int) + sizeof(short)) * Limits.LimitsCollector.BitsPerByte + sizeof(int) + sizeof(byte));
+        // UGG override: UGG7001
+        // Why: the source of 16777216 (2^24) is IEEE 754 binary32: its significand is 24 bits wide (23 stored and one implicit), so every integer up to 2^24 is exactly a float; .NET has no named constant for it.
+        private const long SingleExactCeiling = 16_777_216;
+
+        // UGG override: UGG7001
+        // Why: the source of 9007199254740992 (2^53) is IEEE 754 binary64: its significand is 53 bits wide (52 stored and one implicit), so every integer up to 2^53 is exactly a double; .NET has no named constant for it.
+        private const long DoubleExactCeiling = 9_007_199_254_740_992;
 
         /// <summary>The tag a store of <paramref name="value"/> into <paramref name="key"/> leaves in the state, or null when the store is not such a Min.</summary>
         public static PredicateKey? TagOfStore(FactContext context, FactEvaluator evaluator, FactState before, TrackedValue key, IOperation value)
@@ -119,7 +124,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return context.CompilationFacts is { } compFacts && IsNonNegativeMinBody(compFacts, method.OriginalDefinition, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))
-                ? (method.OriginalDefinition, invocation.Arguments[0].Value, invocation.Arguments[sizeof(byte)].Value, ExactCeilingOf(method.ReturnType))
+                ? (method.OriginalDefinition, invocation.Arguments[0].Value, invocation.Arguments[1].Value, ExactCeilingOf(method.ReturnType))
                 : null;
         }
 
@@ -128,7 +133,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
             if (replaceable
                 || !method.IsStatic
-                || method.Parameters.Length != sizeof(short)
+                || method.Parameters.Length != 2
                 || FactTypes.FamilyOf(method.ReturnType) is not (FactFamily.Integer or FactFamily.Float)
                 || compFacts.BodyRootOf(method) is not { } body)
             {
@@ -141,7 +146,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             IParameterSymbol p0 = method.Parameters[0];
-            IParameterSymbol p1 = method.Parameters[sizeof(byte)];
+            IParameterSymbol p1 = method.Parameters[1];
             var returns = body.DescendantsAndSelf().OfType<IReturnOperation>().ToList();
             return returns.Count > 0 && returns.All(r => r.ReturnedValue is not null && IsReturnOfNonNegativeMin(compFacts, r, r.ReturnedValue, p0, p1, visited));
         }
@@ -165,8 +170,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (u)
             {
                 case IInvocationOperation call when HasTwoArguments(call):
-                    bool forwardsParams = (IsParam(call.Arguments[0].Value, p0) && IsParam(call.Arguments[sizeof(byte)].Value, p1))
-                        || (IsParam(call.Arguments[0].Value, p1) && IsParam(call.Arguments[sizeof(byte)].Value, p0));
+                    bool forwardsParams = (IsParam(call.Arguments[0].Value, p0) && IsParam(call.Arguments[1].Value, p1))
+                        || (IsParam(call.Arguments[0].Value, p1) && IsParam(call.Arguments[1].Value, p0));
                     return forwardsParams
                         && ((FactCalls.IsMathType(call.TargetMethod.ContainingType) && FactCalls.NameIs(call.TargetMethod.Name, "Min"))
                             || IsNonNegativeMinBody(compFacts, call.TargetMethod.OriginalDefinition, visited));
@@ -206,7 +211,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return FactContext.Unwrap(expr) is IInvocationOperation keyCall
-                && keyCall.Arguments.Length == sizeof(byte)
+                && keyCall.Arguments.Length == 1
                 && IsParam(keyCall.Arguments[0].Value, param)
                 && IsMonotoneNonNegativeFloatKey(compFacts, keyCall.TargetMethod.OriginalDefinition);
         }

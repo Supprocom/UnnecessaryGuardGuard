@@ -442,7 +442,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             Interval idxRange = facts.Evaluate(state, spanIndexer.Arguments[0].Value).Range;
-            Interval valid = Interval.Range(0, minLength - sizeof(byte));
+            Interval valid = Interval.Range(0, minLength - 1);
             return !idxRange.IsEmpty && idxRange.Lo is { } lo && idxRange.Hi is { } hi && valid.Contains(lo) && valid.Contains(hi);
         }
 
@@ -527,13 +527,13 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (WellKnown.IsLibraryType(type, "System.MemoryExtensions") && FactCalls.NameIs(method.Name, "AsSpan"))
             {
-                return invocation.Arguments.Length == sizeof(byte);
+                return invocation.Arguments.Length == 1;
             }
 
             if (WellKnown.IsLibraryType(type, "System.BitConverter")
                 && method.Name is "SingleToInt32Bits" or "Int32BitsToSingle" or "DoubleToInt64Bits" or "Int64BitsToDouble")
             {
-                return invocation.Arguments.Length == sizeof(byte);
+                return invocation.Arguments.Length == 1;
             }
 
             if (WellKnown.IsLibraryType(type, "System.Runtime.Intrinsics.Vector128") && FactCalls.NameIs(method.Name, "Create"))

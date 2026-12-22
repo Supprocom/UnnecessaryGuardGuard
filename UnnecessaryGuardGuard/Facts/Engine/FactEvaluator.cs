@@ -73,7 +73,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (emptyInit
                 && WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
                 && (creation.Arguments.IsEmpty
-                    || (creation.Arguments.Length == sizeof(byte) && creation.Arguments[0].Parameter?.Type.SpecialType == SpecialType.System_Int32)))
+                    || creation.Arguments.All(argument => argument.Parameter?.Type.SpecialType == SpecialType.System_Int32)))
             {
                 return result.WithLength(Interval.Point(0));
             }
@@ -89,12 +89,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact EvaluateStackAlloc(FactState state, IOperation alloc)
         {
             if (alloc.Syntax is Microsoft.CodeAnalysis.CSharp.Syntax.StackAllocArrayCreationExpressionSyntax { Type: Microsoft.CodeAnalysis.CSharp.Syntax.ArrayTypeSyntax { RankSpecifiers: var ranks } }
-                && ranks.Count == sizeof(byte)
-                && ranks[0].Sizes.Count == sizeof(byte))
+                && ranks.Count == 1
+                && ranks[0].Sizes.Count == 1)
             {
                 SyntaxNode sizeSyntax = ranks[0].Sizes[0];
                 IOperation? countOp = alloc.Descendants().FirstOrDefault(child => child.Syntax == sizeSyntax)
-                    ?? (alloc.ChildOperations.Count == sizeof(byte) ? alloc.ChildOperations.First() : null);
+                    ?? (alloc.ChildOperations.Count == 1 ? alloc.ChildOperations.First() : null);
                 if (countOp is not null)
                 {
                     return NotNullOf(alloc.Type).WithLength(Evaluate(state, countOp).Range.Meet(LengthRange));
@@ -264,7 +264,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 && FactTypes.FamilyOf(binary.Type) == FactFamily.Float
                 && IsPartitionConservationUnitRatio(state, binary))
             {
-                double unitRatio = sizeof(byte);
+                double unitRatio = 1;
                 return NotNullOf(binary.Type).WithFloats(FloatClass.Of(unitRatio)).WithFloatRange(FloatInterval.Point(unitRatio));
             }
 
@@ -408,12 +408,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (WellKnown.IsLibraryType(owner, "System.MemoryExtensions")
                 && FactCalls.NameIs(method.Name, "AsSpan")
-                && invocation.Arguments.Length == sizeof(byte))
+                && invocation.Arguments.Length == 1)
             {
                 return NotNullOf(invocation.Type).WithLength(Evaluate(state, invocation.Arguments[0].Value).Length);
             }
 
-            if (!WellKnown.IsLibraryType(owner, "System.BitConverter") || invocation.Arguments.Length != sizeof(byte))
+            if (!WellKnown.IsLibraryType(owner, "System.BitConverter") || invocation.Arguments.Length != 1)
             {
                 return null;
             }
@@ -531,8 +531,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         private bool LoopCountsSourceMeasure(IForLoopOperation loop, ISymbol srcSymbol) =>
-            loop.Before.Length == sizeof(byte)
-            && loop.AtLoopBottom.Length == sizeof(byte)
+            loop.Before.Length == 1
+            && loop.AtLoopBottom.Length == 1
             && ClassOne.SpecialLoopEquivalenceProofs.TrySingleDeclarator(loop.Before[0], out ILocalSymbol? idx, out IOperation? init)
             && idx is not null && init is { ConstantValue: { HasValue: true, Value: 0 } }
             && loop.Condition is { } cond
@@ -550,21 +550,21 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static bool LoopPartitionsEveryStep(IOperation root, IForLoopOperation loop, ILocalSymbol counterLocal, ILocalSymbol listLocal)
         {
-            if (loop.Body is not IBlockOperation body || body.Operations.Length < sizeof(short))
+            if (loop.Body is not IBlockOperation body || body.Operations.Length < 2)
             {
                 return false;
             }
 
-            IOperation last = body.Operations[body.Operations.Length - sizeof(byte)];
-            IOperation penult = body.Operations[body.Operations.Length - sizeof(short)];
+            IOperation last = body.Operations[body.Operations.Length - 1];
+            IOperation penult = body.Operations[body.Operations.Length - 2];
             bool validBody = last is IExpressionStatementOperation { Operation: IInvocationOperation { TargetMethod.Name: "Add", Instance: ILocalReferenceOperation addRecv } addCall }
-                && addCall.Arguments.Length == sizeof(byte)
+                && addCall.Arguments.Length == 1
                 && SymbolEqualityComparer.Default.Equals(addRecv.Local, listLocal)
                 && penult is IConditionalOperation { WhenFalse: null, WhenTrue: IBlockOperation { Operations: var ifOps } } branchIf
-                && ifOps.Length == sizeof(short)
+                && ifOps.Length == 2
                 && ifOps[0] is IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: ILocalReferenceOperation incTarget } }
                 && SymbolEqualityComparer.Default.Equals(incTarget.Local, counterLocal)
-                && ifOps[sizeof(byte)] is IBranchOperation { BranchKind: BranchKind.Continue }
+                && ifOps[1] is IBranchOperation { BranchKind: BranchKind.Continue }
                 && !body.Descendants().Any(static n => n is IReturnOperation or ILoopOperation or IBranchOperation { BranchKind: BranchKind.Break });
             if (!validBody)
             {
@@ -576,7 +576,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || (n is IAssignmentOperation { Target: ILocalReferenceOperation l2 } && SymbolEqualityComparer.Default.Equals(l2.Local, counterLocal)));
             int listCalls = root.DescendantsAndSelf().OfType<IInvocationOperation>().Count(c =>
                 c.Instance is ILocalReferenceOperation lr && SymbolEqualityComparer.Default.Equals(lr.Local, listLocal));
-            return counterMutations == sizeof(byte) && listCalls == sizeof(byte);
+            return counterMutations == 1 && listCalls == 1;
         }
 
         // A call of a method whose parameter is marked PropagatesNonFinite, with a value for it that cannot be finite.

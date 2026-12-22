@@ -31,7 +31,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             (creation.Initializer is null || creation.Initializer.Initializers.IsEmpty)
             && WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
             && (creation.Arguments.IsEmpty
-                || (creation.Arguments.Length == sizeof(byte) && creation.Arguments[0].Parameter?.Type.SpecialType == SpecialType.System_Int32));
+                || creation.Arguments.All(argument => argument.Parameter?.Type.SpecialType == SpecialType.System_Int32));
 
         private static bool IsReadOnlySdkOrThrowHelperCall(IInvocationOperation invocation, Compilation? compilation)
         {

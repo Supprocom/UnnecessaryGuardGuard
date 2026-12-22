@@ -366,7 +366,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             bool isMin = IsName(method, "Min");
             // UGG override: UGG7001
             // Why: the source of the 2 is the .NET signature: Math.Min(a, b) and Math.Max(a, b) take two arguments; the count is of the call's arguments.
-            if (!(isMin || IsName(method, "Max")) || arguments is not [_, _])
+            if (!(isMin || IsName(method, "Max")) || arguments is not [var firstArgument, var secondArgument])
             {
                 return;
             }
@@ -374,12 +374,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             IArgumentOperation? explicitConst = arguments.FirstOrDefault(argument => argument.Value.ConstantValue.HasValue);
             if (explicitConst is null)
             {
-                AddTwoVariableClampPart(arguments[0].Value, arguments[sizeof(byte)].Value, syntax, parts);
+                AddTwoVariableClampPart(firstArgument.Value, secondArgument.Value, syntax, parts);
                 return;
             }
 
             IArgumentOperation constant = explicitConst;
-            IArgumentOperation variable = ReferenceEquals(constant, arguments[0]) ? arguments[sizeof(byte)] : arguments[0];
+            IArgumentOperation variable = ReferenceEquals(constant, firstArgument) ? secondArgument : firstArgument;
             if (variable.Value.ConstantValue.HasValue)
             {
                 return;

@@ -56,9 +56,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             maxExactExclusive = _halfMaxExactExclusive;
             return _isHalfRelationTag
-                && _keys.Length == sizeof(short)
+                && _keys.Length == 2
                 && Equals(_keys[0], small)
-                && Equals(_keys[sizeof(byte)], total);
+                && Equals(_keys[1], total);
         }
 
         /// <summary>True when one of the arguments is a tracked value the selector chooses.</summary>

@@ -537,7 +537,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return WellKnown.IsLibraryType(objectCreate.Type, "System.Collections.Generic.List`1")
                         && (objectCreate.Initializer is null || objectCreate.Initializer.Initializers.IsEmpty)
                         && (objectCreate.Arguments.IsEmpty
-                            || (objectCreate.Arguments.Length == sizeof(byte) && facts.Evaluate(state, objectCreate.Arguments[0].Value).Range.Lo is >= 0));
+                            || objectCreate.Arguments.All(argument => argument.Parameter?.Type.SpecialType == SpecialType.System_Int32 && facts.Evaluate(state, argument.Value).Range.Lo is >= 0));
                 case IDelegateCreationOperation or IMethodReferenceOperation:
                     return true;
                 case IInvocationOperation invocation:
