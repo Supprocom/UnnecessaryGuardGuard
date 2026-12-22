@@ -12,14 +12,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     /// </summary>
     internal static class InterfaceImplementations
     {
-        private static readonly ConditionalWeakTable<Compilation, HashSet<IMethodSymbol>> Cache = new();
+        private static readonly ConditionalWeakTable<Compilation, Found> Cache = new();
 
         public static bool Includes(Compilation compilation, IMethodSymbol method) =>
-            Cache.GetValue(compilation, Collect).Contains(method.OriginalDefinition);
+            Cache.GetValue(compilation, Collect).All.Contains(method.OriginalDefinition);
 
-        private static HashSet<IMethodSymbol> Collect(Compilation compilation)
+        /// <summary>True when an interface member the method is the implementation of comes from outside the compilation.</summary>
+        public static bool IncludesOutside(Compilation compilation, IMethodSymbol method) =>
+            Cache.GetValue(compilation, Collect).Outside.Contains(method.OriginalDefinition);
+
+        private static Found Collect(Compilation compilation)
         {
-            var found = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            var found = new Found();
             var pending = new Stack<INamespaceOrTypeSymbol>();
             pending.Push(compilation.Assembly.GlobalNamespace);
             while (pending.Count > 0)
@@ -39,12 +43,23 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     if (type.FindImplementationForInterfaceMember(required) is IMethodSymbol implementation)
                     {
-                        _ = found.Add(implementation.OriginalDefinition);
+                        _ = found.All.Add(implementation.OriginalDefinition);
+                        if (!SymbolEqualityComparer.Default.Equals(required.ContainingAssembly, compilation.Assembly))
+                        {
+                            _ = found.Outside.Add(implementation.OriginalDefinition);
+                        }
                     }
                 }
             }
 
             return found;
+        }
+
+        private sealed class Found
+        {
+            public HashSet<IMethodSymbol> All { get; } = new(SymbolEqualityComparer.Default);
+
+            public HashSet<IMethodSymbol> Outside { get; } = new(SymbolEqualityComparer.Default);
         }
     }
 }

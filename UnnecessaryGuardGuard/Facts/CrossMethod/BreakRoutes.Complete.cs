@@ -486,7 +486,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                             yield return (method, site, true);
                         }
 
-                        if (OverridesOutside(method) || ImplementsOutside(type, method) || (framework && method.DeclaredAccessibility == Accessibility.Public) || IsHostAttributed(method))
+                        if (OverridesOutside(method) || InterfaceImplementations.IncludesOutside(_compilation, method) || (framework && method.DeclaredAccessibility == Accessibility.Public) || IsHostAttributed(method))
                         {
                             yield return (method, site, false);
                         }
@@ -505,22 +505,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 return method.ExplicitInterfaceImplementations.Any(IsOutside);
-            }
-
-            private bool ImplementsOutside(INamedTypeSymbol type, IMethodSymbol method)
-            {
-                foreach (INamedTypeSymbol contract in type.AllInterfaces.Where(IsOutside))
-                {
-                    foreach (IMethodSymbol member in contract.GetMembers().OfType<IMethodSymbol>())
-                    {
-                        if (SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(member), method))
-                        {
-                            return true;
-                        }
-                    }
-                }
-
-                return false;
             }
 
             // A type that derives from a type outside the compilation, where that base type carries a web host attribute.
