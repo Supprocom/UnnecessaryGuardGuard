@@ -44,11 +44,7 @@ namespace UnnecessaryGuardGuard.Guards
         internal static bool IsDataClampAgainstLiteral(IInvocationOperation invocation)
         {
             var method = invocation.TargetMethod;
-            // UGG override: UGG7001
-            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
-            if (!method.IsStatic
-                || !IsSystemMathMinOrMax(method)
-                || invocation.Arguments is not [var first, var second])
+            if (!ClampCalls.TryGetMinMaxOperands(invocation, out var first, out var second))
             {
                 return false;
             }
@@ -420,11 +416,8 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         internal static bool IsClampInsideAcceptedRange(IInvocationOperation invocation, IOperation? methodBody)
         {
-            // UGG override: UGG7001
-            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
             if (methodBody is null
-                || !IsSystemMathMinOrMax(invocation.TargetMethod)
-                || invocation.Arguments is not [var first, var second])
+                || !ClampCalls.TryGetMinMaxOperands(invocation, out var first, out var second))
             {
                 return false;
             }
