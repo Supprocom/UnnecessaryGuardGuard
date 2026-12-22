@@ -37,12 +37,38 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             }
             """;
 
+        [Fact]
+        public async Task ADeconstructionThatBreaksThePairIsAWrite()
+        {
+            // Tuples hold no pointers, so this twin keeps an array and its count.
+            const string Source = """
+                internal sealed class P {
+                    private int[] _slots;
+                    private int _capacity;
+                    internal int Sum;
+                    private void Copy(int[] source, int count) {
+                        if (source == null) { return; }
+                        for (int i = 0; i < count; i++) { Sum += source[i]; }
+                    }
+                    internal void Grow() { int[] old = _slots; int oldCapacity = _capacity; Copy(old, oldCapacity); }
+                    internal void Dispose() { (_slots, _capacity) = (null, 5); }
+                }
+                """;
+            var diagnostics = await AnalyzerHarness.RunAsync(Source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
         [Theory]
         [InlineData("_slots = null; _capacity = 0;", true)]
         [InlineData("_slots = null;", false)]
         [InlineData("_slots = null; _capacity = 1;", false)]
         [InlineData("_slots = null; Sum = 0; _capacity = 0;", false)]
         [InlineData("_slots = null; _capacity = 0; _capacity++;", false)]
+        [InlineData("P other = this; other._slots = null; other._capacity = 0;", true)]
+        [InlineData("P other = this; other._slots = null;", false)]
+        [InlineData("P other = this; other._slots = null; _capacity = 0;", false)]
+        [InlineData("P other = this; other?._slots = null;", false)]
+        [InlineData("fixed (int** p = &_slots) { *p = null; }", false)]
         public async Task ANullPointerHasTheCountZero(string clear, bool unneeded)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(Template.Replace("CLEAR", clear, StringComparison.Ordinal)).ConfigureAwait(true);

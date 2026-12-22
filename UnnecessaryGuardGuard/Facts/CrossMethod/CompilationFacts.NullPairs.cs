@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -25,6 +26,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return tracked.Value;
         }
 
+        private static readonly ConditionalWeakTable<IParameterSymbol, StrongBox<bool>> Askable = new();
+
+        /// <summary>
+        /// What the method alone must show before anything outside it is read: a private ordinary method, the pointer or reference
+        /// passed by value and never written, and an integer passed by value beside it.
+        /// </summary>
+        internal static bool MayHaveZeroPartner(IParameterSymbol pointer, IOperation body) =>
+            pointer.RefKind == RefKind.None
+            && (pointer.Type.TypeKind == TypeKind.Pointer || pointer.Type.IsReferenceType)
+            && pointer.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Ordinary, DeclaredAccessibility: Accessibility.Private } method
+            && method.Parameters.Any(static count => count.RefKind == RefKind.None && IsInteger(count.Type))
+            && Askable.GetValue(pointer, key => new StrongBox<bool>(!IsWrittenIn(body, key))).Value;
+
         private Tracked<IParameterSymbol?> TrackZeroWhenNull(IParameterSymbol pointer)
         {
             using Footprint.Recording recording = Footprint.Record(out Footprint reads);
@@ -33,12 +47,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private IParameterSymbol? ComputeZeroWhenNull(IParameterSymbol pointer)
         {
-            if (pointer.RefKind != RefKind.None
-                || !(pointer.Type.TypeKind == TypeKind.Pointer || pointer.Type.IsReferenceType)
-                || pointer.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary, DeclaredAccessibility: Accessibility.Private } method
+            if (pointer.ContainingSymbol is not IMethodSymbol method
                 || !HasNoUnknownCallers(method)
                 || _bodies.BodyOf(method)?.Root is not { } body
-                || IsWrittenIn(body, pointer))
+                || !MayHaveZeroPartner(pointer, body))
             {
                 return null;
             }
@@ -65,7 +77,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             SyntaxNode node = use;
             while (node.Parent is ParenthesizedExpressionSyntax or TupleExpressionSyntax
                 || (node.Parent is ArgumentSyntax && node.Parent.Parent is TupleExpressionSyntax)
-                || (node.Parent is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access && access.Name == node))
+                || (node.Parent is MemberAccessExpressionSyntax access && access.Name == node)
+                || (node.Parent is MemberBindingExpressionSyntax binding && binding.Name == node))
             {
                 node = node.Parent;
             }
@@ -140,7 +153,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // Every write of either field is one of two neighbouring statements that write both, and leaves the count 0 or the pointer not null.
         private bool KeepsNullZero(IFieldSymbol pointer, IFieldSymbol count)
         {
-            var writes = new Dictionary<StatementSyntax, (IFieldSymbol Field, ExpressionSyntax Value)>();
+            var writes = new Dictionary<StatementSyntax, (IFieldSymbol Field, ISymbol? Receiver, ExpressionSyntax Value)>();
             foreach (SyntaxReference reference in pointer.ContainingType.DeclaringSyntaxReferences)
             {
                 SyntaxNode type = reference.GetSyntax();
@@ -164,34 +177,58 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         continue;
                     }
 
-                    ExpressionSyntax target = name.Parent is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } access ? access : name;
+                    ExpressionSyntax target = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
                     if (target.Parent is not AssignmentExpressionSyntax { RawKind: (int)SyntaxKind.SimpleAssignmentExpression, Parent: ExpressionStatementSyntax { Parent: BlockSyntax } statement } assignment
-                        || assignment.Left != target)
+                        || assignment.Left != target
+                        || !TryReceiver(model, type, target, out ISymbol? receiver))
                     {
                         return false;
                     }
 
-                    writes[statement] = (field.OriginalDefinition, assignment.Right);
+                    writes[statement] = (field.OriginalDefinition, receiver, assignment.Right);
                 }
             }
 
             return writes.Keys.GroupBy(statement => (BlockSyntax)statement.Parent!).All(block => ArePairs(block.Key, writes, pointer));
         }
 
-        private bool ArePairs(BlockSyntax block, Dictionary<StatementSyntax, (IFieldSymbol Field, ExpressionSyntax Value)> writes, IFieldSymbol pointer)
+        // Whose fields a write changes: null for `this`, or a local or parameter nothing writes again. Any other receiver can't be followed.
+        private static bool TryReceiver(SemanticModel model, SyntaxNode type, ExpressionSyntax target, out ISymbol? receiver)
+        {
+            receiver = null;
+            if (target is not MemberAccessExpressionSyntax { Expression: { } owner } || owner is ThisExpressionSyntax)
+            {
+                return true;
+            }
+
+            receiver = model.GetSymbolInfo(owner).Symbol;
+            if (owner is not IdentifierNameSyntax identifier || receiver is not (ILocalSymbol { RefKind: RefKind.None } or IParameterSymbol { RefKind: RefKind.None }))
+            {
+                return false;
+            }
+
+            ISymbol held = receiver;
+            return !type.DescendantNodes().OfType<IdentifierNameSyntax>().Any(use =>
+                string.Equals(use.Identifier.ValueText, identifier.Identifier.ValueText, StringComparison.Ordinal)
+                && IsWriteOrAlias(use)
+                && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(use).Symbol, held));
+        }
+
+        private bool ArePairs(BlockSyntax block, Dictionary<StatementSyntax, (IFieldSymbol Field, ISymbol? Receiver, ExpressionSyntax Value)> writes, IFieldSymbol pointer)
         {
             SemanticModel model = _bodies.ModelOf(block.SyntaxTree);
             SyntaxList<StatementSyntax> statements = block.Statements;
             for (int i = 0; i < statements.Count; i++)
             {
-                if (!writes.TryGetValue(statements[i], out (IFieldSymbol Field, ExpressionSyntax Value) first))
+                if (!writes.TryGetValue(statements[i], out (IFieldSymbol Field, ISymbol? Receiver, ExpressionSyntax Value) first))
                 {
                     continue;
                 }
 
                 if (++i == statements.Count
-                    || !writes.TryGetValue(statements[i], out (IFieldSymbol Field, ExpressionSyntax Value) second)
+                    || !writes.TryGetValue(statements[i], out (IFieldSymbol Field, ISymbol? Receiver, ExpressionSyntax Value) second)
                     || SymbolEqualityComparer.Default.Equals(first.Field, second.Field)
+                    || !SymbolEqualityComparer.Default.Equals(first.Receiver, second.Receiver)
                     // The second value can't throw, so the pair is never left half written.
                     || !(model.GetConstantValue(second.Value).HasValue || model.GetSymbolInfo(second.Value).Symbol is ILocalSymbol or IParameterSymbol))
                 {
