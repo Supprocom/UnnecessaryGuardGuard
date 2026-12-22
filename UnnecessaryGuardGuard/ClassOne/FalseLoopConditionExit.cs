@@ -35,7 +35,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool Holds(MethodFacts facts, GuardScope scope, ILoopOperation loop, IInvocationOperation call, ISymbol walked, ISymbol bound, FactState start)
         {
             if (walked is not ILocalSymbol local || scope.List is not { } list || !IsReadOnlyByTheLoop(local, loop)
-                || !StepShortens(list, scope.Index, local))
+                || !StepShortens(list, scope.Statement, local))
             {
                 return false;
             }
@@ -89,9 +89,10 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             (IOperation Left, IOperation Right)? operands = condition switch
             {
-                IInvocationOperation { TargetMethod: { IsStatic: true, Name: nameof(string.Equals), ContainingType.SpecialType: SpecialType.System_String } method, Arguments: { } arguments }
-                    when arguments.Length == method.Parameters.Length && arguments.Skip(sizeof(short)).All(a => IsOrdinal(facts, state, a.Value))
-                    => (ArgumentAt(arguments, 0), ArgumentAt(arguments, sizeof(byte))),
+                IInvocationOperation { TargetMethod: { IsStatic: true, Name: nameof(string.Equals), ContainingType.SpecialType: SpecialType.System_String }, Arguments: { } arguments }
+                    when arguments.Where(IsComparison).All(a => IsOrdinal(facts, state, a.Value))
+                        && InParameterOrder(arguments) is [var left, var right, ..]
+                    => (left, right),
                 IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } binary
                     when binary.LeftOperand.Type?.SpecialType == SpecialType.System_String && binary.RightOperand.Type?.SpecialType == SpecialType.System_String
                     => (binary.LeftOperand, binary.RightOperand),
@@ -103,8 +104,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 : null;
         }
 
-        private static IOperation ArgumentAt(ImmutableArray<IArgumentOperation> arguments, int ordinal) =>
-            arguments.First(argument => argument.Parameter?.Ordinal == ordinal).Value;
+        private static IOperation[] InParameterOrder(ImmutableArray<IArgumentOperation> arguments) =>
+            arguments.OrderBy(argument => argument.Parameter?.Ordinal).Select(argument => argument.Value).ToArray();
+
+        private static bool IsComparison(IArgumentOperation argument) =>
+            argument.Parameter?.Type is { } type && WellKnown.IsLibraryType(type, "System.StringComparison");
 
         private static ISymbol? VariableOf(IOperation operation) =>
             FactContext.Unwrap(operation) switch
@@ -126,10 +130,10 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         // Every statement below the guard assigns the walked local a value that is null or strictly shorter than it was, and cannot throw.
-        private static bool StepShortens(IBlockOperation body, int guardIndex, ILocalSymbol walked)
+        private static bool StepShortens(IBlockOperation body, IOperation? guard, ILocalSymbol walked)
         {
             var shortened = false;
-            foreach (IOperation statement in body.Operations.Skip(guardIndex + sizeof(byte)))
+            foreach (IOperation statement in body.Operations.SkipWhile(operation => operation != guard).Where(operation => operation != guard))
             {
                 if (statement is not IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { IsRef: false, Target: ILocalReferenceOperation target } assignment }
                     || !SymbolEqualityComparer.Default.Equals(target.Local, walked)
@@ -147,11 +151,10 @@ namespace UnnecessaryGuardGuard.ClassOne
         // System.IO.Path.GetDirectoryName cuts at least the last segment off its argument, and returns null when there is none to cut.
         private static bool IsShorterOrNull(IOperation value, ILocalSymbol walked) =>
             value.ConstantValue is { HasValue: true, Value: null }
-            || (value is IInvocationOperation { TargetMethod: { Name: nameof(System.IO.Path.GetDirectoryName), ReturnType.SpecialType: SpecialType.System_String } method, Arguments: { } arguments }
+            || (value is IInvocationOperation { TargetMethod: { Name: nameof(System.IO.Path.GetDirectoryName), ReturnType.SpecialType: SpecialType.System_String } method, Arguments: [var path] }
                 && WellKnown.IsLibraryType(method.ContainingType, "System.IO.Path")
-                && arguments.Length == sizeof(byte)
-                && arguments[0].Value.Type?.SpecialType == SpecialType.System_String
-                && SymbolEqualityComparer.Default.Equals(VariableOf(arguments[0].Value), walked));
+                && path.Value.Type?.SpecialType == SpecialType.System_String
+                && SymbolEqualityComparer.Default.Equals(VariableOf(path.Value), walked));
 
         // The value the walk leaves in the local differs between the two exits, so nothing outside the loop may read it: not the code
         // after it, a lambda, an alias, or the next pass of an enclosing loop.
@@ -312,19 +315,18 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             private (bool MayBeTrue, bool MayBeFalse)? TruthOfCall(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments)
             {
-                if (method.Name is nameof(string.IsNullOrEmpty) or nameof(string.IsNullOrWhiteSpace) && arguments.Length == sizeof(byte))
+                if (method.Name is nameof(string.IsNullOrEmpty) or nameof(string.IsNullOrWhiteSpace) && arguments is [var tested])
                 {
-                    return IsParameter(arguments[0].Value, _walked) ? (true, !_walkedIsNull) : (true, true);
+                    return IsParameter(tested.Value, _walked) ? (true, !_walkedIsNull) : (true, true);
                 }
 
-                if (!string.Equals(method.Name, nameof(string.Equals), StringComparison.Ordinal) || arguments.Length != method.Parameters.Length
-                    || !arguments.Skip(sizeof(short)).All(a => IsOrdinalHere(a.Value)))
+                if (!string.Equals(method.Name, nameof(string.Equals), StringComparison.Ordinal)
+                    || !arguments.Where(IsComparison).All(a => IsOrdinalHere(a.Value))
+                    || InParameterOrder(arguments) is not [var first, var second, ..])
                 {
                     return null;
                 }
 
-                IOperation first = ArgumentAt(arguments, 0);
-                IOperation second = ArgumentAt(arguments, sizeof(byte));
                 bool theTwo = (IsParameter(first, _walked) && IsParameter(second, _bound)) || (IsParameter(first, _bound) && IsParameter(second, _walked));
                 return theTwo && !_walkedIsNull ? (false, true) : (true, true);
             }
