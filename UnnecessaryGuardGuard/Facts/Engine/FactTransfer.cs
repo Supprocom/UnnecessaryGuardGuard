@@ -385,6 +385,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (call is IInvocationOperation invocation)
             {
+                _evaluator.ReadCallResult(current, invocation);
                 bool nonKillingSummary;
                 current = ApplyInvocationSummaries(current, invocation, out nonKillingSummary);
                 if (nonKillingSummary)

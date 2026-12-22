@@ -70,16 +70,24 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             KnownTypes? known = KnownTypes.Of(part, scope.Site.FiresWhenConditionFalse, ifStatement.Condition);
-            Func<BasicBlock, bool>? canReachBlock = known is null
-                ? block => !facts.IsInCatch(block.Ordinal) && BlockCanEverBeQuiet(block, facts, exit, written)
-                : null;
-            MethodFacts.ForwardRun? run = facts.RunForward(seedBlock, seed, fireBlock, canReachBlock);
-            if (run is not { Converged: true } || !Equivalent(facts, run, exit, written, seedBlock, known, loop, seed))
+            if (!RunAgrees(facts, exit, written, known, loop, seed, seedBlock, fireBlock))
             {
                 return null;
             }
 
             return Covered(part, exit);
+        }
+
+        // The run forward from the guard, with what the calls on the way return read from their bodies, does what the exit does.
+        private static bool RunAgrees(
+            MethodFacts facts, Exit exit, TextSpan? written, KnownTypes? known, ILoopOperation? loop, FactState seed, int seedBlock, int fireBlock)
+        {
+            MethodFacts reading = facts.Context.CompilationFacts is { } compilationFacts ? facts.Reading(new CallResults(compilationFacts)) : facts;
+            Func<BasicBlock, bool>? canReachBlock = known is null
+                ? block => !reading.IsInCatch(block.Ordinal) && BlockCanEverBeQuiet(block, reading, exit, written)
+                : null;
+            MethodFacts.ForwardRun? run = reading.RunForward(seedBlock, seed, fireBlock, canReachBlock);
+            return run is { Converged: true } && Equivalent(reading, run, exit, written, seedBlock, known, loop, seed);
         }
 
         // A guard that compares a property of a parameter has read it when its exit is taken, so the parameter is not null there.

@@ -241,6 +241,60 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
         }
 
+        // The method below the guard copies what a helper collected: for no items the helper's loop runs over an array of length 0, so its
+        // list is empty and so is the returned array.
+        private const string CollectedCopy = """
+            public int[] M(int[] items)
+            {
+                if (items.Length == 0) return System.Array.Empty<int>();
+                var kept = Kept(items);
+                var result = new int[kept.Count];
+                for (var i = 0; i < kept.Count; i++) { result[i] = kept[i]; }
+                return result;
+            }
+
+            private static System.Collections.Generic.List<int> Kept(int[] items)
+            {
+                var copy = Copy(items);
+                var kept = new System.Collections.Generic.List<int>();
+                for (var i = 0; i < copy.Length; i++) { kept.Add(copy[i]); }
+                return kept;
+            }
+
+            private static int[] Copy(int[] items)
+            {
+                var copy = new int[items.Length];
+                for (var i = 0; i < items.Length; i++) { copy[i] = items[i]; }
+                return copy;
+            }
+
+            private static int _calls;
+            """;
+
+        private const string CollectedGuard = "if (items.Length == 0) return System.Array.Empty<int>();";
+
+        [Fact]
+        public async Task AReturnedEmptyArrayTheCodeBelowBuildsFromAnEmptyListIsReportedAsync() =>
+            Assert.True(await ReportsAsync(CollectedCopy, CollectedGuard).ConfigureAwait(true));
+
+        [Theory]
+        // An effect on the way: the helper counts its calls in a field.
+        [InlineData("var copy = Copy(items);", "_calls++; var copy = Copy(items);")]
+        // Another exception: the helper reads the first item, which there is none of.
+        [InlineData("var copy = new int[items.Length];", "var first = items[0]; var copy = new int[items.Length];")]
+        // A result that differs in its length: an element the helper adds whatever it is given.
+        [InlineData("return kept;", "kept.Add(0); return kept;")]
+        // And one the caller adds room for.
+        [InlineData("new int[kept.Count];", "new int[kept.Count + 1];")]
+        // The list is handed to code that may add to it.
+        [InlineData("return kept;", "Grow(kept); return kept;")]
+        public async Task AReturnedEmptyArrayTheCodeBelowDoesNotBuildIsKeptAsync(string from, string to)
+        {
+            var members = CollectedCopy.Replace(from, to, StringComparison.Ordinal)
+                + "\nprivate static void Grow(System.Collections.Generic.List<int> list) { list.Add(0); }";
+            Assert.False(await ReportsAsync(members, CollectedGuard).ConfigureAwait(true));
+        }
+
         [Fact]
         public Task AReturnWhoseBypassedCodeCallsCalleesThatWriteOnlyLocalsIsReportedAsync() => VerifyAsync("""
             public void M(float v)

@@ -72,6 +72,39 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _stops = stops;
         }
 
+        private MethodFacts(MethodFacts source, CallResults callResults, FactState?[] states)
+        {
+            _stateOriginId = new object();
+            _stepLimit = source._stepLimit;
+            _removedConditions = source._removedConditions;
+            _shape = source._shape;
+            _graph = source._graph;
+            _context = source._context;
+            _recordedFacts = source._recordedFacts;
+            _needed = NeededBlocks.All;
+            _evaluator = new FactEvaluator(_context, callResults);
+            _assumer = new FactAssumer(_context, _evaluator);
+            _transfer = new FactTransfer(_context, _evaluator, IsRemoved);
+            _inStates = states;
+            _visits = new int[_graph.Blocks.Length];
+            _backVisits = new int[_graph.Blocks.Length];
+            Converged = source.Converged;
+        }
+
+        /// <summary>These solved states, with engines that also read what a call returns from its body: for runs forward from one of them.</summary>
+        internal MethodFacts Reading(CallResults callResults) => new(this, callResults, (FactState?[])_inStates.Clone());
+
+        /// <summary>The body solved again from its entry with engines that read what calls return.</summary>
+        internal MethodFacts SolvedReading(CallResults callResults)
+        {
+            var read = new MethodFacts(this, callResults, new FactState?[_graph.Blocks.Length]);
+            read.Solve();
+            return read;
+        }
+
+        /// <summary>What reads the results of calls for these engines; null when they do not.</summary>
+        internal CallResults? CallResults => _evaluator.CallResults;
+
         private readonly HashSet<int>? _stops;
         private static readonly ConditionalWeakTable<IOperation, BodyShape> Shapes = new();
 
