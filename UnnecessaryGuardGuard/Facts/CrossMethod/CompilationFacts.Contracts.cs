@@ -273,8 +273,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return IsHeldByEveryImplementation(property) ? ReadWithin(property, Contract.Of(property)) : null;
                 case IParameterSymbol:
                     return null;
+                // What is written through a reference to the field is checked against nothing.
                 case IFieldSymbol field:
-                    return ReadWithin(field, Contract.Of(field));
+                    return Index.IsHandedOut(field) ? null : ReadWithin(field, Contract.Of(field));
                 default:
                     return Contract.Of(key);
             }
