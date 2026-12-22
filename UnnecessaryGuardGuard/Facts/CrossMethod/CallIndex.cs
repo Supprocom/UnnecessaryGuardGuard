@@ -18,6 +18,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly HashSet<ISymbol> _foreignInitWrites = new(SymbolEqualityComparer.Default);
 
         private readonly List<CreationSite> _creations = new();
+        private readonly HashSet<ISymbol> _assignedProperties = new(SymbolEqualityComparer.Default);
 
         private BreakRoutes.Collector? _collector;
 
@@ -39,6 +40,27 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         /// <summary>True when an init-only property is written by an object initializer, a <c>with</c> or another type's code.</summary>
         public bool HasForeignInitWrite(IPropertySymbol property) => _foreignInitWrites.Contains(property.OriginalDefinition);
+
+        /// <summary>True when some code of the compilation assigns the property.</summary>
+        public bool IsAssigned(IPropertySymbol property) => _assignedProperties.Contains(property.OriginalDefinition);
+
+        // The target of an assignment, an increment or a decrement, also as a part of a deconstructed tuple.
+        private static bool IsAssignmentTarget(IOperation operation)
+        {
+            IOperation target = operation;
+            while (target.Parent is ITupleOperation or IConversionOperation)
+            {
+                target = target.Parent;
+            }
+
+            return target.Parent switch
+            {
+                IAssignmentOperation assignment => ReferenceEquals(assignment.Target, target),
+                IDeconstructionAssignmentOperation deconstruction => ReferenceEquals(deconstruction.Target, target),
+                IIncrementOrDecrementOperation => true,
+                _ => false,
+            };
+        }
 
         public static CallIndex Build(Compilation compilation, BodySource bodies, bool isPackable = false)
         {
@@ -169,6 +191,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
+            if (operation is IPropertyReferenceOperation assigned && IsAssignmentTarget(assigned))
+            {
+                _assignedProperties.Add(assigned.Property.OriginalDefinition);
+            }
+
             switch (operation)
             {
                 case IAnonymousFunctionOperation lambda:
