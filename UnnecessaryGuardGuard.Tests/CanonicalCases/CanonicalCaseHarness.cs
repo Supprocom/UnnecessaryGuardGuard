@@ -61,6 +61,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             OtherFindingClass7NotClass3,
             LimitNamedConstantMessage,
             NoClass123,
+            ThrownAwayWorkAlone,
+            NoThrownAwayWork,
+            NoThrownAwayWorkOrSkip,
         }
 
         private static readonly Lazy<PortableExecutableReference> AliasHelperReference = new(BuildAliasHelperReference);
@@ -345,6 +348,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.OtherFindingClass12NotClass3 => EvaluateOtherFinding(diagnostics, exactFireLines, d => IsClass1Or2(d) && AtLeastWarning(d), "Class 1/2", includeIfBody),
                 Expectation.OtherFindingClass7NotClass3 => EvaluateOtherFinding(diagnostics, exactFireLines, d => IsClass(d, "UGG7") && AtLeastWarning(d), "Class 7", includeIfBody),
                 Expectation.LimitNamedConstantMessage => EvaluateNamedConstantLimit(diagnostics, fireRegion),
+                Expectation.ThrownAwayWorkAlone => EvaluateThrownAway(diagnostics, exactFireLines),
+                Expectation.NoThrownAwayWork => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG8001")) ? "Expected no UGG8001 on target line." : null,
+                Expectation.NoThrownAwayWorkOrSkip => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG8001") || IsId(d, "UGG3105")) ? "Expected no UGG8001 and no UGG3105 on target line." : null,
                 _ => throw new InvalidOperationException("Unhandled expectation."),
             };
 
@@ -410,6 +416,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             return hasWanted && !hasClass3
                 ? null
                 : string.Create(CultureInfo.InvariantCulture, $"Expected {wantedLabel} finding (got={hasWanted}) and no Class 3 Warning/Error (got={hasClass3}) on target line.");
+        }
+
+        // UGG8001 as a Warning, and no reject, skip or drop on the same exit at any severity.
+        private static string? EvaluateThrownAway(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines)
+        {
+            bool thrownAway = HasOn(diagnostics, lines, d => IsId(d, "UGG8001") && d.Severity == DiagnosticSeverity.Warning);
+            bool beside = HasOn(diagnostics, lines, d => IsId(d, "UGG3102") || IsId(d, "UGG3105") || IsId(d, "UGG3002"), includeEnclosingIfBody: true);
+            return thrownAway && !beside
+                ? null
+                : string.Create(CultureInfo.InvariantCulture, $"Expected UGG8001 Warning (got={thrownAway}) and no UGG3102, UGG3105 or UGG3002 (got={beside}) on target line.");
         }
 
         private static string? EvaluateNamedConstantLimit(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines)

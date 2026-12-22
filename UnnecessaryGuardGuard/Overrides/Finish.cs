@@ -40,11 +40,13 @@ namespace UnnecessaryGuardGuard.Overrides
 
             foreach (var diagnostic in InSourceOrder(state.Sink.Deferred()))
             {
-                if (IsSubsumed(diagnostic, state))
+                if (IsSubsumed(diagnostic, state) || state.IsThrownAway(diagnostic))
                 {
                     state.SiteObserver?.Invoke(new NarrowingSite(
                         diagnostic,
-                        state.IsClassOneGuard(diagnostic.Location) ? "not reported: Class 1 reports this guard" : "not reported: a limits error stands for it"));
+                        state.IsThrownAway(diagnostic) ? "not reported: UGG8001 reports this exit"
+                        : state.IsClassOneGuard(diagnostic.Location) ? "not reported: Class 1 reports this guard"
+                        : "not reported: a limits error stands for it"));
                     continue;
                 }
 

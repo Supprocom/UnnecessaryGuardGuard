@@ -84,6 +84,7 @@ namespace UnnecessaryGuardGuard
             new NullSafetyArea(),
             new LimitsArea(),
             new ContractsArea(),
+            new ThrownAwayArea(),
         };
 
         private static void Start(

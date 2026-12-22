@@ -47,6 +47,9 @@ namespace UnnecessaryGuardGuard
         public const string ConfiguredValueNarrowed = "UGG7004";
         public const string LimitRefusedAtSeveralSites = "UGG7005";
 
+        /// <summary>A main path that throws away all its work.</summary>
+        public const string ThrownAwayWork = "UGG8001";
+
         public const string ToolInputsMissing = "UGG9002";
 
         /// <summary>A limit setting (<c>ugg_limit_*</c>) that is not a non-negative integer or is below the shipped default.</summary>
