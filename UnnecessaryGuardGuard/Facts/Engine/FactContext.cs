@@ -476,7 +476,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         ? passed
                         : FactState.WithoutLength(passed);
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
-                    ValueFact baseFieldFact = unknown.Meet(SymbolFacts.FactOf(field));
+                    ValueFact baseFieldFact = unknown.Meet(AsRead(field, SymbolFacts.FactOf(field)));
                     // What the calls a reader's instance saw say of a field is not so for a method that waits while others are made.
                     return !field.IsReadOnly && !SymbolFacts.SeedsFields && !Method.IsAsync && !IsIterator && CompilationFacts is { } compFacts
                         ? baseFieldFact.Meet(compFacts.ReceiverScopedPrivateFieldFact(Method, field))
@@ -484,10 +484,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
                     return unknown.Meet(SymbolFacts.ElementFactOf(array.Symbol));
                 case TrackedKind.Member when key.Symbol is IFieldSymbol held:
-                    return unknown.Meet(SymbolFacts.FactOf(held));
+                    return unknown.Meet(AsRead(held, SymbolFacts.FactOf(held)));
                 case TrackedKind.Member when key.Symbol is IPropertySymbol property:
                     // What every constructor leaves in the property, and, for a parameter of a method whose every caller is in the code, what the callers' own checks say of it.
-                    ValueFact built = unknown.Meet(SymbolFacts.FactOf(property));
+                    ValueFact built = unknown.Meet(AsRead(property, SymbolFacts.FactOf(property)));
                     if (key.Instance is not { Kind: TrackedKind.Parameter, Symbol: IParameterSymbol owner })
                     {
                         return built;
@@ -501,6 +501,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return unknown;
             }
         }
+
+        /// <summary>The fact of a member as this body may find it: the method can run before the constructor wrote it.</summary>
+        internal ValueFact AsRead(ISymbol member, ValueFact fact) =>
+            CompilationFacts is { } facts ? facts.AsReadBy(Method, member, fact) : fact;
 
         // What a caller knew of a collection holds where the method's own body starts to run at the call. A lambda or local
         // function reads an outer parameter at any later time, and an iterator runs when its caller asks for a value.
