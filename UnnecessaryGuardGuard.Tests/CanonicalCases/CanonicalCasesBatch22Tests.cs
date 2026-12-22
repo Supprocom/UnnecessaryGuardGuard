@@ -5225,28 +5225,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     private const long Name5 = 1152921504606846976L;
-                    private static bool Name2(string? value18, string value19, global::System.StringComparison value20)
-                    {
-                        if (string.IsNullOrEmpty(value18))
-                        {
-                            return false;
-                        }
-
-                        if (string.Equals(value18, value19, value20))
-                        {
-                            return true;
-                        }
-
-                        return value18.Length > value19.Length
-                            && value18.StartsWith(value19, value20)
-                            && (value18[value19.Length] == Path.DirectorySeparatorChar || value18[value19.Length] == Path.AltDirectorySeparatorChar);
-                    }
+                    private static bool Name2(string? value18, string value19, global::System.StringComparison value20) { return default!; }
                     private static bool Name1(global::System.ReadOnlySpan<char> value21) { return default!; }
                     private static void Name3(string value22, ref long value23) { }
                     private static void Name4(string value24, ref long value25) { }
                 }
             }
-
             """";
 
         private const string Source1027 =

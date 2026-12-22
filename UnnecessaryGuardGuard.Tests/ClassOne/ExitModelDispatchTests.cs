@@ -14,6 +14,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
     [Trait("Area", "ExitModels")]
     public sealed class ExitModelDispatchTests
     {
+        private static int LineOf(string source, string text) => source.Substring(0, source.IndexOf(text, StringComparison.Ordinal)).Count(c => c == '\n') + 1;
+
         private const string Reader = """
             private System.Buffers.ReadOnlySequence<byte> _seq;
             """;
@@ -37,8 +39,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("private int Zero() => default;")]
         public async Task ANonVirtualCalleeThatOnlyReturnsALiteralIsQuietAsync(string callee)
         {
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Read(callee))).ConfigureAwait(true);
-            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal));
+            string source = Wrap(Read(callee));
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            int guardLine = LineOf(source, "if (d.Length == 0) return 0;");
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal) && d.Location.GetLineSpan().StartLinePosition.Line + 1 == guardLine);
         }
 
         [Fact]
@@ -92,7 +96,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [Fact]
         public async Task ASealedOverrideThatOnlyReturnsALiteralIsQuietAsync()
         {
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            string source = Wrap("""
                 private System.Buffers.ReadOnlySequence<byte> _seq;
                 public int Read(Span<byte> d)
                 {
@@ -103,8 +107,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                     return n;
                 }
                 public sealed override int GetHashCode() { return 0; }
-                """)).ConfigureAwait(true);
-            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal));
+                """);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            int guardLine = LineOf(source, "if (d.Length == 0) return 0;");
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG1002", StringComparison.Ordinal) && d.Location.GetLineSpan().StartLinePosition.Line + 1 == guardLine);
         }
     }
 }

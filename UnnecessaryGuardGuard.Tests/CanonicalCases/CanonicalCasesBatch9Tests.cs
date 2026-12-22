@@ -135,60 +135,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        private static class OpaqueChoice { internal static extern T Value<T>(); }
-                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
-                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
-                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
-                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
-                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
                         public static float NaN => FromBits(0x7fc0_0000u);
-                        public const float Name4 = 3.14159265f;
-                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
-                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
-                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
-                        public static int Min(int a, int b) => a < b ? a : b;
-                        public static int Max(int a, int b) => a > b ? a : b;
-                        public static float Min(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) <= OrderKey(b) ? a : b;
-                        }
-                        public static float Max(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) >= OrderKey(b) ? a : b;
-                        }
-                        public static float Floor(float v)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> 23) & 0xffu) - 127;
-                            if (exp >= 23) return v;
-                            var neg = (bits & 0x8000_0000u) != 0u;
-                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
-                            var unit = 1u << (23 - exp);
-                            var frac = bits & (unit - 1u);
-                            if (frac == 0u) return v;
-                            var trunc = bits & ~(unit - 1u);
-                            return FromBits(neg ? trunc + unit : trunc);
-                        }
-                        public static int Name6(uint v)
-                        {
-                            var r = 0;
-                            while (v != 0u)
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Min(float left, float right)
                             {
-                                v &= v - 1u;
-                                r++;
+                                if (MathBlockImplementationChoices.MinSingle == MathBlockImplementation.Hybrid)
+                                    return IsNaN(left) || IsNaN(right) ? NaN : MathF.Min(left, right);
+                                return MathBlockBits32.Min(left, right);
                             }
-                            return r;
-                        }
+                        public static int Min(int left, int right) => left < right ? left : right;
+                        the choice table names the implementation for this CPU.
+                            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Truncate(float value)
+                            {
+                                if (MathBlockImplementationChoices.TruncateSingle == MathBlockImplementation.Hybrid)
+                                    return MathBlockBits32.IsNaN(value) ? value : MathF.Truncate(value);
+                                return MathBlockBits32.Truncate(value);
+                            }
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static bool IsNaN(float value) =>
+                                MathBlockImplementationChoices.IsNaNSingle == MathBlockImplementation.Hardware ? float.IsNaN(value) : MathBlockBits32.IsNaN(value);
+                        internal static unsafe float FromBits(uint value) => *(float*)&value;
                     }
 
             // BEGIN_CITED
@@ -1067,7 +1034,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         if (value9 is not null)
                             value16.CopyTo(value9.AsSpan(value13));
                         if (value10 is not null)
-                            value10.AsSpan(value13, Name4.Name5).Fill(true);
+                            value10.AsSpan(value13, Name4.Name5).Fill(true);   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                     }
                     else
                     {

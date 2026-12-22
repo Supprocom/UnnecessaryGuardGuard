@@ -32,7 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
                 ExtraReferences = ImmutableArray.Create<MetadataReference>(libCompilation.ToMetadataReference()),
             };
 
-            _ = await AnalyzerHarness.RunAsync(
+            var diagnostics = await AnalyzerHarness.RunAsync(
                 appOptions,
                 analyzer: null,
                 """
@@ -55,6 +55,9 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
                     }
                 }
                 """).ConfigureAwait(true);
+
+            // A crashed analyzer reports AD0001 or AD0002 instead of throwing: neither may appear for the symbol whose tree belongs to Lib.
+            Assert.DoesNotContain(diagnostics, d => d.Id is "AD0001" or "AD0002");
         }
     }
 }

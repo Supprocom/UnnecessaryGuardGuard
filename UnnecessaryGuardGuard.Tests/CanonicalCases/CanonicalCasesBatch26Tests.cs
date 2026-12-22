@@ -1255,25 +1255,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value38) { }
                     private static void Name16(global::System.Action<global::Microsoft.CodeAnalysis.Diagnostic> value39, global::Microsoft.CodeAnalysis.IOperation value40, global::Microsoft.CodeAnalysis.IMethodSymbol value41, bool value42, Name21.Name1 value43) { }
                     private static void Name4(global::System.Action<global::Microsoft.CodeAnalysis.Diagnostic> value44, global::Microsoft.CodeAnalysis.IOperation value45, global::Microsoft.CodeAnalysis.IMethodSymbol? value46, bool value47, Name21.Name1 value48) { }
-                    private static bool Name17(global::Microsoft.CodeAnalysis.IOperation value49) => OpaqueStub.Value<bool>();
-                    private static bool Name13(global::Microsoft.CodeAnalysis.Operations.IConversionOperation value50) => OpaqueStub.Value<bool>();
-                    private static bool Name9(global::Microsoft.CodeAnalysis.IOperation value51, Name21.Name1 value52) => OpaqueStub.Value<bool>();
-                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value53) => OpaqueStub.Value<global::Microsoft.CodeAnalysis.IOperation>();
+                    private static bool Name17(global::Microsoft.CodeAnalysis.IOperation value49) { return default!; }
+                    private static bool Name13(global::Microsoft.CodeAnalysis.Operations.IConversionOperation value50) { return default!; }
+                    private static bool Name9(global::Microsoft.CodeAnalysis.IOperation value51, Name21.Name1 value52) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value53) { return default!; }
                     private static void Name8(global::System.Action<global::Microsoft.CodeAnalysis.Diagnostic> value54, global::Microsoft.CodeAnalysis.ITypeSymbol? value55, global::Microsoft.CodeAnalysis.Location? value56, Name21.Name1 value57) { }
                     private static void Name12(global::System.Action<global::Microsoft.CodeAnalysis.Diagnostic> value58, global::Microsoft.CodeAnalysis.INamedTypeSymbol value59, global::Microsoft.CodeAnalysis.Location? value60, Name21.Name1 value61) { }
                     private static void Name15(global::System.Action<global::Microsoft.CodeAnalysis.Diagnostic> value62, global::Microsoft.CodeAnalysis.IMethodSymbol value63, global::Microsoft.CodeAnalysis.Location? value64, Name21.Name1 value65) { }
-                    private static global::Microsoft.CodeAnalysis.ITypeSymbol Name7(global::Microsoft.CodeAnalysis.ITypeSymbol value66) => OpaqueStub.Value<global::Microsoft.CodeAnalysis.ITypeSymbol>();
+                    private static global::Microsoft.CodeAnalysis.ITypeSymbol Name7(global::Microsoft.CodeAnalysis.ITypeSymbol value66) { return default!; }
                     private unsafe partial class Name1
                     {
                         internal global::Microsoft.CodeAnalysis.IAssemblySymbol Name18 { get; }
-                        internal bool Name2(global::Microsoft.CodeAnalysis.IAssemblySymbol? value67) => OpaqueStub.Value<bool>();
-                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value68) => OpaqueStub.Value<bool>();
-                        internal bool Name5(global::Microsoft.CodeAnalysis.ITypeSymbol? value69) => OpaqueStub.Value<bool>();
+                        internal bool Name2(global::Microsoft.CodeAnalysis.IAssemblySymbol? value67) { return default!; }
+                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value68) { return default!; }
+                        internal bool Name5(global::Microsoft.CodeAnalysis.ITypeSymbol? value69) { return default!; }
                     }
                 }
-                internal static class OpaqueStub { internal static extern T Value<T>(); }
             }
-
             """";
 
         private const string Source1197 =
@@ -1529,25 +1527,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value38) { }
                     private static void Name16(global::System.Action<global::Microsoft.CodeAnalysis.Diagnostic> value39, global::Microsoft.CodeAnalysis.IOperation value40, global::Microsoft.CodeAnalysis.IMethodSymbol value41, bool value42, Name21.Name1 value43) { }
                     private static void Name4(global::System.Action<global::Microsoft.CodeAnalysis.Diagnostic> value44, global::Microsoft.CodeAnalysis.IOperation value45, global::Microsoft.CodeAnalysis.IMethodSymbol? value46, bool value47, Name21.Name1 value48) { }
-                    private static bool Name17(global::Microsoft.CodeAnalysis.IOperation value49) => OpaqueStub.Value<bool>();
-                    private static bool Name13(global::Microsoft.CodeAnalysis.Operations.IConversionOperation value50) => OpaqueStub.Value<bool>();
-                    private static bool Name9(global::Microsoft.CodeAnalysis.IOperation value51, Name21.Name1 value52) => OpaqueStub.Value<bool>();
-                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value53) => OpaqueStub.Value<global::Microsoft.CodeAnalysis.IOperation>();
+                    private static bool Name17(global::Microsoft.CodeAnalysis.IOperation value49) { return default!; }
+                    private static bool Name13(global::Microsoft.CodeAnalysis.Operations.IConversionOperation value50) { return default!; }
+                    private static bool Name9(global::Microsoft.CodeAnalysis.IOperation value51, Name21.Name1 value52) { return default!; }
+                    private static global::Microsoft.CodeAnalysis.IOperation Name11(global::Microsoft.CodeAnalysis.IOperation value53) { return default!; }
                     private static void Name8(global::System.Action<global::Microsoft.CodeAnalysis.Diagnostic> value54, global::Microsoft.CodeAnalysis.ITypeSymbol? value55, global::Microsoft.CodeAnalysis.Location? value56, Name21.Name1 value57) { }
                     private static void Name12(global::System.Action<global::Microsoft.CodeAnalysis.Diagnostic> value58, global::Microsoft.CodeAnalysis.INamedTypeSymbol value59, global::Microsoft.CodeAnalysis.Location? value60, Name21.Name1 value61) { }
                     private static void Name15(global::System.Action<global::Microsoft.CodeAnalysis.Diagnostic> value62, global::Microsoft.CodeAnalysis.IMethodSymbol value63, global::Microsoft.CodeAnalysis.Location? value64, Name21.Name1 value65) { }
-                    private static global::Microsoft.CodeAnalysis.ITypeSymbol Name7(global::Microsoft.CodeAnalysis.ITypeSymbol value66) => OpaqueStub.Value<global::Microsoft.CodeAnalysis.ITypeSymbol>();
+                    private static global::Microsoft.CodeAnalysis.ITypeSymbol Name7(global::Microsoft.CodeAnalysis.ITypeSymbol value66) { return default!; }
                     private unsafe partial class Name1
                     {
                         internal global::Microsoft.CodeAnalysis.IAssemblySymbol Name18 { get; }
-                        internal bool Name2(global::Microsoft.CodeAnalysis.IAssemblySymbol? value67) => OpaqueStub.Value<bool>();
-                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value68) => OpaqueStub.Value<bool>();
-                        internal bool Name5(global::Microsoft.CodeAnalysis.ITypeSymbol? value69) => OpaqueStub.Value<bool>();
+                        internal bool Name2(global::Microsoft.CodeAnalysis.IAssemblySymbol? value67) { return default!; }
+                        internal bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value68) { return default!; }
+                        internal bool Name5(global::Microsoft.CodeAnalysis.ITypeSymbol? value69) { return default!; }
                     }
                 }
-                internal static class OpaqueStub { internal static extern T Value<T>(); }
             }
-
             """";
 
         private const string Source1198 =
@@ -1696,7 +1692,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using Microsoft.CodeAnalysis.Text;
             namespace CanonicalCase_1199
             {
-                public sealed unsafe partial class Name10 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
+                public unsafe partial class Name10 : global::Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer
                 {
             // BEGIN_CITED
                 private static void Name8(
@@ -1809,41 +1805,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     customTags: WellKnownDiagnosticTags.Telemetry);
                     public override global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.DiagnosticDescriptor> SupportedDiagnostics { get; }
                     public override void Initialize(global::Microsoft.CodeAnalysis.Diagnostics.AnalysisContext value32) { }
-                    private static void Name22(OperationBlockAnalysisContext value49, Name1 value51)
-                    {
-                        foreach (IOperation value50 in value49.OperationBlocks)
-                        {
-                            _ = value50.Syntax;
-                            Name20(value49.ReportDiagnostic, value50, value49.OwningSymbol as IMethodSymbol, false, value51);
-                        }
-                    }
-                    private static void Name20(
-                        Action<Diagnostic> value40,
-                        IOperation value41,
-                        IMethodSymbol? value42,
-                        bool value43,
-                        Name1 value44)
-                    {
-                        Name8(value40, value41, value42 is { IsAsync: true } || Name21(value41), value43, value44);
-                        foreach (IOperation value45 in value41.Descendants())
-                        {
-                            if (value45 is IAnonymousFunctionOperation value46)
-                            {
-                                Name8(value40, value46.Body, value46.Symbol.IsAsync || Name21(value46.Body), false, value44);
-                            }
-                            else if (value45 is ILocalFunctionOperation value47 && value47.Body is not null)
-                            {
-                                Name8(value40, value47.Body, value47.Symbol.IsAsync || Name21(value47.Body), false, value44);
-                            }
-                        }
-                    }
-                    private static bool Name21(IOperation value48) =>
-                        Name2(value48).Any(static op => op is IReturnOperation { Kind: OperationKind.YieldReturn or OperationKind.YieldBreak });
-                    private static bool Name6(global::Microsoft.CodeAnalysis.IOperation value33) => value33.Parent is ILoopOperation;
-                    private static global::System.Collections.Generic.IEnumerable<global::Microsoft.CodeAnalysis.IOperation> Name2(global::Microsoft.CodeAnalysis.IOperation value34) =>
-                        value34.DescendantsAndSelf().Where(op => ReferenceEquals(op, value34) || op is not (IAnonymousFunctionOperation or ILocalFunctionOperation));
-                    private static bool Name3(global::Microsoft.CodeAnalysis.IOperation value35) =>
-                        value35 is IAwaitOperation or IReturnOperation { Kind: OperationKind.YieldReturn or OperationKind.YieldBreak };
+                    private static bool Name6(global::Microsoft.CodeAnalysis.IOperation value33) { return default!; }
+                    private static global::System.Collections.Generic.IEnumerable<global::Microsoft.CodeAnalysis.IOperation> Name2(global::Microsoft.CodeAnalysis.IOperation value34) { return default!; }
+                    private static bool Name3(global::Microsoft.CodeAnalysis.IOperation value35) { return default!; }
                     private unsafe partial class Name1
                     {
                         internal bool Name7(global::Microsoft.CodeAnalysis.ITypeSymbol? value36) { return default!; }
@@ -1851,7 +1815,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     }
                 }
             }
-
             """";
 
         private const string Source1200 =
@@ -2684,10 +2647,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     DiagnosticSeverity.Error,
                     isEnabledByDefault: true);
                     public void Initialize(global::Microsoft.CodeAnalysis.IncrementalGeneratorInitializationContext value16) { }
-                    private static bool Name2(global::Microsoft.CodeAnalysis.INamedTypeSymbol value17, global::Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax value18) => OpaqueStub.Value<bool>();
-                    private static bool Name9(global::Microsoft.CodeAnalysis.INamedTypeSymbol value19) => OpaqueStub.Value<bool>();
-                    private static bool Name6(global::Microsoft.CodeAnalysis.INamedTypeSymbol value20, global::Microsoft.CodeAnalysis.IFieldSymbol value21, global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.Diagnostic>.Builder value22, scoped out Name13.Name4 value23) { value23 = OpaqueStub.Value<Name13.Name4>(); return OpaqueStub.Value<bool>(); }
-                    private static string Name10(string value24, string value25, string value26, string value27, global::System.Collections.Immutable.ImmutableArray<Name13.Name4> value28, bool value29, bool value30, bool value31) => OpaqueStub.Value<string>();
+                    private static bool Name2(global::Microsoft.CodeAnalysis.INamedTypeSymbol value17, global::Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax value18) { return default!; }
+                    private static bool Name9(global::Microsoft.CodeAnalysis.INamedTypeSymbol value19) { return default!; }
+                    private static bool Name6(global::Microsoft.CodeAnalysis.INamedTypeSymbol value20, global::Microsoft.CodeAnalysis.IFieldSymbol value21, global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.Diagnostic>.Builder value22, scoped out Name13.Name4 value23) { value23 = default!; return default!; }
+                    private static string Name10(string value24, string value25, string value26, string value27, global::System.Collections.Immutable.ImmutableArray<Name13.Name4> value28, bool value29, bool value30, bool value31) { return default!; }
                     private unsafe partial class Name1
                     {
                         public Name1(string? value32, string value33, global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.Diagnostic> value34) { }
@@ -2698,9 +2661,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         internal bool Name8 { get; }
                     }
                 }
-                internal static class OpaqueStub { internal static extern T Value<T>(); }
             }
-
             """";
 
         private const string Source1208 =

@@ -6517,7 +6517,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     "…2",
                     "…3",
                     DiagnosticSeverity.Warning);
-                    private static global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name17(string value21, string value22, string value23, global::Microsoft.CodeAnalysis.DiagnosticSeverity value24 = (global::Microsoft.CodeAnalysis.DiagnosticSeverity)3, string? value25 = default) => OpaqueStub.Value<global::Microsoft.CodeAnalysis.DiagnosticDescriptor>();
+                    private static global::Microsoft.CodeAnalysis.DiagnosticDescriptor Name17(string value21, string value22, string value23, global::Microsoft.CodeAnalysis.DiagnosticSeverity value24 = (global::Microsoft.CodeAnalysis.DiagnosticSeverity)3, string? value25 = default) { return default!; }
                 }
                 internal unsafe partial class Name18
                 {
@@ -6568,10 +6568,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             // END_CITED
                     private readonly global::Microsoft.CodeAnalysis.IAssemblySymbol? Name2 = default!;
-                    private bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value26) => OpaqueStub.Value<bool>();
-                    private bool Name5(global::Microsoft.CodeAnalysis.IMethodSymbol value27) => OpaqueStub.Value<bool>();
-                    private global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.IMethodSymbol> Name4(global::Microsoft.CodeAnalysis.IOperation? value28, global::System.Threading.CancellationToken value29, global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol>? value30 = default) => OpaqueStub.Value<global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.IMethodSymbol>>();
-                    private global::System.Collections.Immutable.ImmutableArray<Name18.Name6> Name7(global::Microsoft.CodeAnalysis.IMethodSymbol value31, global::System.Threading.CancellationToken value32) => OpaqueStub.Value<global::System.Collections.Immutable.ImmutableArray<Name18.Name6>>();
+                    private bool Name3(global::Microsoft.CodeAnalysis.ITypeSymbol? value26) { return default!; }
+                    private bool Name5(global::Microsoft.CodeAnalysis.IMethodSymbol value27) { return default!; }
+                    private global::System.Collections.Immutable.ImmutableArray<global::Microsoft.CodeAnalysis.IMethodSymbol> Name4(global::Microsoft.CodeAnalysis.IOperation? value28, global::System.Threading.CancellationToken value29, global::System.Collections.Generic.HashSet<global::Microsoft.CodeAnalysis.ISymbol>? value30 = default) { return default!; }
+                    private global::System.Collections.Immutable.ImmutableArray<Name18.Name6> Name7(global::Microsoft.CodeAnalysis.IMethodSymbol value31, global::System.Threading.CancellationToken value32) { return default!; }
                     private static string Name13(global::Microsoft.CodeAnalysis.SyntaxNode value33, scoped out global::Microsoft.CodeAnalysis.Location value34, scoped out string value35, scoped out string value36, scoped out string value37) { value34 = default!; value35 = default!; value36 = default!; value37 = default!; return default!; }
                         private static void Name8(
                     OperationAnalysisContext value9,
@@ -6621,7 +6621,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         value12.Name16.Name,
                         value19));
                 }
-                    private static bool Name12(global::Microsoft.CodeAnalysis.SyntaxNode value38) => OpaqueStub.Value<bool>();
+                    private static bool Name12(global::Microsoft.CodeAnalysis.SyntaxNode value38) { return default!; }
                     private unsafe readonly partial struct Name1
                     {
                         internal global::Microsoft.CodeAnalysis.ILocalSymbol Name16 { get; }
@@ -6630,12 +6630,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         internal string Name10 { get; }
                         internal global::Microsoft.CodeAnalysis.SyntaxNode Name9 { get; }
-                        public bool Equals(Name18.Name6 value39) => OpaqueStub.Value<bool>();
+                        public bool Equals(Name18.Name6 value39) { return default!; }
                     }
                 }
-                internal static class OpaqueStub { internal static extern T Value<T>(); }
             }
-
             """";
 
         private const string Source0738 =
@@ -6841,20 +6839,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             return value4.Distinct().ToImmutableArray();
                         });
             // END_CITED
-                    private readonly global::Microsoft.CodeAnalysis.Compilation Name3 = OpaqueStub.Value<global::Microsoft.CodeAnalysis.Compilation>();
-                    private readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::Microsoft.CodeAnalysis.ISymbol, global::System.Collections.Immutable.ImmutableArray<Name9.Name1>> Name2 = OpaqueStub.Value<global::System.Collections.Concurrent.ConcurrentDictionary<global::Microsoft.CodeAnalysis.ISymbol, global::System.Collections.Immutable.ImmutableArray<Name9.Name1>>>();
-                    private static global::Microsoft.CodeAnalysis.IOperation? Name4(global::Microsoft.CodeAnalysis.SemanticModel value10, global::Microsoft.CodeAnalysis.SyntaxNode value11, global::System.Threading.CancellationToken value12) => OpaqueStub.Value<global::Microsoft.CodeAnalysis.IOperation?>();
-                    private static bool Name5(global::Microsoft.CodeAnalysis.IOperation value13) => OpaqueStub.Value<bool>();
-                    private global::System.Collections.Immutable.ImmutableArray<Name9.Name1> Name7(global::Microsoft.CodeAnalysis.IOperation value14, global::System.Threading.CancellationToken value15) => OpaqueStub.Value<global::System.Collections.Immutable.ImmutableArray<Name9.Name1>>();
-                    private static bool Name6(global::Microsoft.CodeAnalysis.SyntaxNode value16, global::Microsoft.CodeAnalysis.SyntaxNode? value17) => OpaqueStub.Value<bool>();
+                    private readonly global::Microsoft.CodeAnalysis.Compilation Name3 = default!;
+                    private readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::Microsoft.CodeAnalysis.ISymbol, global::System.Collections.Immutable.ImmutableArray<Name9.Name1>> Name2 = default!;
+                    private static global::Microsoft.CodeAnalysis.IOperation? Name4(global::Microsoft.CodeAnalysis.SemanticModel value10, global::Microsoft.CodeAnalysis.SyntaxNode value11, global::System.Threading.CancellationToken value12) { return default!; }
+                    private static bool Name5(global::Microsoft.CodeAnalysis.IOperation value13) { return default!; }
+                    private global::System.Collections.Immutable.ImmutableArray<Name9.Name1> Name7(global::Microsoft.CodeAnalysis.IOperation value14, global::System.Threading.CancellationToken value15) { return default!; }
+                    private static bool Name6(global::Microsoft.CodeAnalysis.SyntaxNode value16, global::Microsoft.CodeAnalysis.SyntaxNode? value17) { return default!; }
                     private unsafe readonly partial struct Name1 : global::System.IEquatable<Name9.Name1>
                     {
-                        public bool Equals(Name9.Name1 value18) => OpaqueStub.Value<bool>();
+                        public bool Equals(Name9.Name1 value18) { return default!; }
                     }
                 }
-                internal static class OpaqueStub { internal static extern T Value<T>(); }
             }
-
             """";
 
         [Fact(DisplayName = "CC-0690")]

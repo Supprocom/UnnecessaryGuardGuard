@@ -2099,11 +2099,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     throw new InvalidDataException("…");
             // END_CITED
             // BEGIN_CITED
-            if (value1 is <= 0 or > Name1)
+            if (value1 is <= 0 or > Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new ArgumentOutOfRangeException(nameof(value1));
             // END_CITED
             // BEGIN_CITED
-            if (value1 is <= 0 or > Name6.Name1)
+            if (value1 is <= 0 or > Name6.Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new ArgumentOutOfRangeException(nameof(value1));
             // END_CITED
                     }
@@ -2399,7 +2399,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            return value1.Count / 2 <= Name1;   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at declaration.
+            return value1.Count / 2 <= Name1;   // <- MUST-FIRE here
             // END_CITED
                         return null;
                     }
@@ -2672,7 +2672,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            if (value2 is < 0 or > Name1 ||
+            if (value2 is < 0 or > Name1 ||   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 (value2 != 0 && value3 is < 1 or > Name5))
             {
                 throw new ArgumentOutOfRangeException(nameof(value2));
@@ -3362,7 +3362,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
-                    private static void UseBound(int count) { if (count > Name1) throw new ArgumentOutOfRangeException(nameof(count)); }
+                    private static bool IsProduction(int coefficientCount) => coefficientCount != Name1;
+                    private sealed class Policy { internal Policy(int coefficientCount) { CoefficientCount = coefficientCount; } internal int CoefficientCount { get; } }
+                    internal static object CreateProduction() => new Policy(Name1);
                     private static ulong Name8(int a, int b) => 1UL;
                     private static ulong Name9(ulong a, ulong b) => 1UL;
                     private static ulong Name10(ulong a) => a;
@@ -3952,7 +3954,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static List<int> MakeArchiveBatch() => new(Name4);
+                    private static ulong BatchCount(ulong remaining) => global::System.Math.Min(remaining, (ulong)Name4);
+                    private static string Describe() => Name4.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
             // BEGIN_CITED
             internal const int Name1 = Name2.Name3;
             // END_CITED
@@ -4094,7 +4097,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static void VisitRegions() { for (var r = 0; r < Name1; r++) Touch(); }
+                    internal static ulong CurrentWindowBase(ulong cycleCoordinate) { var windowSize = (ulong)Name1; return cycleCoordinate / windowSize * windowSize; }
+                    private static string Describe() => Name1.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
             // BEGIN_CITED
             internal const int Name1 = 4_096;   // <- MUST-FIRE here
             // END_CITED
@@ -4161,7 +4165,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             internal Name9 Name10(ulong value4)
             {
                 var value5 = Name11(value4);
-                for (var value3 = 0; value3 < Name8; value3++)
+                for (var value3 = 0; value3 < Name8; value3++)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 {
                     var value6 = 0;
                     var value7 = Name9.Name12(value4, (ulong)value3);
@@ -4666,8 +4670,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     value3.Name5.Name6.Name7 ?? 1);
             // END_CITED
             // BEGIN_CITED
-            global::System.ArgumentOutOfRangeException.ThrowIfLessThan<int>(value5, Name1, nameof(value5));
-            if (value6 < Name2.Name1)
+            global::System.ArgumentOutOfRangeException.ThrowIfLessThan<int>(value5, Name1, nameof(value5));   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
+            if (value6 < Name2.Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                         { }
                     }
@@ -4954,7 +4958,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static int[] MakeBatchSlots() => new int[Name1];
+                    private int BatchCapacity { get; set; }
+                    private void Lay() { BatchCapacity = Name1; }
+                    private static ulong BatchBytes(ulong batchOffset) => checked(batchOffset + (ulong)Name1 * sizeof(int));
             // BEGIN_CITED
             private const int Name1 = 256;   // <- MUST-FIRE here
             // END_CITED
@@ -5422,7 +5428,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static int ResolveEntryCapacity(int? c) => c ?? Name1;
+                    private static int RequestedEntryCapacity(int? candidateRootCount) => global::System.Math.Max(Name1, candidateRootCount ?? Name1);
             // BEGIN_CITED
             internal const int Name1 = 8_192;   // <- MUST-FIRE here
             // END_CITED

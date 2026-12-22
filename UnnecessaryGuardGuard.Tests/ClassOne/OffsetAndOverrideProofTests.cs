@@ -17,6 +17,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
     /// </summary>
     public sealed class OffsetAndOverrideProofTests
     {
+        private static int LineOf(string source, string text) => source.Substring(0, source.IndexOf(text, StringComparison.Ordinal)).Count(c => c == '\n') + 1;
+
         // Row 1 (ArmAnalysis.cs:229 Skip(index + 1).Take(scope.Index - index - 1)):
         // A single non-straight-line statement between the local's definition and the guard prevents UGG1003; if Skip(index + 1) becomes Skip(index + 2),
         // that statement is skipped and UGG1003 falsely fires. A single straight-line statement between them still allows UGG1003.
@@ -128,7 +130,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 }
                 """;
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
-            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal));
+            int guardLine = LineOf(source, "if (found.Length == 0)");
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal) && d.Location.GetLineSpan().StartLinePosition.Line + 1 == guardLine);
         }
 
         // Row 24 (DotNetAssemblies.cs:37 `for (int i = 0; i + 1 < parts.Length; i++)`):
@@ -176,7 +179,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 }
                 """;
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
-            Assert.Contains(diagnostics, d => d.Id is "UGG1001" or "UGG1002");
+            int guardLine = LineOf(source, "if (count == 0)");
+            Assert.Contains(diagnostics, d => d.Id is "UGG1001" or "UGG1002" && d.Location.GetLineSpan().StartLinePosition.Line + 1 == guardLine);
         }
 
         // Row 29 ToLong & IsZero (ProvenLoss.cs:531, 542):

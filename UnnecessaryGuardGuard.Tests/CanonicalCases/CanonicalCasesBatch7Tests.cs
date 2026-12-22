@@ -545,7 +545,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class RawBlock { public int? GridsRemeasured { get; set; } }
                 public sealed record Settings
                 {
-                    public int GridsRemeasured { get; init; } = 4;
+                    public int GridsRemeasured { get; init; } = 2;
                     public void Validate()
                     {
                         if (GridsRemeasured is < 0 or > 64)
@@ -833,7 +833,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private int saturated;
                     private long distinct;
             // BEGIN_CITED
-            internal const int MaximumKeys = 8_000_000;
+            internal const int MaximumKeys = 8_000_000;   // <- MUST-FIRE here (Ruling A, Overwatch e83504740: the limit is one finding at the declaration)
             // END_CITED
             // BEGIN_CITED
             private bool Note((ulong First, ulong Second) formula, ulong position)
@@ -885,11 +885,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             """"
             namespace CanonicalCase_0324
             {
-                internal sealed class Node
-                {
-                    public int Terminal { get; init; }
-                    public Node(int terminal) { Terminal = terminal; }
-                }
+                internal sealed class Node { public int Terminal { get; init; } }
                 internal static class Holder
                 {
                     private static bool Typed(Node left, Node right) => left.Terminal != right.Terminal;

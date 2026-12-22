@@ -42,11 +42,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System;
             namespace CanonicalCase_0252
             {
-                internal static class OpaqueStub { internal static extern T Value<T>(); }
-                public sealed class Name7
+                internal sealed class Name7
                 {
                     public int Name1, Name2, Name3, Name4, Name5, Name6;
-                    public static Name7 CreateFromTest() => new Name7(OpaqueStub.Value<int>());
                     public Name7(int value1)
                     {
             // BEGIN_CITED
@@ -59,7 +57,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             Name1 = value1;
             Name2 = value1 == 4
                 ? 1
-                : Math.Max(2, value1 / 3);
+                : Math.Max(2, value1 / 3);   // <- MUST-FIRE here (added: the record of CC-0252 expects UGG3104 on the Math.Min/Max)
             Name3 = value1 == 4
                 ? 1
                 : value1 - Name2;
@@ -70,7 +68,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public void Use()
                     {
             // BEGIN_CITED
-                var value7 = new Name7(Math.Max(4, Environment.ProcessorCount));
+                var value7 = new Name7(Math.Max(4, Environment.ProcessorCount));   // <- MUST-FIRE here (added: the record of CC-0252 expects UGG3104 on the Math.Min/Max)
             // END_CITED
             // BEGIN_CITED
             var value2 = Name6;
@@ -450,7 +448,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static ulong Run(ulong value2, ulong value3)
                     {
             // BEGIN_CITED
-            var value1 = Math.Min(value2 + (ulong)Name1, value3);
+            var value1 = Math.Min(value2 + (ulong)Name1, value3);   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                         return value1;
                     }
@@ -472,7 +470,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
-                    private static void CheckCacheLimits(int items, long bytes) { if (items >= Name2 || bytes > Name3) throw new InvalidOperationException(); }
+                    private static bool NeedsCheckpoint(long index, long nextLookup) => index - nextLookup >= Name1;
+                    private static long NextLookup(long index) { var block = index / Name1; return (long)block * Name1; }
+                    private static bool AtCheckpoint(long indexedItems) => indexedItems % Name1 == 0;
+                    private static bool CacheFull(int cachedItemCount) => cachedItemCount == Name2;
+                    private static bool Cacheable(long position, long start) => position - start <= Name3;
             // BEGIN_CITED
             private const int Name1 = 256;   // <- MUST-FIRE here
             // END_CITED
@@ -487,11 +489,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal static void Run(object? value1, int value2, int value3, int value4)
                     {
             // BEGIN_CITED
-            if (value1 is null || value2 < value3 || value2 - value3 >= Name1)
+            if (value1 is null || value2 < value3 || value2 - value3 >= Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                         { throw new InvalidDataException("…"); }
             // BEGIN_CITED
-            if (value4 % Name1 == 0)
+            if (value4 % Name1 == 0)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                         { throw new InvalidDataException("…"); }
                     }
@@ -690,7 +692,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal static class Holder
                 {
-                    private static void CheckCycleMask(ulong c) { if (c > Name4) throw new InvalidOperationException(); }
             // BEGIN_CITED
             internal const int Name1 = 8;
             internal const int Name2 = 8;
@@ -707,11 +708,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                         ulong extra =
             // BEGIN_CITED
-            (ulong)(byte)value3 << Name1 |
+            (ulong)(byte)value3 << Name1 |   // <- MUST-FIRE here
             // END_CITED
                             0UL;
             // BEGIN_CITED
-            var value5 = (int)((value1 >> Name1) & byte.MaxValue);
+            var value5 = (int)((value1 >> Name1) & byte.MaxValue);   // <- MUST-FIRE here
             // END_CITED
                         return value1 + extra + (ulong)value5;
                     }
@@ -833,7 +834,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static void CheckViewBytes(long written, int len) { if (len > Name1 - written) throw new InvalidDataException(); }
+                    private static void Write(ReadOnlySpan<byte> buffer, long written)
+                    {
+                        if (buffer.Length > Name1 - written)
+                            throw new InvalidDataException("…");
+                    }
                     public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
@@ -902,7 +907,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static string Format(double value4, int value5)
                     {
             // BEGIN_CITED
-            var value9 = value4 <= 0 ? "…" : value5 == 0 && value4 >= Name1 ? "…" : "…";
+            var value9 = value4 <= 0 ? "…" : value5 == 0 && value4 >= Name1 ? "…" : "…";   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                         return value9;
                     }
@@ -1088,89 +1093,25 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        private const ulong SignMask = 0x8000_0000_0000_0000ul;
-                        private const int ExponentShift = 52;
-                        private const int Bias = 1023;
-                        private const ulong ExponentMask = 0x7ff0_0000_0000_0000ul;
-                        private const ulong MantissaMask = 0x000f_ffff_ffff_fffful;
-                        private const ulong ImplicitBit = 0x0010_0000_0000_0000ul;
-                        private const ulong MagnitudeMask = 0x7fff_ffff_ffff_fffful;
-                        private static ulong ToBits(double v) => (ulong)System.BitConverter.DoubleToInt64Bits(v);
-                        private static double FromBits(ulong b) => System.BitConverter.Int64BitsToDouble((long)b);
-                        public static bool IsNaN(double v) => (ToBits(v) & MagnitudeMask) > ExponentMask;
-                        public static double Abs(double v) => FromBits(ToBits(v) & MagnitudeMask);
-                        public static int Min(int a, int b) => a < b ? a : b;
-                        public static int Max(int a, int b) => a > b ? a : b;
-                        public static double Truncate(double v)
-                        {
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
-                            if (exp < 0) return FromBits(bits & SignMask);
-                            if (exp >= 52) return v;
-                            var mask = (1ul << (52 - exp)) - 1ul;
-                            return FromBits(bits & ~mask);
-                        }
-                        public static double Floor(double v)
-                        {
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
-                            if (exp >= 52) return v;
-                            var neg = (bits & SignMask) != 0ul;
-                            if (exp < 0) return (bits & MagnitudeMask) == 0ul ? v : FromBits(neg ? 0xbff0_0000_0000_0000ul : 0ul);
-                            var unit = 1ul << (52 - exp);
-                            var frac = bits & (unit - 1ul);
-                            if (frac == 0ul) return v;
-                            var trunc = bits & ~(unit - 1ul);
-                            return FromBits(neg ? trunc + unit : trunc);
-                        }
-                        public static double Round(double v)
-                        {
-                            var bits = ToBits(v);
-                            var sign = bits & SignMask;
-                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
-                            if (exp >= 52) return v;
-                            if (exp < 0) return FromBits(exp == -1 && (bits & MagnitudeMask) > 0x3fe0_0000_0000_0000ul ? sign | 0x3ff0_0000_0000_0000ul : sign);
-                            var unit = 1ul << (52 - exp);
-                            var half = unit >> 1;
-                            var frac = bits & (unit - 1ul);
-                            var trunc = bits & ~(unit - 1ul);
-                            var odd = exp == 0 || (trunc & unit) != 0ul;
-                            if (frac > half || (frac == half && odd)) trunc += unit;
-                            return FromBits(trunc);
-                        }
-                        private static int LeadingZeros(ulong v)
-                        {
-                            if (v == 0ul) return 64;
-                            var c = 0;
-                            if ((v >> 32) == 0ul) { c += 32; v <<= 32; }
-                            if ((v >> 48) == 0ul) { c += 16; v <<= 16; }
-                            if ((v >> 56) == 0ul) { c += 8; v <<= 8; }
-                            if ((v >> 60) == 0ul) { c += 4; v <<= 4; }
-                            if ((v >> 62) == 0ul) { c += 2; v <<= 2; }
-                            if ((v >> 63) == 0ul) c += 1;
-                            return c;
-                        }
-                        public static double ScaleB(double v, int e)
-                        {
-                            var bits = ToBits(v);
-                            if ((bits & MagnitudeMask) == 0ul || (bits & ExponentMask) == ExponentMask) return v;
-                            var sign = bits & SignMask;
-                            long biased = (long)((bits >> ExponentShift) & 0x7fful);
-                            var sig = bits & MantissaMask;
-                            if (biased == 0L) { var sh = LeadingZeros(sig) - 11; sig <<= sh; biased = 1L - sh; }
-                            else sig |= ImplicitBit;
-                            var target = biased + e;
-                            if (target >= 0x7ffL) return FromBits(sign | ExponentMask);
-                            if (target >= 1L) return FromBits(sign | ((ulong)target << ExponentShift) | (sig & MantissaMask));
-                            var right = 1L - target;
-                            if (right >= 54L) return FromBits(sign);
-                            var cnt = (int)right;
-                            var q = sig >> cnt;
-                            var rem = sig & ((1ul << cnt) - 1ul);
-                            var half = 1ul << (cnt - 1);
-                            if (rem > half || (rem == half && (q & 1ul) != 0ul)) q++;
-                            return FromBits(sign | q);
-                        }
+                        public static double Abs(double value) => FromBits(ToBits(value) & 0x7fff_ffff_ffff_fffful);
+                        public static int Abs(int value)
+                            {
+                                if (value >= 0)
+                                    return value;
+                                if (value == int.MinValue)
+                                    throw new OverflowException("The absolute integer value exceeds Int32.");
+                                return -value;
+                            }
+                        public static long Abs(long value)
+                            {
+                                if (value >= 0L)
+                                    return value;
+                                if (value == long.MinValue)
+                                    throw new OverflowException("The absolute integer value exceeds Int64.");
+                                return -value;
+                            }
+                        internal static unsafe ulong ToBits(double value) => *(ulong*)&value;
+                        internal static unsafe double FromBits(ulong value) => *(double*)&value;
                     }
 
                     public static double Eval(double value7, double value8, double value9, double value10, double value11, double value12, double value13, double value14, double value15)
@@ -1439,89 +1380,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        private const ulong SignMask = 0x8000_0000_0000_0000ul;
-                        private const int ExponentShift = 52;
-                        private const int Bias = 1023;
-                        private const ulong ExponentMask = 0x7ff0_0000_0000_0000ul;
-                        private const ulong MantissaMask = 0x000f_ffff_ffff_fffful;
-                        private const ulong ImplicitBit = 0x0010_0000_0000_0000ul;
-                        private const ulong MagnitudeMask = 0x7fff_ffff_ffff_fffful;
-                        private static ulong ToBits(double v) => (ulong)System.BitConverter.DoubleToInt64Bits(v);
-                        private static double FromBits(ulong b) => System.BitConverter.Int64BitsToDouble((long)b);
-                        public static bool IsNaN(double v) => (ToBits(v) & MagnitudeMask) > ExponentMask;
-                        public static double Abs(double v) => FromBits(ToBits(v) & MagnitudeMask);
-                        public static int Min(int a, int b) => a < b ? a : b;
-                        public static int Max(int a, int b) => a > b ? a : b;
-                        public static double Truncate(double v)
-                        {
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
-                            if (exp < 0) return FromBits(bits & SignMask);
-                            if (exp >= 52) return v;
-                            var mask = (1ul << (52 - exp)) - 1ul;
-                            return FromBits(bits & ~mask);
-                        }
-                        public static double Floor(double v)
-                        {
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
-                            if (exp >= 52) return v;
-                            var neg = (bits & SignMask) != 0ul;
-                            if (exp < 0) return (bits & MagnitudeMask) == 0ul ? v : FromBits(neg ? 0xbff0_0000_0000_0000ul : 0ul);
-                            var unit = 1ul << (52 - exp);
-                            var frac = bits & (unit - 1ul);
-                            if (frac == 0ul) return v;
-                            var trunc = bits & ~(unit - 1ul);
-                            return FromBits(neg ? trunc + unit : trunc);
-                        }
-                        public static double Round(double v)
-                        {
-                            var bits = ToBits(v);
-                            var sign = bits & SignMask;
-                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
-                            if (exp >= 52) return v;
-                            if (exp < 0) return FromBits(exp == -1 && (bits & MagnitudeMask) > 0x3fe0_0000_0000_0000ul ? sign | 0x3ff0_0000_0000_0000ul : sign);
-                            var unit = 1ul << (52 - exp);
-                            var half = unit >> 1;
-                            var frac = bits & (unit - 1ul);
-                            var trunc = bits & ~(unit - 1ul);
-                            var odd = exp == 0 || (trunc & unit) != 0ul;
-                            if (frac > half || (frac == half && odd)) trunc += unit;
-                            return FromBits(trunc);
-                        }
-                        private static int LeadingZeros(ulong v)
-                        {
-                            if (v == 0ul) return 64;
-                            var c = 0;
-                            if ((v >> 32) == 0ul) { c += 32; v <<= 32; }
-                            if ((v >> 48) == 0ul) { c += 16; v <<= 16; }
-                            if ((v >> 56) == 0ul) { c += 8; v <<= 8; }
-                            if ((v >> 60) == 0ul) { c += 4; v <<= 4; }
-                            if ((v >> 62) == 0ul) { c += 2; v <<= 2; }
-                            if ((v >> 63) == 0ul) c += 1;
-                            return c;
-                        }
-                        public static double ScaleB(double v, int e)
-                        {
-                            var bits = ToBits(v);
-                            if ((bits & MagnitudeMask) == 0ul || (bits & ExponentMask) == ExponentMask) return v;
-                            var sign = bits & SignMask;
-                            long biased = (long)((bits >> ExponentShift) & 0x7fful);
-                            var sig = bits & MantissaMask;
-                            if (biased == 0L) { var sh = LeadingZeros(sig) - 11; sig <<= sh; biased = 1L - sh; }
-                            else sig |= ImplicitBit;
-                            var target = biased + e;
-                            if (target >= 0x7ffL) return FromBits(sign | ExponentMask);
-                            if (target >= 1L) return FromBits(sign | ((ulong)target << ExponentShift) | (sig & MantissaMask));
-                            var right = 1L - target;
-                            if (right >= 54L) return FromBits(sign);
-                            var cnt = (int)right;
-                            var q = sig >> cnt;
-                            var rem = sig & ((1ul << cnt) - 1ul);
-                            var half = 1ul << (cnt - 1);
-                            if (rem > half || (rem == half && (q & 1ul) != 0ul)) q++;
-                            return FromBits(sign | q);
-                        }
+                        public static double Truncate(double value)
+                            {
+                                var bits = ToBits(value);
+                                var exponent = (int)((bits >> 52) & 0x7fful) - 1023;
+                                if (exponent < 0)
+                                    return FromBits(bits & 0x8000_0000_0000_0000ul);
+                                if (exponent >= 52)
+                                    return value;
+                                var fractionMask = (1ul << (52 - exponent)) - 1ul;
+                                return FromBits(bits & ~fractionMask);
+                            }
+                        internal static unsafe ulong ToBits(double value) => *(ulong*)&value;
+                        internal static unsafe double FromBits(ulong value) => *(double*)&value;
                     }
 
                     private static void Name8(bool ok, int v, string m) { }
@@ -1846,7 +1717,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             foreach (var value5 in value6)
             {
-                if (value2 < Name1 || (value2 == Name1 && value3 < Name2))
+                if (value2 < Name1 || (value2 == Name1 && value3 < Name2))   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 {
                     value4.Add("…");
                     continue;

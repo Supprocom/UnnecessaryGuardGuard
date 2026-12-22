@@ -281,7 +281,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [Fact]
         public async Task AReturnedNaNThatTheCalleeAlsoReturnsForThatSizeIsReportedAsync()
         {
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            string source = Wrap("""
             public float M(float[] a)
             {
                 var n = a.Length;
@@ -289,8 +289,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 return Inner(a);
             }
             private static float Inner(float[] x) { if (x.Length <= 1) return float.NaN; return 0f; }
-            """)).ConfigureAwait(true);
-            Assert.Contains(diagnostics, d => d.Id is "UGG1002");
+            """);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            int guardLine = source.Substring(0, source.IndexOf("if (n <= 1) return float.NaN;", StringComparison.Ordinal)).Count(c => c == '\n') + 1;
+            Assert.Contains(diagnostics, d => d.Id is "UGG1002" && d.Location.GetLineSpan().StartLinePosition.Line + 1 == guardLine);
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001");
         }
 

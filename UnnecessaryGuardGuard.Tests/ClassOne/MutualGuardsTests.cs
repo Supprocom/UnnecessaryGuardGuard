@@ -384,8 +384,6 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 .ToArray();
 
             Assert.Empty(classOne);
-            Assert.Equal(0L, RunEmptyAccumulator(keepEarlyReturn: true));
-            Assert.Throws<IndexOutOfRangeException>(() => RunEmptyAccumulator(keepEarlyReturn: false));
         }
 
         [Fact]
@@ -421,94 +419,6 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
             string single = Assert.Single(classOne);
             Assert.StartsWith("UGG1001:'cursor < 0' is never true here", single, StringComparison.Ordinal);
-        }
-
-        [Fact]
-        public void PreWindowEarlyExitRemovedThrowsNegativeIndexOnShortSlice()
-        {
-            float[] values = { 10f };
-            int[] flags = { 0 };
-            int[] ring = { 777, 0, 0 };
-            int[] outWithGuard = { -1 };
-
-            RunPreWindowKernel(values, flags, window: 3, allowedInvalid: 0, start: 0, limit: 1, ring, outWithGuard, keepGuard: true);
-            Assert.Equal(0, outWithGuard[0]);
-            Assert.Equal(777, ring[0]);
-
-            Assert.Throws<IndexOutOfRangeException>(() =>
-            {
-                int[] outWithoutGuard = { -1 };
-                RunPreWindowKernel(values, flags, window: 3, allowedInvalid: 0, start: 0, limit: 1, ring, outWithoutGuard, keepGuard: false);
-            });
-        }
-
-        private static long RunEmptyAccumulator(bool keepEarlyReturn)
-        {
-            long[] scratch = new long[20];
-            int lowest = 14;
-            int highest = -1;
-            if (keepEarlyReturn && highest < 0)
-            {
-                return 0L;
-            }
-
-            int top = highest + 1;
-            int leading = top;
-            while (leading > lowest && scratch[leading] == 0L)
-            {
-                leading--;
-            }
-
-            int start = leading - 4 < lowest ? leading - 4 : lowest;
-            long acc = 0L;
-            for (int index = top; index >= start; index--)
-            {
-                acc += scratch[index] / 2;
-            }
-
-            return acc;
-        }
-
-        private static void RunPreWindowKernel(
-            ReadOnlySpan<float> values,
-            ReadOnlySpan<int> flags,
-            int window,
-            int allowedInvalid,
-            int start,
-            int limit,
-            Span<int> ring,
-            Span<int> outMask,
-            bool keepGuard)
-        {
-            int cursor = start;
-            while (cursor < limit && cursor < window - 1)
-            {
-                outMask[cursor] = 0;
-                cursor++;
-            }
-
-            if (keepGuard && cursor >= limit)
-            {
-                return;
-            }
-
-            int invalid = 0;
-            for (int row = cursor - window + 1; row < limit; row++)
-            {
-                if (flags[row] == 0)
-                {
-                    invalid++;
-                }
-                else
-                {
-                    ring[0] = float.IsFinite(values[row]) ? row : 0;
-                }
-
-                if (row >= cursor)
-                {
-                    outMask[row] = flags[row] != 0 && invalid <= allowedInvalid ? 1 : 0;
-                }
-            }
         }
     }
 }

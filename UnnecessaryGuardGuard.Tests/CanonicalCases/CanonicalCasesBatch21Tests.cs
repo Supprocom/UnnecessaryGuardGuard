@@ -9115,7 +9115,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public const int Name31 = 4096;
                     public const int Name48 = 64;
                     public const int Name23 = 0;
-                    public static readonly Name9[] Name11 = [new Name9 { Name22 = 0 }, new Name9 { Name22 = 256 }, new Name9 { Name22 = 257 }, new Name9 { Name22 = 258 }, new Name9 { Name22 = 259 }, new Name9 { Name22 = 260 }, new Name9 { Name22 = 261 }];
+                    public static readonly Name9[] Name11 = default!;
                     private static readonly ushort[] Name51 = default!;
                     public static readonly byte[] Name13 = default!;
                     public static readonly bool[] Name26 = default!;
@@ -9473,7 +9473,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             + $"{Name70}…19");
                     }
                 }
-                    private static readonly bool[] Name12 = [false, false, true, true, false, true, false];
+                    private static readonly bool[] Name12 = default!;
                     private static global::System.Runtime.Intrinsics.Vector128<ushort> Name19(global::System.ReadOnlySpan<ushort> value102, global::System.ReadOnlySpan<ushort> value103, int value104, global::System.Runtime.Intrinsics.Vector128<ushort> value105) { return default!; }
                     private static uint Name20(global::System.Runtime.Intrinsics.Vector128<ushort> value106, global::System.Runtime.Intrinsics.Vector128<ushort> value107) =>
                             global::System.Runtime.Intrinsics.Vector128.ExtractMostSignificantBits(value106)
@@ -9502,7 +9502,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public int Name30 { get; init; }
                 }
             }
-
             """";
 
         private const string Source0972 =

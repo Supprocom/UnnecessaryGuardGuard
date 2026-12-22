@@ -58,89 +58,49 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        private const ulong SignMask = 0x8000_0000_0000_0000ul;
-                        private const int ExponentShift = 52;
-                        private const int Bias = 1023;
-                        private const ulong ExponentMask = 0x7ff0_0000_0000_0000ul;
-                        private const ulong MantissaMask = 0x000f_ffff_ffff_fffful;
-                        private const ulong ImplicitBit = 0x0010_0000_0000_0000ul;
-                        private const ulong MagnitudeMask = 0x7fff_ffff_ffff_fffful;
-                        private static ulong ToBits(double v) => (ulong)System.BitConverter.DoubleToInt64Bits(v);
-                        private static double FromBits(ulong b) => System.BitConverter.Int64BitsToDouble((long)b);
-                        public static bool IsNaN(double v) => (ToBits(v) & MagnitudeMask) > ExponentMask;
-                        public static double Abs(double v) => FromBits(ToBits(v) & MagnitudeMask);
-                        public static int Min(int a, int b) => a < b ? a : b;
-                        public static int Max(int a, int b) => a > b ? a : b;
-                        public static double Truncate(double v)
-                        {
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
-                            if (exp < 0) return FromBits(bits & SignMask);
-                            if (exp >= 52) return v;
-                            var mask = (1ul << (52 - exp)) - 1ul;
-                            return FromBits(bits & ~mask);
-                        }
-                        public static double Floor(double v)
-                        {
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
-                            if (exp >= 52) return v;
-                            var neg = (bits & SignMask) != 0ul;
-                            if (exp < 0) return (bits & MagnitudeMask) == 0ul ? v : FromBits(neg ? 0xbff0_0000_0000_0000ul : 0ul);
-                            var unit = 1ul << (52 - exp);
-                            var frac = bits & (unit - 1ul);
-                            if (frac == 0ul) return v;
-                            var trunc = bits & ~(unit - 1ul);
-                            return FromBits(neg ? trunc + unit : trunc);
-                        }
-                        public static double Round(double v)
-                        {
-                            var bits = ToBits(v);
-                            var sign = bits & SignMask;
-                            var exp = (int)((bits >> ExponentShift) & 0x7fful) - Bias;
-                            if (exp >= 52) return v;
-                            if (exp < 0) return FromBits(exp == -1 && (bits & MagnitudeMask) > 0x3fe0_0000_0000_0000ul ? sign | 0x3ff0_0000_0000_0000ul : sign);
-                            var unit = 1ul << (52 - exp);
-                            var half = unit >> 1;
-                            var frac = bits & (unit - 1ul);
-                            var trunc = bits & ~(unit - 1ul);
-                            var odd = exp == 0 || (trunc & unit) != 0ul;
-                            if (frac > half || (frac == half && odd)) trunc += unit;
-                            return FromBits(trunc);
-                        }
-                        private static int LeadingZeros(ulong v)
-                        {
-                            if (v == 0ul) return 64;
-                            var c = 0;
-                            if ((v >> 32) == 0ul) { c += 32; v <<= 32; }
-                            if ((v >> 48) == 0ul) { c += 16; v <<= 16; }
-                            if ((v >> 56) == 0ul) { c += 8; v <<= 8; }
-                            if ((v >> 60) == 0ul) { c += 4; v <<= 4; }
-                            if ((v >> 62) == 0ul) { c += 2; v <<= 2; }
-                            if ((v >> 63) == 0ul) c += 1;
-                            return c;
-                        }
-                        public static double ScaleB(double v, int e)
-                        {
-                            var bits = ToBits(v);
-                            if ((bits & MagnitudeMask) == 0ul || (bits & ExponentMask) == ExponentMask) return v;
-                            var sign = bits & SignMask;
-                            long biased = (long)((bits >> ExponentShift) & 0x7fful);
-                            var sig = bits & MantissaMask;
-                            if (biased == 0L) { var sh = LeadingZeros(sig) - 11; sig <<= sh; biased = 1L - sh; }
-                            else sig |= ImplicitBit;
-                            var target = biased + e;
-                            if (target >= 0x7ffL) return FromBits(sign | ExponentMask);
-                            if (target >= 1L) return FromBits(sign | ((ulong)target << ExponentShift) | (sig & MantissaMask));
-                            var right = 1L - target;
-                            if (right >= 54L) return FromBits(sign);
-                            var cnt = (int)right;
-                            var q = sig >> cnt;
-                            var rem = sig & ((1ul << cnt) - 1ul);
-                            var half = 1ul << (cnt - 1);
-                            if (rem > half || (rem == half && (q & 1ul) != 0ul)) q++;
-                            return FromBits(sign | q);
-                        }
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Abs(float value) => MathBlockBits32.Abs(value);
+                        public static int Abs(int value)
+                            {
+                                if (value >= 0)
+                                    return value;
+                                if (value == int.MinValue)
+                                    throw new OverflowException("The absolute integer value exceeds Int32.");
+                                return -value;
+                            }
+                        public static long Abs(long value)
+                            {
+                                if (value >= 0L)
+                                    return value;
+                                if (value == long.MinValue)
+                                    throw new OverflowException("The absolute integer value exceeds Int64.");
+                                return -value;
+                            }
+                        the choice table names the implementation for this CPU.
+                            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Truncate(float value)
+                            {
+                                if (MathBlockImplementationChoices.TruncateSingle == MathBlockImplementation.Hybrid)
+                                    return MathBlockBits32.IsNaN(value) ? value : MathF.Truncate(value);
+                                return MathBlockBits32.Truncate(value);
+                            }
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Round(float value)
+                            {
+                                if (MathBlockImplementationChoices.RoundSingle == MathBlockImplementation.Hybrid)
+                                    return MathBlockBits32.IsNaN(value) ? value : MathF.Round(value, MidpointRounding.ToEven);
+                                return MathBlockBits32.Round(value);
+                            }
+                        public static float Round(float value, MidpointRounding mode)
+                            {
+                                if (mode != MidpointRounding.ToEven)
+                                    throw new ArgumentOutOfRangeException(nameof(mode));
+                                return Round(value);
+                            }
+                        public static float ScaleB(float value, int exponent) => MathBlockBits32.ScaleB(value, exponent);
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static bool IsNaN(float value) =>
+                                MathBlockImplementationChoices.IsNaNSingle == MathBlockImplementation.Hardware ? float.IsNaN(value) : MathBlockBits32.IsNaN(value);
                     }
 
                     internal static bool MathRefIsNaN(double x) => Math.IsNaN(x);
@@ -777,60 +737,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        private static class OpaqueChoice { internal static extern T Value<T>(); }
-                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
-                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
-                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
-                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
-                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
                         public static float NaN => FromBits(0x7fc0_0000u);
-                        public const float Name4 = 3.14159265f;
-                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
-                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
-                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
-                        public static int Min(int a, int b) => a < b ? a : b;
-                        public static int Max(int a, int b) => a > b ? a : b;
-                        public static float Min(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) <= OrderKey(b) ? a : b;
-                        }
-                        public static float Max(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) >= OrderKey(b) ? a : b;
-                        }
-                        public static float Floor(float v)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> 23) & 0xffu) - 127;
-                            if (exp >= 23) return v;
-                            var neg = (bits & 0x8000_0000u) != 0u;
-                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
-                            var unit = 1u << (23 - exp);
-                            var frac = bits & (unit - 1u);
-                            if (frac == 0u) return v;
-                            var trunc = bits & ~(unit - 1u);
-                            return FromBits(neg ? trunc + unit : trunc);
-                        }
-                        public static int Name6(uint v)
-                        {
-                            var r = 0;
-                            while (v != 0u)
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Min(float left, float right)
                             {
-                                v &= v - 1u;
-                                r++;
+                                if (MathBlockImplementationChoices.MinSingle == MathBlockImplementation.Hybrid)
+                                    return IsNaN(left) || IsNaN(right) ? NaN : MathF.Min(left, right);
+                                return MathBlockBits32.Min(left, right);
                             }
-                            return r;
-                        }
+                        public static int Min(int left, int right) => left < right ? left : right;
+                        the choice table names the implementation for this CPU.
+                            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Truncate(float value)
+                            {
+                                if (MathBlockImplementationChoices.TruncateSingle == MathBlockImplementation.Hybrid)
+                                    return MathBlockBits32.IsNaN(value) ? value : MathF.Truncate(value);
+                                return MathBlockBits32.Truncate(value);
+                            }
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static bool IsNaN(float value) =>
+                                MathBlockImplementationChoices.IsNaNSingle == MathBlockImplementation.Hardware ? float.IsNaN(value) : MathBlockBits32.IsNaN(value);
+                        internal static unsafe float FromBits(uint value) => *(float*)&value;
                     }
 
                     private static float Name2(long a, int b)
@@ -1637,60 +1564,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        private static class OpaqueChoice { internal static extern T Value<T>(); }
-                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
-                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
-                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
-                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
-                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
                         public static float NaN => FromBits(0x7fc0_0000u);
-                        public const float Name4 = 3.14159265f;
-                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
-                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
-                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
-                        public static int Min(int a, int b) => a < b ? a : b;
-                        public static int Max(int a, int b) => a > b ? a : b;
-                        public static float Min(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) <= OrderKey(b) ? a : b;
-                        }
-                        public static float Max(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) >= OrderKey(b) ? a : b;
-                        }
-                        public static float Floor(float v)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> 23) & 0xffu) - 127;
-                            if (exp >= 23) return v;
-                            var neg = (bits & 0x8000_0000u) != 0u;
-                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
-                            var unit = 1u << (23 - exp);
-                            var frac = bits & (unit - 1u);
-                            if (frac == 0u) return v;
-                            var trunc = bits & ~(unit - 1u);
-                            return FromBits(neg ? trunc + unit : trunc);
-                        }
-                        public static int Name6(uint v)
-                        {
-                            var r = 0;
-                            while (v != 0u)
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Min(float left, float right)
                             {
-                                v &= v - 1u;
-                                r++;
+                                if (MathBlockImplementationChoices.MinSingle == MathBlockImplementation.Hybrid)
+                                    return IsNaN(left) || IsNaN(right) ? NaN : MathF.Min(left, right);
+                                return MathBlockBits32.Min(left, right);
                             }
-                            return r;
-                        }
+                        public static int Min(int left, int right) => left < right ? left : right;
+                        the choice table names the implementation for this CPU.
+                            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Truncate(float value)
+                            {
+                                if (MathBlockImplementationChoices.TruncateSingle == MathBlockImplementation.Hybrid)
+                                    return MathBlockBits32.IsNaN(value) ? value : MathF.Truncate(value);
+                                return MathBlockBits32.Truncate(value);
+                            }
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static bool IsNaN(float value) =>
+                                MathBlockImplementationChoices.IsNaNSingle == MathBlockImplementation.Hardware ? float.IsNaN(value) : MathBlockBits32.IsNaN(value);
+                        internal static unsafe float FromBits(uint value) => *(float*)&value;
                     }
 
                     private static void Name5(ReadOnlySpan<float> a, ReadOnlySpan<bool> b, ReadOnlySpan<float> c, int[] d) { }
@@ -1760,60 +1654,35 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        private static class OpaqueChoice { internal static extern T Value<T>(); }
-                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
-                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
-                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
-                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
-                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
                         public static float NaN => FromBits(0x7fc0_0000u);
-                        public const float Name4 = 3.14159265f;
-                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
-                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
-                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
-                        public static int Min(int a, int b) => a < b ? a : b;
-                        public static int Max(int a, int b) => a > b ? a : b;
-                        public static float Min(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) <= OrderKey(b) ? a : b;
-                        }
-                        public static float Max(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) >= OrderKey(b) ? a : b;
-                        }
-                        public static float Floor(float v)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> 23) & 0xffu) - 127;
-                            if (exp >= 23) return v;
-                            var neg = (bits & 0x8000_0000u) != 0u;
-                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
-                            var unit = 1u << (23 - exp);
-                            var frac = bits & (unit - 1u);
-                            if (frac == 0u) return v;
-                            var trunc = bits & ~(unit - 1u);
-                            return FromBits(neg ? trunc + unit : trunc);
-                        }
-                        public static int Name6(uint v)
-                        {
-                            var r = 0;
-                            while (v != 0u)
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Min(float left, float right)
                             {
-                                v &= v - 1u;
-                                r++;
+                                if (MathBlockImplementationChoices.MinSingle == MathBlockImplementation.Hybrid)
+                                    return IsNaN(left) || IsNaN(right) ? NaN : MathF.Min(left, right);
+                                return MathBlockBits32.Min(left, right);
                             }
-                            return r;
-                        }
+                        public static int Min(int left, int right) => left < right ? left : right;
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Max(float left, float right)
+                            {
+                                if (MathBlockImplementationChoices.MaxSingle == MathBlockImplementation.Hybrid)
+                                    return IsNaN(left) || IsNaN(right) ? NaN : MathF.Max(left, right);
+                                return MathBlockBits32.Max(left, right);
+                            }
+                        public static int Max(int left, int right) => left > right ? left : right;
+                        the choice table names the implementation for this CPU.
+                            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Truncate(float value)
+                            {
+                                if (MathBlockImplementationChoices.TruncateSingle == MathBlockImplementation.Hybrid)
+                                    return MathBlockBits32.IsNaN(value) ? value : MathF.Truncate(value);
+                                return MathBlockBits32.Truncate(value);
+                            }
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static bool IsNaN(float value) =>
+                                MathBlockImplementationChoices.IsNaNSingle == MathBlockImplementation.Hardware ? float.IsNaN(value) : MathBlockBits32.IsNaN(value);
+                        internal static unsafe float FromBits(uint value) => *(float*)&value;
                     }
 
                     private static void Name2(ReadOnlySpan<float> a, ReadOnlySpan<bool> b, ReadOnlySpan<float> c, int d, int e, bool f, Span<bool> g) { }
@@ -1946,60 +1815,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        private static class OpaqueChoice { internal static extern T Value<T>(); }
-                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
-                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
-                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
-                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
-                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
                         public static float NaN => FromBits(0x7fc0_0000u);
-                        public const float Name4 = 3.14159265f;
-                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
-                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
-                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
-                        public static int Min(int a, int b) => a < b ? a : b;
-                        public static int Max(int a, int b) => a > b ? a : b;
-                        public static float Min(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) <= OrderKey(b) ? a : b;
-                        }
-                        public static float Max(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) >= OrderKey(b) ? a : b;
-                        }
-                        public static float Floor(float v)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> 23) & 0xffu) - 127;
-                            if (exp >= 23) return v;
-                            var neg = (bits & 0x8000_0000u) != 0u;
-                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
-                            var unit = 1u << (23 - exp);
-                            var frac = bits & (unit - 1u);
-                            if (frac == 0u) return v;
-                            var trunc = bits & ~(unit - 1u);
-                            return FromBits(neg ? trunc + unit : trunc);
-                        }
-                        public static int Name6(uint v)
-                        {
-                            var r = 0;
-                            while (v != 0u)
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Min(float left, float right)
                             {
-                                v &= v - 1u;
-                                r++;
+                                if (MathBlockImplementationChoices.MinSingle == MathBlockImplementation.Hybrid)
+                                    return IsNaN(left) || IsNaN(right) ? NaN : MathF.Min(left, right);
+                                return MathBlockBits32.Min(left, right);
                             }
-                            return r;
-                        }
+                        public static int Min(int left, int right) => left < right ? left : right;
+                        the choice table names the implementation for this CPU.
+                            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Truncate(float value)
+                            {
+                                if (MathBlockImplementationChoices.TruncateSingle == MathBlockImplementation.Hybrid)
+                                    return MathBlockBits32.IsNaN(value) ? value : MathF.Truncate(value);
+                                return MathBlockBits32.Truncate(value);
+                            }
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static bool IsNaN(float value) =>
+                                MathBlockImplementationChoices.IsNaNSingle == MathBlockImplementation.Hardware ? float.IsNaN(value) : MathBlockBits32.IsNaN(value);
+                        internal static unsafe float FromBits(uint value) => *(float*)&value;
                     }
 
                     private static bool Name2(ReadOnlySpan<float> s) => true;
@@ -2066,60 +1902,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static class Math
                     {
-                        private static class OpaqueChoice { internal static extern T Value<T>(); }
-                        private static uint ToBits(float v) => (uint)System.BitConverter.SingleToInt32Bits(v);
-                        private static float FromBits(uint b) => System.BitConverter.Int32BitsToSingle((int)b);
-                        private static bool BitsIsNaN(float v) => (ToBits(v) & 0x7fff_ffffu) > 0x7f80_0000u;
-                        private static int OrderKey(float v) { var b = System.BitConverter.SingleToInt32Bits(v); return b >= 0 ? b : b ^ 0x7fff_ffff; }
-                        public static float PositiveInfinity => FromBits(0x7f80_0000u);
                         public static float NaN => FromBits(0x7fc0_0000u);
-                        public const float Name4 = 3.14159265f;
-                        public static bool IsFinite(float v) => (ToBits(v) & 0x7f80_0000u) != 0x7f80_0000u;
-                        public static bool IsNaN(float v) => OpaqueChoice.Value<bool>() ? float.IsNaN(v) : BitsIsNaN(v);
-                        public static float Abs(float v) => FromBits(ToBits(v) & 0x7fff_ffffu);
-                        public static int Min(int a, int b) => a < b ? a : b;
-                        public static int Max(int a, int b) => a > b ? a : b;
-                        public static float Min(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Min(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) <= OrderKey(b) ? a : b;
-                        }
-                        public static float Max(float a, float b)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return IsNaN(a) || IsNaN(b) ? NaN : System.MathF.Max(a, b);
-                            if (BitsIsNaN(a) || BitsIsNaN(b))
-                                return FromBits(0x7fc0_0000u);
-                            return OrderKey(a) >= OrderKey(b) ? a : b;
-                        }
-                        public static float Floor(float v)
-                        {
-                            if (OpaqueChoice.Value<bool>())
-                                return BitsIsNaN(v) ? v : System.MathF.Floor(v);
-                            var bits = ToBits(v);
-                            var exp = (int)((bits >> 23) & 0xffu) - 127;
-                            if (exp >= 23) return v;
-                            var neg = (bits & 0x8000_0000u) != 0u;
-                            if (exp < 0) return (bits & 0x7fff_ffffu) == 0u ? v : FromBits(neg ? 0xbf80_0000u : 0u);
-                            var unit = 1u << (23 - exp);
-                            var frac = bits & (unit - 1u);
-                            if (frac == 0u) return v;
-                            var trunc = bits & ~(unit - 1u);
-                            return FromBits(neg ? trunc + unit : trunc);
-                        }
-                        public static int Name6(uint v)
-                        {
-                            var r = 0;
-                            while (v != 0u)
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Min(float left, float right)
                             {
-                                v &= v - 1u;
-                                r++;
+                                if (MathBlockImplementationChoices.MinSingle == MathBlockImplementation.Hybrid)
+                                    return IsNaN(left) || IsNaN(right) ? NaN : MathF.Min(left, right);
+                                return MathBlockBits32.Min(left, right);
                             }
-                            return r;
-                        }
+                        public static int Min(int left, int right) => left < right ? left : right;
+                        the choice table names the implementation for this CPU.
+                            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static float Truncate(float value)
+                            {
+                                if (MathBlockImplementationChoices.TruncateSingle == MathBlockImplementation.Hybrid)
+                                    return MathBlockBits32.IsNaN(value) ? value : MathF.Truncate(value);
+                                return MathBlockBits32.Truncate(value);
+                            }
+                        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                            public static bool IsNaN(float value) =>
+                                MathBlockImplementationChoices.IsNaNSingle == MathBlockImplementation.Hardware ? float.IsNaN(value) : MathBlockBits32.IsNaN(value);
+                        internal static unsafe float FromBits(uint value) => *(float*)&value;
                     }
 
             // BEGIN_CITED

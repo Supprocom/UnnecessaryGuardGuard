@@ -265,6 +265,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 return Evaluate(verdict, expectation, diagnostics, citedLines, mustFireLines, mustNotFireLines, null);
             }
 
+            if (mustFireLines.Count > 1 && expectation is Expectation.LimitAndClamp or Expectation.LimitAndNarrowing or Expectation.LimitAndSkip)
+            {
+                return EvaluateLimitPairOnMarkedLines(expectation, diagnostics, mustFireLines, mustNotFireLines.Count == 0);
+            }
+
             string? firstFailure = null;
             foreach (var line in mustFireLines.OrderBy(x => x))
             {
@@ -299,8 +304,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             HashSet<int> mustNotFireLines,
             HashSet<int>? onlyMarkedLine)
         {
-            var wholeRegion = mustNotFireLines.Count > 0 && mustFireLines.Count > 0 ? mustFireLines : citedLines;
-            var fireRegion = onlyMarkedLine ?? wholeRegion;
+            var fireRegion = onlyMarkedLine ?? (mustNotFireLines.Count > 0 && mustFireLines.Count > 0 ? mustFireLines : citedLines);
             var exactFireLines = onlyMarkedLine ?? (mustFireLines.Count > 0 ? mustFireLines : citedLines);
             var forbidLines = mustNotFireLines.Count > 0 ? mustNotFireLines : citedLines;
 
@@ -309,10 +313,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 Expectation.LimitOrChoice => HasLimit(diagnostics, fireRegion) ? null : "Expected Class 7 limit/choice finding (>= Warning) on target lines.",
                 Expectation.LimitOrClamp => (HasLimit(diagnostics, fireRegion) || HasNarrowing(diagnostics, fireRegion, includeIfBody)) ? null : "Expected Class 7 or Class 3 finding (>= Warning) on target lines.",
-                Expectation.LimitAndClamp => EvaluatePairWithMarkedCheck(HasLimit(diagnostics, wholeRegion), HasId(diagnostics, wholeRegion, "UGG3104", includeIfBody), onlyMarkedLine is null || HasLimit(diagnostics, fireRegion) || HasId(diagnostics, fireRegion, "UGG3104", includeIfBody), "Class 7 limit", "UGG3104 clamp"),
+                Expectation.LimitAndClamp => EvaluatePair(HasLimit(diagnostics, fireRegion), HasId(diagnostics, fireRegion, "UGG3104", includeIfBody), "Class 7 limit", "UGG3104 clamp"),
                 Expectation.LimitAndNoClass12 => EvaluateLimitNoClass12(diagnostics, fireRegion),
-                Expectation.LimitAndNarrowing => EvaluatePairWithMarkedCheck(HasLimit(diagnostics, wholeRegion), HasNarrowing(diagnostics, wholeRegion, includeIfBody), onlyMarkedLine is null || HasLimit(diagnostics, fireRegion) || HasNarrowing(diagnostics, fireRegion, includeIfBody), "Class 7 limit", "Class 3 narrowing"),
-                Expectation.LimitAndSkip => EvaluatePairWithMarkedCheck(HasLimit(diagnostics, wholeRegion), HasId(diagnostics, wholeRegion, "UGG3105", includeIfBody), onlyMarkedLine is null || HasLimit(diagnostics, fireRegion) || HasId(diagnostics, fireRegion, "UGG3105", includeIfBody), "Class 7 limit", "UGG3105 skip"),
+                Expectation.LimitAndNarrowing => EvaluatePair(HasLimit(diagnostics, fireRegion), HasNarrowing(diagnostics, fireRegion, includeIfBody), "Class 7 limit", "Class 3 narrowing"),
+                Expectation.LimitAndSkip => EvaluatePair(HasLimit(diagnostics, fireRegion), HasId(diagnostics, fireRegion, "UGG3105", includeIfBody), "Class 7 limit", "UGG3105 skip"),
                 Expectation.Class3Narrowing => HasNarrowing(diagnostics, exactFireLines, includeIfBody) ? null : "Expected Class 3 narrowing finding (>= Warning) on target line.",
                 Expectation.SilentReplace => HasId(diagnostics, exactFireLines, "UGG3103", includeIfBody) ? null : "Expected UGG3103 silent replace (>= Warning) on target line.",
                 Expectation.SilentClamp => HasId(diagnostics, exactFireLines, "UGG3104", includeIfBody) ? null : "Expected UGG3104 silent clamp (>= Warning) on target line.",
@@ -364,14 +368,37 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 ? null
                 : string.Create(CultureInfo.InvariantCulture, $"Expected both {firstLabel} (got={firstOk}) and {secondLabel} (got={secondOk}) on target lines.");
 
-        private static string? EvaluatePairWithMarkedCheck(bool firstOk, bool secondOk, bool markedOk, string firstLabel, string secondLabel)
+        /// <summary>
+        /// A MUST-FIRE case that expects a Class 7 limit and a Class 3 finding together (LimitAnd*) and has several marked lines: each marked line
+        /// carries at least one of the two, and the marked lines together carry both. Nothing counts from an unmarked line. With one marked line the
+        /// ordinary path applies: both findings on that line.
+        /// </summary>
+        private static string? EvaluateLimitPairOnMarkedLines(Expectation expectation, ImmutableArray<Diagnostic> diagnostics, HashSet<int> mustFireLines, bool includeIfBody)
         {
-            if (!markedOk)
+            bool anyLimit = false;
+            bool anyClass3 = false;
+            foreach (var line in mustFireLines.OrderBy(x => x))
             {
-                return string.Create(CultureInfo.InvariantCulture, $"Expected {firstLabel} or {secondLabel} on marked line.");
+                var one = new HashSet<int> { line };
+                bool limit = HasLimit(diagnostics, one);
+                bool class3 = expectation switch
+                {
+                    Expectation.LimitAndClamp => HasId(diagnostics, one, "UGG3104", includeIfBody),
+                    Expectation.LimitAndNarrowing => HasNarrowing(diagnostics, one, includeIfBody),
+                    _ => HasId(diagnostics, one, "UGG3105", includeIfBody),
+                };
+                if (!limit && !class3)
+                {
+                    return string.Create(CultureInfo.InvariantCulture, $"Expected a Class 7 limit or the Class 3 finding on marked line {line}.");
+                }
+
+                anyLimit |= limit;
+                anyClass3 |= class3;
             }
 
-            return EvaluatePair(firstOk, secondOk, firstLabel, secondLabel);
+            return anyLimit && anyClass3
+                ? null
+                : string.Create(CultureInfo.InvariantCulture, $"Expected both a Class 7 limit (got={anyLimit}) and the Class 3 finding (got={anyClass3}) on the marked lines.");
         }
 
         private static string? EvaluateLimitNoClass12(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines)

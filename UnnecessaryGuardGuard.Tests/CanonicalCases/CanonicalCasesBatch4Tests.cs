@@ -131,7 +131,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            if (value1 >= Name1)
+            if (value1 >= Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new InvalidDataException("…");
             // END_CITED
                         return null;
@@ -455,7 +455,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public void Validate()
                     {
             // BEGIN_CITED
-            if (Name14 is <= 0 or > Name1)
+            if (Name14 is <= 0 or > Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new InvalidDataException("…");
             // END_CITED
                     }
@@ -577,7 +577,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static void CheckColumnBytes(long b) { if (b > Name1) throw new ArgumentOutOfRangeException(nameof(b)); }
+                    private static void Evaluate(long maximumPreparedColumnBytes)
+                    {
+                        if (maximumPreparedColumnBytes is < 0 or > Name1)
+                            throw new ArgumentOutOfRangeException(nameof(maximumPreparedColumnBytes));
+                    }
+                    private static void EvaluateDefault() => Evaluate(Name1);
             // BEGIN_CITED
             private const long Name1 = 64L * 1024 * 1024;   // <- MUST-FIRE here
             // END_CITED
@@ -592,7 +597,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class Name3 { }
                 internal static class Holder
                 {
-                    private static bool PassesDebouncedMcc(double m) => m >= Name1;
+                    private static double For(double threshold = Name1) => threshold;
+                    internal static double Production() => For(Name1);
                     private static Name3 Name5(string a, double b) => new();
             // BEGIN_CITED
             internal const double Name1 = 0.05;   // <- MUST-FIRE here
@@ -746,7 +752,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            while (value1.Count > Name1)
+            while (value1.Count > Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                         { _loopSink.Add(0); }
                         return null;
@@ -895,7 +901,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            if (Name2 is <= 0 or > Name1)
+            if (Name2 is <= 0 or > Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new InvalidDataException("…");
             // END_CITED
                         return null;
@@ -1019,7 +1025,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static List<int> MakeRankBatch() => new(Name1);
+                    private readonly SortedSet<int> waiting = new();
+                    private List<int> TakeFromPool(int count)
+                    {
+                        var batch = new List<int>(Math.Min(count, waiting.Count));
+                        while (batch.Count < count && waiting.Count > 0)
+                        {
+                            var next = waiting.Min;
+                            waiting.Remove(next);
+                            batch.Add(next);
+                        }
+                        return batch;
+                    }
+                    internal List<int> Rank() => TakeFromPool(Name1);
             // BEGIN_CITED
             internal const int Name1 = 64;   // <- MUST-FIRE here
             // END_CITED
@@ -1170,7 +1188,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            if (value1 is null || value1.Length >= Name1)
+            if (value1 is null || value1.Length >= Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new InvalidDataException("…");
             // END_CITED
                         return null;
@@ -1297,7 +1315,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static void StepDeferredBatches(int total) { for (var s = 0; s < total; s += Name1) Touch(); }
+                    private static int[] Steps(int count) { var starts = new int[count]; for (var batchStart = 0; batchStart < count; batchStart += Name1) { starts[batchStart] = global::System.Math.Min(count, checked(batchStart + Name1)); } return starts; }
             // BEGIN_CITED
             private const int Name1 = 1_024;   // <- MUST-FIRE here
             private const int Name2 = 128;
@@ -1750,7 +1768,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static void CheckHistogramRows(int r) { if (r > (int)(uint.MaxValue / Name1)) throw new InvalidOperationException(); }
+                    internal const int MaximumWeightHistogramRows = (int)(uint.MaxValue / Name1);
+                    private static uint Units(double weight) => checked((uint)global::System.Math.Round(weight * Name1, global::System.MidpointRounding.ToEven));
+                    private static double Copied(uint units) => units / (double)Name1;
             // BEGIN_CITED
             internal const uint Name1 = 1U << 8;   // <- MUST-FIRE here
             // END_CITED
@@ -1912,7 +1932,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static bool QualifiesThreshold(double v) => v >= Name1;
+                    private static double Resolve(double discoveryQualificationThreshold = Name1) => discoveryQualificationThreshold;
+                    private static double For(int kind, double threshold) => kind + threshold;
+                    internal static double Production(int kind) => For(kind, Name1);
             // BEGIN_CITED
             public const double Name1 = 0.05;   // <- MUST-FIRE here
             // END_CITED
@@ -1978,8 +2000,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                     }
             // BEGIN_CITED
-            internal int Name5 => Name6 ?? Name1;
-            var value3 = Name6 > Name1 && Name7 is null;
+            internal int Name5 => Name6 ?? Name1;   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
+            var value3 = Name6 > Name1 && Name7 is null;   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                 }
             }
@@ -2197,7 +2219,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             if (value3.Count is < 1 or > Name1)   // <- MUST-FIRE here
                 throw new InvalidDataException("…");
-            if (value3.Count > Name13.Name1)
+            if (value3.Count > Name13.Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new InvalidDataException("…");
             // END_CITED
                         return null;
@@ -2235,13 +2257,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             internal const int Name3 = 64;
             // END_CITED
             // BEGIN_CITED
-            private static int Name4(long value3) => value3 is >= 0 and <= Name1 ? (int)value3 :
+            private static int Name4(long value3) => value3 is >= 0 and <= Name1 ? (int)value3 :   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                         0;
                     private static int Other(long value3)
                     {
             // BEGIN_CITED
-            return value3 is >= 0 and <= Name5.Name1 ? (int)value3 :
+            return value3 is >= 0 and <= Name5.Name1 ? (int)value3 :   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                             0;
                     }
@@ -2404,7 +2426,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             if (value1 is < 1 or > Name1)   // <- MUST-FIRE here
                 throw new InvalidDataException("…");
-            if (value2 is null && value1 is < 0 or > Name5.Name1)
+            if (value2 is null && value1 is < 0 or > Name5.Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new InvalidDataException("…");
             // END_CITED
                         return null;
@@ -2446,7 +2468,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             if (value2 is < 0 or > 9007199254740992 || value3 is < 1 or > Name1 || (value4 ?? Name2) is < 1 or > Name3 || value5.Count > (value4 ?? Name2))   // <- MUST-FIRE here
                 throw new InvalidDataException("…");
-            Span<double> value6 = stackalloc double[Name6.Name1];
+            Span<double> value6 = stackalloc double[Name6.Name1];   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                         _ = value6.Length;
                     }
@@ -2580,7 +2602,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            var value1 = value2 <= Name1 &&
+            var value1 = value2 <= Name1 &&   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                         false;
                         return null;
@@ -3199,9 +3221,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static bool Run(List<int> value1, int[] value3)
                     {
             // BEGIN_CITED
-            if (value1.Count > Name1)
+            if (value1.Count > Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new InvalidDataException("…");
-            var value2 = value3.Length < Name1
+            var value2 = value3.Length < Name1   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                             ;
                         return value2;
@@ -3233,7 +3255,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                         if (
             // BEGIN_CITED
-            ++value3 > Name1 || Name3 is null)
+            ++value3 > Name1 || Name3 is null)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             if (value1 > 8 || ++value4 > Name4.Name1)   // <- MUST-FIRE here
                 throw new InvalidDataException("…");
             // END_CITED
@@ -3384,7 +3406,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            if (value1 < 0 || value1 > Name1 - Name6)
+            if (value1 < 0 || value1 > Name1 - Name6)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new InvalidDataException("…");
             // END_CITED
                         return null;
@@ -4049,7 +4071,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static void CheckCanonicalBytes(long b) { if (b > Name1) throw new InvalidOperationException(); }
+                    private static long Admit(long maximumCanonicalBytes = Name1) => maximumCanonicalBytes;
             // BEGIN_CITED
             private const long Name1 = 256L * 1024 * 1024;   // <- MUST-FIRE here
             private const int Name2 = 128;
@@ -4067,7 +4089,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class Name5 { }
                 internal static class Holder
                 {
-                    private static void CheckReadParallelism(int p) { if (p > Name1) throw new InvalidOperationException(); }
+                    private static int Parallelism() => global::System.Math.Clamp(global::System.Environment.ProcessorCount / 2, 1, Name1);
                     private const int Name6 = 8;
             // BEGIN_CITED
             private const int Name1 = 6;   // <- MUST-FIRE here
@@ -4204,7 +4226,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static byte[] MakeResultBytes() => new byte[Name2];
+                    private static ulong ItemMetaOffset(ulong itemResultOffset, ulong items) => checked(itemResultOffset + items * (ulong)Name2);
+                    private static string Describe() => Name2.ToString(global::System.Globalization.CultureInfo.InvariantCulture);
             // BEGIN_CITED
             internal const long Name1 = 1_000_000_000L;
             // END_CITED
@@ -4333,7 +4356,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static void CheckBlockThreads(int t) { if (t > Name1) throw new InvalidOperationException(); }
+                    private static int BlockX() => Name1;
             // BEGIN_CITED
             internal const int Name1 = 128;   // <- MUST-FIRE here
             // END_CITED
@@ -4505,7 +4528,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name4 { public const int Name5 = 16; }
                 internal static class Holder
                 {
-                    private static void CheckExactRows(long rows) { if (rows > Name6) throw new global::System.InvalidOperationException(); }
+                    private static bool IntegrityValid(long trainingRows) => trainingRows is < 1 or > Name6;
+                    private static bool FitRejected(int sourceCount) => sourceCount is < 1 or > Name6;
             // BEGIN_CITED
             internal const long Name6 = 9007199254740992L;   // <- MUST-FIRE here
             // END_CITED
@@ -4929,8 +4953,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            if (value1 <= 0 || value2 is < 0 or > Name1 ||
-            value3.Name2.Any(value4 => value4.Name3 is <= 0 or > Name4.Name1))
+            if (value1 <= 0 || value2 is < 0 or > Name1 ||   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
+            value3.Name2.Any(value4 => value4.Name3 is <= 0 or > Name4.Name1))   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
             // END_CITED
                         { throw new InvalidDataException("…"); }
                         return null;
@@ -5197,7 +5221,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
-                    private static void CheckItemLimit(int c) { if (c > Name1) throw new InvalidDataException(); }
+                    private static bool HeaderInvalid(int inputCount) => inputCount is < 1 or > Name1;
+                    private static void Validate(int inputCount) { if (inputCount is < 1 or > Name1) throw new InvalidDataException("…"); }
+                    private static bool SearchInvalid(int inputCount) => inputCount is 0 or > Name1;
             // BEGIN_CITED
             public const int Name1 = 1_024;   // <- MUST-FIRE here
             // END_CITED
@@ -5351,8 +5377,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            if (value1 is < 0 or > Name1 ||
-                value2.Name2 is < 0 or > Name3.Name1)
+            if (value1 is < 0 or > Name1 ||   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
+                value2.Name2 is < 0 or > Name3.Name1)   // Corrected 2026-12-21 (Overwatch e83504740): const-only use mark dropped; UGG7001 fires at the declaration.
                 throw new InvalidDataException("…");
             // END_CITED
                         return null;
