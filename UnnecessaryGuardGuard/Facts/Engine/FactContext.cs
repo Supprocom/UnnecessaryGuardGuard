@@ -610,7 +610,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
+            // A setter with code of its own may store another value or none: its write only ends what is known of the field.
             IFieldSymbol? backing = HeldField is { } held && SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)
+                && TrackedValue.StoresInItsField((IPropertySymbol)property.OriginalDefinition)
                 ? held
                 : TrackedValue.BackingFieldOf(property);
             return backing is null || _untracked.Contains(backing) ? null : InternFieldKey(backing);

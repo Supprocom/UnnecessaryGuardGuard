@@ -56,6 +56,8 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         // A finalizer runs although the constructor threw before the write, the base's one too.
         [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; internal K() { P = 2; } ~K() { _ = P; } }", false)]
         [InlineData("internal class B { ~B() { Touch(); } internal virtual void Touch() { } } internal sealed class K : B { [InRange(1, 5)] internal int P; internal int Seen; internal K() { P = 2; } internal override void Touch() { Seen = P; } }", false)]
+        // A setter that stores only sometimes leaves the field as it started.
+        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get => field; set { if (value > 100) { field = 3; } } } internal K() { P = 2; } }", false)]
         public async Task TheRangeIsAFactOnlyWhereTheValueAMemberStartsWithIsInItAsync(string members, bool trusted)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(Wrap(
