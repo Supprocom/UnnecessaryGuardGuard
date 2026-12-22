@@ -17,9 +17,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (Exact(expression) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Divide, OperatorMethod: null } quotient
                 || Constant(quotient.RightOperand) is not { } divisor
                 || divisor <= 0
+                || !IsInteger(quotient.Type)
                 || Exact(quotient.LeftOperand) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply, OperatorMethod: null } product
+                || !IsInteger(product.Type)
                 || !(product.IsChecked || product.Type?.SpecialType == SpecialType.System_Int64)
                 || Exact(product.RightOperand) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Subtract, OperatorMethod: null } less
+                || !IsInteger(less.Type)
                 || Constant(less.RightOperand) is not { } subtrahend
                 || subtrahend < 0
                 || LengthOwner(context, product.LeftOperand) is not { } first
@@ -32,7 +35,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return (first, System.Math.Max(subtrahend, divisor - 1));
         }
 
-        // The expression under the conversions that cannot change its value without throwing: widening and checked ones.
+        // The expression under the conversions between integers that cannot change its value without throwing: widening and checked
+        // ones. A floating-point value rounds, so nothing is read through or from one.
         private static IOperation Exact(IOperation operation)
         {
             while (true)
@@ -42,7 +46,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     case IParenthesizedOperation parenthesized:
                         operation = parenthesized.Operand;
                         break;
-                    case IConversionOperation { OperatorMethod: null } conversion when conversion.IsChecked || conversion.Conversion.IsImplicit:
+                    case IConversionOperation { OperatorMethod: null } conversion
+                        when (conversion.IsChecked || conversion.Conversion.IsImplicit) && IsInteger(conversion.Type) && IsInteger(conversion.Operand.Type):
                         operation = conversion.Operand;
                         break;
                     default:
@@ -50,6 +55,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
         }
+
+        private static bool IsInteger(ITypeSymbol? type) =>
+            type?.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
+                or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
 
         private static long? Constant(IOperation operation) =>
             operation.ConstantValue is { HasValue: true } constant ? ConstantReads.IntegerOfConstant(constant.Value) : null;

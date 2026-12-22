@@ -40,10 +40,21 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData(Checked, "width - 1", false)]
         [InlineData("unchecked(a.Length * (a.Length - 1) / 2)", "width", false)]
         [InlineData("checked((int)((long)a.Length * (a.Length - 2L) / 3L))", "width", false)]
+        [InlineData("checked((int)((float)a.Length * (a.Length - 1f) / 2f))", "width", false)]
         public async Task TheGuardOnNoPairsIsReportedOnlyWhereBothFactsHoldAsync(string pairs, string secondLength, bool reported)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Method(pairs, secondLength))).ConfigureAwait(true);
             Assert.Equal(reported, diagnostics.Any(d => d.Id is "UGG1002"));
+        }
+
+        // The method is the same text both times and only its caller differs: a solve kept from the first must not answer the second.
+        [Fact]
+        public async Task TheSameMethodWithAnotherCallerIsSolvedForThatCallerAsync()
+        {
+            var equal = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Method(Checked, "width"))).ConfigureAwait(true);
+            var unequal = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Method(Checked, "width - 1"))).ConfigureAwait(true);
+            Assert.Contains(equal, d => d.Id is "UGG1002");
+            Assert.DoesNotContain(unequal, d => d.Id is "UGG1002");
         }
     }
 }

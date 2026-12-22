@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -12,6 +13,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// </summary>
     internal sealed class FactAssumer
     {
+        private static readonly ConditionalWeakTable<IOperation, StrongBox<bool>> PairableLengths = new();
+
 
         // The nesting of Assume and Refine, per thread (one engine may be asked from several analysis threads) and per
         // engine: an engine built while another one is assuming (a cross-method summary computed on demand) starts at depth
@@ -75,16 +78,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // Two span parameters that every call cuts to one length have one length: what narrows one narrows the other.
         private FactState WithEqualLengthParameters(FactState state)
         {
-            if (state.IsBottom
-                || _context.Method.Parameters.Length < sizeof(short)
-                || _context.CompilationFacts is not { } compilationFacts
-                || compilationFacts.EqualLengthParameterPairsOf(_context.Method) is not { IsDefaultOrEmpty: false } pairs
-                || IsAParameterWritten())
+            if (state.IsBottom || _context.CompilationFacts is not { } compilationFacts || !MayHaveEqualLengthParameters())
             {
                 return state;
             }
 
+            // What the callers pass decides the answer, an empty one too, and the solve's receipt does not record it.
+            SolveReceipt.NoteUncacheable();
             FactState current = state;
+            ImmutableArray<(int First, int Second)> pairs = compilationFacts.EqualLengthParameterPairsOf(_context.Method);
             foreach ((int first, int second) in pairs)
             {
                 TrackedValue one = TrackedValue.ForParameter(_context.Method.Parameters[first]);
@@ -101,12 +103,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return current;
         }
 
-        private bool IsAParameterWritten() =>
-            _context.Root is { } root
-            && root.DescendantsAndSelf().Any(static node =>
-                node is IAssignmentOperation { Target: IParameterReferenceOperation }
-                or IIncrementOrDecrementOperation { Target: IParameterReferenceOperation }
-                or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: IParameterReferenceOperation });
+        // What the body alone must show before anything outside it is read, computed once per body: two or more span parameters,
+        // and no parameter written.
+        private bool MayHaveEqualLengthParameters() =>
+            _context.Method.Parameters is [_, _, ..]
+            && _context.Root is { } root
+            && PairableLengths.GetValue(root, body => new StrongBox<bool>(
+                _context.Method.Parameters.Where(parameter => FactContext.IsSpanType(parameter.Type, _context.Compilation)).Skip(1).Any()
+                && !body.DescendantsAndSelf().Any(static node =>
+                    node is IAssignmentOperation { Target: IParameterReferenceOperation }
+                    or IIncrementOrDecrementOperation { Target: IParameterReferenceOperation }
+                    or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: IParameterReferenceOperation }))).Value;
 
         /// <summary>The fact of a boolean expression: 1 when it cannot be false, 0 when it cannot be true.</summary>
         public ValueFact TruthOf(FactState state, IOperation operation)
