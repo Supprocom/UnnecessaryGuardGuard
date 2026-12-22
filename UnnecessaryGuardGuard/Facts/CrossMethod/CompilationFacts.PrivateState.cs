@@ -274,7 +274,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 calls.Add(item);
                 if (seen.Add(item.Method))
                 {
-                    EnqueueInternalThisCalls(item.Method, item.Args, ownerType, worklist);
+                    if (!EnqueueInternalThisCalls(item.Method, item.Args, ownerType, worklist))
+                    {
+                        return false;
+                    }
                 }
             }
 
@@ -306,7 +309,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (inv.Instance is ILocalReferenceOperation lRef && SymbolEqualityComparer.Default.Equals(lRef.Local, instanceLocal))
                 {
                     FactState? before = callerFacts.FactsBefore(inv);
-                    if (before is { IsBottom: false })
+                    if (before is null)
+                    {
+                        return false;
+                    }
+
+                    if (!before.IsBottom)
                     {
                         queue.Enqueue((inv.TargetMethod.OriginalDefinition, EvaluateCallArgs(callerFacts, before, inv)));
                     }
@@ -329,6 +337,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return null;
         }
 
+        private static bool IsInsideNestedFunction(IOperation operation, IOperation root)
+        {
+            for (IOperation? current = operation.Parent; current is not null && !ReferenceEquals(current, root); current = current.Parent)
+            {
+                if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static bool IsNonEscapingNewLocal(IOperation callerRoot, ILocalSymbol local, INamedTypeSymbol ownerType)
         {
             bool sawNewInit = false;
@@ -341,7 +362,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
                 else if (node is ILocalReferenceOperation lRef && SymbolEqualityComparer.Default.Equals(lRef.Local, local))
                 {
-                    if (lRef.Parent is not IInvocationOperation inv || !ReferenceEquals(inv.Instance, lRef))
+                    if (lRef.Parent is not IInvocationOperation inv || !ReferenceEquals(inv.Instance, lRef) || IsInsideNestedFunction(lRef, callerRoot))
                     {
                         return false;
                     }
@@ -351,7 +372,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return sawNewInit;
         }
 
-        private void EnqueueInternalThisCalls(
+        private bool EnqueueInternalThisCalls(
             IMethodSymbol method,
             ImmutableArray<ValueFact> args,
             INamedTypeSymbol ownerType,
@@ -359,7 +380,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             if (_bodies.BodyOf(method)?.Root is not { } body)
             {
-                return;
+                return false;
             }
 
             using var scope = AnalysisLimits.Enter(_limits);
@@ -367,7 +388,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             MethodFacts? facts = MethodFacts.Create(method, body, _isPackable, seeded, stepLimit: null, RemovedConditionsIn(body));
             if (facts is not { Converged: true })
             {
-                return;
+                return false;
             }
 
             foreach (IInvocationOperation inv in body.DescendantsAndSelf().OfType<IInvocationOperation>())
@@ -376,12 +397,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType?.OriginalDefinition, ownerType.OriginalDefinition))
                 {
                     FactState? before = facts.FactsBefore(inv);
-                    if (before is { IsBottom: false })
+                    if (before is null)
+                    {
+                        return false;
+                    }
+
+                    if (!before.IsBottom)
                     {
                         queue.Enqueue((inv.TargetMethod.OriginalDefinition, EvaluateCallArgs(facts, before, inv)));
                     }
                 }
             }
+
+            return true;
         }
 
         private static ImmutableArray<ValueFact> EvaluateCallArgs(MethodFacts facts, FactState state, IInvocationOperation inv)
