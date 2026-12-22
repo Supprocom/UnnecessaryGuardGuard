@@ -47,7 +47,7 @@ reported like any other. That covers:
 - a page size;
 - a cut length.
 
-The trace rule above is for narrowings only. Limit findings are errors by default.
+The trace rule above is for narrowings only. Limit findings are warnings by default.
 
 A value comes from configuration when it is a property of a configuration type. A type is one when it is loaded through
 any of these:
