@@ -138,5 +138,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first == null) { first = item.Name; continue; } if (item.Name != first) return; } Store(first!, data); }")]
         public async Task AFirstElementTakenAheadOfTheComparisonIsReportedAsync(string member) =>
             Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+
+        // The effect stands on an earlier branch, is a print of the answer, or rewrites a collection whose elements agree.
+        [Theory]
+        [InlineData("public void M(IReadOnlyList<Item> items, float[] data, bool quick) { if (quick) { Store(string.Empty, data); return; } string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } }")]
+        [InlineData("public void M(IReadOnlyList<Item> items, string label) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } Console.WriteLine(label + first); }")]
+        [InlineData("public void M(List<Item> items, Item whole) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } items.Clear(); items.Add(whole); }")]
+        [InlineData("public void M(Item[] items, Item whole) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } items[0] = whole; }")]
+        public async Task AnEffectTheExitDoesNotLeaveUndoneIsNotReportedAsync(string member) =>
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
     }
 }

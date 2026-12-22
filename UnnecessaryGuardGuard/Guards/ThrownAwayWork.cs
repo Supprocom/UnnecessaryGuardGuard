@@ -80,7 +80,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                if (IsTraced(check) || !HasNoEffectOnThePath(path) || !HasABypassedEffect(path) || !HasAnUnusedParameter(path, loop.Collection))
+                if (IsTraced(check) || !HasNoEffectOnThePath(path) || !HasABypassedEffect(graph, check, path, loop.Collection) || !HasAnUnusedParameter(path, loop.Collection))
                 {
                     continue;
                 }
@@ -467,11 +467,7 @@ namespace UnnecessaryGuardGuard.Guards
             while (pending.Count > 0)
             {
                 BasicBlock block = pending.Pop();
-                IEnumerable<IOperation> operations = block.BranchValue is { } branch ? block.Operations.Append(branch) : block.Operations;
-                path.AddRange(operations
-                    .Select(operation => operation.Syntax)
-                    .Where(syntax => syntax is not StatementSyntax or ExpressionStatementSyntax or LocalDeclarationStatementSyntax or ReturnStatementSyntax)
-                    .Select(syntax => syntax.Span));
+                path.AddRange(SpansOf(block));
                 foreach (BasicBlock source in block.Predecessors.Select(edge => edge.Source).Where(seen.Add))
                 {
                     pending.Push(source);
@@ -503,8 +499,70 @@ namespace UnnecessaryGuardGuard.Guards
         private bool HasNoEffectOnThePath(List<TextSpan> path) =>
             !Walk(_body, intoFunctions: false).Any(node => OnPath(node, path) && IsEffect(node));
 
-        private bool HasABypassedEffect(List<TextSpan> path) =>
-            Walk(_body, intoFunctions: false).Any(node => !OnPath(node, path) && !IsUnderAThrow(node) && IsEffect(node));
+        // Work the exit leaves undone: it could still have run from the check on, it is more than a log line, and it is more than
+        // rewriting the collection itself, which a simplification does only when the elements agree.
+        private bool HasABypassedEffect(ControlFlowGraph graph, IConditionalOperation check, List<TextSpan> path, IParameterSymbol collection)
+        {
+            List<TextSpan> ahead = AheadOf(graph, check);
+            return Walk(_body, intoFunctions: false).Any(node =>
+                OnPath(node, ahead) && !OnPath(node, path) && !IsUnderAThrow(node) && IsEffect(node) && !IsPartOfALogOrARewrite(node, collection));
+        }
+
+        private static List<TextSpan> AheadOf(ControlFlowGraph graph, IConditionalOperation check)
+        {
+            TextSpan condition = check.Condition.Syntax.Span;
+            var pending = new Stack<BasicBlock>(graph.Blocks.Where(block => block.BranchValue is { } value && condition.Contains(value.Syntax.Span)));
+            var seen = new HashSet<BasicBlock>(pending);
+            var ahead = new List<TextSpan>();
+            while (pending.Count > 0)
+            {
+                BasicBlock block = pending.Pop();
+                ahead.AddRange(SpansOf(block));
+                foreach (ControlFlowBranch? branch in new[] { block.ConditionalSuccessor, block.FallThroughSuccessor })
+                {
+                    if (branch?.Destination is { } next && seen.Add(next))
+                    {
+                        pending.Push(next);
+                    }
+                }
+            }
+
+            return ahead;
+        }
+
+        private static IEnumerable<TextSpan> SpansOf(BasicBlock block) =>
+            (block.BranchValue is { } branch ? block.Operations.Append(branch) : block.Operations)
+                .Select(operation => operation.Syntax)
+                .Where(syntax => syntax is not StatementSyntax or ExpressionStatementSyntax or LocalDeclarationStatementSyntax or ReturnStatementSyntax)
+                .Select(syntax => syntax.Span);
+
+        private bool IsPartOfALogOrARewrite(IOperation node, IParameterSymbol collection)
+        {
+            for (IOperation? current = node; current is not null; current = current.Parent)
+            {
+                if (current is IInvocationOperation call
+                    && (IsOn(call.Instance, collection)
+                        || string.Equals(
+                            SiteColumnRules.TraceOf(_compilation, GuardKind.Skip, ImmutableArray.Create<IOperation>(call), _method.ReturnType, branchIsValue: false),
+                            "logs",
+                            System.StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+
+                if (current is ISimpleAssignmentOperation assignment && IndexOf(assignment.Target, collection) is not null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsOn(IOperation? instance, IParameterSymbol parameter) =>
+            instance is not null
+            && FactContext.Unwrap(instance) is IParameterReferenceOperation read
+            && SymbolEqualityComparer.Default.Equals(read.Parameter, parameter);
 
         private static bool IsUnderAThrow(IOperation node)
         {
