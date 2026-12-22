@@ -39,7 +39,8 @@
   </Target>
 
   <!-- UGG9002, UGG9004 and UGG9005 are defaults: naming one in NoWarn turns that one off, unless UnnecessaryGuardGuardNarrowingLocked is true
-       (locked mode keeps them). With nothing set, nothing changes. -->
+       (locked mode keeps them). With nothing set, nothing changes. They are warnings by default and errors in locked mode, where NoWarn
+       must not silence them (the SDK hands NoWarn to MSBuild as warnings to show as messages). -->
   <Target Name="UnnecessaryGuardGuardResolveOff">
     <PropertyGroup>
       <_UnnecessaryGuardGuardNoWarn>$([System.String]::Copy(';$(NoWarn);').Replace(',', ';').Replace(' ', '').ToUpperInvariant())</_UnnecessaryGuardGuardNoWarn>
@@ -60,20 +61,32 @@
       <_UnnecessaryGuardGuardAnalyzerCount>@(Analyzer->WithMetadataValue('Filename', 'UnnecessaryGuardGuard')->WithMetadataValue('Extension', '.dll')->Count())</_UnnecessaryGuardGuardAnalyzerCount>
     </PropertyGroup>
     <Error Code="UGG9002"
-           Condition="'$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(RunAnalyzers)' == 'false'"
+           Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' == 'true' and '$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(RunAnalyzers)' == 'false'"
+           Text="analyzers are switched off (RunAnalyzers=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
+    <Warning Code="UGG9002"
+           Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' != 'true' and '$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(RunAnalyzers)' == 'false'"
            Text="analyzers are switched off (RunAnalyzers=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
     <Error Code="UGG9002"
-           Condition="'$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(RunAnalyzers)' == '' and '$(RunAnalyzersDuringBuild)' == 'false'"
+           Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' == 'true' and '$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(RunAnalyzers)' == '' and '$(RunAnalyzersDuringBuild)' == 'false'"
+           Text="analyzers are switched off for builds (RunAnalyzersDuringBuild=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
+    <Warning Code="UGG9002"
+           Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' != 'true' and '$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(RunAnalyzers)' == '' and '$(RunAnalyzersDuringBuild)' == 'false'"
            Text="analyzers are switched off for builds (RunAnalyzersDuringBuild=false); UnnecessaryGuardGuard can't run. Switch analyzers back on." />
     <Error Code="UGG9002"
-           Condition="'$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(_UnnecessaryGuardGuardAnalyzerCount)' == '0'"
+           Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' == 'true' and '$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(_UnnecessaryGuardGuardAnalyzerCount)' == '0'"
+           Text="the UnnecessaryGuardGuard analyzer (UnnecessaryGuardGuard.dll) is not among this project's analyzers (for example ExcludeAssets=&quot;analyzers&quot;); UnnecessaryGuardGuard can't run. Let the package's analyzers load." />
+    <Warning Code="UGG9002"
+           Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' != 'true' and '$(_UnnecessaryGuardGuardOff9002)' != 'true' and '$(_UnnecessaryGuardGuardAnalyzerCount)' == '0'"
            Text="the UnnecessaryGuardGuard analyzer (UnnecessaryGuardGuard.dll) is not among this project's analyzers (for example ExcludeAssets=&quot;analyzers&quot;); UnnecessaryGuardGuard can't run. Let the package's analyzers load." />
   </Target>
 
   <!-- UGG9005: a packable project marked as a test project. -->
   <Target Name="UnnecessaryGuardGuardCheckTestProjectIsNotPackable" BeforeTargets="CoreCompile" DependsOnTargets="UnnecessaryGuardGuardResolveOff">
     <Error Code="UGG9005"
-           Condition="'$(_UnnecessaryGuardGuardOff9005)' != 'true' and '$(IsTestProject)' == 'true' and '$(IsPackable)' == 'true'"
+           Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' == 'true' and '$(_UnnecessaryGuardGuardOff9005)' != 'true' and '$(IsTestProject)' == 'true' and '$(IsPackable)' == 'true'"
+           Text="this project has IsTestProject=true and IsPackable=true; a packable project is not a test project. Remove the IsTestProject setting or set IsPackable to false." />
+    <Warning Code="UGG9005"
+           Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' != 'true' and '$(_UnnecessaryGuardGuardOff9005)' != 'true' and '$(IsTestProject)' == 'true' and '$(IsPackable)' == 'true'"
            Text="this project has IsTestProject=true and IsPackable=true; a packable project is not a test project. Remove the IsTestProject setting or set IsPackable to false." />
   </Target>
 
@@ -94,8 +107,12 @@
     <ItemGroup>
       <_UnnecessaryGuardGuardReferencedTestProject Include="@(_UnnecessaryGuardGuardReferencedState)" Condition="'%(IsTestProject)' == 'true'" />
     </ItemGroup>
-    <Error Code="UGG9004" ContinueOnError="ErrorAndContinue"
-           Condition="'@(_UnnecessaryGuardGuardReferencedTestProject)' != ''"
+    <Error Code="UGG9004"
+           ContinueOnError="ErrorAndContinue"
+           Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' == 'true' and '@(_UnnecessaryGuardGuardReferencedTestProject)' != ''"
+           Text="$(MSBuildProjectName) is not a test project but references the test project %(_UnnecessaryGuardGuardReferencedTestProject.Identity). Move the shared code to a project that isn&apos;t a test project." />
+    <Warning Code="UGG9004"
+           Condition="'$(UnnecessaryGuardGuardNarrowingLocked)' != 'true' and '@(_UnnecessaryGuardGuardReferencedTestProject)' != ''"
            Text="$(MSBuildProjectName) is not a test project but references the test project %(_UnnecessaryGuardGuardReferencedTestProject.Identity). Move the shared code to a project that isn&apos;t a test project." />
   </Target>
 </Project>

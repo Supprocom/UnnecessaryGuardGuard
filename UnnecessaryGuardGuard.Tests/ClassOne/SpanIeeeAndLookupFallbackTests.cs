@@ -161,7 +161,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         {
             var diagnostics = await RunAsync(SpanIeeeSource);
             var class1 = diagnostics
-                .Where(d => string.Equals(d.Id, DiagnosticIds.CoveredByLaterCheck, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error)
+                .Where(d => string.Equals(d.Id, DiagnosticIds.CoveredByLaterCheck, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning)
                 .ToArray();
             Assert.Equal(4, class1.Length);
             Assert.All(class1, d => Assert.True(d.Location.GetLineSpan().StartLinePosition.Line + 1 < 35));

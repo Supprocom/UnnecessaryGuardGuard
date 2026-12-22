@@ -121,7 +121,7 @@ namespace UnnecessaryGuardGuard.Cli
 
         /// <summary>
         /// The targets file and the workspace properties of a listing: the same injection as <c>ugg report --inject</c>, the analyzer
-        /// among the project's analyzers. Without it the injected targets fail the design-time build with UGG9002, and the workspace
+        /// among the project's analyzers. Without it the injected targets report UGG9002; in locked mode that fails the design-time build, and the workspace
         /// then hands the compiler's options over without the project's command line (no <c>Nullable</c>).
         /// </summary>
         internal static (string? TargetsFile, Dictionary<string, string> Properties) WorkspaceSetup()

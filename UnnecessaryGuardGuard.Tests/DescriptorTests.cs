@@ -7,8 +7,6 @@ namespace UnnecessaryGuardGuard.Tests
 {
     public sealed class DescriptorTests
     {
-        private static readonly string[] Narrowings = { "UGG3102", "UGG3103", "UGG3104", "UGG3105", "UGG3106", "UGG3002" };
-
         [Fact]
         public void DefaultDescriptorsAreEnabledAndConfigurableWhileLockedDescriptorsCarryLockTags()
         {
@@ -28,12 +26,12 @@ namespace UnnecessaryGuardGuard.Tests
         }
 
         [Fact]
-        public void TheDefaultsAreAWarningForEveryNarrowingAndLimitInfoForTheSummaryAndAnErrorForEveryOtherFinding()
+        public void TheDefaultsAreInfoForTheSummaryAndUgg1004AndAWarningForEveryOtherFinding()
         {
             foreach (var id in UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal))
             {
                 var expected = string.Equals(id, DiagnosticIds.Summary, StringComparison.Ordinal) || string.Equals(id, DiagnosticIds.PotentiallyNecessary, StringComparison.Ordinal) ? DiagnosticSeverity.Info
-                    : Narrowings.Contains(id, StringComparer.Ordinal) || DiagnosticIds.IsLimits(id) ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error;
+                    : DiagnosticSeverity.Warning;
                 Assert.Equal(expected, UggDescriptors.Find(id)!.DefaultSeverity);
             }
         }

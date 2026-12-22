@@ -32,6 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             Assert.True(outcome.Success);
             Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
         }
 
         [Fact]
@@ -101,8 +102,8 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         {
             var outcome = Compile(Analyzed().Property("RunAnalyzers", "false"));
 
-            Assert.False(outcome.Success);
-            var error = Assert.Single(outcome.Errors);
+            Assert.True(outcome.Success);
+            var error = Assert.Single(outcome.Warnings);
             Assert.Equal("UGG9002", error.Code);
             Assert.Equal("analyzers are switched off (RunAnalyzers=false); UnnecessaryGuardGuard can't run. Switch analyzers back on.", error.Message);
         }
@@ -112,8 +113,8 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         {
             var outcome = Compile(Analyzed().Property("RunAnalyzersDuringBuild", "false"));
 
-            Assert.False(outcome.Success);
-            var error = Assert.Single(outcome.Errors);
+            Assert.True(outcome.Success);
+            var error = Assert.Single(outcome.Warnings);
             Assert.Equal("UGG9002", error.Code);
             Assert.Equal("analyzers are switched off for builds (RunAnalyzersDuringBuild=false); UnnecessaryGuardGuard can't run. Switch analyzers back on.", error.Message);
         }
@@ -125,6 +126,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             Assert.True(outcome.Success);
             Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
         }
 
         [Fact]
@@ -138,8 +140,8 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             var outcome = Compile(project);
 
-            Assert.False(outcome.Success);
-            var error = Assert.Single(outcome.Errors);
+            Assert.True(outcome.Success);
+            var error = Assert.Single(outcome.Warnings);
             Assert.Equal("UGG9002", error.Code);
             Assert.Contains("UnnecessaryGuardGuard.dll", error.Message, StringComparison.Ordinal);
         }
@@ -153,6 +155,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             Assert.True(outcome.Success);
             Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
         }
 
         [Fact]
@@ -173,8 +176,8 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         {
             var outcome = Compile(Analyzed().Property("IsTestProject", "true").Property("IsPackable", "true"));
 
-            Assert.False(outcome.Success);
-            var error = Assert.Single(outcome.Errors);
+            Assert.True(outcome.Success);
+            var error = Assert.Single(outcome.Warnings);
             Assert.Equal("UGG9005", error.Code);
             Assert.Equal("this project has IsTestProject=true and IsPackable=true; a packable project is not a test project. Remove the IsTestProject setting or set IsPackable to false.", error.Message);
         }
@@ -196,6 +199,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             Assert.True(outcome.Success);
             Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
         }
 
         [Fact]
@@ -227,19 +231,19 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             var outcome = Compile(app);
 
-            Assert.False(outcome.Success);
-            Assert.Equal(ExpectedUgg9004, outcome.ErrorCodes);
-            Assert.Contains(outcome.Errors, e => e.Message.Contains(firstTest, StringComparison.Ordinal));
-            Assert.Contains(outcome.Errors, e => e.Message.Contains(secondTest, StringComparison.Ordinal));
-            Assert.DoesNotContain(outcome.Errors, e => e.Message.Contains(production, StringComparison.Ordinal));
-            Assert.DoesNotContain(outcome.Errors, e => e.Message.Contains(notTest, StringComparison.Ordinal));
+            Assert.True(outcome.Success);
+            Assert.Equal(ExpectedUgg9004, outcome.WarningCodes);
+            Assert.Contains(outcome.Warnings, e => e.Message.Contains(firstTest, StringComparison.Ordinal));
+            Assert.Contains(outcome.Warnings, e => e.Message.Contains(secondTest, StringComparison.Ordinal));
+            Assert.DoesNotContain(outcome.Warnings, e => e.Message.Contains(production, StringComparison.Ordinal));
+            Assert.DoesNotContain(outcome.Warnings, e => e.Message.Contains(notTest, StringComparison.Ordinal));
             Assert.Equal(
                 new[]
                 {
                     "Referencing is not a test project but references the test project " + firstTest + ". Move the shared code to a project that isn't a test project.",
                     "Referencing is not a test project but references the test project " + secondTest + ". Move the shared code to a project that isn't a test project.",
                 },
-                outcome.Errors.Select(e => e.Message).ToArray());
+                outcome.Warnings.Select(e => e.Message).ToArray());
         }
 
         [Fact]
@@ -253,6 +257,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             Assert.True(outcome.Success);
             Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
         }
 
         [Fact]
@@ -266,6 +271,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             Assert.True(outcome.Success);
             Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
         }
 
         [Fact]
@@ -290,6 +296,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             Assert.True(outcome.Success);
             Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
             Assert.Equal("false", outcome.Project.GetPropertyValue("RunAnalyzers"));
         }
     }

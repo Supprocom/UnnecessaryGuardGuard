@@ -49,8 +49,8 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         {
             var outcome = Raise(id, p => p);
 
-            Assert.False(outcome.Success);
-            Assert.Contains(outcome.ErrorCodes, code => string.Equals(code, id, StringComparison.Ordinal));
+            Assert.True(outcome.Success);
+            Assert.Contains(outcome.WarningCodes, code => string.Equals(code, id, StringComparison.Ordinal));
         }
 
         [Theory]
@@ -63,6 +63,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             Assert.True(outcome.Success);
             Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
         }
 
         [Fact]
@@ -75,6 +76,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             Assert.True(outcome.Success);
             Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
             Assert.Single(outcome.Project.GetItems("ProjectReference"));
         }
 
@@ -89,8 +91,8 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         {
             var outcome = Raise(raised, p => p.Property("NoWarn", "CS1591;" + noWarn));
 
-            Assert.False(outcome.Success);
-            Assert.Contains(outcome.ErrorCodes, code => string.Equals(code, raised, StringComparison.Ordinal));
+            Assert.True(outcome.Success);
+            Assert.Contains(outcome.WarningCodes, code => string.Equals(code, raised, StringComparison.Ordinal));
         }
 
         [Theory]

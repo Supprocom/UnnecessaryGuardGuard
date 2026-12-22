@@ -13,6 +13,8 @@ namespace UnnecessaryGuardGuard.Tests.Targets
     {
         public List<(string Code, string Message)> Errors { get; } = new();
 
+        public List<(string Code, string Message)> Warnings { get; } = new();
+
         public LoggerVerbosity Verbosity { get; set; }
 
         public string? Parameters { get; set; }
@@ -20,6 +22,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         public void Initialize(IEventSource eventSource)
         {
             eventSource.ErrorRaised += (_, e) => Errors.Add((e.Code ?? string.Empty, e.Message ?? string.Empty));
+            eventSource.WarningRaised += (_, e) => Warnings.Add((e.Code ?? string.Empty, e.Message ?? string.Empty));
         }
 
         public void Shutdown()
