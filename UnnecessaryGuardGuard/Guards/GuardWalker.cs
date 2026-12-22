@@ -574,7 +574,6 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 return string.Equals(target.Name, "Add", StringComparison.Ordinal)
-                    && call.Arguments.Length == sizeof(byte)
                     && HasMatchingFinallyRemove(body, call.Instance, call.Arguments[0].Value);
             }
 
@@ -590,7 +589,7 @@ namespace UnnecessaryGuardGuard.Guards
                     string.Equals(rem.TargetMethod.Name, "Remove", StringComparison.Ordinal)
                     && rem.Instance is not null
                     && SymbolEqualityComparer.Default.Equals(ReferencedSymbol(rem.Instance), setSym)
-                    && rem.Arguments.Length == sizeof(byte)
+                    && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(rem.TargetMethod.ContainingType, "System.Collections.Generic.HashSet`1")
                     && SyntaxFactory.AreEquivalent(rem.Arguments[0].Value.Syntax, addedArg.Syntax, topLevel: false)));
 
         private SiteColumns ApplyOwnMeaningGuardRules(SiteColumns applied, GuardKind kind, IOperation operation, bool firesWhenConditionFalse)

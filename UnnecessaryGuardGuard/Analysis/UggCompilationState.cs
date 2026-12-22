@@ -151,12 +151,12 @@ namespace UnnecessaryGuardGuard.Analysis
         private readonly ConcurrentBag<RecordedOperationBlockBatch> _operationBlockBatches = new();
         private readonly object _operationBlocksOrderLock = new();
         private IReadOnlyList<RecordedOperationBlockBatch>? _orderedOperationBlockBatches;
-        private int _operationBlocksRegistered;
+        private UggCompilationState? _operationBlocksRegisteredBy;
 
         /// <summary>Registers the single operation-block recorder once per compilation, seeding <see cref="Facts"/> and storing analyzed batches.</summary>
         public void EnsureOperationBlocksRegistered(CompilationStartAnalysisContext context)
         {
-            if (System.Threading.Interlocked.Exchange(ref _operationBlocksRegistered, sizeof(byte)) == 0)
+            if (System.Threading.Interlocked.CompareExchange(ref _operationBlocksRegisteredBy, this, null) is null)
             {
                 context.RegisterOperationBlockAction(RecordOperationBlocks);
             }
