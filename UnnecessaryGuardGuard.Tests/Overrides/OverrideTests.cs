@@ -117,9 +117,29 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 }
                 """;
             var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG1002")).ConfigureAwait(true);
-            var reported = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
-            Assert.Equal(6, reported.Location.GetLineSpan().StartLinePosition.Line);
+            var lines = diagnostics.Where(d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal))
+                .Select(d => d.Location.GetLineSpan().StartLinePosition.Line)
+                .OrderBy(line => line);
+            Assert.Equal(new[] { 6, 11 }, lines);
         }
+
+        // Only the first line's IDs are read, so a second header under it covers nothing though the first one covers.
+        [Fact]
+        public Task ASecondHeaderInABlockIsReportedAndTheFirstStillCoversAsync() => ProbeRun.VerifyAsync(
+            """
+            class C
+            {
+                void M(int x)
+                {
+                    // UGG override: UGG1002
+                    // Why: fast-math build
+                    {|UGG3004:// UGG override: UGG7001|}
+                    // Why: fixed by the format
+                    if (x > 0) { }
+                }
+            }
+            """,
+            ProbeAnalyzer.OnIfConditions("UGG1002"));
 
         [Fact]
         public Task ABlockSeparatedByABlankLineCoversNothing() => ProbeRun.VerifyAsync(

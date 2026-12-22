@@ -54,7 +54,17 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var reported = await RunAsync(setting, "Logging.Log.Warn(\"skip\");").ConfigureAwait(true);
 
             var rejected = Assert.Single(reported, d => string.Equals(d.Id, "UGG9007", StringComparison.Ordinal));
-            Assert.Contains("'ugg_logger_methods' names '" + setting + "', which is no method", rejected.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Contains("'ugg_logger_methods' names '" + setting + "', which is not the documentation ID of a method", rejected.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.Contains(reported, d => string.Equals(d.Id, "UGG3105", StringComparison.Ordinal));
+        }
+
+        // A configuration shared between projects names loggers that some of them don't reference.
+        [Fact]
+        public async Task AnEntryWhoseTypeIsNotHereSaysNothingAsync()
+        {
+            var reported = await RunAsync("M:Serilog.Log.Warning(System.String)", "Logging.Log.Warn(\"skip\");").ConfigureAwait(true);
+
+            Assert.DoesNotContain(reported, d => string.Equals(d.Id, "UGG9007", StringComparison.Ordinal));
             Assert.Contains(reported, d => string.Equals(d.Id, "UGG3105", StringComparison.Ordinal));
         }
 
