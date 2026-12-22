@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
@@ -12,10 +14,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     /// </summary>
     internal static class InterfaceImplementations
     {
-        private static readonly ConditionalWeakTable<Compilation, HashSet<IMethodSymbol>> Cache = new();
+        // The lazy value is what makes it one walk: the table alone may run its factory on several threads at once.
+        private static readonly ConditionalWeakTable<Compilation, Lazy<HashSet<IMethodSymbol>>> Cache = new();
 
         public static bool Includes(Compilation compilation, IMethodSymbol method) =>
-            Cache.GetValue(compilation, Collect).Contains(method.OriginalDefinition);
+            Cache.GetValue(compilation, static key => new Lazy<HashSet<IMethodSymbol>>(() => Collect(key), LazyThreadSafetyMode.ExecutionAndPublication))
+                .Value.Contains(method.OriginalDefinition);
 
         private static HashSet<IMethodSymbol> Collect(Compilation compilation)
         {

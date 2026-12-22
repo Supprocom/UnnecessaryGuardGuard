@@ -169,13 +169,13 @@ namespace UnnecessaryGuardGuard.ClassOne
                 _ => false,
             });
 
+        // The names spelled like the symbol come from the compilation's index, so no finding walks the tree again.
         private static bool NamedBetween(SyntaxNode from, SyntaxNode to, ISymbol symbol, UggCompilationState state)
         {
-            var model = state.GetSemanticModel(from.SyntaxTree);
-            return from.SyntaxTree.GetRoot().DescendantNodes()
-                .OfType<IdentifierNameSyntax>()
+            ProgramIndex program = ProgramIndex.Of(state.Compilation);
+            return program.NamesInTree(from.SyntaxTree, symbol.Name)
                 .Any(name => name.SpanStart >= from.Span.End && name.SpanStart < to.SpanStart
-                    && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, symbol));
+                    && SymbolEqualityComparer.Default.Equals(program.SymbolOf(name), symbol));
         }
 
         private static IOperation Unconverted(IOperation operation)
