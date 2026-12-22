@@ -27,38 +27,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private ValueFact PropertyFact(Request request, IPropertySymbol property)
         {
             var backing = TrackedValue.BackingFieldOf(property);
-            if (backing is null)
-            {
-                return UnassignedPropertyFact(property);
-            }
-
-            if (!property.Parameters.IsEmpty || property.IsIndexer || !IsWrittenOnlyByConstructors(property))
+            if (backing is null || !property.Parameters.IsEmpty || property.IsIndexer || !IsWrittenOnlyByConstructors(property))
             {
                 return ValueFact.Top;
             }
 
             return JoinOverConstructors(request, backing);
-        }
-
-        // A settable auto-property of a private nested class that no code assigns, and no route reaches, holds what it started with.
-        private ValueFact UnassignedPropertyFact(IPropertySymbol property)
-        {
-            if (property is not { IsStatic: false, IsIndexer: false, IsAbstract: false, IsVirtual: false, IsOverride: false, SetMethod: { IsInitOnly: false } }
-                || property.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: false, DeclaredAccessibility: Accessibility.Private, ContainingType: not null } type
-                || !property.GetAttributes().IsEmpty
-                || !type.GetAttributes().IsEmpty
-                || type.AllInterfaces
-                    .SelectMany(contract => contract.GetMembers().OfType<IPropertySymbol>())
-                    .Any(member => SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(member), property))
-                || Index.IsAssigned(property)
-                || Routes.EdgesOf(property).Count != 0
-                || HasUnresolvedRouteTo(property)
-                || type.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)) is not { } backing)
-            {
-                return ValueFact.Top;
-            }
-
-            return InitialValue(backing);
         }
 
         private bool IsWrittenOnlyByConstructors(IPropertySymbol property)
