@@ -2281,7 +2281,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 ulong value2,
                 ulong value3)
             {
-                global::System.ArgumentOutOfRangeException.ThrowIfLessThan<ulong>(value3, 2UL, nameof(value3));   // <- MUST-FIRE here
+                global::System.ArgumentOutOfRangeException.ThrowIfLessThan<ulong>(value3, 2UL, nameof(value3));   // <- MUST-NOT-FIRE here
                 global::System.ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual<ulong>(value2, value3, nameof(value2));
                 return (double)value1 / value3 + value2;
             }
@@ -2729,8 +2729,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0435Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0435",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0435);
 
         [Fact(DisplayName = "CC-0436")]

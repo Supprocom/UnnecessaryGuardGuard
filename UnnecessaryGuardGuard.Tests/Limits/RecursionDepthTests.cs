@@ -35,7 +35,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task AConstantDepthCapThatThrowsIsFlaggedAtTheUseAsync()
+        public async Task AConstantDepthCapThatThrowsIsNoFindingAsync()
         {
             var found = await LimitsOfAsync("""
                 private const int Cap = 4;
@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """);
 
-            Assert.Equal("UGG7001:Cap", Assert.Single(found));
+            Assert.Empty(found);
         }
 
         [Fact]

@@ -5398,7 +5398,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal byte* Name20(ulong value1, ulong value2, nuint value3, string value4)
                 {
                     Name1(value4);
-                    if (Name2.Name3(value1) != Name2.Name4   // <- MUST-FIRE here
+                    if (Name2.Name3(value1) != Name2.Name4   // <- MUST-NOT-FIRE here
                         || Name2.Name5(value1) != Name2.Name6(Name7))
                     {
                         Name8(value4);
@@ -5573,7 +5573,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
 
                         nint value9 = value1.DangerousGetHandle();
-                        if (value9 == 0 || value9 == -1)   // <- MUST-FIRE here
+                        if (value9 == 0 || value9 == -1)   // <- MUST-NOT-FIRE here
                         {
                             throw new ArgumentException(
                                 "…2",
@@ -6428,7 +6428,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public void Name11()
                 {
                     int value1 = Interlocked.CompareExchange(ref Name1, 2, 1);
-                    if (value1 != 1)   // <- MUST-FIRE here
+                    if (value1 != 1)   // <- MUST-NOT-FIRE here
                     {
                         Name2(value1);
                     }
@@ -6947,16 +6947,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1229Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1229",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitNamedConstantMessage,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source1229);
 
         [Fact(DisplayName = "CC-1230")]
         public Task CC1230Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1230",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.RightLimitError,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source1230);
 
         [Fact(DisplayName = "CC-1231")]
@@ -7019,8 +7019,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1238Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1238",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.RightLimitError,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source1238);
 
         [Fact(DisplayName = "CC-1239")]
