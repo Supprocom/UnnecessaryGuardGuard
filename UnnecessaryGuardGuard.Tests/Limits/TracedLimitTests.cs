@@ -107,7 +107,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public int M(int x) { if (x > 50) { Console.WriteLine(x); } return Math.Min(x, 50); }")]
         [InlineData("public int M(int x) { if (x < 2) { Console.WriteLine(x); } return Math.Max(x, 2); }")]
         [InlineData("public int M(int x) { if (x < 2) throw new ArgumentException(\"low\"); if (x > 50) throw new ArgumentException(\"high\"); return Math.Clamp(x, 2, 50); }")]
-        [InlineData("public void M() { for (var attempt = 0; attempt < 50; attempt++) { } Console.WriteLine(\"gave up\"); }")]
+        [InlineData("public void M(Func<bool> run) { for (var attempt = 0; attempt < 50; attempt++) { if (run()) { return; } } throw new InvalidOperationException(); }")]
         // PASSED and UGG7002: every bound use of the parameter is traced.
         [InlineData("static void Run(List<int> list, int max) { if (list.Count > max) Console.WriteLine(max); foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list, 50); }")]
         [InlineData("static void Run(List<int> list, int max = 50) { if (list.Count > max) Console.WriteLine(max); foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list); }")]
@@ -121,10 +121,39 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public int M(int x) { if (x > 50) { Console.WriteLine(x); } return Math.Max(x, 2); }")]
         [InlineData("public int M(int x) { if (x > 50) throw new ArgumentException(\"high\"); return Math.Clamp(x, 2, 50); }")]
         [InlineData("public void M() { for (var attempt = 0; attempt < 50; attempt++) { } }")]
+        // A loop with no way out but its bound: what follows it runs every time and says nothing.
+        [InlineData("public void M(Action<int> fetch) { for (var page = 0; page < 10; page++) { fetch(page); } Console.WriteLine(\"Fetched.\"); }")]
         [InlineData("public void M(List<int> list) { for (var attempt = 0; attempt < 50; attempt++) { if (list.Count > attempt) { break; } } Console.WriteLine(\"done\"); }")]
         [InlineData("static void Run(List<int> list, int max) { foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list, 50); }")]
         [InlineData("static void Run(List<int> list, int max = 50) { foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list); }")]
         public async Task AnUntracedClampLoopOrPassedLimitIsStillAFinding(string members)
+        {
+            Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        // A default written into a property in a branch that records it.
+        [InlineData("sealed class Options { public int Max { get; set; } } public void M(object x) { var options = new Options(); if (x is null) { Console.WriteLine(\"no value\"); options.Max = 50; } if (options.Max > 0) { Console.WriteLine(options.Max); } }")]
+        // A time limit that ends in an exception is thrown: WaitAsync, HttpClient.Timeout, the match time of a Regex.
+        [InlineData("public async Task M(Task t) { await t.WaitAsync(TimeSpan.FromSeconds(5)); }")]
+        [InlineData("public async Task<int> M(Task<int> t) { return await t.WaitAsync(TimeSpan.FromSeconds(5)); }")]
+        [InlineData("static readonly TimeSpan Limit = TimeSpan.FromSeconds(5); public Task M(Task t) { return t.WaitAsync(Limit); }")]
+        [InlineData("public void M(System.Net.Http.HttpClient client) { client.Timeout = TimeSpan.FromSeconds(5); }")]
+        [InlineData("public object M() { return new System.Text.RegularExpressions.Regex(\"a\", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5)); }")]
+        [InlineData("public bool M(string s) { return System.Text.RegularExpressions.Regex.IsMatch(s, \"a\", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5)); }")]
+        [InlineData("public partial class P { [System.Text.RegularExpressions.GeneratedRegex(\"a\", System.Text.RegularExpressions.RegexOptions.None, 500)] public static partial System.Text.RegularExpressions.Regex Pattern(); public static partial System.Text.RegularExpressions.Regex Pattern() => null!; }")]
+        // A wait that answers false, with the false recorded.
+        [InlineData("public void M(SemaphoreSlim gate) { if (!gate.Wait(TimeSpan.FromSeconds(5))) { Console.WriteLine(\"busy\"); } }")]
+        public async Task ADefaultOrTimeLimitThatIsThrownOrRecordedIsNoFinding(string members)
+        {
+            Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        [InlineData("public void M(CancellationTokenSource source) { source.CancelAfter(TimeSpan.FromSeconds(5)); }")]
+        [InlineData("public object M() { return new CancellationTokenSource(TimeSpan.FromSeconds(5)); }")]
+        [InlineData("public void M(SemaphoreSlim gate) { gate.Wait(TimeSpan.FromSeconds(5)); }")]
+        public async Task ATimeLimitNothingThrowsOrRecordsIsStillAFinding(string members)
         {
             Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
         }
