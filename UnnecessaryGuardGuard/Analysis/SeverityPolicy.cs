@@ -141,6 +141,8 @@ namespace UnnecessaryGuardGuard.Analysis
 
         // The one place that says which setting counts for a finding on the whole project, which has no file: the strictest of what
         // .editorconfig and global settings say for the project's files, where a file they say nothing for counts at the default.
+        // A generated file says nothing about the project while there is another one. The summary is no finding: a setting for its
+        // category or for all analyzers can switch it off and never raise it; only its own ID's line does.
         // Null when nothing is said for any. NoWarn and global per-ID settings are the compiler's, and it applies them itself.
         private ReportDiagnostic? ProjectSetting(DiagnosticDescriptor descriptor)
         {
@@ -152,9 +154,19 @@ namespace UnnecessaryGuardGuard.Analysis
                 trees = _compilation.SyntaxTrees.ToList();
             }
 
+            List<SyntaxTree> written = trees.Where(tree => !GeneratedFiles.Is(_compilation, tree)).ToList();
+            if (written.Count > 0)
+            {
+                trees = written;
+            }
+
+            bool summary = string.Equals(descriptor.Id, DiagnosticIds.Summary, StringComparison.Ordinal);
+            ReportDiagnostic? Grouped(SyntaxTree? tree) =>
+                (Said(tree, category) ?? Said(tree, BulkKey)) is { } grouped && (!summary || grouped == ReportDiagnostic.Suppress) ? grouped : null;
+
             if (trees.Count == 0)
             {
-                return Said(tree: null, category) ?? Said(tree: null, BulkKey);
+                return Grouped(tree: null);
             }
 
             ReportDiagnostic? strictest = null;
@@ -165,7 +177,7 @@ namespace UnnecessaryGuardGuard.Analysis
                     && perId.TryGetDiagnosticValue(tree, descriptor.Id, CancellationToken.None, out ReportDiagnostic own)
                     && own != ReportDiagnostic.Default
                         ? own
-                        : Said(tree, category) ?? Said(tree, BulkKey);
+                        : Grouped(tree);
                 if (said is { } value)
                 {
                     strictest = Stricter(strictest, value);
