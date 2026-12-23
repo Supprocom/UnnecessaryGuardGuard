@@ -202,7 +202,34 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool IsFilledUnseen(IFieldSymbol field) =>
             Routes.Uninvited.ContainsKey(field.ContainingType.OriginalDefinition)
             || Routes.EdgesOf(field).Count != 0
-            || HasUnresolvedRouteTo(field);
+            || (HasUnresolvedRouteTo(field)
+                // A write through a pointer, or by native code, gets to the field only where its address or its object's can.
+                && (Routes.UnresolvedSitesOf(field).Any(static site => site.Kind is not (RouteKind.UnsafeWrite or RouteKind.Interop))
+                    || CanBeAddressed(field)));
+
+        // A struct's field lies in memory that a pointer to the struct covers, and a field that isn't private is named where this
+        // does not look.
+        private bool CanBeAddressed(IFieldSymbol field) =>
+            field.DeclaredAccessibility != Accessibility.Private
+            || !field.ContainingType.IsReferenceType
+            || Routes.MayBeHandedToMemoryCode(field.ContainingType)
+            || Guards.SymbolReads.ReferencesTo(_compilation, field).Any(HandsOutItsAddress);
+
+        // `&f`, `ref f`, `__makeref(f)`, and an argument taken by reference, `in` and a `ref this` receiver included.
+        private bool HandsOutItsAddress(IdentifierNameSyntax name)
+        {
+            ExpressionSyntax used = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access
+                : name.Parent is MemberBindingExpressionSyntax binding && binding.Name == name ? binding
+                : name;
+            while (used.Parent is ParenthesizedExpressionSyntax || used.Parent.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+            {
+                used = (ExpressionSyntax)used.Parent!;
+            }
+
+            return used.Parent is RefExpressionSyntax or MakeRefExpressionSyntax
+                || used.Parent.IsKind(SyntaxKind.AddressOfExpression)
+                || _bodies.ModelOf(used.SyntaxTree).GetOperation(used)?.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None };
+        }
 
         // Whose fields a write changes: null for `this`, or a local or parameter nothing writes again. Any other receiver can't be followed.
         private static bool TryReceiver(SemanticModel model, SyntaxNode type, ExpressionSyntax target, out ISymbol? receiver)
