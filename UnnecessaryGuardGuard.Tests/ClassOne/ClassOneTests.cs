@@ -390,6 +390,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 if (_state < 0) throw new InvalidOperationException();
                 if (_state < 0) throw new InvalidOperationException();
             }
+
+            public void Set(int value) { _state = value; }
             """);
 
         [Fact]
@@ -402,6 +404,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 await System.Threading.Tasks.Task.Delay({|UGG7001:1|});
                 if (_f < 0) throw new InvalidOperationException();
             }
+
+            public void Set(int value) { _f = value; }
             """);
 
         [Fact]
@@ -414,6 +418,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 Use();
                 if (_f < 0) throw new InvalidOperationException();
             }
+
+            public void Set(int value) { _f = value; }
             """);
 
         [Fact]
