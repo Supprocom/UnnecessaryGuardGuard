@@ -24,6 +24,16 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         /// <summary>
+        /// The same question where no exception is caught: true when some path through <paramref name="statements"/> (the side of a test that
+        /// puts a constant in place of a value) leaves <paramref name="root"/> with nothing recorded.
+        /// </summary>
+        public static bool SomePathIsUnrecorded(IOperation root, IEnumerable<IOperation> statements, Func<IOperation, bool> traces)
+        {
+            var (falls, returns) = new Walk(root, Enumerable.Empty<ILocalSymbol>(), traces).Sequence(statements);
+            return falls || returns;
+        }
+
+        /// <summary>
         /// The one fall-through form that loses it for sure: <c>try { .. } catch (X) { Count = 0; } return null;</c>. The handler does
         /// nothing but write, without running other code, the statement straight after the <c>try</c> returns without reading what was
         /// written, and no <c>finally</c> runs after that return.
@@ -107,16 +117,21 @@ namespace UnnecessaryGuardGuard.Guards
         // Falls: a path without a record goes on past the statement. Returns: one returns from inside it.
         private sealed class Walk
         {
-            private readonly ICatchClauseOperation _clause;
+            private readonly IOperation? _root;
 
             // The clause's locals, and the variables of the loops over what was read from them.
             private readonly List<ILocalSymbol> _carried;
             private readonly Func<IOperation, bool> _traces;
 
             public Walk(ICatchClauseOperation clause, Func<IOperation, bool> traces)
+                : this(clause.Handler, clause.Locals, traces)
             {
-                _clause = clause;
-                _carried = clause.Locals.ToList();
+            }
+
+            public Walk(IOperation? root, IEnumerable<ILocalSymbol> carried, Func<IOperation, bool> traces)
+            {
+                _root = root;
+                _carried = carried.ToList();
                 _traces = traces;
             }
 
@@ -237,7 +252,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             private bool StaysInside(IBranchOperation jump)
             {
-                for (var current = jump.Parent; current is not null && !ReferenceEquals(current, _clause.Handler); current = current.Parent)
+                for (var current = jump.Parent; current is not null && !ReferenceEquals(current, _root); current = current.Parent)
                 {
                     if (current is ILoopOperation || (current is ISwitchOperation && jump.BranchKind == BranchKind.Break))
                     {
@@ -253,7 +268,7 @@ namespace UnnecessaryGuardGuard.Guards
             private bool IsHandedOn(IOperation read)
             {
                 IOperation? function = null;
-                for (var current = read.Parent; current is not null && !ReferenceEquals(current, _clause.Handler); current = current.Parent)
+                for (var current = read.Parent; current is not null && !ReferenceEquals(current, _root); current = current.Parent)
                 {
                     if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
                     {
@@ -282,7 +297,7 @@ namespace UnnecessaryGuardGuard.Guards
             private bool IsKept(IOperation read)
             {
                 var current = read;
-                while (current.Parent is { } parent && !ReferenceEquals(current, _clause.Handler))
+                while (current.Parent is { } parent && !ReferenceEquals(current, _root))
                 {
                     switch (parent)
                     {
