@@ -34,7 +34,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return compilation.GetMetadataReference(assembly) is PortableExecutableReference { FilePath: { Length: > 0 } } reference
-                && ByReference.GetValue(reference, static key => new StrongBox<bool>(IsSdkPath(key.FilePath!))).Value;
+                && ByReference.GetValue(reference, static key => new StrongBox<bool>(IsSdkPath(key.FilePath ?? throw new System.Diagnostics.UnreachableException("The pattern above requires a file path.")))).Value;
         }
 
         /// <summary>True when the symbol is declared in an assembly that ships with the SDK.</summary>
@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public static bool IsNetCoreApp(Compilation compilation, IAssemblySymbol? assembly) =>
             ShipsWithSdk(compilation, assembly)
-            && compilation.GetMetadataReference(assembly!) is PortableExecutableReference { FilePath: { } path }
+            && compilation.GetMetadataReference(assembly ?? throw new System.Diagnostics.UnreachableException("No assembly does not ship with the SDK.")) is PortableExecutableReference { FilePath: { } path }
             && ByNetCorePath.GetOrAdd(path, static key => IsInNetCoreApp(key));
 
         private static bool IsInNetCoreApp(string path)

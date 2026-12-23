@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// guards are proven too. A body whose iteration did not converge, a guard that runs out of budget and a guard whose
     /// shape is not understood give no finding.
     /// </summary>
-    internal sealed class ClassOneArea : UggArea
+    internal sealed partial class ClassOneArea : UggArea
     {
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
@@ -31,6 +31,18 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         /// <inheritdoc />
         public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
+        {
+            var reported = new List<Location>();
+            ReportGuards(context, state, diagnostic =>
+            {
+                reported.Add(diagnostic.Location);
+                context.ReportDiagnostic(diagnostic);
+            });
+            ReportNullForms(context, state, reported);
+        }
+
+        // The findings of the guards. The removals they commit are what the null forms are then judged with.
+        private static void ReportGuards(CompilationAnalysisContext context, UggCompilationState state, System.Action<Diagnostic> report)
         {
             List<CandidateBlock> ordered = BuildOrderedCandidates(state, context.CancellationToken);
             if (ordered.Count == 0)
@@ -40,14 +52,14 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (!ordered.Any(static candidate => candidate.HasRemovable))
             {
-                EmitUnfiltered(ordered, state, context.ReportDiagnostic, context.CancellationToken);
+                EmitUnfiltered(ordered, state, report, context.CancellationToken);
                 return;
             }
 
             Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock = ResolveCommittedRemovals(ordered, state, context.CancellationToken);
             Dictionary<SyntaxTree, ImmutableArray<TextSpan>>? fullCommitted = BuildMapExcluding(committedByBlock, excludedBlock: null);
             state.SetRemovedClassOneConditions(fullCommitted);
-            EmitWithCommittedRemovals(ordered, committedByBlock, fullCommitted, state, context.ReportDiagnostic, context.CancellationToken);
+            EmitWithCommittedRemovals(ordered, committedByBlock, fullCommitted, state, report, context.CancellationToken);
         }
 
         private readonly record struct RawCandidate(
@@ -93,7 +105,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     }
                 },
                 cancellationToken);
-            return evaluated.Where(static c => c is not null).Select(static c => c!).ToList();
+            return evaluated.OfType<CandidateBlock>().ToList();
         }
 
         private static List<RawCandidate> CollectRawCandidates(IReadOnlyList<RecordedOperationBlockBatch> batches, UggCompilationState state)
@@ -1113,7 +1125,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument && !WritesNothingVisible(argument, part.Source));
                     // UGG override: UGG7001
                     // Why: the source of the 1 is the meaning of "another part": a killing call (one that writes state) only matters to a part when the fire has a second part to be hurt by it, so the number is the first part itself; the count is parts.Length of this fire, and no symbol or API gives that fact.
-                    if (writes || (parts.Length > 1 && FactCalls.IsKillingCall(node)))
+                    if (writes || (parts.Length > 1 && FactCalls.IsKillingCall(node) && !ReadsOnlyOneSetStatic(node, parts)))
                     {
                         return false;
                     }
@@ -1122,6 +1134,21 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return true;
         }
+
+        // Reading a static field can run its type's initializer, once. Where the parts read that one read-only field and otherwise
+        // only constants, locals, parameters and lengths of arrays and strings, the initializer can change none of it between parts.
+        private static bool ReadsOnlyOneSetStatic(IOperation read, ImmutableArray<FirePart> parts) =>
+            read is IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } field }
+            && parts.All(part => part.Source.DescendantsAndSelf().All(node => node switch
+            {
+                IFieldReferenceOperation other => SymbolEqualityComparer.Default.Equals(other.Field, field),
+                IPropertyReferenceOperation property => property.Instance?.Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String },
+                IBinaryOperation binary => binary.OperatorMethod is null,
+                IUnaryOperation unary => unary.OperatorMethod is null,
+                IConversionOperation conversion => conversion.OperatorMethod is null,
+                IIsPatternOperation or IPatternOperation or ILiteralOperation or ILocalReferenceOperation or IParameterReferenceOperation => true,
+                _ => false,
+            }));
 
         // A ref or out argument writes nothing the rest of the code can see when it is a local made inside the part itself (`out var x`),
         // which nothing read before the part.

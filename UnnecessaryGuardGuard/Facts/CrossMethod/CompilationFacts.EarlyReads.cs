@@ -51,6 +51,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
+            // A referenced project's constructors can't be read here: the member may be read before it is set.
+            if (member.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree)))
+            {
+                return true;
+            }
+
             EarlyReaders early = _earlyReaders.GetOrAdd(member, FindEarlyReaders);
             foreach ((SyntaxTree tree, Microsoft.CodeAnalysis.Text.TextSpan span) in early.Walked)
             {
@@ -98,7 +104,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (member.IsStatic)
             {
-                FindStaticEarlyReaders(found, member, declaration!, initialized, writes);
+                FindStaticEarlyReaders(found, member, declaration ?? throw new System.Diagnostics.UnreachableException("A member without source returns above."), initialized, writes);
                 return found;
             }
 
@@ -129,7 +135,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             for (INamedTypeSymbol? type = owner.BaseType; type is not null && type.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType); type = type.BaseType)
             {
-                if (type.DeclaringSyntaxReferences.IsEmpty)
+                if (type.DeclaringSyntaxReferences.IsEmpty
+                    || type.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree)))
                 {
                     RunOverridesOfLibraries(found, owner);
                     continue;
@@ -274,8 +281,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 if (!ReferenceEquals(slot, member)
-                    && slot!.DeclaringSyntaxReferences.IsEmpty
-                    && slot.ContainingType.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType))
+                    && slot is { ContainingType.SpecialType: not (SpecialType.System_Object or SpecialType.System_ValueType) }
+                    && (slot.DeclaringSyntaxReferences.IsEmpty
+                        || slot.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree))))
                 {
                     Run(found, owner, member, isStatic: false);
                 }
@@ -312,6 +320,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             foreach (SyntaxReference reference in called.OriginalDefinition.DeclaringSyntaxReferences)
             {
+                // A referenced project's body can't be read here: like a library's, it can call back what overrides it.
+                if (!_compilation.ContainsSyntaxTree(reference.SyntaxTree))
+                {
+                    RunOverridesOfLibraries(found, owner);
+                    continue;
+                }
+
                 WalkEarly(found, owner, reference.GetSyntax(), int.MaxValue, isStatic);
             }
 

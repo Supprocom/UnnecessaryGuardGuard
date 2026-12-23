@@ -51,14 +51,15 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlySet<string> reachedCompilations,
             IReadOnlySet<string> reachedProjects,
             CancellationToken cancellationToken,
-            TextWriter? error = null)
+            TextWriter? error = null,
+            IReadOnlyList<ReportFinding>? buildFindings = null)
         {
             if (!MSBuildLocator.IsRegistered)
             {
                 MSBuildLocator.RegisterDefaults();
             }
 
-            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, error, cancellationToken).ConfigureAwait(false);
+            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, error, buildFindings ?? Array.Empty<ReportFinding>(), cancellationToken).ConfigureAwait(false);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -68,6 +69,7 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlySet<string> reachedCompilations,
             IReadOnlySet<string> reachedProjects,
             TextWriter? error,
+            IReadOnlyList<ReportFinding> buildFindings,
             CancellationToken cancellationToken)
         {
             var targetFile = ResolveTargetFile(path);
@@ -82,7 +84,7 @@ namespace UnnecessaryGuardGuard.Cli
                     ? (await workspace.OpenProjectAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false)).Solution
                     : await workspace.OpenSolutionAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false);
                 await WorkspaceLoadCheck.EnsureLoadedAsync(workspace.Diagnostics, error).ConfigureAwait(false);
-                return await AnalyzeSolutionAsync(solution, targetFile, isProject, inject, properties, reachedCompilations, reachedProjects, cancellationToken).ConfigureAwait(false);
+                return await AnalyzeSolutionAsync(solution, targetFile, isProject, inject, properties, reachedCompilations, reachedProjects, buildFindings, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -149,6 +151,7 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlyDictionary<string, string> workspaceProperties,
             IReadOnlySet<string> reachedCompilations,
             IReadOnlySet<string> reachedProjects,
+            IReadOnlyList<ReportFinding> buildFindings,
             CancellationToken cancellationToken)
         {
             var ordered = OrderByDependencies(solution);
@@ -184,15 +187,6 @@ namespace UnnecessaryGuardGuard.Cli
 
                 compilations[project.Id] = ready.Compilation;
                 projects[projectPath] = new ProjectUse(hasAnalyzer, ready.Build.IsTestProject && !ready.Build.IsPackable);
-                if ((!isProject || string.Equals(Path.GetFullPath(projectFile), targetFile, StringComparison.Ordinal))
-                    && !(ready.Build.IsTestProject && !ready.Build.IsPackable)
-                    && countedFiles.Add(projectFile))
-                {
-                    unreported[projectPath] = UnreportedGuardCounter.Count(
-                        ready.Compilation,
-                        tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal));
-                }
-
                 var reached = multiTargeted && ready.TargetFramework.Length > 0
                     ? reachedCompilations.Contains(projectPath + SarifReader.FrameworkSeparator + ready.TargetFramework)
                     : reachedProjects.Contains(projectPath);
@@ -201,6 +195,17 @@ namespace UnnecessaryGuardGuard.Cli
                     var projectFindings = await RunAnalyzersAsync(ready.Compilation, ready.Options, projectPath, cancellationToken).ConfigureAwait(false);
                     findings.AddRange(projectFindings);
                     analyzedProjects.Add(projectPath);
+                }
+
+                // Counted after the analysis: a site that has a finding is not counted as unreported as well.
+                if ((!isProject || string.Equals(Path.GetFullPath(projectFile), targetFile, StringComparison.Ordinal))
+                    && !(ready.Build.IsTestProject && !ready.Build.IsPackable)
+                    && countedFiles.Add(projectFile))
+                {
+                    unreported[projectPath] = UnreportedGuardCounter.Count(
+                        ready.Compilation,
+                        tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal),
+                        ReportedBy(findings.Concat(buildFindings)));
                 }
             }
 
@@ -489,6 +494,19 @@ namespace UnnecessaryGuardGuard.Cli
                 .ThenBy(f => f.Id, StringComparer.Ordinal)
                 .ThenBy(f => f.Message, StringComparer.Ordinal)
                 .ToList();
+        }
+
+        // True for a site whose null test one of these findings is about.
+        internal static Func<UnreportedSite, bool> ReportedBy(IEnumerable<ReportFinding> findings)
+        {
+            var messages = findings.ToLookup(finding => (finding.File, finding.Line), finding => finding.Message);
+            return site =>
+            {
+                var span = site.Node.GetLocation().GetMappedLineSpan();
+                return !string.IsNullOrEmpty(span.Path)
+                    && UnreportedGuardCounter.FindingStart(site) is { } start
+                    && messages[(Path.GetFullPath(span.Path), span.StartLinePosition.Line + 1)].Any(message => message.StartsWith(start, StringComparison.Ordinal));
+            };
         }
 
         internal static ReportFinding ToFinding(string projectName, Diagnostic diagnostic)

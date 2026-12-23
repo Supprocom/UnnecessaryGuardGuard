@@ -36,6 +36,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             { "dotnet_analyzer_diagnostic.severity = none", "UGG3105", DiagnosticSeverity.Warning },
             { "dotnet_analyzer_diagnostic.severity = none", "UGG4002", DiagnosticSeverity.Info },
             { "dotnet_diagnostic.UGG1001.severity = none", "UGG1001", DiagnosticSeverity.Error },
+            // A setting for a removed ID does no harm.
+            { "dotnet_diagnostic.UGG7005.severity = error", "UGG3105", DiagnosticSeverity.Warning },
             { "dotnet_analyzer_diagnostic.severity = suggestion", "UGG1001", DiagnosticSeverity.Error },
             { "dotnet_diagnostic.UGG3105.severity = error\ndotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.Narrowing.Silent.severity = none", "UGG3105", DiagnosticSeverity.Error },
         };

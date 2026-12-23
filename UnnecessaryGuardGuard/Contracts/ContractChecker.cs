@@ -307,6 +307,8 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             Contract[] claims = HeldMembers.WriteContracts(_state, symbol).ToArray();
+            // UGG override: UGG3105
+            // Why: a member with no claim has nothing to prove about the write.
             if (claims.Length == 0)
             {
                 return;

@@ -80,6 +80,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
+            // UGG override: UGG7001
+            // Why: the 2 is the pick that is modelled: one of a left and a right operand, as Math.Min and Math.Max. A pick among three or more arguments is not read yet, a limit of UGG.
             switch (core)
             {
                 case IParameterReferenceOperation:

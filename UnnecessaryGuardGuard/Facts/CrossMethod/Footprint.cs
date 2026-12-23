@@ -126,6 +126,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 foreach (TextSpan span in entry.Value)
                 {
+                    // UGG override: UGG3002
+                    // Why: a span already recorded is in the result once; skipping it loses nothing.
                     if (_seen.Contains((entry.Key, span)))
                     {
                         continue;

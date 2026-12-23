@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -50,6 +51,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             IOperation[] below = list.Operations.SkipWhile(operation => operation != scope.Statement).Where(operation => operation != scope.Statement).ToArray();
+            // UGG override: UGG7001
+            // Why: both 1s are the shape that is recognised: a declaration with one declarator for the walker, then OperationWalker.Visit, whose .NET signature takes one operation.
             if (below is not [IVariableDeclarationGroupOperation { Declarations: [{ Declarators: [var declarator] }] }, IExpressionStatementOperation { Operation: IInvocationOperation walk } statement]
                 || declarator.GetVariableInitializer()?.Value is not { } initial
                 || Made(initial) is not IObjectCreationOperation { Initializer: null, Constructor: { } constructor, Type: INamedTypeSymbol type } creation
@@ -248,20 +251,15 @@ namespace UnnecessaryGuardGuard.ClassOne
         // What is known of the value, or null when evaluating it may do more than read.
         private Known? Value(IOperation operation, Dictionary<ISymbol, Known> values)
         {
-            if (operation.ConstantValue is { HasValue: true, Value: var constant })
+            if (operation.ConstantValue.HasValue)
             {
-                return constant switch
-                {
-                    null => Known.Null,
-                    false => Known.False,
-                    _ => Known.NotNull,
-                };
+                return ConstantReads.IsNull(operation) ? Known.Null : ConstantReads.IsFalse(operation) ? Known.False : Known.NotNull;
             }
 
             switch (operation)
             {
                 case ILocalReferenceOperation or IParameterReferenceOperation:
-                    return values.TryGetValue(VariableOf(operation)!, out Known stored) ? stored : Known.Unknown;
+                    return values.TryGetValue(VariableOf(operation) ?? throw new System.Diagnostics.UnreachableException("A local or parameter reference names its variable."), out Known stored) ? stored : Known.Unknown;
                 case IInstanceReferenceOperation:
                     return Known.NotNull;
                 case IFieldReferenceOperation { Instance: IInstanceReferenceOperation } own:
@@ -271,7 +269,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         ? Known.NotNull
                         : Known.Unknown;
                 case IFieldReferenceOperation other:
-                    return IsThere(Value(other.Instance!, values)) ? Known.Unknown : null;
+                    return IsThere(Value(other.Instance ?? throw new System.Diagnostics.UnreachableException("A field reference without an instance is matched above."), values)) ? Known.Unknown : null;
                 case IPropertyReferenceOperation property:
                     return Property(property, values);
                 case IConversionOperation { OperatorMethod: null } conversion:
@@ -538,11 +536,15 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
+            // UGG override: UGG7001
+            // Why: the 1 is the .NET signature: Enumerable.OfType takes only its source.
             if (arguments is [_] && string.Equals(name, nameof(Enumerable.OfType), StringComparison.Ordinal))
             {
                 return Known.NotNull;
             }
 
+            // UGG override: UGG7001
+            // Why: the 2 is the .NET signature of the overloads evaluated here: Enumerable.Any and Enumerable.FirstOrDefault of a source and a predicate.
             if (arguments is not [_, var test] || Lambda(test) is not { } lambda)
             {
                 return null;

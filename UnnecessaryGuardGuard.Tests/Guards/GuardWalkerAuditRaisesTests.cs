@@ -73,6 +73,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             const string member =
                 "private readonly List<int> _pending = new();\n"
                 + "private bool _muted;\n"
+                + "public void Mute(bool muted) { _muted = muted; }\n"
                 + "public void Flush()\n"
                 + "{\n"
                 + "    if (_muted) { _pending.Clear(); return; }\n"
