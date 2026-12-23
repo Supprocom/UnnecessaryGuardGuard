@@ -52,7 +52,7 @@ namespace UnnecessaryGuardGuard.Cli
                     MemberOf(model.GetEnclosingSymbol(site.Node.SpanStart)),
                     StableHash.OfCondition(site.Node.ToString()),
                     0,
-                    "counted, not reported in 0.1.0",
+                    "counted, not reported",
                     SyntaxSnippet.Of(site.Diverting),
                     site.Columns.Failing,
                     site.Columns.Trace,
