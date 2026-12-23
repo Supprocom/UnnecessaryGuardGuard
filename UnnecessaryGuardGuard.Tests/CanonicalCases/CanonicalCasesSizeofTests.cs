@@ -21,10 +21,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Walk
                 {
                     // BEGIN_CITED
-                    internal static int Depth(Node node, int depth)
+                    internal static bool Reaches(Node node, int depth)
                     {
-                        if (node == null || depth > sizeof(short) + sizeof(byte)) return depth;   // <- MUST-FIRE here
-                        return Depth(node.Next, depth + 1);
+                        if (depth >= sizeof(short) + sizeof(byte)) return false;   // <- MUST-FIRE here
+                        return node == null || Reaches(node.Next, depth + 1);
                     }
                     // END_CITED
                 }
@@ -56,7 +56,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         if (pending.Count > sizeof(byte)) return false;   // <- MUST-FIRE here
                         pending.Add(item);
-                        return true;
+                        return pending.Count == sizeof(short);   // <- MUST-FIRE here
                     }
                     // END_CITED
                 }
@@ -336,5 +336,146 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoLimit,
                 Source1789);
+
+        private const string Source1564 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1564
+            {
+                // An enum value cast to int as a count, and an enum count sizing an array.
+                internal enum Limit { None, One, Two, Three }
+                internal enum Kind { Read, Write, Count }
+                internal static class Queue
+                {
+                    // BEGIN_CITED
+                    internal static bool Full(List<string> pending) =>
+                        pending.Count >= (int)Limit.Three;   // <- MUST-FIRE here
+
+                    internal static int[] PerKind() => new int[(int)Kind.Count];   // <- MUST-NOT-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1564")]
+        public Task CC1564Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1564",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1564);
+
+        private const string Source1565 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1565
+            {
+                // The length of a name as a page size.
+                internal static class Pages
+                {
+                    // BEGIN_CITED
+                    internal static IEnumerable<string> First(IEnumerable<string> names) =>
+                        names.Take(nameof(Pages).Length);   // <- MUST-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1565")]
+        public Task CC1565Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1565",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1565);
+
+        private const string Source1566 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1566
+            {
+                // The length of a string as a depth, and as a prefix length.
+                internal sealed class Node { internal Node Next; }
+                internal static class Walk
+                {
+                    // BEGIN_CITED
+                    internal static bool Reaches(Node node, int depth)
+                    {
+                        if (depth >= "abc".Length) return false;   // <- MUST-FIRE here
+                        return node == null || Reaches(node.Next, depth + 1);
+                    }
+
+                    internal static string Path(string address) =>
+                        address.StartsWith("http://", StringComparison.Ordinal) ? address.Substring("http://".Length) : address;   // <- MUST-NOT-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1566")]
+        public Task CC1566Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1566",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1566);
+
+        private const string Source1567 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1567
+            {
+                // Constants added together.
+                internal static class Pages
+                {
+                    // BEGIN_CITED
+                    internal static IEnumerable<string> First(IEnumerable<string> names) =>
+                        names.Take(1 + 1 + 1);   // <- MUST-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1567")]
+        public Task CC1567Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1567",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1567);
+
+        private const string Source1568 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1568
+            {
+                // A shift of constants.
+                internal static class Pages
+                {
+                    // BEGIN_CITED
+                    internal static IEnumerable<string> First(IEnumerable<string> names) =>
+                        names.Take(1 << 4);   // <- MUST-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1568")]
+        public Task CC1568Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1568",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1568);
     }
 }
