@@ -39,13 +39,13 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             {
                 var condition = (string?)error.Attribute("Condition") ?? string.Empty;
                 var code = (string?)error.Attribute("Code") ?? string.Empty;
-                var on = "'$(_UnnecessaryGuardGuardError" + code.Substring(3) + ")' == 'true' and ";
-                var off = "'$(_UnnecessaryGuardGuardError" + code.Substring(3) + ")' != 'true' and ";
+                var on = string.Concat("'$(_UnnecessaryGuardGuardError", code.AsSpan(3), ")' == 'true' and ");
+                var off = string.Concat("'$(_UnnecessaryGuardGuardError", code.AsSpan(3), ")' != 'true' and ");
                 Assert.StartsWith(on, condition, StringComparison.Ordinal);
                 Assert.DoesNotContain(" or ", condition, StringComparison.OrdinalIgnoreCase);
                 Assert.Single(warnings, warning =>
                     string.Equals((string?)warning.Attribute("Code"), (string?)error.Attribute("Code"), StringComparison.Ordinal)
-                    && string.Equals((string?)warning.Attribute("Condition"), off + condition.Substring(on.Length), StringComparison.Ordinal));
+                    && string.Equals((string?)warning.Attribute("Condition"), string.Concat(off, condition.AsSpan(on.Length)), StringComparison.Ordinal));
             });
         }
 
@@ -87,7 +87,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         public void ABuildCheckIsAnErrorWhenLockedOrRaisedAndAWarningOtherwise(string id, int row)
         {
             var (locked, treat, asErrors, notAsErrors, error) = SwitchRows[row];
-            string Named(string list) => list.Replace("{0}", id, StringComparison.Ordinal).Replace("{1}", id.ToLowerInvariant(), StringComparison.Ordinal);
+            string Named(string list) => list.Replace("{0}", id, StringComparison.Ordinal).Replace("{1}", id.Replace("UGG", "ugg", StringComparison.Ordinal), StringComparison.Ordinal);
             using var folder = new ReferencedProjectFolder();
             var app = Analyzed("Switch")
                 .Property("UnnecessaryGuardGuardNarrowingLocked", locked)
