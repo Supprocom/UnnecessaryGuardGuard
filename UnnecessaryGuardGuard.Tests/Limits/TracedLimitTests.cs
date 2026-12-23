@@ -62,6 +62,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public decimal M(decimal? rate) { if (rate is null) { Console.WriteLine(\"no rate\"); return 0m; } return rate.Value; }")]
         [InlineData("public decimal M(decimal? rate) { if (rate is null) { Console.WriteLine(\"no rate\"); } return rate ?? 0m; }")]
         [InlineData("public int M(int? cap) { if (cap is null) { Console.WriteLine(\"no cap\"); } return cap ?? 25; }")]
+        // A constant that only builds a traced one, or is also used where it bounds nothing.
+        [InlineData("const int Total = 100; const int Parts = 5; const int Share = Total / Parts; public void M(List<int> orders) { if (orders.Count > Share) throw new ArgumentException(\"many\"); }")]
+        [InlineData("const int MaxPerRun = 50; public int M(List<int> orders) { if (orders.Count > MaxPerRun) throw new ArgumentException(\"many\"); return orders.Count * MaxPerRun; }")]
         public async Task ATracedConstantOrDefaultIsNoFinding(string members)
         {
             Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
