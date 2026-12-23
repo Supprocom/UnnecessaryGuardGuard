@@ -107,9 +107,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // What the body alone must show before anything outside it is read, computed once per body: two or more span parameters,
         // and no parameter written or handed out by reference (a ref local, a ref return or a pointer writes it under another name).
-
-        // UGG override: UGG7001
-        // Why: the 2 and the 1 ask the same thing: equal lengths need two parameters, so the signature must have two, and after Skip(1) a second span parameter must be left.
         private bool MayHaveEqualLengthParameters() =>
             _context.Method.Parameters is [_, _, ..]
             && _context.Root is { } root
