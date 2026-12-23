@@ -60,7 +60,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task TheExitThatThrowsAwayTheWorkIsReportedAloneAsync()
         {
             var ids = await IdsAsync(Base).ConfigureAwait(true);
-            Assert.Contains("UGG8001", ids);
+            Assert.Contains("UGG8001", ids, StringComparer.Ordinal);
             Assert.DoesNotContain(ids, id => id is "UGG3102" or "UGG3105" or "UGG3002");
         }
 
@@ -84,7 +84,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         // Point 5: the count of the exits is printed.
         [InlineData("return; } if (first is not null) Store(first, data); }", "{ _count++; return; } } if (first is not null) Store(first, data); } public void Show() => Console.WriteLine(_count);")]
         public async Task WithOnePointBrokenNothingIsThrownAwayAsync(string from, string to) =>
-            Assert.DoesNotContain("UGG8001", await IdsAsync(Changed(from, to)).ConfigureAwait(true));
+            Assert.DoesNotContain("UGG8001", await IdsAsync(Changed(from, to)).ConfigureAwait(true), StringComparer.Ordinal);
 
         [Theory]
         // A count nothing reads is no record.
@@ -98,7 +98,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         // An async method.
         [InlineData("public async Task M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } if (first is not null) { await Task.Yield(); Store(first, data); } }")]
         public async Task EveryShapeOfTheLoopIsReportedAsync(string member) =>
-            Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+            Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true), StringComparer.Ordinal);
 
         private static string Overridden(string ids) =>
             Changed("return; } if (first is not null)", "\n{\n// UGG override: " + ids + "\n// Why: test\nreturn;\n}\n} if (first is not null)");
@@ -111,9 +111,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task AnOldOverrideAtTheExitGivesNoSecondReportAsync(string id)
         {
             var ids = await IdsAsync(Overridden(id)).ConfigureAwait(true);
-            Assert.Contains("UGG8001", ids);
-            Assert.DoesNotContain("UGG3004", ids);
-            Assert.DoesNotContain(id, ids);
+            Assert.Contains("UGG8001", ids, StringComparer.Ordinal);
+            Assert.DoesNotContain("UGG3004", ids, StringComparer.Ordinal);
+            Assert.DoesNotContain(id, ids, StringComparer.Ordinal);
         }
 
         [Theory]
@@ -123,19 +123,19 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task AnOverrideOfUgg8001AnswersItAndTheOldOneBesideItIsNotStaleAsync(string id)
         {
             var ids = await IdsAsync(Overridden("UGG8001, " + id)).ConfigureAwait(true);
-            Assert.DoesNotContain("UGG8001", ids);
-            Assert.DoesNotContain("UGG3004", ids);
+            Assert.DoesNotContain("UGG8001", ids, StringComparer.Ordinal);
+            Assert.DoesNotContain("UGG3004", ids, StringComparer.Ordinal);
         }
 
         // Another ID in the same comment, and the same ID away from the exit, are stale as before.
         [Fact]
         public async Task AnOverrideUgg8001DoesNotStandForIsStaleAsBeforeAsync()
         {
-            Assert.Contains("UGG3004", await IdsAsync(Overridden("UGG1001")).ConfigureAwait(true));
+            Assert.Contains("UGG3004", await IdsAsync(Overridden("UGG1001")).ConfigureAwait(true), StringComparer.Ordinal);
             var away = Changed("string? first = null; ", "\n// UGG override: UGG3102\n// Why: test\nstring? first = null; ");
             var ids = await IdsAsync(away).ConfigureAwait(true);
-            Assert.Contains("UGG8001", ids);
-            Assert.Contains("UGG3004", ids);
+            Assert.Contains("UGG8001", ids, StringComparer.Ordinal);
+            Assert.Contains("UGG3004", ids, StringComparer.Ordinal);
         }
 
         [Fact]
@@ -153,7 +153,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public string? M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return item.Name; } Store(first!, data); return null; }")]
         [InlineData("public int M(IReadOnlyList<Item> items, float[] data) { var first = items[0].Name; for (var i = 1; i < items.Count; i++) { if (items[i].Name != first) return i; } Store(first, data); return -1; }")]
         public async Task AnExitThatHandsBackWhatDiffersIsAnAnswerAsync(string member) =>
-            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true), StringComparer.Ordinal);
 
         // Nothing, false or an empty array says nothing about the collection.
         [Theory]
@@ -161,7 +161,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public string? M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return null; } Store(first!, data); return first; }")]
         [InlineData("public float[] M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return []; } Store(first!, data); return data; }")]
         public async Task AnExitThatHandsBackNothingIsReportedAsync(string member) =>
-            Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+            Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true), StringComparer.Ordinal);
 
         // With the setting off, a collection that differs gets through.
         [Theory]
@@ -170,21 +170,21 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public void M(IReadOnlyList<Item> items, float[] data, bool strict) { string? first = null; foreach (var item in items) { if (!strict) continue; if (first is null) first = item.Name; else if (first != item.Name) return; } Store(first!, data); }")]
         [InlineData("public void M(IReadOnlyList<Item> items, float[] data, bool strict) { string? first = null; var mixed = false; foreach (var item in items) { if (first is null) first = item.Name; else if (strict) { if (first != item.Name) mixed = true; } } if (mixed) return; Store(first!, data); }")]
         public async Task AComparisonThatASettingSwitchesOnIsNotReportedAsync(string member) =>
-            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true), StringComparer.Ordinal);
 
         // The first element is compared with null, or each element with itself.
         [Theory]
         [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { string? previous = null; foreach (var item in items) { if (item.Name != previous) return; previous = item.Name; } Store(previous!, data); }")]
         [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { foreach (var item in items) { var kept = item.Name; if (item.Name != kept) return; } Store(items[0].Name, data); }")]
         public async Task AComparisonThatNoTwoElementsTakePartInIsNotReportedAsync(string member) =>
-            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true), StringComparer.Ordinal);
 
         // The first element is filled in before anything is compared with it.
         [Theory]
         [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { first ??= item.Name; if (item.Name != first) return; } Store(first!, data); }")]
         [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { string? first = null; foreach (var item in items) { if (first == null) { first = item.Name; continue; } if (item.Name != first) return; } Store(first!, data); }")]
         public async Task AFirstElementTakenAheadOfTheComparisonIsReportedAsync(string member) =>
-            Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+            Assert.Contains("UGG8001", await IdsAsync(member).ConfigureAwait(true), StringComparer.Ordinal);
 
         // The effect stands on an earlier branch, is a print of the answer, or rewrites a collection whose elements agree.
         [Theory]
@@ -193,18 +193,18 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public void M(List<Item> items, Item whole) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } items.Clear(); items.Add(whole); }")]
         [InlineData("public void M(Item[] items, Item whole) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } items[0] = whole; }")]
         public async Task AnEffectTheExitDoesNotLeaveUndoneIsNotReportedAsync(string member) =>
-            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true), StringComparer.Ordinal);
 
         // The try body may have run up to any point before the catch.
         [Theory]
         [InlineData("public void M(IReadOnlyList<Item> items, float[] data) { try { _last = null; } catch (Exception) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } } Store(string.Empty, data); }")]
         public async Task AnEffectInTheTryAheadOfTheCheckInItsCatchIsNotReportedAsync(string member) =>
-            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true), StringComparer.Ordinal);
 
         // A ref parameter that only receives a result.
         [Theory]
         [InlineData("public void M(IReadOnlyList<Item> items, ref int total) { string? first = null; foreach (var item in items) { if (first is null) first = item.Name; else if (first != item.Name) return; } total = 1; _last = first; }")]
         public async Task AParameterThatIsOnlyWrittenIsNotSomethingTheMethodWasGivenToUseAsync(string member) =>
-            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true));
+            Assert.DoesNotContain("UGG8001", await IdsAsync(member).ConfigureAwait(true), StringComparer.Ordinal);
     }
 }
