@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Cli
             + SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/")
             + "$(MSBuildProjectName)" + SarifReader.FrameworkSeparator + "$(TargetFramework).sarif,version=2.1</ErrorLog></PropertyGroup></Project>";
 
-        /// <summary>Runs the report (when <paramref name="collectedFindings"/> is given, every finding of every project is also added to it) and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
+        /// <summary>Runs the report (when <paramref name="collectedFindings"/> is given, every finding of every project is also added to it) and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed, UGG checked no project or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
         public static async Task<int> RunAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken, List<ReportFinding>? collectedFindings = null)
         {
             var full = Path.GetFullPath(path);
@@ -290,6 +290,7 @@ namespace UnnecessaryGuardGuard.Cli
             var combined = everything.Where(f => !f.IsAnalyzerCrash).ToList();
             var (byProject, dialHits, limits) = TallyFindings(combined);
             var buildLog = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
+            var notChecked = UncheckedProjects.Find(workspaceResult?.Projects, builtProjects, combined, buildLog);
             var lines = ReportFormatter.Format(
                 byProject,
                 BuildLogParser.AnalyzerTimes(buildLog, AnalyzerAssemblyName),
@@ -297,7 +298,7 @@ namespace UnnecessaryGuardGuard.Cli
                 dialHits,
                 workspaceResult?.AnalyzedProjects,
                 limits,
-                UncheckedProjects.Find(workspaceResult?.Projects, builtProjects, combined, buildLog));
+                notChecked);
             foreach (var line in lines)
             {
                 await output.WriteLineAsync(line).ConfigureAwait(false);
@@ -314,7 +315,7 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             var unfinished = await WriteIncompleteLinesAsync(output, crashes, combined).ConfigureAwait(false);
-            return incomplete is null && crashes.Count == 0 && unfinished == 0 ? 0 : 1;
+            return notChecked.AnyChecked && incomplete is null && crashes.Count == 0 && unfinished == 0 ? 0 : 1;
         }
 
         // The lines that say the findings are incomplete because UGG crashed or a dial stopped it; returns how many methods a dial stopped.

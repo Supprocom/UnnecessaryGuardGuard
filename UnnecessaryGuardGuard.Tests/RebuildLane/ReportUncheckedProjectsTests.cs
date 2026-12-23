@@ -18,8 +18,9 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [Fact]
         public async Task ASolutionWithoutUggIsNotReportedAsCleanAsync()
         {
-            var report = await ReportAsync(("Plain", Kind.Without)).ConfigureAwait(true);
+            var (exit, report) = await ReportAsync(("Plain", Kind.Without)).ConfigureAwait(true);
 
+            Assert.True(exit == CommandLine.Findings, report);
             Assert.Contains(ReportFormatter.UncheckedHeading, report, StringComparison.Ordinal);
             Assert.Contains("  Plain: it doesn't reference UnnecessaryGuardGuard", report, StringComparison.Ordinal);
             Assert.Contains(ReportFormatter.InjectHint, report, StringComparison.Ordinal);
@@ -30,8 +31,9 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [Fact]
         public async Task AMixedSolutionNamesOnlyTheProjectsNotCheckedAsync()
         {
-            var report = await ReportAsync(("Checked", Kind.With), ("Plain", Kind.Without), ("Off", Kind.AnalyzersOff)).ConfigureAwait(true);
+            var (exit, report) = await ReportAsync(("Checked", Kind.With), ("Plain", Kind.Without), ("Off", Kind.AnalyzersOff)).ConfigureAwait(true);
 
+            Assert.True(exit == CommandLine.Success, report);
             Assert.Contains("  Plain: it doesn't reference UnnecessaryGuardGuard", report, StringComparison.Ordinal);
             Assert.Contains("  Off: analyzers are switched off", report, StringComparison.Ordinal);
             Assert.DoesNotContain("  Checked: it", report, StringComparison.Ordinal);
@@ -45,7 +47,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             AnalyzersOff,
         }
 
-        private static async Task<string> ReportAsync(params (string Name, Kind Kind)[] projects)
+        private static async Task<(int Exit, string Report)> ReportAsync(params (string Name, Kind Kind)[] projects)
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
@@ -78,8 +80,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 using var output = new StringWriter(CultureInfo.InvariantCulture);
                 using var error = new StringWriter(CultureInfo.InvariantCulture);
                 var exit = await ReportCommand.RunAsync(solutionPath, inject: false, output, error, cancellation).ConfigureAwait(false);
-                Assert.True(exit == 0, "ugg report failed: " + error + output);
-                return output.ToString();
+                return (exit, output.ToString() + error);
             }
             finally
             {
