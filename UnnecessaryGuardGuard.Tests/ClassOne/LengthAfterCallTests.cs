@@ -54,6 +54,21 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 }
                 """).ConfigureAwait(true));
 
+        // The twin of the dictionary above, with no key written.
+        [Fact]
+        public async Task ACheckOfADictionaryNothingWritesIsReportedAsync() =>
+            Assert.True(await ReportsAsync("""
+                public static void M(System.Collections.Generic.Dictionary<int, int> items)
+                {
+                    if (items.Count != 0) { Use(); }
+                    else
+                    {
+                        if (items.Count == 0) { return; }
+                    }
+                }
+                """).ConfigureAwait(true));
+
+        // No twin: the length of a stored collection that can change is no fact of the member (CompilationFacts.OfStored), which these hold.
         [Theory]
         [InlineData("private readonly System.Collections.Generic.List<int> _items;\npublic C() { _items = new System.Collections.Generic.List<int>(); }\npublic void Add() { _items.Add(1); }\npublic void M()\n{\nif (_items.Count == 0) { return; }\nUse();\n}")]
         [InlineData("private System.Collections.Generic.List<int> Items { get; }\npublic C() { Items = new System.Collections.Generic.List<int>(); }\npublic void Add() { Items.Add(1); }\npublic void M()\n{\nif (Items.Count == 0) { return; }\nUse();\n}")]
@@ -65,6 +80,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [Theory]
         // Nothing runs between the entry and the check.
         [InlineData(OneList, List, "if (items.Count == 0) { return; }")]
+        // The twins of the rows above that start from an empty list, hold an interface, or clear the list.
+        [InlineData(EmptyList, List, "if (items.Count == 0) { return; }")]
+        [InlineData(EmptyList, "System.Collections.Generic.IList<int>", "if (items.Count == 0) { return; }")]
+        [InlineData(OneList, List, "if (items.Count > 0) { return; }")]
         // An array and a string keep their length across any call.
         [InlineData("new[] { 1 }", "int[]", "Use();\nif (items.Length == 0) { return; }")]
         [InlineData("\"a\"", "string", "Use();\nif (items.Length == 0) { return; }")]

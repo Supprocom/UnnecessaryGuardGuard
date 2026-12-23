@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
                     { "ruleId": "UGG3101", "level": "error", "message": { "text": "a" } },
                     { "ruleId": "UGG3101", "level": "error", "message": { "text": "b" } },
                     { "ruleId": "UGG3002", "level": "error", "message": { "text": "c" } },
-                    { "ruleId": "CA1062", "level": "warning", "message": { "text": "d" } },
+                    { "ruleId": "CA1822", "level": "warning", "message": { "text": "d" } },
                     { "ruleId": "UGG0001", "level": "note", "message": { "text": "e" } }
                   ]
                 },
