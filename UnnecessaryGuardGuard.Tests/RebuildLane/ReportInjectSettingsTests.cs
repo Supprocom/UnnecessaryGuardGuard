@@ -41,6 +41,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [InlineData("<GenerateMSBuildEditorConfigFile>false</GenerateMSBuildEditorConfigFile>", null, null)]
         // Nullable off is not hidden: the report says it with UGG4003.
         [InlineData("<Nullable>disable</Nullable>", null, null, "UGG4003")]
+        // The compiler runs no null analysis in a file the setting calls generated: UGG4003 says so.
+        [InlineData("", ".editorconfig", EditorConfig + "generated_code = true\n", "UGG4003")]
         public async Task TheSettingHidesNoFindingAsync(string properties, string? configName, string? config, string? also = null)
         {
             MsBuildRegistration.EnsureRegistered();

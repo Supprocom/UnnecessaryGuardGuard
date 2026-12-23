@@ -9,7 +9,7 @@ using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Typing
 {
-    /// <summary>UGG4003: type checking switched off, by the project setting, a #nullable directive or the ! operator.</summary>
+    /// <summary>UGG4003: type checking switched off, by the project setting, a file's generated_code setting, a #nullable directive or the ! operator.</summary>
     internal sealed class TypeCheckingRules
     {
         private readonly UggCompilationState _state;
@@ -46,6 +46,14 @@ namespace UnnecessaryGuardGuard.Typing
 
             var projectEnabled = IsProjectNullableEnabled(_state.Compilation);
             var root = context.Tree.GetCompilationUnitRoot(context.CancellationToken);
+
+            // The compiler runs no null analysis in a generated file. A file that only the setting calls generated shows no sign of it.
+            var offBySetting = projectEnabled && GeneratedFiles.BySettingAlone(_state.Compilation, context.Tree);
+            if (offBySetting)
+            {
+                ReportFileOffBySetting(context, root);
+            }
+
             if (!root.ContainsDirectives)
             {
                 return;
@@ -55,15 +63,49 @@ namespace UnnecessaryGuardGuard.Typing
             {
                 if (directive is NullableDirectiveTriviaSyntax nullable)
                 {
-                    AnalyzeDirective(context, nullable, projectEnabled);
+                    AnalyzeDirective(context, nullable, restoreSwitchesOff: !projectEnabled || offBySetting);
                 }
             }
         }
 
-        private void AnalyzeDirective(SyntaxTreeAnalysisContext context, NullableDirectiveTriviaSyntax directive, bool projectEnabled)
+        // Reported at the file's first declaration, unless #nullable has switched the analysis on before it. A file that declares
+        // nothing has nothing to analyze.
+        private void ReportFileOffBySetting(SyntaxTreeAnalysisContext context, CompilationUnitSyntax root)
+        {
+            var declaration = root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                .FirstOrDefault(node => node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax or GlobalStatementSyntax);
+            if (declaration is null || IsSwitchedOnBefore(root, declaration.SpanStart))
+            {
+                return;
+            }
+
+            const string message = "Nullable analysis is off in this file: the generated_code setting marks it as generated code. Remove the setting for this file, or add #nullable enable at its top.";
+            _state.Sink.Report(Diagnostic.Create(UggDescriptors.TypeCheckingOff, declaration.GetFirstToken().GetLocation(), message), context.ReportDiagnostic);
+        }
+
+        // Whether the #nullable directives ahead of the position leave both annotations and warnings on.
+        private static bool IsSwitchedOnBefore(CompilationUnitSyntax root, int position)
+        {
+            var annotations = false;
+            var warnings = false;
+            for (var directive = root.GetFirstDirective(); directive is not null && directive.SpanStart < position; directive = directive.GetNextDirective())
+            {
+                if (directive is NullableDirectiveTriviaSyntax { IsActive: true } nullable)
+                {
+                    var on = nullable.SettingToken.IsKind(SyntaxKind.EnableKeyword);
+                    var target = nullable.TargetToken.Kind();
+                    annotations = target == SyntaxKind.WarningsKeyword ? annotations : on;
+                    warnings = target == SyntaxKind.AnnotationsKeyword ? warnings : on;
+                }
+            }
+
+            return annotations && warnings;
+        }
+
+        private void AnalyzeDirective(SyntaxTreeAnalysisContext context, NullableDirectiveTriviaSyntax directive, bool restoreSwitchesOff)
         {
             var setting = directive.SettingToken.Kind();
-            var switchesOff = setting == SyntaxKind.DisableKeyword || (setting == SyntaxKind.RestoreKeyword && !projectEnabled);
+            var switchesOff = setting == SyntaxKind.DisableKeyword || (setting == SyntaxKind.RestoreKeyword && restoreSwitchesOff);
             if (!switchesOff)
             {
                 return;
