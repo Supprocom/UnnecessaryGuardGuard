@@ -34,6 +34,30 @@ namespace UnnecessaryGuardGuard.Limits
             node is ISizeOfOperation
             || (node is IInvocationOperation call && Literals.IsSizeOfCall(call.TargetMethod, call.SemanticModel?.Compilation));
 
+        // The size of a type parameter isn't known where it is written, so it stands in for no chosen number.
+        private static bool IsOpenSize(IOperation node)
+        {
+            var measured = node switch
+            {
+                ISizeOfOperation written => written.TypeOperand,
+                IInvocationOperation { TargetMethod.TypeArguments: { Length: 1 } types } when IsSize(node) => types[0],
+                _ => null,
+            };
+            return measured is not null && IsOpen(measured);
+        }
+
+        private static bool IsOpen(ITypeSymbol type) =>
+            type switch
+            {
+                ITypeParameterSymbol => true,
+                IArrayTypeSymbol array => IsOpen(array.ElementType),
+                IPointerTypeSymbol pointer => IsOpen(pointer.PointedAtType),
+                INamedTypeSymbol named => named.TypeArguments.Any(IsOpen) || (named.ContainingType is { } outer && IsOpen(outer)),
+                _ => false,
+            };
+
+        private static bool HoldsOpenSize(IOperation value) => value.DescendantsAndSelf().Any(IsOpenSize);
+
         /// <summary>True when the value is nothing but constants and sizes.</summary>
         public static bool IsFixed(IOperation? value) =>
             value switch
@@ -159,6 +183,11 @@ namespace UnnecessaryGuardGuard.Limits
 
             private SizeofVerdict? Use(IOperation value)
             {
+                if (HoldsOpenSize(value))
+                {
+                    return SizeofVerdict.Connected;
+                }
+
                 bool scaled = value.DescendantsAndSelf().Any(IsScaling);
                 var current = value;
                 while (current.Parent is { } parent
@@ -529,6 +558,9 @@ namespace UnnecessaryGuardGuard.Limits
                         found.Take(OfSequence(indexer.Instance?.Type));
                         break;
                     case IBinaryOperation comparison when IsComparison(comparison.OperatorKind):
+                        // Compared with the size of a type parameter, the value counts bytes or bits.
+                        found.Unit |= HoldsOpenSize(ReferenceEquals(comparison.LeftOperand, current) ? comparison.RightOperand : comparison.LeftOperand);
+                        break;
                     case IRelationalPatternOperation or IIsPatternOperation or IReturnOperation:
                         break;
                     case IIncrementOrDecrementOperation:

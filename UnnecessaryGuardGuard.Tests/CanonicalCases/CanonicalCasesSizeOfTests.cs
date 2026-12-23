@@ -1434,5 +1434,65 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1568);
+
+        // CC-1569: a bit width that is only compared: nothing shows bits
+        private const string Source1569 =
+            """"
+            using System;
+            using System.Runtime.CompilerServices;
+
+            namespace CanonicalCase_1569
+            {
+                internal static class Shapes
+                {
+            // BEGIN_CITED
+                    private static bool Fits(int bits)
+                    {
+                        return bits <= sizeof(long) * 8;   // <- MUST-FIRE here
+                    }
+
+                    internal static bool Both(int width) => Fits(width);
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1569")]
+        public Task CC1569Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1569",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass7,
+                Source1569);
+
+        // CC-1560: a depth against eight sizes, beside an unrelated value compared with the size of a type parameter
+        private const string Source1560 =
+            """"
+            using System;
+            using System.Runtime.CompilerServices;
+
+            namespace CanonicalCase_1560
+            {
+                internal static class Shapes
+                {
+            // BEGIN_CITED
+                    internal static bool Walk<T>(int depth, int width)
+                        where T : unmanaged
+                    {
+                        if (width > Unsafe.SizeOf<T>()) return false;
+                        return depth <= sizeof(long) * 8 && Walk<T>(depth + 1, width);   // <- MUST-FIRE here
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1560")]
+        public Task CC1560Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1560",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1560);
     }
 }
