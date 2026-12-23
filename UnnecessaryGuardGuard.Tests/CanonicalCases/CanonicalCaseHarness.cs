@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using UnnecessaryGuardGuard.Tests.Harness;
+using UnnecessaryGuardGuard.Tests.Typing;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
@@ -78,6 +79,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 MetadataReference.CreateFromFile(typeof(Compilation).Assembly.Location),
                 MetadataReference.CreateFromFile(typeof(CSharpCompilation).Assembly.Location)));
 
+        private const string ReferencedProjectName = "ReferencedProject";
+
         public static async Task VerifyAsync(
             string caseId,
             Verdict verdict,
@@ -87,7 +90,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             bool externAlias = false,
             bool isPackable = false,
             bool roslynReferences = false,
-            bool eitherMarkedLine = false)
+            bool eitherMarkedLine = false,
+            string? referencedProjectSource = null)
         {
             CheckNeededGuard(caseId, verdict, expectation);
             var extraRefs = new List<MetadataReference>();
@@ -101,8 +105,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 extraRefs.AddRange(RoslynReferences.Value);
             }
 
+            var projectReferences = new List<string>();
+            if (referencedProjectSource is not null)
+            {
+                // Another project of the solution, which the case's project references.
+                extraRefs.Add(InMemoryLibrary.Build(ReferencedProjectName, referencedProjectSource));
+                projectReferences.Add(ReferencedProjectName);
+            }
+
             var options = HarnessOptions.Default with
             {
+                ProjectReferences = projectReferences,
                 AssemblyName = referencingProjectSource is null ? "CanonicalCaseAssembly" : "ProjectA",
                 IsPackable = isPackable,
                 OutputKind = OutputKind.DynamicallyLinkedLibrary,
