@@ -37,8 +37,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             && root.DescendantsAndSelf().OfType<ICompoundAssignmentOperation>().FirstOrDefault(written => written.Syntax == update.Syntax) is { } original
             && new Reader(root, facts, state).IsZero(original.Value);
 
-        // A Vector128 is two 64-bit halves (System.Runtime.Intrinsics.Vector128<T>).
-        private const int VectorBits = (sizeof(ulong) + sizeof(ulong)) * LimitsCollector.BitsPerByte;
+        // UGG override: UGG7001
+        // Why: the source of the 128 is System.Runtime.Intrinsics.Vector128<T>, whose width in bits is in its name; netstandard2.0 has no such type to ask.
+        private const int VectorBits = 128;
 
         private static bool IsInteger(ITypeSymbol? type) =>
             type?.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16

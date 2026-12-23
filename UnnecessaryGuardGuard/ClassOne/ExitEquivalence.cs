@@ -703,7 +703,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
             && (creation.Initializer is null || creation.Initializer.Initializers.IsEmpty)
             && (creation.Arguments.IsEmpty
-                || (creation.Arguments.Length == sizeof(byte) && facts.Evaluate(state, creation.Arguments[0].Value).Range.Lo is >= 0));
+                || (creation.Arguments is [var capacity] && facts.Evaluate(state, capacity.Value).Range.Lo is >= 0));
 
         private static bool ReceiverIsNotNull(IOperation? instance, MethodFacts facts, FactState state) =>
             instance is null

@@ -1045,7 +1045,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             type is { TypeKind: TypeKind.Class, IsSealed: true }
             && first is { SetMethod: null, IsStatic: false }
             && second is { SetMethod: null, IsStatic: false }
-            && type.InstanceConstructors.Length == sizeof(byte);
+            && type.InstanceConstructors is [_];
 
         internal ValueFact ConditionalPropertyFactOf(
             INamedTypeSymbol closedType,
@@ -1361,7 +1361,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private ImmutableArray<(int First, int Second)> ComputeEqualLengthParameterPairs(IMethodSymbol method)
         {
-            if (method.Parameters.Length < sizeof(short))
+            if (method.Parameters is [] or [_])
             {
                 return ImmutableArray<(int, int)>.Empty;
             }
