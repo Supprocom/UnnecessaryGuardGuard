@@ -263,6 +263,25 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         }
 
         [Fact]
+        public async Task TheRemovedUgg7005IdGivesUgg3004()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        // UGG override: UGG7005
+                        // Why: g
+                        if (x < 0) throw new System.ArgumentException();
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG3102")).ConfigureAwait(true);
+            ProbeRun.AssertIds(diagnostics, "UGG3004", "UGG3102");
+            Assert.Contains("unknown ID ('UGG7005')", ProbeRun.MessageOf(diagnostics, "UGG3004"), System.StringComparison.Ordinal);
+        }
+
+        [Fact]
         public async Task AnIdThatCannotBeOverriddenGivesUgg3004()
         {
             const string source = """

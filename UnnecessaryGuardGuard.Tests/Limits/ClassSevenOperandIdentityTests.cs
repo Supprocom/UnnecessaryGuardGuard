@@ -88,7 +88,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     {
                         if (list.Count == Max)
                         {
-                            throw new InvalidOperationException("full");
+                            return;
                         }
 
                         list.Add(value);
@@ -234,10 +234,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Empty(found);
         }
 
+        // A name used only with == or != is exempt (ruling of 15 Dec); an order comparison with it is a bound.
         [Fact]
-        public async Task ConstantComparedWithALocalThatIsArithmeticStillFiresAsync()
+        public async Task ConstantComparedWithAnArithmeticLocalFiresForAnOrderAndNotForEqualityAsync()
         {
-            var found = await LimitErrorsAsync("""
+            var equal = await LimitErrorsAsync("""
                 using System;
 
                 public static class Check
@@ -254,8 +255,26 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     }
                 }
                 """).ConfigureAwait(true);
+            var ordered = await LimitErrorsAsync("""
+                using System;
 
-            Assert.NotEmpty(found);
+                public static class Check
+                {
+                    private const int Limit = 7;
+
+                    public static void Run(int width, int height)
+                    {
+                        int area = width * height;
+                        if (area >= Limit)
+                        {
+                            return;
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(equal);
+            Assert.NotEmpty(ordered);
         }
 
         [Fact]
@@ -296,7 +315,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     {
                         if (n > HeaderBytes + SHA256.HashSizeInBytes)
                         {
-                            throw new InvalidOperationException("frame");
+                            return;
                         }
                     }
                 }
@@ -367,7 +386,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     {
                         if (x > limit)
                         {
-                            throw new InvalidOperationException("limit");
+                            return;
                         }
                     }
                 }
@@ -386,11 +405,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 {
                     private int _state;
 
+                    public void Set(int state) => _state = state;
+
                     public void Check()
                     {
                         if (_state == 1)
                         {
-                            throw new InvalidOperationException("state");
+                            return;
                         }
                     }
                 }
@@ -403,11 +424,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     private const int Active = 1;
                     private int _state;
 
+                    public void Set(int state) => _state = state;
+
                     public void Check()
                     {
                         if (_state == Active)
                         {
-                            throw new InvalidOperationException("state");
+                            return;
                         }
                     }
                 }
@@ -542,7 +565,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     {
                         if (observed != 7)
                         {
-                            throw new System.InvalidOperationException("state");
+                            return;
                         }
                     }
                 }

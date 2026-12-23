@@ -339,15 +339,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                         return -1;
                     }
 
-                    public static int RequireSlot(int[] items, int target)
+                    public static bool HasSlot(int[] items, int target)
                     {
                         int slot = FindSlot(items, target);
                         if (slot == -1)
                         {
-                            throw new InvalidOperationException("Not found.");
+                            return false;
                         }
 
-                        return slot;
+                        return true;
                     }
                 }
                 """;
@@ -408,13 +408,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     [DllImport("libc", EntryPoint = "close")]
                     private static extern int NativeClose(int descriptor);
 
-                    public static void CloseChecked(int descriptor)
+                    public static bool Close(int descriptor)
                     {
                         int rc = NativeClose(descriptor);
                         if (rc == -1)
                         {
-                            throw new InvalidOperationException("close failed.");
+                            return false;
                         }
+
+                        return true;
                     }
                 }
                 """;
@@ -435,7 +437,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     {
                         if (limit < -1)
                         {
-                            throw new ArgumentOutOfRangeException(nameof(limit));
+                            return;
                         }
 
                         apply(limit);

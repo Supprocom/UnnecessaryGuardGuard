@@ -11,6 +11,16 @@ namespace UnnecessaryGuardGuard.Tests.Limits
     {
         private const string Orders = "public void M(List<int> orders, List<int> others, bool flag)";
 
+        // The silent-default rule reads the same null tests.
+        [Theory]
+        [InlineData("!cap.HasValue", false)]
+        [InlineData("cap.HasValue", true)]
+        public async Task ALogOfADefaultIsReadFromHasValueAsync(string test, bool fires)
+        {
+            var all = await LimitsTestSupport.RunAsync("public int M(int? cap) { if (" + test + ") { Console.WriteLine(\"cap\"); } return cap ?? 25; }").ConfigureAwait(true);
+            Assert.Equal(fires, all.Any(d => d.Id == "UGG3103"));
+        }
+
         private static async Task<string[]> LimitsAsync(string members)
         {
             var all = await LimitsTestSupport.RunAsync(members).ConfigureAwait(true);
@@ -24,6 +34,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("if (orders.Count > 50) Console.Error.WriteLine(\"over\"); foreach (var o in orders.Take(50)) { }")]
         // CHECK: thrown, printed, and counted with the count printed after.
         [InlineData("if (orders.Count > 100) throw new ArgumentException(\"too many\");")]
+        [InlineData("if (flag && orders.Count > 100) throw new ArgumentException(\"too many\");")]
+        [InlineData("if (orders is { Count: > 100 }) throw new ArgumentException(\"too many\");")]
+        [InlineData("if (flag ? orders.Count > 100 : others.Count > 5) throw new ArgumentException(\"too many\");")]
         [InlineData("if (orders.Count > 100) { Console.WriteLine(\"too many\"); return; }")]
         [InlineData("var skipped = 0; foreach (var o in orders) { if (o > 10) { skipped++; continue; } } Console.WriteLine(skipped);")]
         // CAP: turned and pattern forms, a chain that never makes more items, the cap in the other arm.
@@ -48,6 +61,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("if (orders.Count > 50) Console.WriteLine(\"over\"); orders = others; foreach (var o in orders.Take(50)) { }")]
         [InlineData("if (orders.Count > 50) Console.WriteLine(\"over\"); orders.Add(1); foreach (var o in orders.Take(50)) { }")]
         [InlineData("Console.WriteLine(orders.Count); foreach (var o in orders.Take(50)) { }")]
+        // Something asked after the limit can let it pass with nothing recorded.
+        [InlineData("if (orders.Count > 100 && flag) throw new ArgumentException(\"too many\");")]
+        // Counted on some paths only.
+        [InlineData("var skipped = 0; foreach (var o in orders) { if (o > 10) { if (flag) { skipped++; } continue; } } Console.WriteLine(skipped);")]
         // A log only when the limit is not reached.
         [InlineData("if (orders.Count < 50) { Console.WriteLine(\"room\"); orders.Add(1); }")]
         public async Task AnUntracedLimitIsStillAFinding(string statements)
@@ -62,6 +79,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public decimal M(decimal? rate) { if (rate is null) { Console.WriteLine(\"no rate\"); return 0m; } return rate.Value; }")]
         [InlineData("public decimal M(decimal? rate) { if (rate is null) { Console.WriteLine(\"no rate\"); } return rate ?? 0m; }")]
         [InlineData("public int M(int? cap) { if (cap is null) { Console.WriteLine(\"no cap\"); } return cap ?? 25; }")]
+        // The same test written with HasValue.
+        [InlineData("public int M(int? cap) { if (!cap.HasValue) { Console.WriteLine(\"no cap\"); } return cap ?? 25; }")]
+        [InlineData("public int M(int? cap) { if (cap.HasValue == false) { Console.WriteLine(\"no cap\"); } return cap ?? 25; }")]
+        [InlineData("public int M(int? cap) { if (cap.HasValue is false) { Console.WriteLine(\"no cap\"); } return cap ?? 25; }")]
+        [InlineData("public int M(int? cap) { if (cap.HasValue) { } else { Console.WriteLine(\"no cap\"); } return cap ?? 25; }")]
         // A constant that only builds a traced one, or is also used where it bounds nothing.
         [InlineData("const int Total = 100; const int Parts = 5; const int Share = Total / Parts; public void M(List<int> orders) { if (orders.Count > Share) throw new ArgumentException(\"many\"); }")]
         [InlineData("const int MaxPerRun = 50; public int M(List<int> orders) { if (orders.Count > MaxPerRun) throw new ArgumentException(\"many\"); return orders.Count * MaxPerRun; }")]
@@ -74,6 +96,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         // DECLARED: one of the two uses is silent. DEFAULT: nothing records that the default is taken.
         [InlineData("const int MaxPerRun = 50; public void M(List<int> orders, List<int> others) { if (orders.Count > MaxPerRun) Console.Error.WriteLine(\"over\"); foreach (var o in others.Take(MaxPerRun)) { } }")]
         [InlineData("public int M(int? cap) { Console.WriteLine(\"reading\"); return cap ?? 25; }")]
+        // The log is on the side with a value: nothing records that the default is taken.
+        [InlineData("public int M(int? cap) { if (cap.HasValue) { Console.WriteLine(\"cap\"); } return cap ?? 25; }")]
         // A sleep's own limit is recorded nowhere: alone, and beside a use that throws.
         [InlineData("const int Max = 50; public void M() { Thread.Sleep(Max); }")]
         [InlineData("const int Max = 50; public void M(List<int> orders) { if (orders.Count > Max) throw new ArgumentException(\"many\"); Thread.Sleep(Max); }")]
