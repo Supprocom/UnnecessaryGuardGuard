@@ -87,7 +87,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                     static Box Result(Box? box)
                     {
                         Box same = {|UGG5002:box?.Same()|};
-                        return same;
+                        return {|UGG5002:same|};
                     }
                 }
                 """).ConfigureAwait(true);

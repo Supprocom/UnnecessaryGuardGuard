@@ -164,6 +164,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (SyntaxReference reference in pointer.ContainingType.DeclaringSyntaxReferences)
             {
                 SyntaxNode type = reference.GetSyntax();
+
+                // A referenced project's writes can't be read here: nothing shows the pair is kept.
+                if (!_compilation.ContainsSyntaxTree(type.SyntaxTree))
+                {
+                    return false;
+                }
+
                 SemanticModel model = _bodies.ModelOf(type.SyntaxTree);
                 Footprint.Current?.Read(type.SyntaxTree, type.Span, removed: null);
                 if (type.DescendantNodes().OfType<VariableDeclaratorSyntax>().Any(declarator => declarator.Initializer is not null

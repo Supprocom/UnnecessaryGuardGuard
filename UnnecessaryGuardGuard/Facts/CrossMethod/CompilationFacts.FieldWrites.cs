@@ -55,6 +55,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool ConstructionNeverWrites(IMethodSymbol constructor, IFieldSymbol field, HashSet<IMethodSymbol> visited)
         {
             INamedTypeSymbol type = constructor.ContainingType;
+
+            // A referenced project's constructor and initializers can't be read here: they may write anything.
+            if (type.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree)))
+            {
+                return false;
+            }
+
             SyntaxNode? declaration = constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
             ConstructorInitializerSyntax? chained = (declaration as ConstructorDeclarationSyntax)?.Initializer;
             if (declaration is ConstructorDeclarationSyntax

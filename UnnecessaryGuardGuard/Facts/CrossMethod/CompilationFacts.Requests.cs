@@ -628,13 +628,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             outerDials?.AddEngineHits(attemptDials.RefinementDepth, attemptDials.NonConvergence);
             if (request.DepthHit)
             {
-                DialHits.Note(DialKind.CrossMethodDepth, (key is IParameterSymbol depthParameter ? depthParameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                DialHits.Note(DialKind.CrossMethodDepth, (key is IParameterSymbol depthParameter ? depthParameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault(reference => _compilation.ContainsSyntaxTree(reference.SyntaxTree))?.GetSyntax());
                 Interlocked.Increment(ref _depthRequests);
             }
 
             if (request.BudgetHit)
             {
-                DialHits.Note(DialKind.CrossMethodBudget, (key is IParameterSymbol parameter ? parameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                DialHits.Note(DialKind.CrossMethodBudget, (key is IParameterSymbol parameter ? parameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault(reference => _compilation.ContainsSyntaxTree(reference.SyntaxTree))?.GetSyntax());
                 Interlocked.Increment(ref _exhaustedRequests);
             }
         }
