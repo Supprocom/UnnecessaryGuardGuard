@@ -1,6 +1,6 @@
 namespace UnnecessaryGuardGuard.Guards
 {
-    /// <summary>The forms of the guards by the principle that 0.1.0 counts but does not report (spec 2.2).</summary>
+    /// <summary>The forms of the guards by the principle that UGG counts but does not report (spec 2.2).</summary>
     internal enum UnreportedForm
     {
         /// <summary><c>x ?? y</c>: a replace.</summary>

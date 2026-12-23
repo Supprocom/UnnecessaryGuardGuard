@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
-    /// <summary>One guard by the principle that 0.1.0 counts but does not report.</summary>
+    /// <summary>One guard by the principle that UGG counts but does not report.</summary>
     /// <param name="Node">The expression or statement.</param>
     /// <param name="Form">Its form.</param>
     /// <param name="Diverting">The part that substitutes (the default, the assigned value) or that is skipped (the access, the predicate).</param>
