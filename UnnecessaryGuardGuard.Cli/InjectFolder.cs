@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,13 +11,44 @@ using System.Threading.Tasks;
 namespace UnnecessaryGuardGuard.Cli
 {
     /// <summary>
-    /// <c>ugg report --inject</c> builds into a temporary folder (<c>ArtifactsPath</c>), so that a solution it is only tried on gets
-    /// no <c>obj</c> or <c>bin</c> with UGG's marker. Before anything is built, every project is asked where it would write with that
-    /// folder set; a path of its own, or an SDK without <c>ArtifactsPath</c>, shows there.
+    /// <c>ugg report --inject</c> and <c>--sites</c> build into a temporary folder (<c>ArtifactsPath</c>), so that the user's folder
+    /// gets no <c>obj</c> or <c>bin</c> with UGG's marker. Each project has its own subfolders there, named after its full path, and
+    /// its own output, documentation, generated-source and package paths are moved into them. Before anything is built, every project
+    /// is asked where it would write; an intermediate path of its own, or an SDK without <c>ArtifactsPath</c>, shows there.
     /// </summary>
     internal static class InjectFolder
     {
         private const string ProjectExtension = "proj";
+
+        private const string SolutionFilterExtension = ".slnf";
+
+        private const string BeforeProps = "ugg-before.props";
+
+        private const string BeforeTargets = "ugg-before.targets";
+
+        // Read before Directory.Build.props: the folder's name, and the hook that runs after the project's body and before the
+        // common targets work the paths out. A project's or Directory.Build file's own value of either still wins, and then shows.
+        private const string Props =
+            "<Project><PropertyGroup>"
+            + "<ArtifactsProjectName>$(MSBuildProjectName)-$([MSBuild]::StableStringHash($(MSBuildProjectFullPath)).ToString(\"X8\"))</ArtifactsProjectName>"
+            + "<CustomBeforeMicrosoftCommonTargets>{0}</CustomBeforeMicrosoftCommonTargets>"
+            + "<CustomBeforeMicrosoftCommonCrossTargetingTargets>{0}</CustomBeforeMicrosoftCommonCrossTargetingTargets>"
+            + "</PropertyGroup></Project>";
+
+        // The old output and generated-source folders stay out of the compile, as in the user's own build.
+        private const string Targets =
+            "<Project><PropertyGroup>"
+            + "<_UggOwn>$(ArtifactsPath)/own/$(ArtifactsProjectName)/</_UggOwn>"
+            + "<DefaultItemExcludes Condition=\"'$(OutputPath)' != ''\">$(DefaultItemExcludes);$(OutputPath)/**</DefaultItemExcludes>"
+            + "<_UggGenerated>$(CompilerGeneratedFilesOutputPath)</_UggGenerated>"
+            + "<OutputPath>$(_UggOwn)bin/$(ArtifactsPivots)/</OutputPath>"
+            + "<OutDir Condition=\"'$(OutDir)' != ''\">$(OutputPath)</OutDir>"
+            + "<DocumentationFile Condition=\"'$(DocumentationFile)' != ''\">$(_UggOwn)doc/$(ArtifactsPivots)/$([System.IO.Path]::GetFileName('$(DocumentationFile.Replace('\\', '/'))'))</DocumentationFile>"
+            + "<CompilerGeneratedFilesOutputPath Condition=\"'$(CompilerGeneratedFilesOutputPath)' != ''\">$(_UggOwn)generated/$(ArtifactsPivots)/</CompilerGeneratedFilesOutputPath>"
+            + "<PackageOutputPath>$(_UggOwn)package/</PackageOutputPath>"
+            + "</PropertyGroup>"
+            + "<ItemGroup><Compile Remove=\"$(_UggGenerated)/**/*.cs\" Condition=\"'$(_UggGenerated)' != ''\" /></ItemGroup>"
+            + "</Project>";
 
         // Where every build writes.
         private static readonly string[] OutputProperties = { "MSBuildProjectExtensionsPath", "BaseIntermediateOutputPath", "IntermediateOutputPath", "OutputPath" };
@@ -32,9 +64,23 @@ namespace UnnecessaryGuardGuard.Cli
 
         private sealed record Evaluation(IReadOnlyDictionary<string, string> Properties, IReadOnlyList<string> References, IReadOnlyList<string> Hints);
 
-        /// <summary>Why the build can't be kept inside <paramref name="artifacts"/>, in one line, or null when it can.</summary>
+        /// <summary>The global properties that keep a build, or a design-time build, inside <paramref name="artifacts"/>.</summary>
+        public static IReadOnlyDictionary<string, string> GlobalProperties(string artifacts) => new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["ArtifactsPath"] = artifacts,
+            ["CustomBeforeDirectoryBuildProps"] = Path.Combine(artifacts, BeforeProps),
+        };
+
+        /// <summary>
+        /// Makes <paramref name="artifacts"/> ready and returns why the build can't be kept inside it, in one line, or null when it can.
+        /// </summary>
         public static async Task<string?> RefusalAsync(string path, string artifacts, CancellationToken cancellationToken)
         {
+            Directory.CreateDirectory(artifacts);
+            var targetsFile = SecurityElement.Escape(Path.Combine(artifacts, BeforeTargets));
+            await File.WriteAllTextAsync(Path.Combine(artifacts, BeforeTargets), Targets, cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(artifacts, BeforeProps), string.Format(CultureInfo.InvariantCulture, Props, targetsFile), cancellationToken).ConfigureAwait(false);
+
             string target;
             try
             {
@@ -49,6 +95,14 @@ namespace UnnecessaryGuardGuard.Cli
             if (target.EndsWith(ProjectExtension, StringComparison.OrdinalIgnoreCase))
             {
                 pending.Enqueue(target);
+            }
+            else if (target.EndsWith(SolutionFilterExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                // dotnet sln list takes a filter, but gives its paths relative to the filtered solution; the file says both.
+                foreach (var project in FilteredProjects(target, await File.ReadAllTextAsync(target, cancellationToken).ConfigureAwait(false)))
+                {
+                    pending.Enqueue(project);
+                }
             }
             else
             {
@@ -66,18 +120,12 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var intermediates = new Dictionary<string, string>(StringComparer.Ordinal);
             var hints = new List<(string Project, string Path)>();
             while (pending.TryDequeue(out var project))
             {
                 if (seen.Add(project))
                 {
-                    var name = Path.GetFileNameWithoutExtension(project);
-                    if (!names.TryAdd(name, project))
-                    {
-                        return "two projects are named " + name + " and would share one folder (" + names[name] + ", " + project + ")";
-                    }
-
                     if (await EvaluateAsync(project, artifacts, targetFramework: null, cancellationToken).ConfigureAwait(false) is not { } outer)
                     {
                         return project + " could not be read";
@@ -92,6 +140,12 @@ namespace UnnecessaryGuardGuard.Cli
                         }
 
                         evaluations.Add(inner);
+                    }
+
+                    var intermediate = Value(outer, "MSBuildProjectExtensionsPath");
+                    if (!intermediates.TryAdd(intermediate, project))
+                    {
+                        return "two projects would share the obj folder " + intermediate + " (" + intermediates[intermediate] + ", " + project + ")";
                     }
 
                     var folder = Path.GetDirectoryName(project) ?? string.Empty;
@@ -112,12 +166,27 @@ namespace UnnecessaryGuardGuard.Cli
                 }
             }
 
-            var built = names.Values
+            // Another project's output that is there from the user's own build is only read.
+            var built = seen
                 .Select(project => Path.GetDirectoryName(project) ?? string.Empty)
                 .SelectMany(folder => new[] { Path.Combine(folder, "bin"), Path.Combine(folder, "obj") })
                 .ToList();
-            var read = hints.Where(hint => built.Any(folder => Within(hint.Path, folder))).ToList();
-            return read.Select(hint => hint.Project + " reads " + hint.Path + " from another build's output").FirstOrDefault();
+            var missing = hints.Where(hint => !File.Exists(hint.Path) && built.Any(folder => Within(hint.Path, folder))).ToList();
+            return missing
+                .Select(hint => hint.Project + " reads " + hint.Path + " from another project's output, and it isn't there; build the solution yourself first")
+                .FirstOrDefault();
+        }
+
+        [GuardBoundary]
+        private static List<string> FilteredProjects(string filter, string json)
+        {
+            using var document = JsonDocument.Parse(json);
+            var solution = document.RootElement.GetProperty("solution");
+            var solutionFile = Path.GetFullPath((solution.GetProperty("path").GetString() ?? string.Empty).Replace('\\', '/'), Path.GetDirectoryName(filter) ?? string.Empty);
+            var folder = Path.GetDirectoryName(solutionFile) ?? string.Empty;
+            return solution.GetProperty("projects").EnumerateArray()
+                .Select(project => Path.GetFullPath((project.GetString() ?? string.Empty).Replace('\\', '/'), folder))
+                .ToList();
         }
 
         // The first place this evaluation would write outside the temporary folder.
@@ -169,7 +238,8 @@ namespace UnnecessaryGuardGuard.Cli
 
         private static async Task<Evaluation?> EvaluateAsync(string project, string artifacts, string? targetFramework, CancellationToken cancellationToken)
         {
-            var arguments = new List<string> { "msbuild", project, "-nologo", "-p:Configuration=Release", "-p:ArtifactsPath=" + artifacts };
+            var arguments = new List<string> { "msbuild", project, "-nologo", "-p:Configuration=Release" };
+            arguments.AddRange(GlobalProperties(artifacts).Select(property => "-p:" + property.Key + "=" + property.Value));
             if (targetFramework is not null)
             {
                 arguments.Add("-p:TargetFramework=" + targetFramework);

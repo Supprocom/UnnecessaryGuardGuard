@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Cli
             "-p:CustomAfterMicrosoftCommonTargets=" + reportTargetsFile,
         }.Concat(artifactsPath is null
             ? Array.Empty<string>()
-            : new[] { "-p:ArtifactsPath=" + artifactsPath, "-p:RestoreLockedMode=true" }).ToList();
+            : InjectFolder.GlobalProperties(artifactsPath).Select(property => "-p:" + property.Key + "=" + property.Value).Append("-p:RestoreLockedMode=true")).ToList();
 
         /// <summary>
         /// The text of the targets file that gives each project its own SARIF file in <paramref name="directory"/>. One
@@ -196,7 +196,7 @@ namespace UnnecessaryGuardGuard.Cli
         /// project is restored and its source generators are built before the workspace opens). Returns its exit code; what a failed build leaves
         /// unresolved is judged afterwards by <see cref="CompilationErrors"/>.
         /// </summary>
-        internal static async Task<int> BuildOnlyAsync(string fullPath, CancellationToken cancellationToken)
+        internal static async Task<int> BuildOnlyAsync(string fullPath, string? artifactsPath, CancellationToken cancellationToken)
         {
             var work = Path.Combine(Path.GetTempPath(), "ugg-build-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(work);
@@ -205,7 +205,7 @@ namespace UnnecessaryGuardGuard.Cli
                 var targetsFile = Path.Combine(work, "ugg-report.targets");
                 await File.WriteAllTextAsync(targetsFile, ReportTargets(work), cancellationToken).ConfigureAwait(false);
                 var logFile = Path.Combine(work, "build.log");
-                var exitCode = await RunBuildAsync(fullPath, targetsFile, logFile, artifactsPath: null, cancellationToken).ConfigureAwait(false);
+                var exitCode = await RunBuildAsync(fullPath, targetsFile, logFile, artifactsPath, cancellationToken).ConfigureAwait(false);
                 if (exitCode != 0)
                 {
                     var log = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);

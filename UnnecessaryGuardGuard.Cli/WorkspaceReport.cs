@@ -77,7 +77,7 @@ namespace UnnecessaryGuardGuard.Cli
                 var properties = CreateWorkspaceProperties(treatWarningsAsErrorsFalse: true, injectFile);
                 if (artifactsPath is not null)
                 {
-                    properties["ArtifactsPath"] = artifactsPath;
+                    AddFolderProperties(properties, artifactsPath);
                 }
 
                 var openProperties = new Dictionary<string, string>(properties, StringComparer.Ordinal) { [ChildExecSkipVariable] = "0" };
@@ -91,6 +91,14 @@ namespace UnnecessaryGuardGuard.Cli
             finally
             {
                 DeleteIfExists(injectFile);
+            }
+        }
+
+        internal static void AddFolderProperties(Dictionary<string, string> properties, string artifactsPath)
+        {
+            foreach (var property in InjectFolder.GlobalProperties(artifactsPath))
+            {
+                properties[property.Key] = property.Value;
             }
         }
 
