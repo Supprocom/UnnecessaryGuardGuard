@@ -56,15 +56,15 @@ namespace UnnecessaryGuardGuard.Cli
             var folder = SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/");
             var compilation = ProjectNames.Key + SarifReader.FrameworkSeparator + "$(TargetFramework)";
             return "<Project>"
-            + (injectAnalyzerPath is null || injectTargetsPath is null
-                ? string.Empty
-                : "<ItemGroup><Analyzer Include=\"" + SecurityElement.Escape(injectAnalyzerPath) + "\" /></ItemGroup>"
-                    + "<Import Project=\"" + SecurityElement.Escape(injectTargetsPath) + "\" />"
-                    + "<PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup>"
-                    + "<Target Name=\"UnnecessaryGuardGuardForceInjectedLock\" BeforeTargets=\"GenerateMSBuildEditorConfigFileShouldRun;CoreCompile\"><PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup></Target>")
-            + "<PropertyGroup><ErrorLog>" + folder + compilation + ".sarif,version=2.1</ErrorLog></PropertyGroup>"
-            + "<Target Name=\"UnnecessaryGuardGuardProjectPath\" BeforeTargets=\"CoreCompile\"><WriteLinesToFile File=\"" + folder + compilation + ProjectNames.PathExtension
-            + "\" Lines=\"$([MSBuild]::Escape($(MSBuildProjectFullPath)))\" Overwrite=\"true\" /></Target></Project>";
+                + (injectAnalyzerPath is null || injectTargetsPath is null
+                    ? string.Empty
+                    : "<ItemGroup><Analyzer Include=\"" + SecurityElement.Escape(injectAnalyzerPath) + "\" /></ItemGroup>"
+                        + "<Import Project=\"" + SecurityElement.Escape(injectTargetsPath) + "\" />"
+                        + "<PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup>"
+                        + "<Target Name=\"UnnecessaryGuardGuardForceInjectedLock\" BeforeTargets=\"GenerateMSBuildEditorConfigFileShouldRun;CoreCompile\"><PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup></Target>")
+                + "<PropertyGroup><ErrorLog>" + folder + compilation + ".sarif,version=2.1</ErrorLog></PropertyGroup>"
+                + "<Target Name=\"UnnecessaryGuardGuardProjectPath\" BeforeTargets=\"CoreCompile\"><WriteLinesToFile File=\"" + folder + compilation + ProjectNames.PathExtension
+                + "\" Lines=\"$([MSBuild]::Escape($(MSBuildProjectFullPath)))\" Overwrite=\"true\" /></Target></Project>";
         }
 
         /// <summary>Runs the report (when <paramref name="collectedFindings"/> is given, every finding of every project is also added to it) and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed, UGG checked no project or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
