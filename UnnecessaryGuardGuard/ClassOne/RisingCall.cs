@@ -22,7 +22,9 @@ namespace UnnecessaryGuardGuard.ClassOne
     {
         // A thread's stack size is an int (the maxStackSize of System.Threading.Thread), and a frame holds at least its return
         // address, four bytes where addresses are shortest. A call whose result is added to is no tail call, so it keeps its frame.
-        private const int MostFrames = int.MaxValue / sizeof(int);
+        // UGG override: UGG7001
+        // Why: the source of the 4 is the size in bytes of the shortest return address, on 32-bit targets; it is a fact of the machine, not a setting, and no .NET symbol names it.
+        private const int MostFrames = int.MaxValue / 4;
 
         private readonly CompilationFacts _compilation;
         private decimal _narrowest = decimal.MaxValue;

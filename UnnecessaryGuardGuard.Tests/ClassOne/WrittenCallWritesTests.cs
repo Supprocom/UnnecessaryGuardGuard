@@ -44,9 +44,27 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         // Enumerating an SDK collection can enumerate ours.
         [InlineData("private sealed class Seq : System.Collections.IEnumerable { public System.Collections.IEnumerator GetEnumerator() { yield break; } } private void Do() { foreach (var x in new System.Collections.ObjectModel.ReadOnlyCollection<int>(System.Array.Empty<int>())) { } }", false)]
         [InlineData("private void Do() { foreach (var x in new System.Collections.ObjectModel.ReadOnlyCollection<int>(System.Array.Empty<int>())) { } }", true)]
+        // A partial property's setter is written where it is implemented; a generated one writes only its own field.
+        [InlineData("private partial int Q { get; set; } private partial int Q { get => 0; set { _s = null; } } private void Do() { Q = 1; }", false)]
+        [InlineData("private int Q { get; set; } private void Do() { Q = 1; }", true)]
+        // A constructor another constructor chains to.
+        [InlineData("private sealed class Helper { internal Helper(C owner) : this(owner, 0) { } private Helper(C owner, int x) { owner._s = null; } } private void Do() { _ = new Helper(this); }", false)]
+        [InlineData("private sealed class Helper { internal Helper(C owner) : this(owner, 0) { } private Helper(C owner, int x) { _ = owner; } } private void Do() { _ = new Helper(this); }", true)]
+        // An SDK base constructor runs what it is handed.
+        [InlineData("private sealed class Seq(C owner) : System.Collections.Generic.IEnumerable<int> { public System.Collections.Generic.IEnumerator<int> GetEnumerator() { owner._s = null; yield break; } System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator(); } private sealed class Numbers : System.Collections.Generic.List<int> { internal Numbers(Seq s) : base(s) { } } private void Do() { _ = new Numbers(new Seq(this)); }", false)]
+        [InlineData("private sealed class Numbers : System.Collections.Generic.List<int> { internal Numbers() : base(4) { } } private void Do() { _ = new Numbers(); }", true)]
+        // An SDK struct over our type holds our objects.
+        [InlineData("private sealed class Key(C owner) { public override int GetHashCode() { owner._s = null; return 0; } } private System.ArraySegment<Key> _keys; private void Do() { _ = new System.Collections.Generic.HashSet<Key>(_keys); }", false)]
+        [InlineData("private System.ArraySegment<int> _keys; private void Do() { _ = new System.Collections.Generic.HashSet<int>(_keys); }", true)]
+        // A static SDK setter is given an object of ours.
+        [InlineData("private sealed class Mine : System.Globalization.CultureInfo { internal Mine() : base(\"en-US\") { } } private void Do() { System.Globalization.CultureInfo.CurrentCulture = new Mine(); }", false)]
+        [InlineData("private void Do() { System.Environment.ExitCode = 1; }", true)]
+        // A parallel query runs what it was built from.
+        [InlineData("private void Do() { foreach (var x in System.Linq.ParallelEnumerable.Range(0, 1)) { } }", false)]
+        [InlineData("private void Do() { foreach (var x in new System.Collections.Generic.List<int>()) { } }", true)]
         public async Task AFieldOutlivesACallOnlyWhereTheCallCannotWriteItAsync(string members, bool unneeded)
         {
-            string source = "#nullable enable\ninternal sealed class C\n{\n    private string? _s;\n    " + members + "\n"
+            string source = "#nullable enable\ninternal sealed partial class C\n{\n    private string? _s;\n    " + members + "\n"
                 + "    private void Reset() { Do(); }\n"
                 + "    internal int M()\n    {\n        _s = \"a\";\n        Reset();\n        if (_s == null) { return 0; }\n        return 1;\n    }\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);

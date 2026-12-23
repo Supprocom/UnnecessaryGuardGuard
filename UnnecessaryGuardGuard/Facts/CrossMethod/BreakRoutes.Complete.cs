@@ -24,6 +24,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 AddDeclaredDeserializable();
                 CloseUninvited();
                 AddUninvitedEdges();
+                CloseHanded(index);
                 AddUnsafeAccessors(index);
                 AddCallbackEdges();
                 AddPointerWrites();
@@ -88,23 +89,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 {
                     INamedTypeSymbol type = pending.Dequeue();
                     List<RouteSite> sites = _routes.Uninvited[type];
-                    var reached = new List<INamedTypeSymbol>();
-                    foreach (ISymbol member in type.GetMembers())
-                    {
-                        switch (member)
-                        {
-                            case IFieldSymbol { IsStatic: false, IsConst: false } field:
-                                DeepTypes(field.Type, reached);
-                                break;
-                            case IPropertySymbol { IsStatic: false } property:
-                                DeepTypes(property.Type, reached);
-                                break;
-                            default:
-                                break;
-                        }
-                    }
-
-                    foreach (INamedTypeSymbol next in reached)
+                    foreach (INamedTypeSymbol next in HeldTypes(type))
                     {
                         bool changed = false;
                         foreach (RouteSite site in sites)
@@ -126,6 +111,115 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         {
                             pending.Enqueue(next);
                         }
+                    }
+                }
+            }
+
+            // The types of this compilation an instance of the type holds in its fields and properties: whoever fills it fills those too.
+            private List<INamedTypeSymbol> HeldTypes(INamedTypeSymbol type)
+            {
+                var held = new List<INamedTypeSymbol>();
+                foreach (ISymbol member in type.GetMembers())
+                {
+                    switch (member)
+                    {
+                        case IFieldSymbol { IsStatic: false, IsConst: false } field:
+                            DeepTypes(field.Type, held);
+                            break;
+                        case IPropertySymbol { IsStatic: false } property:
+                            DeepTypes(property.Type, held);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+
+                return held;
+            }
+
+            // The types that load markup at run time, in WPF, WinUI, UWP, MAUI, Xamarin.Forms and Avalonia.
+            private static readonly string[] MarkupLoaders =
+            {
+                "System.Windows.Markup.XamlReader",
+                "Microsoft.UI.Xaml.Markup.XamlReader",
+                "Windows.UI.Xaml.Markup.XamlReader",
+                "Microsoft.Maui.Controls.Xaml.Extensions",
+                "Xamarin.Forms.Xaml.Extensions",
+                "Avalonia.Markup.Xaml.AvaloniaXamlLoader",
+            };
+
+            // What a framework can fill with no call written: a class on a library's base class (a page, a component, a window), and the
+            // parameters of a method or constructor the program never calls (an action of a controller or a hub). Then all the way down:
+            // what a handed type and its bases hold, and the types derived from it or implementing it.
+            private void CloseHanded(CallIndex index)
+            {
+                // Markup names its classes where no C# shows it: with a loader at hand, any class it can construct may be filled.
+                bool loadsMarkup = MarkupLoaders.Any(name => !_compilation.GetTypesByMetadataName(name).IsEmpty);
+                foreach (INamedTypeSymbol type in SourceTypes)
+                {
+                    if (loadsMarkup && type.TypeKind == TypeKind.Class && type.InstanceConstructors.Any(static constructor => constructor.Parameters.IsEmpty))
+                    {
+                        _ = index.Hand(type);
+                    }
+
+                    for (INamedTypeSymbol? baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
+                    {
+                        if (index.Fills(baseType.ContainingAssembly))
+                        {
+                            _ = index.Hand(type);
+                        }
+                    }
+
+                    HandWhatUncalledMethodsTake(type, index);
+                }
+
+                index.HandCastTypeArguments();
+                ILookup<INamedTypeSymbol, INamedTypeSymbol> heirs = SourceTypes
+                    .SelectMany(static heir => heir.Interfaces.Append(heir.BaseType).OfType<INamedTypeSymbol>()
+                        .Select(parent => (Parent: parent.OriginalDefinition, Heir: heir)))
+                    .ToLookup<(INamedTypeSymbol Parent, INamedTypeSymbol Heir), INamedTypeSymbol, INamedTypeSymbol>(
+                        static pair => pair.Parent, static pair => pair.Heir, SymbolEqualityComparer.Default);
+                var pending = new Queue<INamedTypeSymbol>(index.HandedToLibraries);
+                while (pending.Count > 0)
+                {
+                    INamedTypeSymbol type = pending.Dequeue();
+                    var reached = new List<INamedTypeSymbol>();
+                    for (INamedTypeSymbol? current = type; current is not null && IsInSource(current); current = current.BaseType?.OriginalDefinition)
+                    {
+                        reached.AddRange(HeldTypes(current));
+                    }
+
+                    reached.AddRange(heirs[type]);
+                    foreach (INamedTypeSymbol next in reached)
+                    {
+                        if (index.Hand(next))
+                        {
+                            pending.Enqueue(next);
+                        }
+                    }
+                }
+            }
+
+            // The parameters of a method or constructor the program never calls are passed by whoever does call it.
+            private void HandWhatUncalledMethodsTake(INamedTypeSymbol type, CallIndex index)
+            {
+                foreach (IMethodSymbol method in type.GetMembers().OfType<IMethodSymbol>())
+                {
+                    if (method is not { IsImplicitlyDeclared: false, MethodKind: MethodKind.Ordinary or MethodKind.Constructor or MethodKind.ExplicitInterfaceImplementation }
+                        || index.SitesOf(method).Count != 0)
+                    {
+                        continue;
+                    }
+
+                    var passed = new List<INamedTypeSymbol>();
+                    foreach (IParameterSymbol parameter in method.Parameters)
+                    {
+                        DeepTypes(parameter.Type, passed);
+                    }
+
+                    foreach (INamedTypeSymbol handed in passed)
+                    {
+                        _ = index.Hand(handed);
                     }
                 }
             }

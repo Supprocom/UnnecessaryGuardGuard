@@ -83,13 +83,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             using var limitScope = Analysis.AnalysisLimits.Enter(Analysis.AnalysisLimits.Current);
             var openParams = new CompilationFacts.OpenParameterFacts(compFacts, definition, passedArgs);
-            MethodFacts? calleeFacts = MethodFacts.Create(
-                definition,
-                body,
-                isPackable: false,
-                openParams,
-                stepLimit: null,
-                compFacts.RemovedConditionsIn(body));
+            MethodFacts? calleeFacts = CalleeFactsOf(definition, body, openParams, compFacts, callerFacts.CallResults);
             bool result = calleeFacts is { Converged: true } && AllReachableBlocksAreSilent(calleeFacts, body, depth);
             if (!openParams.TouchedBacking && compFacts.RemovedConditionsIn(body) is null)
             {
@@ -97,6 +91,13 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return result;
+        }
+
+        private static MethodFacts? CalleeFactsOf(
+            IMethodSymbol definition, IOperation body, CompilationFacts.OpenParameterFacts openParams, CompilationFacts compFacts, CallResults? callResults)
+        {
+            MethodFacts? facts = MethodFacts.Create(definition, body, isPackable: false, openParams, stepLimit: null, compFacts.RemovedConditionsIn(body));
+            return callResults is null ? facts : facts?.SolvedReading(callResults);
         }
 
         private static ImmutableArray<ValueFact> EvaluatePassedArgs(
