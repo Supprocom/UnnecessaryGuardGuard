@@ -315,7 +315,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1531);
 
-        // CC-1532: Unsafe.SizeOf<short>() as the number of arguments: not a literal, not a size in bytes here
+        // CC-1532: Unsafe.SizeOf<short>() as the number of arguments. A Warning, like CC-1523: by the ruling of 22 Dec an Info is only for what UGG
+        // can prove neither way, and args.Length of an object[] is proven to count elements. The earlier InfoOnlyClass7 was wrong by that ruling.
         private const string Source1532 =
             """"
             using System;
@@ -344,7 +345,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1532",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass7,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1532);
 
         // CC-1533: sizeof(short) against a plain int parameter: UGG can't derive what it counts
