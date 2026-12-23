@@ -53,7 +53,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             </Solution>
             """;
 
-        private static readonly string[] RestoreArguments = { "restore", "Rebuild.slnx" };
+        private static readonly string[] RestoreArguments = { "restore", "Rebuild.slnx", "-v:normal" };
 
         private readonly DotnetProcess _runner;
         private readonly StringWriter _log = new(CultureInfo.InvariantCulture);

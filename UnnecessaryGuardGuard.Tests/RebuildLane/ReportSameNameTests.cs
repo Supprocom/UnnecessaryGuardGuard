@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
         private const string Replaced = "public static class Two { public static int M(int x) { if (x < 0) { return 0; } return x; } }";
 
-        private static readonly string[] RestoreArgs = { "restore", "Same.slnx" };
+        private static readonly string[] RestoreArgs = { "restore", "Same.slnx", "-v:normal" };
 
         [Theory]
         [InlineData(false)]

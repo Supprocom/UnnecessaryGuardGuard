@@ -13,7 +13,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
     [Trait("Slow", "true")]
     public sealed class ReportUncheckedProjectsTests
     {
-        private static readonly string[] RestoreArgs = { "restore", "Unchecked.slnx" };
+        private static readonly string[] RestoreArgs = { "restore", "Unchecked.slnx", "-v:normal" };
 
         [Fact]
         public async Task ASolutionWithoutUggIsNotReportedAsCleanAsync()
