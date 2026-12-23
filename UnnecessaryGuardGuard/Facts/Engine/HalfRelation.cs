@@ -110,6 +110,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         // The cheap part of the question, from the signature alone.
+        // UGG override: UGG7001
+        // Why: the 2 is the shape of Min, the pick this stands in for: two operands of the return type. A pick among three is not read yet, a limit of UGG.
         private static bool MayPickAnArgument(IMethodSymbol method) =>
             method is { IsStatic: true, Parameters: [var first, var second] }
             && SymbolEqualityComparer.Default.Equals(first.Type, method.ReturnType)

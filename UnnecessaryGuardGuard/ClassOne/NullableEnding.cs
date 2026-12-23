@@ -260,6 +260,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         // True when the '?' stands in this project's source, nothing else fixes the signature, and every write is non-null.
         private static bool CanDropTheMark(ISymbol declared, UggCompilationState state, bool argumentsChecked)
         {
+            // UGG override: UGG7001
+            // Why: the 1 is the one place the question mark stands: each source parameter, local, field or method symbol asked about here has one declaration to edit.
             if (declared.DeclaringSyntaxReferences is not [var reference])
             {
                 return false;

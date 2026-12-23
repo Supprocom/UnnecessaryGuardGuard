@@ -123,6 +123,8 @@ namespace UnnecessaryGuardGuard.Limits
             || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, parameter.ContainingSymbol) && LimitNames.HasWordPart(parameter.Name, "timeout"));
 
         // A zero handed to the analysed code's own `TimeSpan?` parameter is a chosen limit where it reaches a wait, as into a `TimeSpan` one.
+        // UGG override: UGG7001
+        // Why: the 1 is the .NET declaration Nullable<T>: its one type argument is what is asked to be a time span.
         private static bool IsTimeoutArgument(IArgumentOperation argument, Compilation? compilation) =>
             argument.Parameter is { } parameter
             && (IsTimeoutParameter(parameter, compilation)

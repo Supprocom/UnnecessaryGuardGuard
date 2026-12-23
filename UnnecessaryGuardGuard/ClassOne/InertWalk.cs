@@ -50,6 +50,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             IOperation[] below = list.Operations.SkipWhile(operation => operation != scope.Statement).Where(operation => operation != scope.Statement).ToArray();
+            // UGG override: UGG7001
+            // Why: both 1s are the shape that is recognised: a declaration with one declarator for the walker, then OperationWalker.Visit, whose .NET signature takes one operation.
             if (below is not [IVariableDeclarationGroupOperation { Declarations: [{ Declarators: [var declarator] }] }, IExpressionStatementOperation { Operation: IInvocationOperation walk } statement]
                 || declarator.GetVariableInitializer()?.Value is not { } initial
                 || Made(initial) is not IObjectCreationOperation { Initializer: null, Constructor: { } constructor, Type: INamedTypeSymbol type } creation
@@ -538,11 +540,15 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
+            // UGG override: UGG7001
+            // Why: the 1 is the .NET signature: Enumerable.OfType takes only its source.
             if (arguments is [_] && string.Equals(name, nameof(Enumerable.OfType), StringComparison.Ordinal))
             {
                 return Known.NotNull;
             }
 
+            // UGG override: UGG7001
+            // Why: the 2 is the .NET signature of the overloads evaluated here: Enumerable.Any and Enumerable.FirstOrDefault of a source and a predicate.
             if (arguments is not [_, var test] || Lambda(test) is not { } lambda)
             {
                 return null;
