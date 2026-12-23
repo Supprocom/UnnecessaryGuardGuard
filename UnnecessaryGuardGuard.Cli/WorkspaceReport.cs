@@ -27,8 +27,11 @@ namespace UnnecessaryGuardGuard.Cli
     internal static class WorkspaceReport
     {
         internal const string ChildExecSkipVariable = "UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP";
-        private const string MarkerSource = "[assembly: System.Reflection.AssemblyMetadata(\"UnnecessaryGuardGuard.Analyzed\", \"0.1.1\")]\n";
         private const string MarkerFileName = "__UggAnalyzedMarker.g.cs";
+
+        // The package version the tool was built with: what the targets write as the marker's value and as their own version.
+        private static readonly string PackageVersion = typeof(WorkspaceReport).Assembly.GetName().Version!.ToString(3);
+        private static readonly string MarkerSource = "[assembly: System.Reflection.AssemblyMetadata(\"UnnecessaryGuardGuard.Analyzed\", \"" + PackageVersion + "\")]\n";
 
         private static readonly string[] PropertyArgs =
         {
@@ -158,6 +161,7 @@ namespace UnnecessaryGuardGuard.Cli
             var analyzedProjects = new SortedSet<string>(StringComparer.Ordinal);
             var unreported = new SortedDictionary<string, UnreportedGuards>(StringComparer.Ordinal);
             var countedFiles = new HashSet<string>(StringComparer.Ordinal);
+            var projects = new SortedDictionary<string, ProjectUse>(StringComparer.Ordinal);
 
             foreach (var project in ordered)
             {
@@ -169,6 +173,9 @@ namespace UnnecessaryGuardGuard.Cli
                 // UGG override: UGG7001
                 // Why: the source of the 1 is the definition of multi-targeted: tfmCount is how many target frameworks this project file lists (perFileCount), and a project is multi-targeted exactly when it lists more than one, so 1 is the boundary between one framework and several by the definition of the term, not a limit; no symbol or API reports the multi-targeted fact, which is why the count is compared.
                 var multiTargeted = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
+                var projectPath = Path.GetFullPath(projectFile);
+                bool hasAnalyzer = inject || HasUggAnalyzer(project) || (projects.TryGetValue(projectPath, out var seen) && seen.HasAnalyzer);
+                projects[projectPath] = new ProjectUse(hasAnalyzer, IsTestProject: false);
                 var prepared = await PrepareProjectAsync(project, solution, compilations, workspaceProperties, forceTargets: inject, needTfm: multiTargeted, cancellationToken).ConfigureAwait(false);
                 if (prepared is not { } ready)
                 {
@@ -176,28 +183,28 @@ namespace UnnecessaryGuardGuard.Cli
                 }
 
                 compilations[project.Id] = ready.Compilation;
-                var projectName = Path.GetFileNameWithoutExtension(projectFile);
+                projects[projectPath] = new ProjectUse(hasAnalyzer, ready.Build.IsTestProject && !ready.Build.IsPackable);
                 if ((!isProject || string.Equals(Path.GetFullPath(projectFile), targetFile, StringComparison.Ordinal))
                     && !(ready.Build.IsTestProject && !ready.Build.IsPackable)
                     && countedFiles.Add(projectFile))
                 {
-                    unreported[projectName] = UnreportedGuardCounter.Count(
+                    unreported[projectPath] = UnreportedGuardCounter.Count(
                         ready.Compilation,
                         tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal));
                 }
 
                 var reached = multiTargeted && ready.TargetFramework.Length > 0
-                    ? reachedCompilations.Contains(projectName + SarifReader.FrameworkSeparator + ready.TargetFramework)
-                    : reachedProjects.Contains(projectName);
+                    ? reachedCompilations.Contains(projectPath + SarifReader.FrameworkSeparator + ready.TargetFramework)
+                    : reachedProjects.Contains(projectPath);
                 if (!reached && (inject || ready.Build.TargetsImported || HasUggAnalyzer(project)))
                 {
-                    var projectFindings = await RunAnalyzersAsync(ready.Compilation, ready.Options, projectName, cancellationToken).ConfigureAwait(false);
+                    var projectFindings = await RunAnalyzersAsync(ready.Compilation, ready.Options, projectPath, cancellationToken).ConfigureAwait(false);
                     findings.AddRange(projectFindings);
-                    analyzedProjects.Add(projectName);
+                    analyzedProjects.Add(projectPath);
                 }
             }
 
-            return new WorkspaceAnalysisResult(findings, analyzedProjects, unreported);
+            return new WorkspaceAnalysisResult(findings, analyzedProjects, unreported, projects);
         }
 
         internal static async Task<PreparedWorkspaceProject?> PrepareProjectAsync(
@@ -327,7 +334,7 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 if (!hasTargets)
                 {
-                    builder[BuildProperties.TargetsVersionKey] = "0.1.1";
+                    builder[BuildProperties.TargetsVersionKey] = PackageVersion;
                 }
 
                 builder[BuildProperties.NarrowingLockedKey] = "true";

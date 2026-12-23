@@ -20,8 +20,20 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>The analyzer assembly's name in the compiler's analyzer report.</summary>
         public const string AnalyzerAssemblyName = "UnnecessaryGuardGuard";
 
+        // What --inject sets over the project's own settings, so that they cannot keep UGG from running: analyzers on, and the
+        // generated editorconfig that carries the build properties and marks the Compile items.
+        private static readonly string[] InjectedProperties =
+        {
+            "-p:RunAnalyzers=true",
+            "-p:RunAnalyzersDuringBuild=true",
+            "-p:GenerateMSBuildEditorConfigFile=true",
+        };
+
         /// <summary>The arguments of the build: one SARIF file per project, set by a targets file the build imports at the end of the common targets.</summary>
-        public static IReadOnlyList<string> BuildArguments(string path, string reportTargetsFile) => new List<string>
+        public static IReadOnlyList<string> BuildArguments(string path, string reportTargetsFile) => BuildArguments(path, reportTargetsFile, inject: false);
+
+        /// <summary>The same arguments; with <paramref name="inject"/>, also what a project's settings cannot switch off.</summary>
+        public static IReadOnlyList<string> BuildArguments(string path, string reportTargetsFile, bool inject) => new List<string>
         {
             "build",
             path,
@@ -34,7 +46,7 @@ namespace UnnecessaryGuardGuard.Cli
             "-p:TreatWarningsAsErrors=false",
             "-p:" + WorkspaceReport.ChildExecSkipVariable + "=0",
             "-p:CustomAfterMicrosoftCommonTargets=" + reportTargetsFile,
-        };
+        }.Concat(inject ? InjectedProperties : Array.Empty<string>()).ToList();
 
         /// <summary>
         /// The text of the targets file that gives each project its own SARIF file in <paramref name="directory"/>. One
@@ -46,19 +58,23 @@ namespace UnnecessaryGuardGuard.Cli
         /// The same file for a code base that doesn't reference UGG: with the analyzer assembly and UGG's targets file given, it adds
         /// the analyzer as an <c>Analyzer</c> item, imports the targets, and sets <c>UnnecessaryGuardGuardNarrowingLocked=true</c>.
         /// </summary>
-        public static string ReportTargets(string directory, string? injectAnalyzerPath, string? injectTargetsPath) =>
-            "<Project>"
-            + (injectAnalyzerPath is null || injectTargetsPath is null
-                ? string.Empty
-                : "<ItemGroup><Analyzer Include=\"" + SecurityElement.Escape(injectAnalyzerPath) + "\" /></ItemGroup>"
-                    + "<Import Project=\"" + SecurityElement.Escape(injectTargetsPath) + "\" />"
-                    + "<PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup>"
-                    + "<Target Name=\"UnnecessaryGuardGuardForceInjectedLock\" BeforeTargets=\"GenerateMSBuildEditorConfigFileShouldRun;CoreCompile\"><PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup></Target>")
-            + "<PropertyGroup><ErrorLog>"
-            + SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/")
-            + "$(MSBuildProjectName)" + SarifReader.FrameworkSeparator + "$(TargetFramework).sarif,version=2.1</ErrorLog></PropertyGroup></Project>";
+        public static string ReportTargets(string directory, string? injectAnalyzerPath, string? injectTargetsPath)
+        {
+            var folder = SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/");
+            var compilation = ProjectNames.Key + SarifReader.FrameworkSeparator + "$(TargetFramework)";
+            return "<Project>"
+                + (injectAnalyzerPath is null || injectTargetsPath is null
+                    ? string.Empty
+                    : "<ItemGroup><Analyzer Include=\"" + SecurityElement.Escape(injectAnalyzerPath) + "\" /></ItemGroup>"
+                        + "<Import Project=\"" + SecurityElement.Escape(injectTargetsPath) + "\" />"
+                        + "<PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup>"
+                        + "<Target Name=\"UnnecessaryGuardGuardForceInjectedLock\" BeforeTargets=\"GenerateMSBuildEditorConfigFileShouldRun;CoreCompile\"><PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup></Target>")
+                + "<PropertyGroup><ErrorLog>" + folder + compilation + ".sarif,version=2.1</ErrorLog></PropertyGroup>"
+                + "<Target Name=\"UnnecessaryGuardGuardProjectPath\" BeforeTargets=\"CoreCompile\"><WriteLinesToFile File=\"" + folder + compilation + ProjectNames.PathExtension
+                + "\" Lines=\"$([MSBuild]::Escape($(MSBuildProjectFullPath)))\" Overwrite=\"true\" /></Target></Project>";
+        }
 
-        /// <summary>Runs the report (when <paramref name="collectedFindings"/> is given, every finding of every project is also added to it) and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
+        /// <summary>Runs the report (when <paramref name="collectedFindings"/> is given, every finding of every project is also added to it) and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed, UGG checked no project or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
         public static async Task<int> RunAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken, List<ReportFinding>? collectedFindings = null)
         {
             var full = Path.GetFullPath(path);
@@ -79,10 +95,16 @@ namespace UnnecessaryGuardGuard.Cli
             var work = Path.Combine(Path.GetTempPath(), "ugg-report-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(work);
             var targetsFile = Path.Combine(work, "ugg-report.targets");
-            var logFile = Path.Combine(work, "build.log");
             await File.WriteAllTextAsync(targetsFile, inject ? ReportTargets(work, analyzerPath, uggTargets) : ReportTargets(work), cancellationToken).ConfigureAwait(false);
+            return await BuildAndReportAsync(full, inject, work, output, error, collectedFindings, cancellationToken).ConfigureAwait(false);
+        }
 
-            var exitCode = await RunBuildAsync(full, targetsFile, logFile, cancellationToken).ConfigureAwait(false);
+        // The build, the analysis in the tool and the report, in the work folder.
+        private static async Task<int> BuildAndReportAsync(string full, bool inject, string work, TextWriter output, TextWriter error, List<ReportFinding>? collectedFindings, CancellationToken cancellationToken)
+        {
+            var targetsFile = Path.Combine(work, "ugg-report.targets");
+            var logFile = Path.Combine(work, "build.log");
+            var exitCode = await RunBuildAsync(full, targetsFile, logFile, inject, cancellationToken).ConfigureAwait(false);
             var sarifFiles = Directory.GetFiles(work, "*.sarif");
             if (await RefuseOnEmptySarifAsync(sarifFiles, exitCode, logFile, error, cancellationToken).ConfigureAwait(false) is { } refused)
             {
@@ -109,8 +131,13 @@ namespace UnnecessaryGuardGuard.Cli
                 return CommandLine.Findings;
             }
 
-            collectedFindings?.AddRange(workspaceResult is null ? buildFindings : buildFindings.Concat(workspaceResult.Findings));
-            var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, logFile, exitCode, cancellationToken).ConfigureAwait(false);
+            var found = workspaceResult is null ? buildFindings : buildFindings.Concat(workspaceResult.Findings).ToList();
+            var builtProjects = sarifFiles.Select(ProjectNames.Of).Distinct(StringComparer.Ordinal).ToList();
+            var labels = ProjectNames.Labels(
+                builtProjects.Concat(found.Select(finding => finding.Project)).Concat(workspaceResult?.Projects.Keys ?? Enumerable.Empty<string>()),
+                File.Exists(full) ? Path.GetDirectoryName(full) ?? full : full);
+            collectedFindings?.AddRange(found.Select(finding => finding with { Project = labels[finding.Project] }));
+            var otherErrors = await WriteReportOutputAsync(output, found, workspaceResult, builtProjects, labels, logFile, exitCode, cancellationToken).ConfigureAwait(false);
             Directory.Delete(work, recursive: true);
             return otherErrors > 0 ? CommandLine.Findings : CommandLine.Success;
         }
@@ -162,7 +189,7 @@ namespace UnnecessaryGuardGuard.Cli
             foreach (var file in sarifFiles.OrderBy(f => f, StringComparer.Ordinal))
             {
                 var json = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
-                findings.AddRange(SarifReader.ReadFindings(json, SarifReader.ProjectOf(file)));
+                findings.AddRange(SarifReader.ReadFindings(json, ProjectNames.Of(file)));
             }
 
             return findings;
@@ -182,7 +209,7 @@ namespace UnnecessaryGuardGuard.Cli
                 var targetsFile = Path.Combine(work, "ugg-report.targets");
                 await File.WriteAllTextAsync(targetsFile, ReportTargets(work), cancellationToken).ConfigureAwait(false);
                 var logFile = Path.Combine(work, "build.log");
-                var exitCode = await RunBuildAsync(fullPath, targetsFile, logFile, cancellationToken).ConfigureAwait(false);
+                var exitCode = await RunBuildAsync(fullPath, targetsFile, logFile, inject: false, cancellationToken).ConfigureAwait(false);
                 if (exitCode != 0)
                 {
                     var log = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
@@ -206,12 +233,12 @@ namespace UnnecessaryGuardGuard.Cli
             }
         }
 
-        private static async Task<int> RunBuildAsync(string fullPath, string targetsFile, string logFile, CancellationToken cancellationToken)
+        private static async Task<int> RunBuildAsync(string fullPath, string targetsFile, string logFile, bool inject, CancellationToken cancellationToken)
         {
             // The variable is for the build's own children (a project that runs another dotnet build); the build's projects get it as the property =0 (BuildArguments).
             var childEnvironment = new Dictionary<string, string>(StringComparer.Ordinal) { [WorkspaceReport.ChildExecSkipVariable] = "1" };
             using var log = new StreamWriter(logFile, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            return await ProcessRunner.RunAsync("dotnet", BuildArguments(fullPath, targetsFile), log, cancellationToken, childEnvironment).ConfigureAwait(false);
+            return await ProcessRunner.RunAsync("dotnet", BuildArguments(fullPath, targetsFile, inject), log, cancellationToken, childEnvironment).ConfigureAwait(false);
         }
 
         private static async Task<(WorkspaceAnalysisResult? Result, string? Problem)> TryAnalyzeWorkspaceAsync(
@@ -221,8 +248,8 @@ namespace UnnecessaryGuardGuard.Cli
             TextWriter error,
             CancellationToken cancellationToken)
         {
-            var reachedCompilations = new HashSet<string>(sarifFiles.Select(SarifReader.CompilationKeyOf), StringComparer.Ordinal);
-            var reachedProjects = new HashSet<string>(sarifFiles.Select(SarifReader.ProjectOf), StringComparer.Ordinal);
+            var reachedCompilations = new HashSet<string>(sarifFiles.Select(ProjectNames.CompilationOf), StringComparer.Ordinal);
+            var reachedProjects = new HashSet<string>(sarifFiles.Select(ProjectNames.Of), StringComparer.Ordinal);
             try
             {
                 var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error).ConfigureAwait(false);
@@ -275,26 +302,27 @@ namespace UnnecessaryGuardGuard.Cli
 
         private static async Task<int> WriteReportOutputAsync(
             TextWriter output,
-            IReadOnlyList<ReportFinding> buildFindings,
+            IReadOnlyList<ReportFinding> everything,
             WorkspaceAnalysisResult? workspaceResult,
+            IReadOnlyList<string> builtProjects,
+            IReadOnlyDictionary<string, string> labels,
             string logFile,
             int exitCode,
             CancellationToken cancellationToken)
         {
-            var everything = workspaceResult is null
-                ? buildFindings
-                : buildFindings.Concat(workspaceResult.Findings).ToList();
             var crashes = everything.Where(f => f.IsAnalyzerCrash).ToList();
             var combined = everything.Where(f => !f.IsAnalyzerCrash).ToList();
             var (byProject, dialHits, limits) = TallyFindings(combined);
             var buildLog = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
+            var notChecked = UncheckedProjects.Find(workspaceResult?.Projects, builtProjects, combined, buildLog).Labelled(labels);
             var lines = ReportFormatter.Format(
-                byProject,
+                Labelled(byProject, labels),
                 BuildLogParser.AnalyzerTimes(buildLog, AnalyzerAssemblyName),
                 BuildLogParser.CoreCompileMilliseconds(buildLog),
-                dialHits,
-                workspaceResult?.AnalyzedProjects,
-                limits);
+                Labelled(dialHits, labels),
+                workspaceResult?.AnalyzedProjects.Select(project => labels.GetValueOrDefault(project, project)).ToHashSet(StringComparer.Ordinal),
+                Labelled(limits, labels),
+                notChecked);
             foreach (var line in lines)
             {
                 await output.WriteLineAsync(line).ConfigureAwait(false);
@@ -310,9 +338,13 @@ namespace UnnecessaryGuardGuard.Cli
                 await output.WriteLineAsync(incomplete).ConfigureAwait(false);
             }
 
-            var unfinished = await WriteIncompleteLinesAsync(output, crashes, combined).ConfigureAwait(false);
-            return incomplete is null && crashes.Count == 0 && unfinished == 0 ? 0 : 1;
+            var unfinished = await WriteIncompleteLinesAsync(output, crashes.ConvertAll(crash => crash with { Project = labels[crash.Project] }), combined).ConfigureAwait(false);
+            return notChecked.AnyChecked && incomplete is null && crashes.Count == 0 && unfinished == 0 ? 0 : 1;
         }
+
+        // The same entries under what the user reads for each project.
+        private static Dictionary<string, TValue> Labelled<TValue>(IReadOnlyDictionary<string, TValue> byProject, IReadOnlyDictionary<string, string> labels) =>
+            byProject.ToDictionary(pair => labels[pair.Key], pair => pair.Value, StringComparer.Ordinal);
 
         // The lines that say the findings are incomplete because UGG crashed or a dial stopped it; returns how many methods a dial stopped.
         private static async Task<int> WriteIncompleteLinesAsync(TextWriter output, List<ReportFinding> crashes, List<ReportFinding> combined)

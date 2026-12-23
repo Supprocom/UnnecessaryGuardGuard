@@ -173,7 +173,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             Assert.Contains("-p:CustomAfterMicrosoftCommonTargets=/tmp/ugg/ugg-report.targets", arguments, StringComparer.Ordinal);
 
             var targets = ReportCommand.ReportTargets("/tmp/a&b");
-            Assert.Contains("/tmp/a&amp;b/$(MSBuildProjectName)@$(TargetFramework).sarif,version=2.1", targets, StringComparison.Ordinal);
+            Assert.Contains("/tmp/a&amp;b/" + ProjectNames.Key + "@$(TargetFramework).sarif,version=2.1", targets, StringComparison.Ordinal);
         }
 
         [Fact]
