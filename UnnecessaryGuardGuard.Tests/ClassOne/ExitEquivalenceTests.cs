@@ -306,6 +306,38 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.False(await ReportsAsync(members, CollectedGuard).ConfigureAwait(true));
         }
 
+        // The helper takes an interface, so its count can change, and it calls a method of the program before it reads that count.
+        [Fact]
+        public async Task AHelperCallThatChangesNoLengthLeavesTheCountOfAnInterfaceKnownAsync() =>
+            Assert.True(await ReportsAsync(
+                """
+                public int[] M(System.Collections.Generic.IReadOnlyList<int> items)
+                {
+                    if (items.Count == 0) return System.Array.Empty<int>();
+                    var kept = Kept(items.Count, items);
+                    var result = new int[kept.Count];
+                    for (var i = 0; i < kept.Count; i++) { result[i] = kept[i]; }
+                    return result;
+                }
+
+                private static System.Collections.Generic.List<int> Kept(int count, System.Collections.Generic.IReadOnlyList<int> items)
+                {
+                    var order = Order(count);
+                    var copy = new int[items.Count];
+                    var kept = new System.Collections.Generic.List<int>();
+                    for (var i = 0; i < copy.Length; i++) { kept.Add(items[order[i]]); }
+                    return kept;
+                }
+
+                private static int[] Order(int count)
+                {
+                    var order = new int[count];
+                    for (var i = 0; i < count; i++) { order[i] = i; }
+                    return order;
+                }
+                """,
+                "if (items.Count == 0) return System.Array.Empty<int>();").ConfigureAwait(true));
+
         [Fact]
         public Task AReturnWhoseBypassedCodeCallsCalleesThatWriteOnlyLocalsIsReportedAsync() => VerifyAsync("""
             public void M(float v)

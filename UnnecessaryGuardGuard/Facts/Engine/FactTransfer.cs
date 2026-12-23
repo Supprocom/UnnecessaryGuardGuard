@@ -621,11 +621,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return state;
         }
 
-        private FactState KillNonLocalsPreservingFields(FactState state, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
-            state
+        private FactState KillNonLocalsPreservingFields(FactState state, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee)
+        {
+            FactState killed = state
                 .TaintFieldArrays()
-                .KillNonLocalKeys(f => compFacts.CanPreservePrivateFieldAcrossCall(f, callee))
-                .ForgetMutableLengths();
+                .KillNonLocalKeys(f => compFacts.CanPreservePrivateFieldAcrossCall(f, callee));
+            return compFacts.NeverChangesALength(callee) ? killed : killed.ForgetMutableLengths();
+        }
 
         private FactState KillTargets(FactState state, IOperation target)
         {
@@ -749,7 +751,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // `map[key] = value` adds an entry when the key is new, and it is a write, not a call. So it is for any keyed
         // collection: only an indexer by position surely leaves the count as it was.
-        private static bool MayAddAnEntry(IPropertySymbol property) =>
+        internal static bool MayAddAnEntry(IPropertySymbol property) =>
             property.IsIndexer
             && (IsDictionary(property.ContainingType) || property.ContainingType.AllInterfaces.Any(IsDictionary)
                 || property.Parameters.Any(static parameter => parameter.Type.SpecialType != SpecialType.System_Int32));
