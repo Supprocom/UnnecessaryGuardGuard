@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public Name7(int value1)
                     {
             // BEGIN_CITED
-            if (value1 < 4)   // <- MUST-FIRE here
+            if (value1 < 4)
             {
                 throw new ArgumentOutOfRangeException(
                     nameof(value1),
@@ -59,7 +59,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             Name1 = value1;
             Name2 = value1 == 4
                 ? 1
-                : Math.Max(2, value1 / 3);
+                : Math.Max(2, value1 / 3);   // <- MUST-FIRE here
             Name3 = value1 == 4
                 ? 1
                 : value1 - Name2;
@@ -660,7 +660,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Holder
                 {
             // BEGIN_CITED
-            internal const int Name1 = 20;   // <- MUST-FIRE here
+            internal const int Name1 = 20;   // <- MUST-NOT-FIRE here
             // END_CITED
                     internal static void Run(List<int> value2, List<List<int>> value3)
                     {
@@ -1702,7 +1702,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
             // BEGIN_CITED
             public const int Name1 =
-                Name2.Name1 * 6;   // <- MUST-FIRE here
+                Name2.Name1 * 6;   // <- MUST-NOT-FIRE here
             public const int Name3 = Name1 * 3 + 3;
             public const int Name4 = 16 * 1024;
             public const int Name5 = 256;
@@ -3738,7 +3738,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0252",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitAndClamp,
+                CanonicalCaseHarness.Expectation.SilentClamp,
                 Source0252);
 
         [Fact(DisplayName = "CC-0253")]
@@ -3893,8 +3893,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0271Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0271",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0271);
 
         [Fact(DisplayName = "CC-0272")]

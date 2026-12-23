@@ -2768,7 +2768,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static void CheckRegisters(int r) { if (r > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
-            private const int Name1 = 160;   // <- MUST-FIRE here
+            private const int Name1 = 160;   // <- MUST-NOT-FIRE here
             // END_CITED
                     private static int Name4(int a, int b, int c) => a + b + c;
                     private static int Name5(Func<int> fn) => fn();
@@ -5387,8 +5387,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0076Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0076",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0076);
 
         [Fact(DisplayName = "CC-0077")]

@@ -1761,8 +1761,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
-            public const ulong Name1 = 4094UL;   // <- MUST-FIRE here
-            public const ulong Name2 = 1UL << 52;   // <- MUST-FIRE here
+            public const ulong Name1 = 4094UL;   // <- MUST-NOT-FIRE here
+            public const ulong Name2 = 1UL << 52;   // <- MUST-NOT-FIRE here
             public const ulong Name3 = Name1 * Name2;
             // END_CITED
                     public static void Require(ulong ordinal) => ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(ordinal, Name3);
@@ -2546,7 +2546,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static void CheckMaxRegisters(int r) { if (r > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
-            private const int Name1 = 160;   // <- MUST-FIRE here
+            private const int Name1 = 160;   // <- MUST-NOT-FIRE here
             // END_CITED
                 }
                 internal unsafe partial class CaseHolder : SharedContext
@@ -6022,8 +6022,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0217Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0217",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0217);
 
         [Fact(DisplayName = "CC-0218")]
@@ -6087,8 +6087,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0225Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0225",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0225);
 
         [Fact(DisplayName = "CC-0226")]

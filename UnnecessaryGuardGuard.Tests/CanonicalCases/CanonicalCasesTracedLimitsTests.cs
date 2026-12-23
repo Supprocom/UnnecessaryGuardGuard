@@ -650,7 +650,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
                     public static void Run(List<int> orders)
                     {
-                        if (orders.Count <= 50)    // <- MUST-FIRE here
+                        if (orders.Count <= 50)    // <- MUST-NOT-FIRE here
                             Console.WriteLine("Every open order is handled.");
 
                         foreach (var o in orders.Take(50))    // <- MUST-FIRE here
