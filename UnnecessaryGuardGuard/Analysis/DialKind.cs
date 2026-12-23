@@ -9,6 +9,5 @@ namespace UnnecessaryGuardGuard.Analysis
         CrossMethodDepth,
         RefinementDepth,
         NonConvergence,
-        SolveEntries,
     }
 }

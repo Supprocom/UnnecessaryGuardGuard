@@ -437,7 +437,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             int nonConvDelta = (dials?.NonConvergence ?? 0) - nonConvBefore;
             if (receiptBuilder is { Uncacheable: false } && refDelta == 0 && nonConvDelta == 0)
             {
-                StoreInSolveBank(shape, bankKey, needed, receiptBuilder.Build(), facts, root.Syntax);
+                StoreInSolveBank(shape, bankKey, needed, receiptBuilder.Build(), facts);
             }
 
             return facts;
@@ -553,14 +553,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SolveBankKey bankKey,
             NeededBlocks needed,
             SolveReceipt receipt,
-            MethodFacts solved,
-            SyntaxNode at)
+            MethodFacts solved)
         {
             int kept = AnalysisLimits.Current.SolveEntriesPerBody;
             ImmutableArray<CachedSolve> held = shape.SolveBankRef(bankKey).Entries;
             if (!held.IsDefault && held.Length >= kept)
             {
-                DialHits.Note(DialKind.SolveEntries, at);
+                // Not a dial hit: a full bank costs a solve and changes no answer, and which solves fill it depends on who asked first.
                 return;
             }
 

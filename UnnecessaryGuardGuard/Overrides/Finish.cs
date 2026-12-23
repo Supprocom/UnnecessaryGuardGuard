@@ -172,8 +172,7 @@ namespace UnnecessaryGuardGuard.Overrides
                 var model = state.GetSemanticModel(hit.Tree);
                 var symbol = model.GetDeclaredSymbol(hit.Tree.GetRoot().FindNode(hit.Span)) ?? model.GetEnclosingSymbol(hit.Span.Start);
                 var member = symbol is null ? hit.Tree.FilePath : ((symbol as IMethodSymbol)?.AssociatedSymbol ?? symbol).ToDisplayString();
-                // A full solve cache costs time and nothing else: its member isn't unfinished either.
-                if (hit.Kind is not (DialKind.CrossMethodDepth or DialKind.SolveEntries))
+                if (hit.Kind is not DialKind.CrossMethodDepth)
                 {
                     members.Add(member);
                 }
@@ -225,7 +224,6 @@ namespace UnnecessaryGuardGuard.Overrides
             (DialKind.CrossMethodDepth, "cross-method depth"),
             (DialKind.RefinementDepth, "refinement depth"),
             (DialKind.NonConvergence, "non-convergence"),
-            (DialKind.SolveEntries, "solve entries"),
         };
 
         private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts, int unfinished, string dialHits)
