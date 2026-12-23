@@ -20,25 +20,22 @@ namespace UnnecessaryGuardGuard.Tests.Cost
     {
         private const int StepsForEach = 6;
 
-        public enum Walk
-        {
-            Throws,
-            SomePaths,
-            Reports,
-        }
+        private const int Throws = 0;
+        private const int SomePaths = 1;
+        private const int Reports = 2;
 
         // Every method calls all the others. For Throws no end point is reachable, so the "no" has to be worked out through the circle.
         [Theory]
-        [InlineData(Walk.Throws)]
-        [InlineData(Walk.SomePaths)]
-        [InlineData(Walk.Reports)]
-        public void FiftyMethodsThatAllCallEachOtherAreReadOnce(Walk walk)
+        [InlineData(Throws)]
+        [InlineData(SomePaths)]
+        [InlineData(Reports)]
+        public void FiftyMethodsThatAllCallEachOtherAreReadOnce(int walk)
         {
             const int count = 50;
             var source = new StringBuilder("using System;\nnamespace Microsoft.CodeAnalysis { public class Diagnostic { } }\npublic static class T\n{\n    public static void Top() { V0(1); }\n");
             for (var method = 0; method < count; method++)
             {
-                source.Append("    private static void V").Append(method).Append("(int d) {").Append(walk == Walk.Throws ? " while (true) {" : string.Empty);
+                source.Append("    private static void V").Append(method).Append("(int d) {").Append(walk == Throws ? " while (true) {" : string.Empty);
                 for (var other = 0; other < count; other++)
                 {
                     if (other != method)
@@ -47,7 +44,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
                     }
                 }
 
-                source.Append(walk == Walk.Throws ? " } }\n" : " }\n");
+                source.Append(walk == Throws ? " } }\n" : " }\n");
             }
 
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source.Append("}\n").ToString());
@@ -59,8 +56,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             {
                 var yes = walk switch
                 {
-                    Walk.Throws => SiteColumnRules.IsThrowing(compilation, call),
-                    Walk.SomePaths => SiteColumnRules.ThrowsOnSomePathsHelper(compilation, call) is not null,
+                    Throws => SiteColumnRules.IsThrowing(compilation, call),
+                    SomePaths => SiteColumnRules.ThrowsOnSomePathsHelper(compilation, call) is not null,
                     _ => SiteColumnRules.IsDiagnosticReport(compilation, call),
                 };
                 Assert.False(yes);
