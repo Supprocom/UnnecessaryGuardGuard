@@ -71,6 +71,10 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 catch (IOException)
                 {
                 }
+                catch (UnauthorizedAccessException)
+                {
+                    // Windows keeps the built generator's DLL while this process has it loaded; it stays in the temp folder.
+                }
             }
         }
 
@@ -99,7 +103,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         {
             const string Marker = "CS0246 ";
             var start = error.IndexOf(Marker, StringComparison.Ordinal) + Marker.Length;
-            var end = error.IndexOf("/A/A.cs", start, StringComparison.Ordinal);
+            var end = error.IndexOf(Path.DirectorySeparatorChar + Path.Combine("A", "A.cs"), start, StringComparison.Ordinal);
             return error.Substring(start, end - start);
         }
 
