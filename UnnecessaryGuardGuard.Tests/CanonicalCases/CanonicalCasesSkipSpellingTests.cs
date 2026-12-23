@@ -72,7 +72,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1941")]
         public Task CC1941Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1941", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1941);
+            CanonicalCaseHarness.VerifyAsync("CC-1941", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1941);
 
         // CC-1942: PR-M1 twin: the else counts and the count is printed.
         private const string Source1942 =
@@ -109,7 +109,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1942")]
         public Task CC1942Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1942", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1942);
+            CanonicalCaseHarness.VerifyAsync("CC-1942", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1942);
 
         // CC-1943: PR-M1 as it stands in PatternResearcher.
         private const string Source1943 =
@@ -185,7 +185,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1944")]
         public Task CC1944Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1944", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1944);
+            CanonicalCaseHarness.VerifyAsync("CC-1944", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1944);
 
         // CC-1945: PR-M1 long form twin: the count is printed.
         private const string Source1945 =
@@ -227,9 +227,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1945")]
         public Task CC1945Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1945", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1945);
+            CanonicalCaseHarness.VerifyAsync("CC-1945", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1945);
 
-        // CC-1946: PR-M2: the same in a loop.
+        // CC-1946: PR-M2: the same in a loop; and with a local count that is never printed.
         private const string Source1946 =
             """"
             #nullable enable
@@ -252,6 +252,24 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             if (page.Kind != Kind.QualificationProjection)   // <- MUST-FIRE here
                             {
                                 learner.Offer(page.Seq, page.Payload);
+                            }
+                        }
+                    }
+
+                    public static void ObserveCountingUnsaid(IReadOnlyList<Page> pages, Learner learner)
+                    {
+                        ArgumentNullException.ThrowIfNull(pages);
+                        ArgumentNullException.ThrowIfNull(learner);
+                        var skipped = 0;
+                        foreach (var page in pages)
+                        {
+                            if (page.Kind != Kind.QualificationProjection)   // <- MUST-FIRE here
+                            {
+                                learner.Offer(page.Seq, page.Payload);
+                            }
+                            else
+                            {
+                                skipped++;
                             }
                         }
                     }
@@ -301,9 +319,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1947")]
         public Task CC1947Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1947", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1947);
+            CanonicalCaseHarness.VerifyAsync("CC-1947", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1947);
 
-        // CC-1948: PR-M2 twin: the count is printed.
+        // CC-1948: PR-M2 twin: the count is printed, in a field and in a local.
         private const string Source1948 =
             """"
             #nullable enable
@@ -336,6 +354,26 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                         Console.WriteLine($"{skipped} pages were not offered.");
                     }
+
+                    public static void ObserveCountingHere(IReadOnlyList<Page> pages, Learner learner)
+                    {
+                        ArgumentNullException.ThrowIfNull(pages);
+                        ArgumentNullException.ThrowIfNull(learner);
+                        var skipped = 0;
+                        foreach (var page in pages)
+                        {
+                            if (page.Kind != Kind.QualificationProjection)   // <- MUST-NOT-FIRE here
+                            {
+                                learner.Offer(page.Seq, page.Payload);
+                            }
+                            else
+                            {
+                                skipped++;
+                            }
+                        }
+
+                        Console.WriteLine($"{skipped} pages were not offered.");
+                    }
                 }
                 // END_CITED
             }
@@ -343,9 +381,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1948")]
         public Task CC1948Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1948", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1948);
+            CanonicalCaseHarness.VerifyAsync("CC-1948", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1948);
 
-        // CC-1949: PR-M3: the loop with continue.
+        // CC-1949: PR-M3: the loop with continue; and with a local count printed only on some paths.
         private const string Source1949 =
             """"
             #nullable enable
@@ -367,6 +405,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         {
                             if (page.Kind == Kind.QualificationProjection) continue;   // <- MUST-FIRE here
                             learner.Offer(page.Seq, page.Payload);
+                        }
+                    }
+
+                    public static void ObserveCountingSaidSometimes(IReadOnlyList<Page> pages, Learner learner)
+                    {
+                        ArgumentNullException.ThrowIfNull(pages);
+                        ArgumentNullException.ThrowIfNull(learner);
+                        var skipped = 0;
+                        foreach (var page in pages)
+                        {
+                            if (page.Kind == Kind.QualificationProjection) { skipped++; continue; }   // <- MUST-FIRE here
+                            learner.Offer(page.Seq, page.Payload);
+                        }
+
+                        if (pages.Count > 1)
+                        {
+                            Console.WriteLine($"{skipped} pages were not offered.");
                         }
                     }
                 }
@@ -409,9 +464,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1950")]
         public Task CC1950Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1950", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1950);
+            CanonicalCaseHarness.VerifyAsync("CC-1950", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1950);
 
-        // CC-1951: PR-M3 twin: the count is printed.
+        // CC-1951: PR-M3 twin: the count is printed, in a field and in a local.
         private const string Source1951 =
             """"
             #nullable enable
@@ -438,6 +493,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                         Console.WriteLine($"{skipped} pages were not offered.");
                     }
+
+                    public static void ObserveCountingHere(IReadOnlyList<Page> pages, Learner learner)
+                    {
+                        ArgumentNullException.ThrowIfNull(pages);
+                        ArgumentNullException.ThrowIfNull(learner);
+                        var skipped = 0;
+                        foreach (var page in pages)
+                        {
+                            if (page.Kind == Kind.QualificationProjection) { skipped++; continue; }   // <- MUST-NOT-FIRE here
+                            learner.Offer(page.Seq, page.Payload);
+                        }
+
+                        Console.WriteLine($"{skipped} pages were not offered.");
+                    }
                 }
                 // END_CITED
             }
@@ -445,7 +514,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1951")]
         public Task CC1951Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1951", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1951);
+            CanonicalCaseHarness.VerifyAsync("CC-1951", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1951);
 
         // CC-1952: PR-M4: an early return.
         private const string Source1952 =
@@ -503,7 +572,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1953")]
         public Task CC1953Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1953", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1953);
+            CanonicalCaseHarness.VerifyAsync("CC-1953", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1953);
 
         // CC-1954: PR-M4 twin: the count is printed.
         private const string Source1954 =
@@ -535,9 +604,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1954")]
         public Task CC1954Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1954", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1954);
+            CanonicalCaseHarness.VerifyAsync("CC-1954", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1954);
 
-        // CC-1955: PR-M5: Where before the loop.
+        // CC-1955: PR-M5: Where before the loop; and with a local count printed before the loop.
         private const string Source1955 =
             """"
             #nullable enable
@@ -556,6 +625,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         ArgumentNullException.ThrowIfNull(pages);
                         ArgumentNullException.ThrowIfNull(learner);
                         foreach (var page in System.Linq.Enumerable.Where(pages, p => p.Kind != Kind.QualificationProjection))   // <- MUST-FIRE here
+                        {
+                            learner.Offer(page.Seq, page.Payload);
+                        }
+                    }
+
+                    public static void ObserveCountingSaidEarly(IReadOnlyList<Page> pages, Learner learner)
+                    {
+                        ArgumentNullException.ThrowIfNull(pages);
+                        ArgumentNullException.ThrowIfNull(learner);
+                        var skipped = 0;
+                        Console.WriteLine($"{skipped} pages were not offered.");
+                        foreach (var page in System.Linq.Enumerable.Where(pages, p => { if (p.Kind == Kind.QualificationProjection) { skipped++; return false; } return true; }))   // <- MUST-FIRE here
                         {
                             learner.Offer(page.Seq, page.Payload);
                         }
@@ -599,9 +680,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1956")]
         public Task CC1956Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1956", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1956);
+            CanonicalCaseHarness.VerifyAsync("CC-1956", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1956);
 
-        // CC-1957: PR-M5 twin: the count is printed.
+        // CC-1957: PR-M5 twin: the count is printed, in a field and in a local.
         private const string Source1957 =
             """"
             #nullable enable
@@ -627,6 +708,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                         Console.WriteLine($"{skipped} pages were not offered.");
                     }
+
+                    public static void ObserveCountingHere(IReadOnlyList<Page> pages, Learner learner)
+                    {
+                        ArgumentNullException.ThrowIfNull(pages);
+                        ArgumentNullException.ThrowIfNull(learner);
+                        var skipped = 0;
+                        foreach (var page in System.Linq.Enumerable.Where(pages, p => { if (p.Kind == Kind.QualificationProjection) { skipped++; return false; } return true; }))   // <- MUST-NOT-FIRE here
+                        {
+                            learner.Offer(page.Seq, page.Payload);
+                        }
+
+                        Console.WriteLine($"{skipped} pages were not offered.");
+                    }
                 }
                 // END_CITED
             }
@@ -634,7 +728,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1957")]
         public Task CC1957Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1957", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3, Source1957);
+            CanonicalCaseHarness.VerifyAsync("CC-1957", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1957);
 
         // CC-1958: PR-M8: only the qualifying results are kept; quiet in 0.1.x.
         private const string Source1958 =

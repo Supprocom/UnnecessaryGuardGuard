@@ -70,6 +70,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             /// <summary>No UGG7 finding on the marked lines at any severity: the limit is traced (owner, 23 Dec).</summary>
             NoLimitAtAnySeverity,
+
+            /// <summary>No Class 3 finding on the marked lines at any severity: the skip is recorded (PR-M twins, 23 Dec).</summary>
+            NoClass3AtAnySeverity,
             NoClass123,
             ThrownAwayWorkAlone,
             NoThrownAwayWork,
@@ -362,6 +365,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.NoLimit => HasLimit(diagnostics, forbidLines) ? "Expected no UGG7* Error or Warning on target lines." : null,
                 Expectation.NoLimitAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7")) ? "Expected no UGG7* finding at any severity on target lines." : null,
                 Expectation.NoClass3 => HasNarrowing(diagnostics, forbidLines) ? "Expected no Class 3 Error or Warning on target lines." : null,
+                Expectation.NoClass3AtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG3")) ? "Expected no Class 3 finding at any severity on target lines." : null,
                 Expectation.NoDropAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3002")) ? "Expected no UGG3002 (a drop) at any severity on target lines." : null,
                 Expectation.NoFindingAtAnySeverity => HasOn(diagnostics, forbidLines, d => !IsId(d, "UGG0001")) ? "Expected no finding of any ID on target lines." : null,
                 Expectation.NoClass123 => HasOn(diagnostics, forbidLines, d => (IsClass1Or2(d) || IsClass(d, "UGG3")) && AtLeastWarning(d)) ? "Expected no Class 1, 2 or 3 Error or Warning on target lines." : null,
