@@ -3,7 +3,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 {
-    // Every known case where UGG advised deleting a check that is needed, one case for each fault.
+    // Checks that are needed and that UGG must not call unnecessary, one case for each way its analysis can go wrong there.
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesNeededChecksTests
     {
@@ -154,7 +154,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1584);
 
-        // CC-1585: The comparer is handed out, and a second thread calling Compare can write _last between the write and the test.
+        // CC-1585: The comparer is handed out, so anyone can pass null as left; and right after `_last = left` only another caller of
+        // the shared object can have cleared it, so the second check may be needed.
         private const string Source1585 =
             """"
             using System;
@@ -168,7 +169,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     public int Compare(string? left, string? right)
                     {
-                        if (left is null)
+                        if (left is null)   // <- MUST-NOT-FIRE here
                             return 0;
                         _last = left;
                         if (_last is null)   // <- MUST-NOT-FIRE here

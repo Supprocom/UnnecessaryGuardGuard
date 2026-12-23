@@ -199,13 +199,26 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return writes.Keys.GroupBy(statement => (BlockSyntax)statement.Parent!).All(block => ArePairs(block.Key, writes, pointer));
         }
 
-        private bool IsFilledUnseen(IFieldSymbol field) =>
-            Routes.Uninvited.ContainsKey(field.ContainingType.OriginalDefinition)
-            || Routes.EdgesOf(field).Count != 0
-            || (HasUnresolvedRouteTo(field)
-                // A write through a pointer, or by native code, gets to the field only where its address or its object's can.
-                && (Routes.UnresolvedSitesOf(field).Any(static site => site.Kind is not (RouteKind.UnsafeWrite or RouteKind.Interop))
-                    || CanBeAddressed(field)));
+        private bool IsFilledUnseen(IFieldSymbol field)
+        {
+            if (Routes.Uninvited.ContainsKey(field.ContainingType.OriginalDefinition))
+            {
+                return true;
+            }
+
+            IEnumerable<RouteSite> sites = Routes.EdgesOf(field).Select(static edge => edge.Site);
+            if (HasUnresolvedRouteTo(field))
+            {
+                sites = sites.Concat(Routes.UnresolvedSitesOf(field));
+            }
+
+            // A write through a pointer, or by native code, gets to the field only where its address or its object's can. Handing
+            // such a call the field's value is not handing it the field.
+            RouteSite[] found = sites.ToArray();
+            return found.Length != 0
+                && (found.Any(static site => site.Kind is not (RouteKind.UnsafeWrite or RouteKind.Interop))
+                    || CanBeAddressed(field));
+        }
 
         // A struct's field lies in memory that a pointer to the struct covers, and a field that isn't private is named where this
         // does not look.

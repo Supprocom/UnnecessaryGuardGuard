@@ -12,15 +12,19 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
     {
         private static readonly string[] ErrorIds = { "UGG1001", "UGG1002", "UGG1003", "UGG1005" };
 
+        // An override of a method from outside the compilation can be called from outside at any time, so a field one writes is shared and
+        // no check of it is reported. The three overrides here write it only for the rows whose statement runs one.
+        private static readonly string[] RunAnOverride = { "_ = \"x\" + (o, 1);", "_ = \"x\" + plainValue;", "_ = \"x\" + entry;", "_ = \"x\" + other;", "_ = error.Message;", "_ = many.Count;", "_ = string.Create(null, $\"{o}\");" };
+
         private const string Own = "internal static class Other { internal static int X; static Other() { C.S = null; } }\n"
             + "internal sealed class O { public static bool operator ==(O a, O b) { C.S = null; return true; } public static bool operator !=(O a, O b) => false;\n"
-            + "    public override bool Equals(object? o) => true; public override int GetHashCode() => 0; public override string ToString() { C.S = null; return \"o\"; } }\n"
+            + "    public override bool Equals(object? o) => true; public override int GetHashCode() => 0; public override string ToString() { @return \"o\"; } }\n"
             + "internal sealed class Source { }\n"
             + "internal sealed class Target { public static implicit operator Target(Source s) { C.S = null; return new Target(); } }\n"
             + "internal sealed class Seq { public System.Collections.Generic.IEnumerator<int> GetEnumerator() { C.S = null; yield break; } }\n"
             + "internal struct Box { public int P { get => 0; init { C.S = null; } } }\n"
-            + "internal sealed class Loud : Exception { public override string Message { get { C.S = null; return \"\"; } } }\n"
-            + "internal sealed class Many : System.Collections.Generic.IReadOnlyCollection<int> { public int Count { get { C.S = null; return 0; } }\n"
+            + "internal sealed class Loud : Exception { public override string Message { get { @return \"\"; } } }\n"
+            + "internal sealed class Many : System.Collections.Generic.IReadOnlyCollection<int> { public int Count { get { @return 0; } }\n"
             + "    public System.Collections.Generic.IEnumerator<int> GetEnumerator() { yield break; }\n"
             + "    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator(); }\n"
             + "internal sealed class Written { public int Q { get => 0; set { C.S = null; } } }\n"
@@ -63,7 +67,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("(written.Q, _) = (1, 2);", false)]
         public async Task ACheckAfterCodeNobodyCallsInWritingAsync(string statement, bool unneeded)
         {
-            string source = "#nullable enable\nusing System;\n" + Own + "internal static class C\n{\n    internal static string? S;\n"
+            string own = Own.Replace("@", RunAnOverride.Contains(statement, StringComparer.Ordinal) ? "C.S = null; " : string.Empty, StringComparison.Ordinal);
+            string source = "#nullable enable\nusing System;\n" + own + "internal static class C\n{\n    internal static string? S;\n"
                 + "    internal static int M(O o, (Source, int) pair, Seq seq, Box box, System.Text.StringBuilder builder, Uri uri, int[] all0,\n"
                 + "        Exception error, System.Collections.Generic.IReadOnlyCollection<int> many, System.Collections.Generic.ICollection<int> plain, Written written,\n"
                 + "        ValueType plainValue, System.Collections.DictionaryEntry entry, Exception other)\n    {\n"
@@ -83,7 +88,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             string source = "#nullable enable\n"
                 + "internal static class Quiet { internal static int X; static Quiet() { } }\n"
                 + "internal sealed class Other { public static int operator +(Other a, Other b) => 0; public void Deconstruct(out int a, out int b) { a = 0; b = 0; } }\n"
-                + "internal sealed class C\n{\n    private string? _s;\n    public override string ToString() { _s = null; return \"c\"; }\n"
+                + "internal sealed class C\n{\n    private string? _s;\n    public override string ToString() { " + (statement.Contains("this", StringComparison.Ordinal) ? "_s = null; " : string.Empty) + "return \"c\"; }\n"
                 + "    internal int M(Other other)\n    {\n        _s = \"a\";\n        " + statement + "\n        if (_s == null) { return 0; }\n        return 1;\n    }\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
             Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));

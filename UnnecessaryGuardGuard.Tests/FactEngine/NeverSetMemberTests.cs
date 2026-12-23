@@ -20,8 +20,12 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [InlineData("private", Property, "", true)]
         [InlineData("internal", Property, "", true)]
         [InlineData("private", Field, "", true)]
-        [InlineData("public", Property, "", false)]
-        [InlineData("public", Field, "", false)]
+        // An internal member of a public class is no more open than one of a private class; a public member of a public one is.
+        [InlineData("public", Property, "", true)]
+        [InlineData("public", Field, "", true)]
+        [InlineData("internal", "public int Position { get; set; }", "", true)]
+        [InlineData("public", "public int Position { get; set; }", "", false)]
+        [InlineData("public", "public int Position;", "", false)]
         [InlineData("private", Property, "r.Position = 5;", false)]
         [InlineData("private", Property, "r.Position++;", false)]
         [InlineData("private", Property, "r.Position += 2;", false)]
@@ -37,6 +41,18 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                 + "public static int Read() { var r = new R(); " + write + " if (r.Position > 0) { return r.Position; } return -1; } }";
             var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
             Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
+        }
+
+        // [InternalsVisibleTo] lets another assembly set the internal member.
+        [Theory]
+        [InlineData(Property)]
+        [InlineData(Field)]
+        public async Task AnInternalMemberAnotherAssemblyIsLetIntoIsUnknown(string member)
+        {
+            string source = "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Other\")] public static class P { public sealed class R { "
+                + member + " } public static int Read() { var r = new R(); if (r.Position > 0) { return r.Position; } return -1; } }";
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
         }
 
         [Theory]
