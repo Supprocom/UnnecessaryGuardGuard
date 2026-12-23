@@ -375,6 +375,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             ISymbol? held = HeldBy(bound);
+            // UGG override: UGG7001
+            // Why: the 1 is the rank of the array: the loop walks it with one counter, and a one-dimensional array creation has exactly one size.
             return held is not null
                 && body.Descendants().OfType<IVariableDeclaratorOperation>().Any(declared =>
                     SymbolEqualityComparer.Default.Equals(declared.Symbol, array)

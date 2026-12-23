@@ -192,6 +192,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
+        // UGG override: UGG7001
+        // Why: the 1 reads a collection generic in its element alone, as List<T>. A source with two type arguments, as a dictionary of pairs, gets no element and counts as handed over: a limit of UGG.
         private static ITypeSymbol? ElementOf(ITypeSymbol? type) =>
             type switch
             {

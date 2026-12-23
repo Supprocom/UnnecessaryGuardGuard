@@ -699,6 +699,9 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         // `new List<T>()`, or with a capacity that is not negative: it throws for no input and changes nothing.
+
+        // UGG override: UGG7001
+        // Why: the 1 is the .NET signature: a List<T> constructor takes no argument or exactly one, here the capacity.
         private static bool IsNewEmptyList(IObjectCreationOperation creation, MethodFacts facts, FactState state) =>
             WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
             && (creation.Initializer is null || creation.Initializer.Initializers.IsEmpty)

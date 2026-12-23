@@ -197,6 +197,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsOfTheSdk(ITypeSymbol? type, Compilation? compilation) =>
             type is INamedTypeSymbol named && compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, named);
 
+        // UGG override: UGG7001
+        // Why: the 1 is the .NET declaration Nullable<T>: one type argument, the underlying type.
         private static ITypeSymbol? Underlying(ITypeSymbol? type) =>
             type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlying] }
                 ? underlying

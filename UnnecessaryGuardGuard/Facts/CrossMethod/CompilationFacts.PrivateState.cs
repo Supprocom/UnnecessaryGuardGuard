@@ -1044,6 +1044,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         // Two get-only instance properties of a sealed class with one constructor. A struct counts as sealed, but default(T) and an
         // array element are instances no constructor made.
+
+        // UGG override: UGG7001
+        // Why: the 1 is as far as the proof goes: one constructor whose assignments are read. A class with several, each pairing the two properties, is not read yet, a limit of UGG.
         private static bool AreSetOnlyByTheOneConstructor(INamedTypeSymbol type, IPropertySymbol first, IPropertySymbol second) =>
             type is { TypeKind: TypeKind.Class, IsSealed: true }
             && first is { SetMethod: null, IsStatic: false }
@@ -1364,6 +1367,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private ImmutableArray<(int First, int Second)> ComputeEqualLengthParameterPairs(IMethodSymbol method)
         {
+            // UGG override: UGG7001
+            // Why: the 1 follows from the question: a pair of parameters of equal length needs two, so one or none has no pair.
             if (method.Parameters is [] or [_])
             {
                 return ImmutableArray<(int, int)>.Empty;
