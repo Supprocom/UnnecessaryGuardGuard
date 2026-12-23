@@ -539,7 +539,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return !method.Parameters.Any(p => FactContext.IsSpanType(p.Type, facts.Context.Compilation));
             }
 
-            return false;
+            // It only marks its argument as still in use: it runs no code of it and cannot throw.
+            return WellKnown.IsLibraryType(type, "System.GC") && FactCalls.NameIs(method.Name, "KeepAlive");
         }
 
         private static bool RanBefore(IOperation node, IReadOnlyList<IOperation> ran, ISet<ISymbol> written)

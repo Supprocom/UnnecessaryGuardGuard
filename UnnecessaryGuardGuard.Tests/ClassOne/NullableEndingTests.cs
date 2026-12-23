@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
-namespace UnnecessaryGuardGuard.Tests.Defer
+namespace UnnecessaryGuardGuard.Tests.ClassOne
 {
     /// <summary>A null check UGG proves unnecessary names the way out of the CS86xx its removal would leave, and the way works.</summary>
     public sealed class NullableEndingTests
