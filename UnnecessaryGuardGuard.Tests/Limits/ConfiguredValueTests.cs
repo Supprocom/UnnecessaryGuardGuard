@@ -7,7 +7,7 @@ using static UnnecessaryGuardGuard.Tests.Limits.LimitsTestSupport;
 
 namespace UnnecessaryGuardGuard.Tests.Limits
 {
-    /// <summary>UGG7003 to UGG7005 (spec 20.5): limits written, narrowed and refused in code, decided once the limit properties are known.</summary>
+    /// <summary>UGG7003 and UGG7004 (spec 20.5): limits written and narrowed in code, decided once the limit properties are known.</summary>
     public sealed class ConfiguredValueTests
     {
         private const string Reach = """
@@ -172,23 +172,6 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8);
             }
             """);
-
-        [Fact]
-        public async Task RefusalsThatThrowGetNoRefusalFindingAsync()
-        {
-            var diagnostics = await RunAsync(Reach + """
-                public void R1(Settings o)
-                {
-                    if (o.Max > 8) throw new InvalidOperationException();
-                }
-
-                public void R2(Settings o)
-                {
-                    if (o.Max is < 1 or > 6) throw new InvalidOperationException();
-                }
-                """).ConfigureAwait(true);
-            Assert.DoesNotContain(diagnostics, d => string.Equals(d.Id, "UGG7005", StringComparison.Ordinal));
-        }
 
         [Fact]
         public Task RefusalsOfAPropertyThatReachesNoBoundAreNotFlaggedAsync() => VerifyAsync("""

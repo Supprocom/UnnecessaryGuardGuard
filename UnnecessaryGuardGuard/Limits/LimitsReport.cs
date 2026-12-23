@@ -15,7 +15,7 @@ namespace UnnecessaryGuardGuard.Limits
 {
     /// <summary>
     /// The end of the compilation (spec 20.5): now that every member has been seen, the configuration types and the limit
-    /// properties are known, and the collected sites become UGG7001 to UGG7005 with their sibling lists.
+    /// properties are known, and the collected sites become UGG7001 to UGG7004 with their sibling lists.
     /// </summary>
     internal sealed class LimitsReport
     {
@@ -24,7 +24,6 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly LimitsStore _store;
         private readonly Dictionary<(SyntaxTree? Tree, int Start, string Id), bool> _covered = new();
         private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
-        private HashSet<IPropertySymbol> _repeatedRefusalProperties = new(SymbolEqualityComparer.Default);
         private readonly IdentityUse _identityUse;
         private readonly BoundUse _boundUse;
         private readonly HashSet<ISymbol> _declaredBound = new(SymbolEqualityComparer.Default);
@@ -82,7 +81,6 @@ namespace UnnecessaryGuardGuard.Limits
 
             _limitProperties = new HashSet<IPropertySymbol>(_store.ReachedValues.SelectMany(value => _resolver.ReachedBy(value)), SymbolEqualityComparer.Default);
             _dotNetParameters = DotNetMeaning.ResolveDotNetDefinedParameters(_store, _state.Facts.MaxDepth);
-            _repeatedRefusalProperties = ResolveRepeatedRefusalProperties();
 
             var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)>();
             RecursionDepthBounds();
@@ -127,8 +125,6 @@ namespace UnnecessaryGuardGuard.Limits
             ReportParameterDefaults();
             ReportPropertyAndReturnLiterals();
             ReportLiteralWrites();
-            ReportRefusals();
-            ReportUnprovenRefusalLiterals();
             DeclaredConstants();
         }
 
@@ -160,31 +156,6 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private readonly List<(Location At, string Message)> _unprovenRefusalLiterals = new();
-        private readonly List<Location> _unprovenRefusalInfos = new();
-
-        private void ReportUnprovenRefusalLiterals()
-        {
-            foreach (var (at, message) in _unprovenRefusalLiterals.OrderBy(entry => Order(entry.At)))
-            {
-                if (!_unprovenRefusalInfos.Any(info => SameStatement(at, info)))
-                {
-                    EmitInfo(DiagnosticIds.LiteralBound, at, message);
-                }
-            }
-        }
-
-        private static bool SameStatement(Location literal, Location other)
-        {
-            if (literal.SourceTree is not { } tree || !ReferenceEquals(tree, other.SourceTree))
-            {
-                return false;
-            }
-
-            var statement = tree.GetRoot().FindNode(literal.SourceSpan).AncestorsAndSelf().OfType<StatementSyntax>().FirstOrDefault();
-            return statement is not null && statement.Span.Contains(other.SourceSpan);
-        }
-
         private static string DisplayOf(IPropertySymbol property) => property.ToDisplayString();
 
         private static string Where(Location location)
@@ -206,9 +177,6 @@ namespace UnnecessaryGuardGuard.Limits
             pending.All(field => _store.LiteralFields.ContainsKey(field.OriginalDefinition));
 
         private IPropertySymbol? LimitOf(Provenance value) => LimitOf(_resolver.PropertiesOf(value));
-
-        private IPropertySymbol? LimitOf(ImmutableArray<Provenance> values) =>
-            LimitOf(values.SelectMany(value => _resolver.PropertiesOf(value)).ToImmutableArray());
 
         private IPropertySymbol? LimitOf(ImmutableArray<IPropertySymbol> properties) =>
             properties.Where(property => _limitProperties.Contains(property)).OrderBy(DisplayOf, StringComparer.Ordinal).FirstOrDefault();
@@ -625,34 +593,9 @@ namespace UnnecessaryGuardGuard.Limits
             return BoundMessage(site.At, site.Position, phrase);
         }
 
-        // UGG override: UGG7001
-        // Why: the source of the 2 is the meaning of "repeated": a second refusal of the same property, one more than the first; the count is of this property's refusals, no .NET member, symbol or setting gives it, and it limits nothing that is analysed.
-        private HashSet<IPropertySymbol> ResolveRepeatedRefusalProperties() =>
-            new(
-                _store.Refusals
-                    .Where(site => Resolved(site.PendingFields))
-                    .Select(site => LimitOf(site.From))
-                    .OfType<IPropertySymbol>()
-                    .GroupBy<IPropertySymbol, IPropertySymbol>(property => property, SymbolEqualityComparer.Default)
-                    .Where(group => group.Skip(1).Any())
-                    .Select(group => group.Key),
-                SymbolEqualityComparer.Default);
-
         private void ReportRefusalLiteralBound(LiteralBoundSite site)
         {
             var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
-            if (LimitOf(site.NarrowedFrom) is { } limitProperty && _repeatedRefusalProperties.Contains(limitProperty))
-            {
-                if (IsUnproven(limitProperty))
-                {
-                    // The repeated-refusal finding stands for this literal on a proven limit; on an unproven one the literal still gets an Info,
-                    // unless a UGG7005 Info already names its statement (ReportUnprovenRefusalLiterals).
-                    _unprovenRefusalLiterals.Add((site.At, string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}, and {2} may be a limit property; {3}", site.Position, phrase, DisplayOf(limitProperty), UnprovenNote(limitProperty))));
-                }
-
-                return;
-            }
-
             if (IsReportedAtDeclaration(site.Origin))
             {
                 return;
@@ -919,55 +862,6 @@ namespace UnnecessaryGuardGuard.Limits
                     UggDescriptors.LiteralWrittenIntoLimit,
                     site.At,
                     string.Format(CultureInfo.InvariantCulture, "The literal default {0} passed to a configuration read is a limit written in code. Put the default in the property's initializer.", site.Text));
-            }
-        }
-
-        private void ReportRefusals()
-        {
-            var sites = _store.Refusals
-                .Where(site => Resolved(site.PendingFields) && _traced.Of(site.At) != LimitReach.Traced)
-                .Select(site => (Site: site, Property: LimitOf(site.From)))
-                .Where(pair => pair.Property is not null)
-                .ToList();
-            foreach (var group in sites.GroupBy(pair => pair.Property, SymbolEqualityComparer.Default))
-            {
-                var members = group.Select(pair => pair.Site).ToList();
-                // UGG override: UGG7001
-                // Why: the source of the 2 is the meaning of "repeated": at least two sites of the same limit; the count is members.Count of this limit's sites, no .NET member, symbol or setting gives it, and it limits nothing that is analysed.
-                if (members.Count < 2 || group.Key is not IPropertySymbol property)
-                {
-                    continue;
-                }
-
-                var siblings = SiblingList(members.Select(site => (site.At, site.Literals)));
-                foreach (var site in members.OrderBy(site => Order(site.At)))
-                {
-                    if (IsUnproven(property))
-                    {
-                        _unprovenRefusalInfos.Add(site.At);
-                        EmitInfo(
-                            DiagnosticIds.LimitRefusedAtSeveralSites,
-                            site.At,
-                            string.Format(
-                                CultureInfo.InvariantCulture,
-                                "{0}, which may be a limit property, is refused against literals at {1} sites: {2}. {3}",
-                                DisplayOf(property),
-                                members.Count,
-                                siblings,
-                                UnprovenNote(property)));
-                        continue;
-                    }
-
-                    Emit(
-                        UggDescriptors.LimitRefusedAtSeveralSites,
-                        site.At,
-                        string.Format(
-                            CultureInfo.InvariantCulture,
-                            "The limit property {0} is refused against literals at {1} sites: {2}.",
-                            DisplayOf(property),
-                            members.Count,
-                            siblings));
-                }
             }
         }
     }
