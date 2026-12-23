@@ -1,0 +1,8 @@
+cd /home/claude/ugg-wt-d22-rc || exit 1
+L=/home/claude/data/unnecessaryguardguard/b4-d22/det
+rm -f $L/progress.txt
+T=UnnecessaryGuardGuard.Tests
+dotnet build $T/$T.csproj -c Release --disable-build-servers -p:UseSharedCompilation=false -p:TreatWarningsAsErrors=false -p:CodeAnalysisTreatWarningsAsErrors=false -p:RunAnalyzers=false -nologo > $L/build.log 2>&1; e=$?; echo "build exit $e"
+grep -E " error |Error\(s\)" $L/build.log | sed 's/\[\/home.*//' | sort -u | head -30
+[ $e = 0 ] || exit 1
+dotnet $T/bin/Release/net10.0/$T.dll -noColor -class $T.Determinism.ZzPlaceProbe > $L/test.log 2>&1; echo "tests exit $?"; cat $L/progress.txt; cat $L/differing.txt; wc -l $L/finding-diffs.txt; echo DONE
