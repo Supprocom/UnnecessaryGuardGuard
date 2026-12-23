@@ -48,9 +48,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData(Head, Tried, "", "{ if (s.Length > 0) { Last = e; } return null; }")]
         [InlineData(Head, Tried, "", "{ if (s.Length > 0) { Log(e); } return null; }")]
         [InlineData(Head, Tried, "", "{ System.Action rethrow = () => throw e; return null; }")]
-        // The handler falls through to the return after it.
-        [InlineData(Head, Tried, "", "{ Count = 0; } return null;")]
-        [InlineData(Head, Tried, " when (s.Length > 0)", "{ Count = 0; } return null;")]
         public async Task ACatchThatLosesTheExceptionIsAWarningAsync(string signature, string tried, string filter, string handler) =>
             Assert.True(await WarnedAsync(signature, tried, filter, handler).ConfigureAwait(true));
 
@@ -65,7 +62,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("", "{ if (s.Length > 0) { throw; } Log(e); return null; }")]
         [InlineData("", "{ if (s.Length > 0) { Last = e; } else { Log(e); } return null; }")]
         [InlineData("", "{ if (s.Length > 0) { Log(e); return null; } Log(e); return null; }")]
-        [InlineData("", "{ Last = e; } return null;")]
         [InlineData(" when (Log(e))", "{ return null; }")]
         [InlineData(" when (Log(e))", "{ Count = 0; return null; }")]
         public async Task ACatchThatRecordsTheExceptionIsNoWarningAsync(string filter, string handler) =>

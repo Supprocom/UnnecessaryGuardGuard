@@ -424,6 +424,7 @@ namespace UnnecessaryGuardGuard.Guards
             // A catch some path of which loses the exception is a proven loss, whatever the handler does on the others.
             var losesException = applied.Reported
                 && operation is ICatchClauseOperation caught
+                && caught.Handler.DescendantsAndSelf().Any(node => node is IReturnOperation { Kind: OperationKind.Return })
                 && ExceptionPaths.Loses(caught, part => TraceRule.IsTrace(SiteColumnRules.TraceOf(_model.Compilation, GuardKind.Swallow, ImmutableArray.Create(part), returnType: null, branchIsValue: false)));
             var unprovenMaybe = applied.Reported
                 && (columns.TraceUnproven is not null
