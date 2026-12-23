@@ -130,6 +130,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             Interval range = facts.Evaluate(state, value).Range;
+            // UGG override: UGG7001
+            // Why: the numbers are those of .NET's StringComparison, and UGG doesn't recognize .NET's own assemblies in a netstandard project yet.
             return range.Lo is >= (int)StringComparison.Ordinal && range.Hi is <= (int)StringComparison.OrdinalIgnoreCase;
         }
 
