@@ -17,11 +17,12 @@ namespace UnnecessaryGuardGuard.Analysis
     internal static class DeepStack
     {
         // UGG override: UGG7001
-        // Why: the source of the 200 is the stack of a compiler thread on Windows, 1.5 MB: code this shallow leaves over 7 KB of it for every level. It only chooses the thread an action runs on; no finding depends on it.
+        // Why: the source of the 200 is the stack of a compiler thread on Windows, 1.5 MB: code this shallow leaves over 7 KB of it for every level. What a level takes: not measured yet. It only chooses the thread an action runs on; no finding depends on it.
         private const int ShallowLevels = 200;
 
         // Room for the walkers' frames of one level of a tree; the stack is reserved, and only the used part takes memory. It only
         // multiplies the measured depth and bounds no finding.
+        // What the walkers use of it per level: not measured yet.
         private const int BytesPerLevel = 16 * 1024;
 
         private static readonly ConditionalWeakTable<Compilation, StrongBox<int>> Sizes = new();
