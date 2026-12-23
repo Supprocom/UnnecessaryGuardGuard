@@ -25,15 +25,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IFieldSymbol? field = member switch
             {
                 IFieldSymbol { AssociatedSymbol: null } declared => declared,
-                IPropertySymbol property => TrackedValue.WrittenFieldOf(property),
+                IPropertySymbol property => TrackedValue.WrittenFieldOf(property, _compilation),
                 _ => null,
             };
 
             // Anything else holds no value of its own: what it hands out is checked where it is returned. A member of another
             // assembly is that build's business.
             ITypeSymbol? type = field?.Type;
-            bool isPositional = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax;
-            if (field is null || type is null || member.DeclaringSyntaxReferences.IsEmpty || (!isPositional && DefaultMeets(type, contract)))
+            bool isPositional = member.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax() is ParameterSyntax;
+            if (field is null || type is null || member.DeclarationsIn(_compilation).IsEmpty || (!isPositional && DefaultMeets(type, contract)))
             {
                 return true;
             }
@@ -47,7 +47,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             // A positional member is assigned from its parameter with no statement to check: only the parameter's own contract,
             // checked at each creation, holds what arrives.
-            if (member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ParameterSyntax positional)
+            if (member.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax() is ParameterSyntax positional)
             {
                 return CompilationModels.Of(_compilation, positional.SyntaxTree).GetDeclaredSymbol(positional) is IParameterSymbol given
                     && Contract.Of(given) is { } asked
@@ -71,7 +71,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            if (member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax()
+            if (member.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax()
                 is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null })
             {
                 return true;
@@ -119,9 +119,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // of its own initializer reads the default. Across the parts of a partial type the order is not defined.
         private bool AnEarlierInitializerSees(ISymbol member)
         {
-            SyntaxNode? own = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
+            SyntaxNode? own = member.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax();
             bool initialized = own is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null };
-            foreach (SyntaxReference reference in member.ContainingType.DeclaringSyntaxReferences)
+            foreach (SyntaxReference reference in member.ContainingType.DeclarationsIn(_compilation))
             {
                 if (reference.GetSyntax() is not TypeDeclarationSyntax declaration)
                 {
@@ -171,7 +171,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // reads it only where it is.
         private bool ConstructorLeavesWithin(IMethodSymbol constructor, ISymbol member, IFieldSymbol field, Contract contract)
         {
-            if (constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax declaration)
+            if (constructor.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax declaration)
             {
                 return false;
             }
@@ -204,7 +204,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private bool ConstructorReads(IMethodSymbol constructor, ISymbol member)
         {
-            if (constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax declaration)
+            if (constructor.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax declaration)
             {
                 return false;
             }
@@ -252,7 +252,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return true;
                 }
 
-                if (!(target is IFieldSymbol || (target is IPropertySymbol plain && TrackedValue.StoresInItsField(plain))))
+                if (!(target is IFieldSymbol || (target is IPropertySymbol plain && TrackedValue.StoresInItsField(plain, _compilation))))
                 {
                     return false;
                 }
@@ -300,7 +300,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             for (INamedTypeSymbol? type = owner.BaseType; type is not null && type.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType); type = type.BaseType)
             {
                 // Nobody sees what a constructor of another assembly calls.
-                anything |= type.DeclaringSyntaxReferences.IsEmpty
+                anything |= type.DeclarationsIn(_compilation).IsEmpty
                     || type.InstanceConstructors.Any(constructor => CallsOut(constructor, slots, walked));
             }
 
@@ -317,7 +317,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // The virtual members a constructor or a method it calls on the object names; true when it hands the object to code nobody sees.
         private bool CallsOut(IMethodSymbol body, HashSet<ISymbol> slots, HashSet<ISymbol> walked)
         {
-            foreach (SyntaxReference reference in body.DeclaringSyntaxReferences)
+            foreach (SyntaxReference reference in body.DeclarationsIn(_compilation))
             {
                 SyntaxNode declaration = reference.GetSyntax();
                 SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);
@@ -337,7 +337,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     {
                         slots.Add(called);
                     }
-                    else if (called.DeclaringSyntaxReferences.IsEmpty)
+                    else if (called.DeclarationsIn(_compilation).IsEmpty)
                     {
                         if (called.ContainingType.SpecialType != SpecialType.System_Object)
                         {
@@ -402,7 +402,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             ISymbol? followed = member.IsStatic
-                ? named is IPropertySymbol or IMethodSymbol && !named.DeclaringSyntaxReferences.IsEmpty ? named : null
+                ? named is IPropertySymbol or IMethodSymbol && !named.DeclarationsIn(_compilation).IsEmpty ? named : null
                 : CalledOnTheObject(model, name);
             return followed is not null && Follow(followed, member, seen ?? new HashSet<ISymbol>(SymbolEqualityComparer.Default));
         }
@@ -415,13 +415,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            if (called.DeclaringSyntaxReferences.IsEmpty && !called.IsAbstract && !called.IsVirtual)
+            if (called.DeclarationsIn(_compilation).IsEmpty && !called.IsAbstract && !called.IsVirtual)
             {
                 // Code of another assembly given the object can call back into it; what `object` declares does not.
                 return !called.IsStatic && !called.IsImplicitlyDeclared && called.ContainingType.SpecialType != SpecialType.System_Object;
             }
 
-            foreach (SyntaxReference reference in called.DeclaringSyntaxReferences)
+            foreach (SyntaxReference reference in called.DeclarationsIn(_compilation))
             {
                 SyntaxNode declaration = reference.GetSyntax();
                 SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);

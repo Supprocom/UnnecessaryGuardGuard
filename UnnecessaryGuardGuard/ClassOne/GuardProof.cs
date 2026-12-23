@@ -364,7 +364,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             ImmutableArray<FirePart> parts = FireParts.Build(guard);
-            if (parts.IsEmpty || !parts.All(part => StatementSafety.IsQuietCondition(part.Source, ran, written, context.Facts.Context.Compilation)))
+            if (parts.IsEmpty || !parts.All(part => StatementSafety.IsQuietCondition(part.Source, ran, written, facts.Context.Compilation)))
             {
                 return null;
             }
@@ -512,7 +512,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 {
                     if (seenWrites.Contains(maskSymbol)
                         || maskIndex.DescendantsAndSelf().Any(n => StatementSafety.SymbolOf(n) is { } s && seenWrites.Contains(s))
-                        || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, seenWrites, context.Facts.Context.Compilation))
+                        || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, seenWrites, facts.Context.Compilation))
                     {
                         return false;
                     }

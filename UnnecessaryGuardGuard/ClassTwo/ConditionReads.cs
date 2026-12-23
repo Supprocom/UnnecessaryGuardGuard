@@ -105,7 +105,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     _arrayElementTypes.Add(array.ElementType);
                     break;
                 case IInvocationOperation invocation:
-                    IsPure &= PureCalls.IsAllowed(invocation, _symbolFacts);
+                    IsPure &= PureCalls.IsAllowed(invocation, _symbolFacts, invocation.SemanticModel?.Compilation);
                     break;
                 case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }:
                 case IAssignmentOperation:

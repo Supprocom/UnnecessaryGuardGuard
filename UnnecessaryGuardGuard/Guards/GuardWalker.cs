@@ -180,7 +180,8 @@ namespace UnnecessaryGuardGuard.Guards
             operation is IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false } prop } property
             && !IsSizeRead(property)
             && prop.ContainingType is { } containing
-            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(containing, UnnecessaryGuardGuard.Facts.Engine.WellKnown.CompilationOf(property));
+            && property.SemanticModel?.Compilation is { } compilation
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(containing, compilation);
 
         // The read of the size of an array, a string or a span (Length, LongLength), or the Count that implements ICollection's (IdentityUse resolves each by symbol).
         private static bool IsSizeRead(IPropertyReferenceOperation property) =>
@@ -2679,9 +2680,9 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsUserDefinedMemberRead(IOperation operation) => operation switch
         {
             IFieldReferenceOperation { Field: { IsStatic: false, ContainingType: { } ft } } =>
-                UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(ft, UnnecessaryGuardGuard.Facts.Engine.WellKnown.CompilationOf(operation)),
+                operation.SemanticModel?.Compilation is { } compilation && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(ft, compilation),
             IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false, ContainingType: { } pt } } property =>
-                !IsSizeRead(property) && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(pt, UnnecessaryGuardGuard.Facts.Engine.WellKnown.CompilationOf(operation)),
+                !IsSizeRead(property) && operation.SemanticModel?.Compilation is { } owner && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(pt, owner),
             _ => false,
         };
 
@@ -4175,7 +4176,7 @@ namespace UnnecessaryGuardGuard.Guards
         private bool ConditionCallsSourceStubMethod(IOperation condition) =>
             TreeCallsExternOrOpaqueField(condition, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))
             || condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
-                UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod, UnnecessaryGuardGuard.Facts.Engine.WellKnown.CompilationOf(call))
+                UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod, _model.Compilation)
                 && !call.TargetMethod.IsAbstract
                 && !call.TargetMethod.IsVirtual
                 && call.TargetMethod.ContainingType?.TypeKind != TypeKind.Interface
@@ -4190,7 +4191,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return true;
                 }
 
-                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod, UnnecessaryGuardGuard.Facts.Engine.WellKnown.CompilationOf(call))
+                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod, _model.Compilation)
                     && visited.Add(call.TargetMethod.OriginalDefinition)
                     && TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody)
                     && calleeBody is not null
@@ -4221,7 +4222,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return true;
                     }
 
-                    if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod, UnnecessaryGuardGuard.Facts.Engine.WellKnown.CompilationOf(call))
+                    if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod, _model.Compilation)
                         && visited.Add(call.TargetMethod.OriginalDefinition)
                         && TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody)
                         && calleeBody is not null

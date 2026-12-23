@@ -132,7 +132,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return facts;
                 }
 
-                hoistable[index] = IsInvariantAndHoistable(candidate.Guard, candidate.Loop, () => FactsFor(candidate.Loop), state.CurrentFacts);
+                hoistable[index] = IsInvariantAndHoistable(state.Compilation, candidate.Guard, candidate.Loop, () => FactsFor(candidate.Loop), state.CurrentFacts);
             }
 
             return true;
@@ -221,7 +221,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return null;
         }
 
-        private static bool IsInvariantAndHoistable(GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider, ISymbolFacts? symbolFacts = null)
+        private static bool IsInvariantAndHoistable(Compilation compilation, GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider, ISymbolFacts? symbolFacts = null)
         {
             // A catch clause has no condition to read.
             if (guard.FireConditionParts.IsEmpty)
@@ -252,18 +252,18 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
 
                 return ClampCannotThrow(guard.Operation, loop, factsProvider)
-                    || (RunsBeforeAnyExitOrThrow(guard, loop, factsProvider) && SafeOnZeroTrips(guard, loop, factsProvider));
+                    || (RunsBeforeAnyExitOrThrow(compilation, guard, loop, factsProvider) && SafeOnZeroTrips(compilation, guard, loop, factsProvider));
             }
 
-            return DivertingActionIsHoistable(guard, loop, writes, symbolFacts)
-                && RunsBeforeAnyExitOrThrow(guard, loop, factsProvider, symbolFacts)
-                && SafeOnZeroTrips(guard, loop, factsProvider);
+            return DivertingActionIsHoistable(compilation, guard, loop, writes, symbolFacts)
+                && RunsBeforeAnyExitOrThrow(compilation, guard, loop, factsProvider, symbolFacts)
+                && SafeOnZeroTrips(compilation, guard, loop, factsProvider);
         }
 
         private static bool IsInsideProtectedRegionOfLoop(SyntaxNode guardNode, SyntaxNode loopBodySyntax) =>
             SameGuardInMethod.ProtectedRegionOf(guardNode) is { } region && loopBodySyntax.Span.Contains(region.Span);
 
-        private static bool DivertingActionIsHoistable(GuardSite guard, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
+        private static bool DivertingActionIsHoistable(Compilation compilation, GuardSite guard, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
         {
             switch (guard.Operation)
             {
@@ -271,7 +271,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return true;
                 case IConditionalOperation conditional when guard.Node is IfStatementSyntax:
                     IOperation? diverting = guard.FiresWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
-                    return diverting is not null && IfBranchIsHoistable(guard, diverting, loop, writes, symbolFacts);
+                    return diverting is not null && IfBranchIsHoistable(compilation, guard, diverting, loop, writes, symbolFacts);
                 case ICoalesceOperation or IConditionalOperation when guard.Kind == GuardKind.Refuse:
                     return !ReadsLoopWrittenSymbol(guard.Operation, writes);
                 default:
@@ -279,7 +279,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
-        private static bool IfBranchIsHoistable(GuardSite guard, IOperation diverting, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
+        private static bool IfBranchIsHoistable(Compilation compilation, GuardSite guard, IOperation diverting, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
         {
             // UGG override: UGG7001
             // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement guard branch unwraps to its lone statement; no .NET symbol or setting defines this AST shape.
@@ -288,35 +288,35 @@ namespace UnnecessaryGuardGuard.ClassTwo
             {
                 if (single is IThrowOperation thrown)
                 {
-                    return thrown.Exception is null || ThrownExpressionIsPureAndInvariant(thrown.Exception, writes, symbolFacts);
+                    return thrown.Exception is null || ThrownExpressionIsPureAndInvariant(compilation, thrown.Exception, writes, symbolFacts);
                 }
 
                 return single is IExpressionStatementOperation { Operation: IInvocationOperation call }
-                    && PureCalls.IsAllowed(call, symbolFacts)
-                    && ExpressionIsPureAndInvariant(call, writes, symbolFacts);
+                    && PureCalls.IsAllowed(call, symbolFacts, compilation)
+                    && ExpressionIsPureAndInvariant(compilation, call, writes, symbolFacts);
             }
 
             if (single is IReturnOperation { Kind: OperationKind.Return } returned)
             {
-                return returned.ReturnedValue is null || ExpressionIsPureAndInvariant(returned.ReturnedValue, writes, symbolFacts);
+                return returned.ReturnedValue is null || ExpressionIsPureAndInvariant(compilation, returned.ReturnedValue, writes, symbolFacts);
             }
 
-            return guard.Kind == GuardKind.Replace && FallThroughReplaceIsHoistable(guard, diverting, loop, writes, symbolFacts);
+            return guard.Kind == GuardKind.Replace && FallThroughReplaceIsHoistable(compilation, guard, diverting, loop, writes, symbolFacts);
         }
 
-        private static bool ThrownExpressionIsPureAndInvariant(IOperation exception, LoopWrites writes, ISymbolFacts? symbolFacts)
+        private static bool ThrownExpressionIsPureAndInvariant(Compilation compilation, IOperation exception, LoopWrites writes, ISymbolFacts? symbolFacts)
         {
             IOperation? stripped = ValidityTests.StripConversions(exception);
             if (stripped is IObjectCreationOperation creation)
             {
                 return (creation.Initializer is null || creation.Initializer.Initializers.IsEmpty)
-                    && creation.Arguments.All(argument => ExpressionIsPureAndInvariant(argument.Value, writes, symbolFacts));
+                    && creation.Arguments.All(argument => ExpressionIsPureAndInvariant(compilation, argument.Value, writes, symbolFacts));
             }
 
-            return ExpressionIsPureAndInvariant(exception, writes, symbolFacts);
+            return ExpressionIsPureAndInvariant(compilation, exception, writes, symbolFacts);
         }
 
-        private static bool FallThroughReplaceIsHoistable(GuardSite guard, IOperation diverting, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
+        private static bool FallThroughReplaceIsHoistable(Compilation compilation, GuardSite guard, IOperation diverting, ILoopOperation loop, LoopWrites writes, ISymbolFacts? symbolFacts)
         {
             ImmutableArray<IOperation> statements = diverting is IBlockOperation block ? block.Operations : ImmutableArray.Create(diverting);
             if (statements.IsEmpty)
@@ -332,7 +332,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     || SymbolOf(assignment.Target) is not { } target
                     || LoopDeclares(loop, target)
                     || writtenOutsideGuard.Contains(target)
-                    || !ExpressionIsPureAndInvariant(assignment.Value, writes, symbolFacts)
+                    || !ExpressionIsPureAndInvariant(compilation, assignment.Value, writes, symbolFacts)
                     || ReadsSymbol(assignment.Value, target))
                 {
                     return false;
@@ -360,13 +360,13 @@ namespace UnnecessaryGuardGuard.ClassTwo
             && local.DeclaringSyntaxReferences.Length > 0
             && loop.Syntax.Span.Contains(local.DeclaringSyntaxReferences[0].Span);
 
-        private static bool ExpressionIsPureAndInvariant(IOperation expression, LoopWrites writes, ISymbolFacts? symbolFacts = null)
+        private static bool ExpressionIsPureAndInvariant(Compilation compilation, IOperation expression, LoopWrites writes, ISymbolFacts? symbolFacts = null)
         {
             foreach (IOperation node in expression.DescendantsAndSelf())
             {
                 bool impure = node switch
                 {
-                    IInvocationOperation invocation => !PureCalls.IsAllowed(invocation, symbolFacts),
+                    IInvocationOperation invocation => !PureCalls.IsAllowed(invocation, symbolFacts, compilation),
                     IAssignmentOperation or IIncrementOrDecrementOperation or IAwaitOperation or IObjectCreationOperation
                         or IAnonymousFunctionOperation or IDynamicInvocationOperation or IDynamicObjectCreationOperation => true,
                     IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } => true,
@@ -493,7 +493,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             && maxOp.ConstantValue.HasValue
             && ConstantReads.CompareNumbers(minOp.ConstantValue.Value, maxOp.ConstantValue.Value) is <= 0;
 
-        private static bool RunsBeforeAnyExitOrThrow(GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider, ISymbolFacts? symbolFacts = null)
+        private static bool RunsBeforeAnyExitOrThrow(Compilation compilation, GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider, ISymbolFacts? symbolFacts = null)
         {
             ImmutableArray<IOperation> statements = loop.Body is IBlockOperation block ? block.Operations : ImmutableArray.Create(loop.Body);
             MethodFacts? facts = null;
@@ -517,10 +517,10 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 // Why: the statements after the one that holds the guard are not scanned; they run after the guard, so they cannot bypass it; the order inside the holding statement is checked right here by GuardRunsUnconditionallyFirstInStatement.
                 if (statement.Syntax.Span.Contains(guard.Node.Span))
                 {
-                    return GuardRunsUnconditionallyFirstInStatement(guard, statement, LazyBodyState);
+                    return GuardRunsUnconditionallyFirstInStatement(compilation, guard, statement, LazyBodyState);
                 }
 
-                if (!StatementBeforeGuardIsInert(statement, loop, LazyBodyState, symbolFacts))
+                if (!StatementBeforeGuardIsInert(compilation, statement, loop, LazyBodyState, symbolFacts))
                 {
                     return false;
                 }
@@ -534,7 +534,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
         /// goto, yield), may not throw, and may have no effect another reader could see: moving the guard up would skip the exit
         /// or run the guard ahead of the effect. It may write only locals declared inside the loop, and call only pure methods.
         /// </summary>
-        private static bool StatementBeforeGuardIsInert(
+        private static bool StatementBeforeGuardIsInert(Compilation compilation, 
             IOperation statement,
             ILoopOperation loop,
             Func<(MethodFacts? Facts, FactState? State)> stateProvider,
@@ -562,7 +562,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
                         break;
                     case IInvocationOperation call:
-                        if (!PureCalls.IsAllowed(call, symbolFacts) || NodeCanThrow(call, stateProvider))
+                        if (!PureCalls.IsAllowed(call, symbolFacts, compilation) || NodeCanThrow(compilation, call, stateProvider))
                         {
                             return false;
                         }
@@ -575,7 +575,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                         or IDynamicObjectCreationOperation:
                         return false;
                     default:
-                        if (NodeCanThrow(node, stateProvider) || node is IFieldReferenceOperation { Field.IsVolatile: true })
+                        if (NodeCanThrow(compilation, node, stateProvider) || node is IFieldReferenceOperation { Field.IsVolatile: true })
                         {
                             return false;
                         }
@@ -587,7 +587,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return true;
         }
 
-        private static bool GuardRunsUnconditionallyFirstInStatement(
+        private static bool GuardRunsUnconditionallyFirstInStatement(Compilation compilation, 
             GuardSite guard,
             IOperation statement,
             Func<(MethodFacts? Facts, FactState? State)> stateProvider)
@@ -627,7 +627,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
 
                 if (node.Syntax.Span.End <= guard.Operation.Syntax.SpanStart
-                    && (NodeCanThrow(node, stateProvider)
+                    && (NodeCanThrow(compilation, node, stateProvider)
                         || (node is IInvocationOperation earlierCall && !PureCalls.IsAllowed(earlierCall))))
                 {
                     return false;
@@ -637,12 +637,12 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return true;
         }
 
-        private static bool SafeOnZeroTrips(GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider) =>
-            LoopEntersAtLeastOnce(loop, factsProvider) || GuardCannotFireOnZeroTrip(guard, loop, factsProvider);
+        private static bool SafeOnZeroTrips(Compilation compilation, GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider) =>
+            LoopEntersAtLeastOnce(compilation, loop, factsProvider) || GuardCannotFireOnZeroTrip(compilation, guard, loop, factsProvider);
 
-        private static bool GuardCannotFireOnZeroTrip(GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider)
+        private static bool GuardCannotFireOnZeroTrip(Compilation compilation, GuardSite guard, ILoopOperation loop, Func<MethodFacts?> factsProvider)
         {
-            if (factsProvider() is not { } facts || ZeroTripStateOf(loop, facts, factsProvider) is not { } zeroTrip)
+            if (factsProvider() is not { } facts || ZeroTripStateOf(compilation, loop, facts, factsProvider) is not { } zeroTrip)
             {
                 return false;
             }
@@ -657,7 +657,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             {
                 foreach (IOperation node in partOp.DescendantsAndSelf())
                 {
-                    if (NodeCanThrow(node, () => (facts, zeroTrip))
+                    if (NodeCanThrow(compilation, node, () => (facts, zeroTrip))
                         || (node is IInvocationOperation call && !PureCalls.IsAllowed(call))
                         || node is IAssignmentOperation or IIncrementOrDecrementOperation or IAwaitOperation or IObjectCreationOperation
                         || node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out }
@@ -686,7 +686,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
-        private static FactState? ZeroTripStateOf(ILoopOperation loop, MethodFacts facts, Func<MethodFacts?> factsProvider)
+        private static FactState? ZeroTripStateOf(Compilation compilation, ILoopOperation loop, MethodFacts facts, Func<MethodFacts?> factsProvider)
         {
             switch (loop)
             {
@@ -694,16 +694,16 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return facts.EntryState.AsBottom();
                 case IWhileLoopOperation { ConditionIsTop: true, Condition: { } whileCond }:
                     return facts.PreHeaderFacts(whileCond) is { IsBottom: false } preWhile
-                        && !whileCond.DescendantsAndSelf().Any(node => NodeCanThrow(node, () => (facts, preWhile)))
+                        && !whileCond.DescendantsAndSelf().Any(node => NodeCanThrow(compilation, node, () => (facts, preWhile)))
                             ? facts.Assume(preWhile, whileCond, truth: false)
                             : null;
-                case IForLoopOperation { Condition: { } forCond } forLoop when ForBeforeCannotThrow(forLoop, factsProvider):
+                case IForLoopOperation { Condition: { } forCond } forLoop when ForBeforeCannotThrow(compilation, forLoop, factsProvider):
                     return facts.PreHeaderFacts(forCond) is { IsBottom: false } preFor
-                        && !forCond.DescendantsAndSelf().Any(node => NodeCanThrow(node, () => (facts, preFor)))
+                        && !forCond.DescendantsAndSelf().Any(node => NodeCanThrow(compilation, node, () => (facts, preFor)))
                             ? facts.Assume(preFor, forCond, truth: false)
                             : null;
                 case IForEachLoopOperation forEach:
-                    return ZeroTripForEachState(forEach, facts);
+                    return ZeroTripForEachState(compilation, forEach, facts);
                 default:
                     return null;
             }
@@ -715,7 +715,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 || collectionType.SpecialType == SpecialType.System_String
                 || (collectionType.TypeKind != TypeKind.Interface && compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, collectionType)));
 
-        private static FactState? ZeroTripForEachState(IForEachLoopOperation forEach, MethodFacts facts)
+        private static FactState? ZeroTripForEachState(Compilation compilation, IForEachLoopOperation forEach, MethodFacts facts)
         {
             ITypeSymbol? collectionType = forEach.Collection.Type;
             bool knownSequence = IsKnownNonThrowingSequence(collectionType, WellKnown.CompilationOf(forEach));
@@ -724,7 +724,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return null;
             }
 
-            if (forEach.Collection.DescendantsAndSelf().Any(node => NodeCanThrow(node, () => (facts, preState))))
+            if (forEach.Collection.DescendantsAndSelf().Any(node => NodeCanThrow(compilation, node, () => (facts, preState))))
             {
                 return null;
             }
@@ -733,24 +733,24 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return collectionType.IsValueType || collectionFact.Nullness == NullState.NotNull ? preState : null;
         }
 
-        private static bool LoopEntersAtLeastOnce(ILoopOperation loop, Func<MethodFacts?> factsProvider)
+        private static bool LoopEntersAtLeastOnce(Compilation compilation, ILoopOperation loop, Func<MethodFacts?> factsProvider)
         {
             switch (loop)
             {
                 case IWhileLoopOperation { ConditionIsTop: false } doLoop:
                     return factsProvider() is not { } doFacts || doFacts.PreHeaderFacts(doLoop) is not { IsBottom: true };
                 case IWhileLoopOperation { ConditionIsTop: true } whileLoop:
-                    return ConditionHoldsOnEntry(whileLoop.Condition, factsProvider);
+                    return ConditionHoldsOnEntry(compilation, whileLoop.Condition, factsProvider);
                 case IForLoopOperation forLoop:
-                    return ForBeforeCannotThrow(forLoop, factsProvider) && ConditionHoldsOnEntry(forLoop.Condition, factsProvider);
+                    return ForBeforeCannotThrow(compilation, forLoop, factsProvider) && ConditionHoldsOnEntry(compilation, forLoop.Condition, factsProvider);
                 case IForEachLoopOperation forEach:
-                    return ForEachEntersAtLeastOnce(forEach, factsProvider);
+                    return ForEachEntersAtLeastOnce(compilation, forEach, factsProvider);
                 default:
                     return false;
             }
         }
 
-        private static bool ForBeforeCannotThrow(IForLoopOperation forLoop, Func<MethodFacts?> factsProvider)
+        private static bool ForBeforeCannotThrow(Compilation compilation, IForLoopOperation forLoop, Func<MethodFacts?> factsProvider)
         {
             if (forLoop.Before.IsEmpty)
             {
@@ -761,10 +761,10 @@ namespace UnnecessaryGuardGuard.ClassTwo
             FactState? preState = facts?.PreHeaderFacts(forLoop);
             return forLoop.Before.All(op =>
                 StatementSafety.IsStraightLine(op)
-                && !op.DescendantsAndSelf().Any(node => NodeCanThrow(node, () => (facts, preState))));
+                && !op.DescendantsAndSelf().Any(node => NodeCanThrow(compilation, node, () => (facts, preState))));
         }
 
-        private static bool ConditionHoldsOnEntry(IOperation? condition, Func<MethodFacts?> factsProvider)
+        private static bool ConditionHoldsOnEntry(Compilation compilation, IOperation? condition, Func<MethodFacts?> factsProvider)
         {
             if (condition is null)
             {
@@ -778,11 +778,11 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             return factsProvider() is { } facts
                 && facts.PreHeaderFacts(condition) is { IsBottom: false } preState
-                && !condition.DescendantsAndSelf().Any(node => NodeCanThrow(node, () => (facts, preState)))
+                && !condition.DescendantsAndSelf().Any(node => NodeCanThrow(compilation, node, () => (facts, preState)))
                 && facts.Assume(preState, condition, truth: false).IsBottom;
         }
 
-        private static bool ForEachEntersAtLeastOnce(IForEachLoopOperation forEach, Func<MethodFacts?> factsProvider)
+        private static bool ForEachEntersAtLeastOnce(Compilation compilation, IForEachLoopOperation forEach, Func<MethodFacts?> factsProvider)
         {
             ITypeSymbol? collectionType = forEach.Collection.Type;
             bool knownSequence = IsKnownNonThrowingSequence(collectionType, WellKnown.CompilationOf(forEach));
@@ -792,7 +792,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             if (facts.PreHeaderFacts(forEach.Collection) is not { IsBottom: false } preState
-                || forEach.Collection.DescendantsAndSelf().Any(node => NodeCanThrow(node, () => (facts, preState))))
+                || forEach.Collection.DescendantsAndSelf().Any(node => NodeCanThrow(compilation, node, () => (facts, preState))))
             {
                 return false;
             }
@@ -802,7 +802,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 && collectionFact.Length.Lo is > 0;
         }
 
-        private static bool NodeCanThrow(IOperation node, Func<(MethodFacts? Facts, FactState? State)> stateProvider)
+        private static bool NodeCanThrow(Compilation compilation, IOperation node, Func<(MethodFacts? Facts, FactState? State)> stateProvider)
         {
             switch (node)
             {

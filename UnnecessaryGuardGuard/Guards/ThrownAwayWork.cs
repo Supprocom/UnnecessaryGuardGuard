@@ -308,7 +308,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool IsKeptFromAnElement(IOperation read, IOperation kept, IOperation comparison, Loop loop)
         {
-            (IOperation root, List<ISymbol> chain) = ChainOf(read);
+            (IOperation root, List<ISymbol> chain) = ChainOf(read, _compilation);
             // A local of the loop holds the current element, not another one.
             if (!IsCurrent(root, loop) || FactContext.Unwrap(kept) is not ILocalReferenceOperation local || WritesOf(local.Local) is not { } writes
                 || local.Local.DeclaringSyntaxReferences.Any(declared => loop.Operation.Syntax.Span.Contains(declared.Span)))
@@ -328,7 +328,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                (IOperation from, List<ISymbol> readThere) = ChainOf(value);
+                (IOperation from, List<ISymbol> readThere) = ChainOf(value, _compilation);
                 bool element = IsCurrent(from, loop) ? Contains(loop.Operation, write) : IsElement(from, loop.Collection);
                 if (!element || !chain.SequenceEqual(readThere, SymbolEqualityComparer.Default))
                 {
@@ -384,7 +384,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // The field and plain property reads of an expression, and what they start from.
-        private static (IOperation Root, List<ISymbol> Chain) ChainOf(IOperation operation)
+        private static (IOperation Root, List<ISymbol> Chain) ChainOf(IOperation operation, Compilation compilation)
         {
             var chain = new List<ISymbol>();
             IOperation current = FactContext.Unwrap(operation);
@@ -396,7 +396,7 @@ namespace UnnecessaryGuardGuard.Guards
                     current = FactContext.Unwrap(holder);
                 }
                 else if (current is IPropertyReferenceOperation { Instance: { } owner, Arguments.IsEmpty: true } property
-                    && (!WellKnown.HasSourceLocation(property.Property) || FactCalls.IsPlainAutoProperty(property.Property)))
+                    && (!WellKnown.HasSourceLocation(property.Property, compilation) || FactCalls.IsPlainAutoProperty(property.Property, compilation)))
                 {
                     chain.Add(property.Property);
                     current = FactContext.Unwrap(owner);
@@ -588,21 +588,21 @@ namespace UnnecessaryGuardGuard.Guards
             node switch
             {
                 IAssignmentOperation or IIncrementOrDecrementOperation => !IsUnreadCounter(node)
-                    && (WriteTargets.AssignedBy(node).Any(static target => !IsOwnLocal(target)) || CallsOwnOperator(node)),
+                    && (WriteTargets.AssignedBy(node).Any(static target => !IsOwnLocal(target)) || CallsOwnOperator(node, _compilation)),
                 IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => !IsOwnLocal(argument.Value),
                 IInvocationOperation call => !call.IsImplicit
                     && FactCalls.IsKillingAsWritten(call, _compilation)
                     && !CalleeEffects.IsSilent(_compilation, call.TargetMethod),
-                IBinaryOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method),
-                IUnaryOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method),
-                IConversionOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method),
+                IBinaryOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method, _compilation),
+                IUnaryOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method, _compilation),
+                IConversionOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method, _compilation),
                 IDynamicInvocationOperation or IDynamicMemberReferenceOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation => true,
                 // Only what is written: code that runs unwritten ends facts, and is no work an exit leaves undone.
                 _ => FactCalls.IsKillingAsWritten(node, _compilation),
             };
 
-        private static bool CallsOwnOperator(IOperation node) =>
-            node is ICompoundAssignmentOperation { OperatorMethod: { } method } && WellKnown.HasSourceLocation(method);
+        private static bool CallsOwnOperator(IOperation node, Compilation compilation) =>
+            node is ICompoundAssignmentOperation { OperatorMethod: { } method } && WellKnown.HasSourceLocation(method, compilation);
 
         private static bool IsOwnLocal(IOperation target) =>
             target is IDiscardOperation

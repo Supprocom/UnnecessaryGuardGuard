@@ -233,7 +233,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 if (current.GetMembers("ToString").OfType<IMethodSymbol>().FirstOrDefault(static method => method.IsOverride && method.Parameters.IsEmpty) is { } declared)
                 {
-                    return declared.DeclarationsIn(compilation).IsEmpty && !declared.IsImplicitlyDeclared ? null : new[] { declared };
+                    return declared.DeclarationsIn(compilation).IsEmpty && !(declared.IsImplicitlyDeclared && declared.IsDeclaredIn(compilation)) ? null : new[] { declared };
                 }
             }
 
