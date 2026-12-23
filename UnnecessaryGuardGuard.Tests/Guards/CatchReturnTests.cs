@@ -79,27 +79,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task ACatchThatRecordsTheExceptionIsNoWarningAsync(string filter, string handler) =>
             Assert.False(await WarnedAsync(Head, Tried, filter, handler).ConfigureAwait(true));
 
-        // What the caller sees, set to something else than a default, answers the caller; set to a default it tells nothing.
-        [Theory]
-        [InlineData("out string? r", "", "r = \"not found\";", "r = null;")]
-        [InlineData("", "public static bool Failed { get; set; } ", "Failed = true;", "Failed = false;")]
-        [InlineData("", "private static string? _why; public static string? Why() => _why; ", "_why = \"not found\";", "_why = \"\";")]
-        public async Task ACatchThatTellsTheCallerIsNoWarningAsync(string parameter, string members, string answer, string nothing)
-        {
-            var signature = "bool M(string s" + (parameter.Length == 0 ? "" : ", " + parameter) + ")";
-            var tried = (parameter.Length == 0 ? "" : "r = s; ") + "return int.Parse(s) > 0;";
-            Assert.False(await WarnedWithAsync(signature, members + "public static ", tried, "{ " + answer + " return false; }").ConfigureAwait(true));
-            Assert.True(await WarnedWithAsync(signature, members + "public static ", tried, "{ " + nothing + " return false; }").ConfigureAwait(true));
-        }
-
-        private static async Task<bool> WarnedWithAsync(string signature, string before, string tried, string handler)
-        {
-            string source = "#nullable enable\nusing System;\npublic static class C { " + before + signature + " { try { " + tried
-                + " } catch (FormatException) " + handler + " } }";
-            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
-            return diagnostics.Any(d => d.Id.StartsWith("UGG31", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
-        }
-
         [Fact]
         public async Task ALoopOverWhatTheExceptionHoldsRecordsItAsync() =>
             Assert.False(await WarnedAsync(Head, Tried, "", "{ foreach (var inner in e.InnerExceptions) { Log(inner); } return null; }", "AggregateException").ConfigureAwait(true));

@@ -424,14 +424,9 @@ namespace UnnecessaryGuardGuard.Guards
             // A catch that loses the exception by returning, or by falling into a return that reads nothing it wrote, is a proven loss.
             var losesException = applied.Reported
                 && operation is ICatchClauseOperation caught
-                && (ExceptionPaths.LosesByReturning(_model.Compilation, caught, IsRecording) || ExceptionPaths.LosesByFallingThrough(_model.Compilation, caught, IsRecording));
-            // A handler that sets something the caller sees answers the caller: an Info at most.
-            var answersCaller = applied.Reported
-                && operation is ICatchClauseOperation answering
-                && ExceptionPaths.AnswersTheCaller(_model.Compilation, answering, IsRecording);
+                && (ExceptionPaths.LosesByReturning(caught, IsRecording) || ExceptionPaths.LosesByFallingThrough(caught, IsRecording));
             var unprovenMaybe = applied.Reported
                 && (columns.TraceUnproven is not null
-                    || answersCaller
                     || (!losesException
                         && (!IsCheckedLoss(kind, operation, firesWhenConditionFalse)
                             || (kind == GuardKind.Clamp && columns.Phrase is null && columns.OneSided is null)

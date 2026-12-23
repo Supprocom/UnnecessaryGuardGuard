@@ -1103,7 +1103,7 @@ namespace UnnecessaryGuardGuard.Guards
                 ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
                 : LoudSinkOutcome.ProvenSilent;
 
-        internal static bool IsNullDefaultOrEmptyStoreReset(Compilation compilation, IOperation value)
+        private static bool IsNullDefaultOrEmptyStoreReset(Compilation compilation, IOperation value)
         {
             var stripped = ValidityTests.StripConversions(value);
             if (stripped is null || stripped is IDefaultValueOperation || ValidityTests.IsNullConstant(stripped))
