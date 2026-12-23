@@ -193,17 +193,18 @@ namespace UnnecessaryGuardGuard.ClassOne
             System.Action<int> work,
             CancellationToken cancellationToken)
         {
+            var stack = DeepStack.SizeFor(state.Compilation);
             try
             {
                 _ = Parallel.ForEach(
                     Partitioner.Create(Enumerable.Range(0, count), EnumerablePartitionerOptions.NoBuffering),
                     new ParallelOptions { CancellationToken = cancellationToken },
-                    index =>
+                    index => DeepStack.Run(stack, () =>
                     {
                         using var limitScope = AnalysisLimits.Enter(state.LimitsFor(treeOf(index)));
                         using var dialScope = state.Dials.Enter();
                         work(index);
-                    });
+                    }));
             }
             catch (System.AggregateException failures)
             {
