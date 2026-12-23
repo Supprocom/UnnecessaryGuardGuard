@@ -702,7 +702,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             && call.Arguments.All(IsInertArgument);
 
         // The value as it is written: passing an int[] as an IEnumerable<int> hands over the array, not whatever implements the interface.
-        private bool IsInertArgument(IArgumentOperation argument) => IsInertSdkType(FactContext.Unwrap(argument.Value).Type);
+        private bool IsInertArgument(IArgumentOperation argument) => IsInertSdkType(FactContext.AsWritten(argument.Value).Type);
 
         private bool IsInertSdkType(ITypeSymbol? type)
         {
