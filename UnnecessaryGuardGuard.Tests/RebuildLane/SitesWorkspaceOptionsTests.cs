@@ -12,6 +12,7 @@ using Microsoft.CodeAnalysis.MSBuild;
 using UnnecessaryGuardGuard.Cli;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
+using UnnecessaryGuardGuard.Tests.Harness;
 
 namespace UnnecessaryGuardGuard.Tests.RebuildLane
 {
@@ -47,8 +48,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 var project = Path.Combine(root, "T.csproj");
                 await File.WriteAllTextAsync(project, Project, cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "T.cs"), "public static class T { }\n", cancellation).ConfigureAwait(true);
-                var restore = await ProcessRunner.RunAsync("dotnet", new[] { "restore", project }, TextWriter.Null, cancellation).ConfigureAwait(true);
-                Assert.Equal(0, restore);
+                await ChildDotnet.RestoreAsync(project, cancellation).ConfigureAwait(true);
 
                 var seen = await OpenAsync(project, cancellation).ConfigureAwait(true);
 

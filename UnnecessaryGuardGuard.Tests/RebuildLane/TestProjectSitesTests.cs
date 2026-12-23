@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
+using UnnecessaryGuardGuard.Tests.Harness;
 
 namespace UnnecessaryGuardGuard.Tests.RebuildLane
 {
@@ -35,8 +36,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 Write(root, "App/App.cs", Replace.Replace("{0}", "App", StringComparison.Ordinal));
                 Write(root, "Core.Tests/Fake.cs", Replace.Replace("{0}", "Fake", StringComparison.Ordinal));
 
-                var restore = await ProcessRunner.RunAsync("dotnet", new[] { "restore", Path.Combine(root, "Three.slnx") }, TextWriter.Null, cancellation).ConfigureAwait(true);
-                Assert.Equal(0, restore);
+                await ChildDotnet.RestoreAsync(Path.Combine(root, "Three.slnx"), cancellation).ConfigureAwait(true);
 
                 using var output = new StringWriter(CultureInfo.InvariantCulture);
                 using var error = new StringWriter(CultureInfo.InvariantCulture);
