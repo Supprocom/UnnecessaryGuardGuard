@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard
         /// <summary>The descriptor of a listed refuse site (ugg report --sites). It is not supported: nothing reports a refuse, so it cannot be configured.</summary>
         public static readonly DiagnosticDescriptor ListedRefuse = new(DiagnosticIds.RefuseWithoutOverride, "A refuse is listed, never reported", "{0}", LoudCategory, DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
-        /// <summary>Info by default: a reject may be its own member's answer. A catch that returns a fixed value is reported as a Warning.</summary>
+        /// <summary>Info by default: a reject may be its own member's answer. A catch that returns without the exception is reported as a Warning.</summary>
         public static readonly DiagnosticDescriptor RejectWithoutOverride = Finding(DiagnosticIds.RejectWithoutOverride, "A reject needs its explanation", "{0}", LoudCategory, DiagnosticSeverity.Info);
         public static readonly DiagnosticDescriptor ReplaceWithoutOverride = Narrowing(DiagnosticIds.ReplaceWithoutOverride, "A replace needs its explanation");
         public static readonly DiagnosticDescriptor ClampWithoutOverride = Narrowing(DiagnosticIds.ClampWithoutOverride, "A clamp needs its explanation");

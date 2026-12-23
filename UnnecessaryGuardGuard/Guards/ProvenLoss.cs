@@ -21,13 +21,53 @@ namespace UnnecessaryGuardGuard.Guards
         internal static bool HandlerOnlyLeaves(ICatchClauseOperation clause) => OnlyLeaves(clause.Handler);
 
         /// <summary>
-        /// A catch whose whole handler returns a value the code fixes (null, a constant, a default or an empty collection): the caller
-        /// gets that value whatever was thrown, and the exception reaches nothing.
+        /// A catch that returns and hands the exception to nothing: no statement of the handler reads it (or what the filter took from
+        /// it) other than into a discard, and none throws. Whether something else records the failure is the trace's question.
         /// </summary>
-        internal static bool ReturnsAFixedValue(ICatchClauseOperation clause) =>
-            clause.Handler.Operations is [IReturnOperation { ReturnedValue: { } returned }]
-            && (!string.Equals(SiteColumnRules.Classify(returned), "computed", System.StringComparison.Ordinal)
-                || ValidityTests.StripConversions(returned) is IArrayCreationOperation { DimensionSizes: [{ ConstantValue: { HasValue: true, Value: 0 } }] });
+        internal static bool ReturnsWithoutTheException(ICatchClauseOperation clause)
+        {
+            var returns = false;
+            foreach (var operation in clause.Handler.DescendantsAndSelf())
+            {
+                switch (operation)
+                {
+                    case IThrowOperation:
+                        return false;
+                    case IReturnOperation { Kind: OperationKind.Return } returned:
+                        returns |= !IsInsideFunctionOf(returned, clause.Handler);
+                        break;
+                    case ILocalReferenceOperation read when clause.Locals.Contains(read.Local, SymbolEqualityComparer.Default) && !IsDiscarded(read):
+                        return false;
+                }
+            }
+
+            return returns;
+        }
+
+        private static bool IsInsideFunctionOf(IOperation operation, IOperation root)
+        {
+            for (var current = operation.Parent; current is not null && !ReferenceEquals(current, root); current = current.Parent)
+            {
+                if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // `_ = e;` and `_ = e.Message;` hand the value to nothing.
+        private static bool IsDiscarded(IOperation read)
+        {
+            var current = read;
+            while (current.Parent is IPropertyReferenceOperation or IFieldReferenceOperation or IConversionOperation)
+            {
+                current = current.Parent;
+            }
+
+            return current.Parent is ISimpleAssignmentOperation { Target: IDiscardOperation };
+        }
 
         internal static bool OnlyLeaves(IOperation? branch)
         {

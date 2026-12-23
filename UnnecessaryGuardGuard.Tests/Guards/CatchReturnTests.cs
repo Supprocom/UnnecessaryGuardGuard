@@ -1,0 +1,71 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Tests.Harness;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.Guards
+{
+    /// <summary>
+    /// An exception a catch turns into a return, and that reaches nothing, is lost: a Warning. Where it, or something read from it, is
+    /// stored, returned or passed on, or the handler or its filter leaves a trace, it is not.
+    /// </summary>
+    public sealed class CatchReturnTests
+    {
+        private const string Members = "public static object? Last; public static int Count; "
+            + "static void Keep(Exception x) { Last = x; } static bool Log(Exception x) { Console.Error.WriteLine(x); return true; } ";
+
+        private const string OutHead = "bool M(string s, out string? r)";
+
+        private const string OutTried = "r = int.Parse(s).ToString(); return true;";
+
+        private const string CountHead = "string? M(string s, out int n)";
+
+        private const string CountTried = "n = 1; return int.Parse(s).ToString();";
+
+        private const string Head = "string? M(string s)";
+
+        private const string Tried = "return int.Parse(s).ToString();";
+
+        // More than one statement.
+        [Theory]
+        [InlineData(OutHead, OutTried, "", "{ r = null; return false; }")]
+        [InlineData(OutHead, OutTried, " when (s.Length > 0)", "{ r = null; return false; }")]
+        [InlineData(CountHead, CountTried, "", "{ n = 0; return null; }")]
+        [InlineData(CountHead, CountTried, " when (s.Length > 0)", "{ n = 0; return null; }")]
+        // One return of a value that is not fixed and has nothing of the exception.
+        [InlineData("string? M(string s, string? fallback)", Tried, "", "{ return fallback; }")]
+        [InlineData("string? M(string s, string? fallback)", Tried, " when (s.Length > 0)", "{ return fallback; }")]
+        [InlineData("int M(string s)", "return int.Parse(s);", "", "{ return s.Length; }")]
+        [InlineData("int M(string s)", "return int.Parse(s);", " when (s.Length > 0)", "{ return s.Length; }")]
+        [InlineData("object M(string s)", "return int.Parse(s);", "", "{ return new object(); }")]
+        [InlineData("object M(string s)", "return int.Parse(s);", " when (s.Length > 0)", "{ return new object(); }")]
+        // A discard records nothing.
+        [InlineData(Head, Tried, "", "{ _ = e; return null; }")]
+        public async Task ACatchThatReturnsWithoutTheExceptionIsAWarningAsync(string signature, string tried, string filter, string handler) =>
+            Assert.True(await WarnedAsync(signature, tried, filter, handler).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("", "{ Last = e; return null; }")]
+        [InlineData("", "{ Last = e.Message; return null; }")]
+        [InlineData("", "{ return e.Message; }")]
+        [InlineData("", "{ Keep(e); return null; }")]
+        [InlineData("", "{ Console.Error.WriteLine(\"bad\"); Count = 0; return null; }")]
+        [InlineData("", "{ Count = 0; Console.Error.WriteLine(\"bad\"); return null; }")]
+        [InlineData("", "{ Count = 0; throw; }")]
+        [InlineData("", "{ if (s.Length > 0) { throw; } return null; }")]
+        [InlineData(" when (Log(e))", "{ return null; }")]
+        [InlineData(" when (Log(e))", "{ Count = 0; return null; }")]
+        public async Task ACatchThatRecordsTheExceptionIsNoWarningAsync(string filter, string handler) =>
+            Assert.False(await WarnedAsync(Head, Tried, filter, handler).ConfigureAwait(true));
+
+        private static async Task<bool> WarnedAsync(string signature, string tried, string filter, string handler)
+        {
+            string source = "#nullable enable\nusing System;\npublic static class C { " + Members + "public static " + signature + " { try { " + tried
+                + " } catch (FormatException e)" + filter + " " + handler + " } }";
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            return diagnostics.Any(d => d.Id.StartsWith("UGG31", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
+        }
+    }
+}

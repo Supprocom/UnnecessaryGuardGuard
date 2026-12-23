@@ -328,9 +328,9 @@ namespace UnnecessaryGuardGuard.Guards
                     InfoText(NounOf(guard.Node, guard.Kind), id, MethodNameOf(guard.ContainingSymbol), guard.Columns.TraceUnproven));
             }
 
-            // A catch that returns a fixed value loses the exception as one that falls through does: a warning, in the swallow's words,
-            // whatever the kind's own default severity is.
-            if (guard.Operation is ICatchClauseOperation lost && ProvenLoss.ReturnsAFixedValue(lost))
+            // A catch that returns without handing the exception on loses it as one that falls through does: a warning, in the swallow's
+            // words, whatever the kind's own default severity is.
+            if (guard.Operation is ICatchClauseOperation lost && ProvenLoss.ReturnsWithoutTheException(lost))
             {
                 return Diagnostic.Create(
                     UggDescriptors.For(id, DiagnosticSeverity.Warning),
