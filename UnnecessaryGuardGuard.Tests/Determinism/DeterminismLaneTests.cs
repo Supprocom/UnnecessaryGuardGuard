@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -9,6 +10,7 @@ using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
@@ -108,7 +110,8 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         public async Task FiveRunsOnUggsOwnSourceGiveTheSameFindingsAsync()
         {
             var compilation = OwnSource();
-            var runs = await RunFiveVariationsAsync(compilation, analyzerFactory: () => new UggAnalyzer()).ConfigureAwait(true);
+            // The places are compared with the findings, so that a run that differs names the place and not only the line with the number.
+            var runs = await RunFiveVariationsAsync(compilation, analyzerFactory: sites => new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
 
             var first = runs[0];
             Assert.Contains(first.Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
@@ -123,7 +126,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             var probeTree = CSharpSyntaxTree.ParseText(DialCutContractProbe, new CSharpParseOptions(LanguageVersion.Latest), "DeterminismProbe/CutContractProbe.cs", encoding: null, TestContext.Current.CancellationToken);
             var compilation = OwnSource().AddSyntaxTrees(probeTree);
             Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
-            var runs = await RunFiveVariationsAsync(compilation, analyzerFactory: () => new UggAnalyzer(crossMethodSteps: 0, refinementDepth: 1)).ConfigureAwait(true);
+            var runs = await RunFiveVariationsAsync(compilation, analyzerFactory: _ => new UggAnalyzer(crossMethodSteps: 0, refinementDepth: 1)).ConfigureAwait(true);
 
             var first = runs[0];
             Assert.Contains(first.Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal) && line.Contains("dial hits:", StringComparison.Ordinal));
@@ -174,15 +177,30 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
         private static async Task<List<(string Name, IReadOnlyList<string> Findings)>> RunFiveVariationsAsync(
             Compilation compilation,
-            Func<DiagnosticAnalyzer> analyzerFactory) =>
-            new()
+            Func<ConcurrentQueue<NarrowingSite>, DiagnosticAnalyzer> analyzerFactory)
+        {
+            var runs = new List<(string Name, IReadOnlyList<string> Findings)>();
+            var variations = new (string Name, bool Concurrent, int BusyThreads, int? MinimumThreads)[]
             {
-                ("concurrent", await RunAsync(compilation, concurrent: true, busyThreads: 0, minimumThreads: null, analyzerFactory()).ConfigureAwait(true)),
-                ("sequential", await RunAsync(compilation, concurrent: false, busyThreads: 0, minimumThreads: null, analyzerFactory()).ConfigureAwait(true)),
-                ("concurrent, 32 pool threads", await RunAsync(compilation, concurrent: true, busyThreads: 0, minimumThreads: 32, analyzerFactory()).ConfigureAwait(true)),
-                ("concurrent under load", await RunAsync(compilation, concurrent: true, busyThreads: Environment.ProcessorCount, minimumThreads: null, analyzerFactory()).ConfigureAwait(true)),
-                ("sequential under load", await RunAsync(compilation, concurrent: false, busyThreads: Environment.ProcessorCount, minimumThreads: null, analyzerFactory()).ConfigureAwait(true)),
+                ("concurrent", true, 0, null),
+                ("sequential", false, 0, null),
+                ("concurrent, 32 pool threads", true, 0, 32),
+                ("concurrent under load", true, Environment.ProcessorCount, null),
+                ("sequential under load", false, Environment.ProcessorCount, null),
             };
+            foreach (var (name, concurrent, busyThreads, minimumThreads) in variations)
+            {
+                var sites = new ConcurrentQueue<NarrowingSite>();
+                var findings = await RunAsync(compilation, concurrent, busyThreads, minimumThreads, analyzerFactory(sites)).ConfigureAwait(true);
+                var places = sites.Where(site => site.Dial is not null)
+                    .Select(site => string.Create(CultureInfo.InvariantCulture, $"dial {site.Dial!.DialName} {site.Dial.Location.GetLineSpan()}"))
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(line => line, StringComparer.Ordinal);
+                runs.Add((name, findings.Concat(places).ToList()));
+            }
+
+            return runs;
+        }
 
         private static void AssertAllRunsIdentical(List<(string Name, IReadOnlyList<string> Findings)> runs)
         {

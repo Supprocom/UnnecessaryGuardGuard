@@ -35,11 +35,19 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Records that <paramref name="dial"/> was hit at <paramref name="at"/>, with the limit in force, for the compilation being analyzed on this thread.</summary>
         public static void Note(DialKind dial, SyntaxNode? at)
         {
-            if (_current is { } current && at is not null)
+            if (at is null)
             {
-                _ = current._root._sites.TryAdd(DialHit.Of(dial, at.SyntaxTree, at.Span, AnalysisLimits.Current), value: 0);
+                return;
             }
+
+            // The hit goes with the answer being worked out as well as into the list: a thread with no list of its own still keeps it.
+            DialHit hit = DialHit.Of(dial, at.SyntaxTree, at.Span, AnalysisLimits.Current);
+            Facts.CrossMethod.Footprint.Current?.AddPlace(hit);
+            _current?.Keep(hit);
         }
+
+        /// <summary>Adds a place to the compilation's list; a place already there stays there once.</summary>
+        public void Keep(DialHit hit) => _ = _root._sites.TryAdd(hit, value: 0);
 
         /// <summary>The instance of the compilation this thread is analyzing, or null.</summary>
         public static DialHits? Current => _current;
