@@ -47,7 +47,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             Assert.Equal(2, ugg7001.Length);
             Assert.Equal(
-                "This loop bound is the constant stepCount (4). Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
+                "This loop bound is the constant stepCount (4), and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.",
                 ugg7001[0]);
             Assert.Equal(
                 "This refusal bound is the constant MaximumItems (16). Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
@@ -127,7 +127,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
             Assert.Equal(
-                "This recursion depth bound is the literal 0.5f. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
+                "This recursion depth bound is the literal 0.5f, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.",
                 finding.GetMessage(CultureInfo.InvariantCulture));
         }
 
@@ -149,7 +149,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
             Assert.Equal(
-                "This comparison bound is the literal 0.5f. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
+                "This comparison bound is the literal 0.5f, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.",
                 finding.GetMessage(CultureInfo.InvariantCulture));
         }
 
