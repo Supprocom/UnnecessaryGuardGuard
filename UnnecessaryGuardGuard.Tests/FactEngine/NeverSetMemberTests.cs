@@ -128,6 +128,21 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             Assert.Contains(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
         }
 
+        // A library raises its events with objects it made. The program's own event is raised only with objects the program made.
+        [Theory]
+        [InlineData("Lib.Events", false)]
+        [InlineData("Own", true)]
+        public async Task AHandlerOfALibrarysEventIsHandedItsArguments(string events, bool reported)
+        {
+            const string Library = "namespace Lib { public static class Events<T> { public static event System.Action<T>? Raised; "
+                + "public static void Raise(T item) => Raised?.Invoke(item); } }";
+            var options = new HarnessOptions { ExtraReferences = new[] { InMemoryLibrary.Build("ThirdParty.Events", Library) } };
+            string source = "#nullable enable\n" + Settings + "internal static class Own<T> { public static event System.Action<T>? Raised; } "
+                + "internal static class P { public static int Read() { " + events + "<R>.Raised += item => { }; var r = new R(); " + Check + " } }";
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, source).ConfigureAwait(true);
+            Assert.Equal(reported, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
