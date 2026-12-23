@@ -1196,7 +1196,7 @@ namespace UnnecessaryGuardGuard.Guards
             FollowCall(compilation, call, depth).Level == CallSink.Every;
 
         /// <summary>How far <paramref name="call"/> reaches a logging sink, and the chain to it.</summary>
-        internal static CallSinkResult FollowCall(Compilation compilation, IInvocationOperation call, int depth)
+        internal static CallSinkResult FollowCall(Compilation compilation, IInvocationOperation call, int depth = 0)
         {
             var method = call.TargetMethod;
             if (IsCompiledOut(compilation, call))
@@ -1280,6 +1280,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static CallSinkResult FollowBody(Compilation compilation, IMethodSymbol method, IOperation helperOp, int depth)
         {
+            LogReach.Of(compilation).Step();
             var graph = GraphOf(helperOp);
             var calls = graph is null
                 ? Nodes(helperOp).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)null, Inner: inner))
@@ -1291,6 +1292,7 @@ namespace UnnecessaryGuardGuard.Guards
             var deepest = 0;
             foreach (var (block, inner) in calls)
             {
+                LogReach.Of(compilation).Step();
                 var found = FollowCall(compilation, inner, depth + 1);
                 deepest = Math.Max(deepest, found.Height);
                 if (found.Level == CallSink.None)
