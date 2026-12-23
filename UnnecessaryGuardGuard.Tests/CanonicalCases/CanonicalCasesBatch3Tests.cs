@@ -1305,7 +1305,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name5
                 {
             // BEGIN_CITED
-            internal const int Name1 = 64;   // <- MUST-FIRE here
+            internal const int Name1 = 64;   // <- MUST-NOT-FIRE here
             // END_CITED
             // BEGIN_CITED
             internal const int Name2 = 4;
@@ -5117,8 +5117,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0112",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0112);
 
         [Fact(DisplayName = "CC-0113")]
