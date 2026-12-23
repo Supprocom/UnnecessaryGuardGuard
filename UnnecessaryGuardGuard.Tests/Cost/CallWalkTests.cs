@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source.Append("}\n").ToString());
             var tree = compilation.SyntaxTrees.First();
             var model = compilation.GetSemanticModel(tree);
-            var calls = tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
+            var calls = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>()
                 .Select(call => model.GetOperation(call)).OfType<IInvocationOperation>().ToList();
             foreach (var call in calls)
             {
