@@ -34,7 +34,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// each has its own effect.
         /// </summary>
         public static bool IsKillingAsWritten(IOperation operation, Compilation? compilation = null) =>
-            !IsLoweredForEachOfArray(operation)
+            !IsLoweredForEachOfArray(operation, compilation)
             && operation switch
             {
                 IInvocationOperation invocation => IsKillingInvocation(invocation, compilation ?? WellKnown.CompilationOf(invocation)),
@@ -709,12 +709,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // The graph lowers `foreach` into calls and a `Current` on an enumerator. Over an array or a string the enumerator is the
         // runtime's own.
-        private static bool IsLoweredForEachOfArray(IOperation operation) =>
+        private static bool IsLoweredForEachOfArray(IOperation operation, Compilation? compilation) =>
             operation is IInvocationOperation or IPropertyReferenceOperation
             && operation.IsImplicit
             && (operation.Syntax as ForEachStatementSyntax ?? operation.Syntax.Parent as ForEachStatementSyntax) is { } loop
             && (operation.Syntax == loop || operation.Syntax == loop.Expression || operation.Syntax == loop.Type)
-            && operation.SemanticModel?.GetTypeInfo(loop.Expression).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
+            && compilation is not null
+            && Analysis.CompilationModels.Of(compilation, loop.SyntaxTree).GetTypeInfo(loop.Expression).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
 
         // `string.Create(null, $"...")`: it hands out what the handler holds, and each value was judged where it was appended. A
         // format provider is code that may be the program's.
