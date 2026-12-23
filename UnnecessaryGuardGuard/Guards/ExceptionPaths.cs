@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -17,9 +20,9 @@ namespace UnnecessaryGuardGuard.Guards
         /// True when some path returns from the handler with the exception neither thrown, stored, returned, passed on nor recorded.
         /// <paramref name="traces"/> is the trace test of one statement or condition.
         /// </summary>
-        public static bool LosesByReturning(ICatchClauseOperation clause, Func<IOperation, bool> traces)
+        public static bool LosesByReturning(Compilation compilation, ICatchClauseOperation clause, Func<IOperation, bool> traces)
         {
-            var walk = new Walk(clause, traces);
+            var walk = new Walk(compilation, clause, traces);
             return !(clause.Filter is { } filter && walk.Records(filter)) && walk.Sequence(clause.Handler.Operations).Returns;
         }
 
@@ -28,7 +31,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// nothing but write, without running other code, the statement straight after the <c>try</c> returns without reading what was
         /// written, and no <c>finally</c> runs after that return.
         /// </summary>
-        public static bool LosesByFallingThrough(ICatchClauseOperation clause, Func<IOperation, bool> traces)
+        public static bool LosesByFallingThrough(Compilation compilation, ICatchClauseOperation clause, Func<IOperation, bool> traces)
         {
             if (clause.Parent is not ITryOperation { Finally: null, Parent: IBlockOperation block } attempt
                 || block.Operations.SkipWhile(other => !ReferenceEquals(other, attempt)).ElementAtOrDefault(index: 1) is not IReturnOperation { Kind: OperationKind.Return } after
@@ -37,7 +40,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var walk = new Walk(clause, traces);
+            var walk = new Walk(compilation, clause, traces);
             if ((clause.Filter is { } filter && walk.Records(filter)) || !walk.Sequence(clause.Handler.Operations).Falls)
             {
                 return false;
@@ -59,6 +62,17 @@ namespace UnnecessaryGuardGuard.Guards
             return written.Count > 0
                 && (after.ReturnedValue is not { } value
                     || !value.DescendantsAndSelf().Any(node => RunsOtherCode(node) || (SymbolOf(node) is { } read && written.Contains(read))));
+        }
+
+        /// <summary>
+        /// True when the handler tells the caller that it went wrong: every path that isn't recorded otherwise sets something the caller
+        /// sees (an out or ref parameter, a public member, a member another member reads) to something else than a default or empty value.
+        /// </summary>
+        public static bool AnswersTheCaller(Compilation compilation, ICatchClauseOperation clause, Func<IOperation, bool> traces)
+        {
+            var walk = new Walk(compilation, clause, traces);
+            var (falls, returns) = walk.Sequence(clause.Handler.Operations);
+            return walk.Told && !falls && !returns;
         }
 
         private static bool HasFinallyAround(IOperation node)
@@ -113,8 +127,11 @@ namespace UnnecessaryGuardGuard.Guards
             private readonly List<ILocalSymbol> _carried;
             private readonly Func<IOperation, bool> _traces;
 
-            public Walk(ICatchClauseOperation clause, Func<IOperation, bool> traces)
+            private readonly Compilation _compilation;
+
+            public Walk(Compilation compilation, ICatchClauseOperation clause, Func<IOperation, bool> traces)
             {
+                _compilation = compilation;
                 _clause = clause;
                 _carried = clause.Locals.ToList();
                 _traces = traces;
@@ -141,7 +158,65 @@ namespace UnnecessaryGuardGuard.Guards
             public bool Records(IOperation operation) =>
                 _traces(operation)
                 || operation.DescendantsAndSelf().Any(node =>
-                    node is ILocalReferenceOperation read && _carried.Contains(read.Local, SymbolEqualityComparer.Default) && IsHandedOn(read));
+                    node is ILocalReferenceOperation read && _carried.Contains(read.Local, SymbolEqualityComparer.Default) && IsHandedOn(read))
+                || TellsTheCaller(operation);
+
+            /// <summary>True once a path was recorded by what it tells the caller.</summary>
+            public bool Told { get; private set; }
+
+            private bool TellsTheCaller(IOperation operation)
+            {
+                var told = SiteColumnRules.Nodes(operation).Any(IsAnswer);
+                Told |= told;
+                return told;
+            }
+
+            private bool IsAnswer(IOperation node)
+            {
+                var target = node switch
+                {
+                    ISimpleAssignmentOperation assignment when !IsNothing(assignment.Value) => assignment.Target,
+                    ICoalesceAssignmentOperation coalescing when !IsNothing(coalescing.Value) => coalescing.Target,
+                    ICompoundAssignmentOperation compound => compound.Target,
+                    IIncrementOrDecrementOperation step => step.Target,
+                    _ => null,
+                };
+                if (target is null || node.Parent is IObjectOrCollectionInitializerOperation)
+                {
+                    return false;
+                }
+
+                return SymbolOf(target) switch
+                {
+                    IParameterSymbol parameter => parameter.RefKind is RefKind.Out or RefKind.Ref,
+                    IFieldSymbol or IPropertySymbol => SymbolOf(target) is { } member
+                        && (SymbolReads.IsVisibleOutside(member) || IsReadByAnotherMember(member)),
+                    _ => false,
+                };
+            }
+
+            private bool IsReadByAnotherMember(ISymbol member) =>
+                _clause.Syntax.FirstAncestorOrSelf<MemberDeclarationSyntax>() is { } own
+                && SymbolReads.ReadsOutside(_compilation, member, own).Any();
+
+            // Null, default, zero, false, the empty string or an empty collection tell nothing about the exception.
+            private bool IsNothing(IOperation value)
+            {
+                if (SiteColumnRules.IsNullDefaultOrEmptyStoreReset(_compilation, value))
+                {
+                    return true;
+                }
+
+                var stripped = ValidityTests.StripConversions(value) ?? value;
+                return ConstantReads.IsZero(stripped)
+                    || stripped.ConstantValue is { HasValue: true, Value: false or "" }
+                    || stripped.Syntax is CollectionExpressionSyntax { Elements.Count: 0 }
+                    || stripped is IArrayCreationOperation { DimensionSizes: [var size] } && ConstantReads.IsZero(size)
+                    || (stripped is IObjectCreationOperation { Arguments.IsEmpty: true, Initializer: null, Type: { } made }
+                        && made.AllInterfaces.Any(face => face.SpecialType == SpecialType.System_Collections_IEnumerable))
+                    || (stripped is IInvocationOperation { TargetMethod: { Name: nameof(Array.Empty), ContainingType: { } owner } }
+                        && (owner.SpecialType == SpecialType.System_Array || WellKnown.IsLibraryType(owner, "System.Linq.Enumerable")));
+            }
 
             private (bool Falls, bool Returns) Statement(IOperation statement)
             {
