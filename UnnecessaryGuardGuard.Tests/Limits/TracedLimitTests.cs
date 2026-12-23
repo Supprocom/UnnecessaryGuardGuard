@@ -74,6 +74,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         // DECLARED: one of the two uses is silent. DEFAULT: nothing records that the default is taken.
         [InlineData("const int MaxPerRun = 50; public void M(List<int> orders, List<int> others) { if (orders.Count > MaxPerRun) Console.Error.WriteLine(\"over\"); foreach (var o in others.Take(MaxPerRun)) { } }")]
         [InlineData("public int M(int? cap) { Console.WriteLine(\"reading\"); return cap ?? 25; }")]
+        // A sleep's own limit is recorded nowhere: alone, and beside a use that throws.
+        [InlineData("const int Max = 50; public void M() { Thread.Sleep(Max); }")]
+        [InlineData("const int Max = 50; public void M(List<int> orders) { if (orders.Count > Max) throw new ArgumentException(\"many\"); Thread.Sleep(Max); }")]
         public async Task AConstantOrDefaultWithASilentUseIsStillAFinding(string members)
         {
             Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));

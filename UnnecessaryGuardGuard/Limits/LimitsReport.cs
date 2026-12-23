@@ -37,7 +37,7 @@ namespace UnnecessaryGuardGuard.Limits
             _context = context;
             _state = state;
             _store = store;
-            _traced = new TracedLimits(state);
+            _traced = new TracedLimits(state, store);
             var configurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls);
             state.ConfigurationTypes = configurationTypes;
             state.ProvenConfigurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls, provenOnly: true);

@@ -24,9 +24,12 @@ namespace UnnecessaryGuardGuard.Limits
         // Its own instance: asking about one use must not add to what the report's instance has found bound.
         private readonly BoundUse _boundUse;
 
-        public TracedLimits(UggCompilationState state)
+        private readonly LimitsStore _store;
+
+        public TracedLimits(UggCompilationState state, LimitsStore store)
         {
             _state = state;
+            _store = store;
             _boundUse = new BoundUse(state.Compilation, state.GetSemanticModel);
         }
 
@@ -77,8 +80,8 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 var found = UseOf(use);
 
-                // Only bound uses count: a use that has no moment and bounds nothing (an argument, a factor) says nothing about the limit.
-                if (found == LimitReach.NoMoment && !_boundUse.Bounds(name, model))
+                // A use with no moment that would give no finding by itself (an argument, a factor) says nothing about the limit.
+                if (found == LimitReach.NoMoment && !_boundUse.Bounds(name, model) && !IsInBoundPosition(name))
                 {
                     continue;
                 }
@@ -88,6 +91,9 @@ namespace UnnecessaryGuardGuard.Limits
 
             return _symbols[key] = reach;
         }
+
+        private bool IsInBoundPosition(SyntaxNode use) =>
+            _store.BoundValues.Any(value => value.SyntaxTree == use.SyntaxTree && value.Span.Contains(use.Span));
 
         private IEnumerable<(IOperation Use, IdentifierNameSyntax Name, SemanticModel Model)> UsesOf(ISymbol symbol)
         {
