@@ -173,6 +173,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     }
                 }
 
+                index.HandCastTypeArguments();
+                ILookup<INamedTypeSymbol, INamedTypeSymbol> heirs = SourceTypes
+                    .SelectMany(static heir => heir.Interfaces.Append(heir.BaseType).OfType<INamedTypeSymbol>()
+                        .Select(parent => (Parent: parent.OriginalDefinition, Heir: heir)))
+                    .ToLookup<(INamedTypeSymbol Parent, INamedTypeSymbol Heir), INamedTypeSymbol, INamedTypeSymbol>(
+                        static pair => pair.Parent, static pair => pair.Heir, SymbolEqualityComparer.Default);
                 var pending = new Queue<INamedTypeSymbol>(index.HandedToLibraries);
                 while (pending.Count > 0)
                 {
@@ -183,9 +189,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         reached.AddRange(HeldTypes(current));
                     }
 
-                    reached.AddRange(SourceTypes.Where(other =>
-                        SymbolEqualityComparer.Default.Equals(other.BaseType?.OriginalDefinition, type)
-                        || other.Interfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, type))));
+                    reached.AddRange(heirs[type]);
                     foreach (INamedTypeSymbol next in reached)
                     {
                         if (index.Hand(next))
