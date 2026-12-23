@@ -164,7 +164,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             + "private static (System.Collections.Generic.List<int>, int) Find(int[] x) => (new System.Collections.Generic.List<int>(x), 0);\n"
             + "private static void Take(int[] x) { }\n"
             + "private static void Send(int[] x) { }\n"
-            + "private const string Mode = \"a\";\n";
+            + "private const string Mode = \"a\";\n"
+            // Fields that nothing sets have a known value, and a check of one is then Class 1's: these are set from outside.
+            + "public void SetUp(bool flag, string? text, object? value) { _ready = flag; _stop = flag; _disconnected = flag; _first = text; _obj = value; }\n";
 
         // Pairs for the bypassed-code rule: the same condition, flagged or not by what the skip bypasses.
         [Theory]

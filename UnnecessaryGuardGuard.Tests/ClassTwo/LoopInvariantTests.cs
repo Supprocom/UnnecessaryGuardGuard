@@ -197,6 +197,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                     Use();
                 }
             }
+
+            public void Set(string? value) { _f = value; }
             """);
 
         [Fact]
@@ -212,6 +214,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                     var abs = Math.Abs(d);
                 }
             }
+
+            public void Set(string? value) { _f = value; }
             """);
 
         [Fact]
@@ -239,6 +243,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                     if (_v == null) throw new InvalidOperationException();
                 }
             }
+
+            public void Set(string? value) { _v = value; }
             """);
 
         [Fact]
