@@ -48,14 +48,15 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlySet<string> reachedCompilations,
             IReadOnlySet<string> reachedProjects,
             CancellationToken cancellationToken,
-            TextWriter? error = null)
+            TextWriter? error = null,
+            string? artifactsPath = null)
         {
             if (!MSBuildLocator.IsRegistered)
             {
                 MSBuildLocator.RegisterDefaults();
             }
 
-            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, error, cancellationToken).ConfigureAwait(false);
+            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, error, artifactsPath, cancellationToken).ConfigureAwait(false);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -65,6 +66,7 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlySet<string> reachedCompilations,
             IReadOnlySet<string> reachedProjects,
             TextWriter? error,
+            string? artifactsPath,
             CancellationToken cancellationToken)
         {
             var targetFile = ResolveTargetFile(path);
@@ -73,6 +75,11 @@ namespace UnnecessaryGuardGuard.Cli
             try
             {
                 var properties = CreateWorkspaceProperties(treatWarningsAsErrorsFalse: true, injectFile);
+                if (artifactsPath is not null)
+                {
+                    properties["ArtifactsPath"] = artifactsPath;
+                }
+
                 var openProperties = new Dictionary<string, string>(properties, StringComparer.Ordinal) { [ChildExecSkipVariable] = "0" };
                 using var workspace = MSBuildWorkspace.Create(openProperties);
                 var solution = isProject

@@ -21,7 +21,10 @@ namespace UnnecessaryGuardGuard.Cli
         public const string AnalyzerAssemblyName = "UnnecessaryGuardGuard";
 
         /// <summary>The arguments of the build: one SARIF file per project, set by a targets file the build imports at the end of the common targets.</summary>
-        public static IReadOnlyList<string> BuildArguments(string path, string reportTargetsFile) => new List<string>
+        public static IReadOnlyList<string> BuildArguments(string path, string reportTargetsFile) => BuildArguments(path, reportTargetsFile, artifactsPath: null);
+
+        /// <summary>The same arguments; with <paramref name="artifactsPath"/>, restore, <c>obj</c> and <c>bin</c> go there and a lock file is not rewritten.</summary>
+        public static IReadOnlyList<string> BuildArguments(string path, string reportTargetsFile, string? artifactsPath) => new List<string>
         {
             "build",
             path,
@@ -34,7 +37,9 @@ namespace UnnecessaryGuardGuard.Cli
             "-p:TreatWarningsAsErrors=false",
             "-p:" + WorkspaceReport.ChildExecSkipVariable + "=0",
             "-p:CustomAfterMicrosoftCommonTargets=" + reportTargetsFile,
-        };
+        }.Concat(artifactsPath is null
+            ? Array.Empty<string>()
+            : new[] { "-p:ArtifactsPath=" + artifactsPath, "-p:RestoreLockedMode=true" }).ToList();
 
         /// <summary>
         /// The text of the targets file that gives each project its own SARIF file in <paramref name="directory"/>. One
@@ -81,39 +86,56 @@ namespace UnnecessaryGuardGuard.Cli
             var targetsFile = Path.Combine(work, "ugg-report.targets");
             var logFile = Path.Combine(work, "build.log");
             await File.WriteAllTextAsync(targetsFile, inject ? ReportTargets(work, analyzerPath, uggTargets) : ReportTargets(work), cancellationToken).ConfigureAwait(false);
-
-            var exitCode = await RunBuildAsync(full, targetsFile, logFile, cancellationToken).ConfigureAwait(false);
-            var sarifFiles = Directory.GetFiles(work, "*.sarif");
-            if (await RefuseOnEmptySarifAsync(sarifFiles, exitCode, logFile, error, cancellationToken).ConfigureAwait(false) is { } refused)
+            var artifacts = inject ? Path.Combine(work, "artifacts") : null;
+            if (artifacts is not null && await InjectFolder.RefusalAsync(full, artifacts, cancellationToken).ConfigureAwait(false) is { } refusal)
             {
-                return refused;
-            }
-            var buildFindings = await ReadSarifFindingsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
-            WorkspaceAnalysisResult? workspaceResult;
-            try
-            {
-                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, error, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception problem) when (problem is WorkspaceLoadException or WorkspaceIncompleteException)
-            {
-                return await WriteWorkspaceFailureAsync(problem, error).ConfigureAwait(false);
-            }
-
-            if (sarifFiles.Length == 0 && (workspaceResult is null || workspaceResult.AnalyzedProjects.Count == 0))
-            {
-                await error.WriteLineAsync(string.Format(
-                    CultureInfo.InvariantCulture,
-                    "ugg report: the build (exit code {0}) wrote no SARIF file. Its log is {1}",
-                    exitCode,
-                    logFile)).ConfigureAwait(false);
+                await error.WriteLineAsync("ugg report --inject built nothing, as it could not keep the build out of your folder: " + refusal + ".").ConfigureAwait(false);
+                Directory.Delete(work, recursive: true);
                 return CommandLine.Findings;
             }
 
-            collectedFindings?.AddRange(workspaceResult is null ? buildFindings : buildFindings.Concat(workspaceResult.Findings));
-            var builtProjects = sarifFiles.Select(SarifReader.ProjectOf).Distinct(StringComparer.Ordinal).ToList();
-            var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, builtProjects, logFile, exitCode, cancellationToken).ConfigureAwait(false);
-            Directory.Delete(work, recursive: true);
-            return otherErrors > 0 ? CommandLine.Findings : CommandLine.Success;
+            try
+            {
+                var exitCode = await RunBuildAsync(full, targetsFile, logFile, artifacts, cancellationToken).ConfigureAwait(false);
+                var sarifFiles = Directory.GetFiles(work, "*.sarif");
+                if (await RefuseOnEmptySarifAsync(sarifFiles, exitCode, logFile, error, cancellationToken).ConfigureAwait(false) is { } refused)
+                {
+                    return refused;
+                }
+                var buildFindings = await ReadSarifFindingsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
+                WorkspaceAnalysisResult? workspaceResult;
+                try
+                {
+                    (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, artifacts, sarifFiles, error, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception problem) when (problem is WorkspaceLoadException or WorkspaceIncompleteException)
+                {
+                    return await WriteWorkspaceFailureAsync(problem, error).ConfigureAwait(false);
+                }
+
+                if (sarifFiles.Length == 0 && (workspaceResult is null || workspaceResult.AnalyzedProjects.Count == 0))
+                {
+                    await error.WriteLineAsync(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "ugg report: the build (exit code {0}) wrote no SARIF file. Its log is {1}",
+                        exitCode,
+                        logFile)).ConfigureAwait(false);
+                    return CommandLine.Findings;
+                }
+
+                collectedFindings?.AddRange(workspaceResult is null ? buildFindings : buildFindings.Concat(workspaceResult.Findings));
+                var builtProjects = sarifFiles.Select(SarifReader.ProjectOf).Distinct(StringComparer.Ordinal).ToList();
+                var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, builtProjects, logFile, exitCode, cancellationToken).ConfigureAwait(false);
+                Directory.Delete(work, recursive: true);
+                return otherErrors > 0 ? CommandLine.Findings : CommandLine.Success;
+            }
+            finally
+            {
+                if (artifacts is not null && Directory.Exists(artifacts))
+                {
+                    Directory.Delete(artifacts, recursive: true);
+                }
+            }
         }
 
         /// <summary>
@@ -183,7 +205,7 @@ namespace UnnecessaryGuardGuard.Cli
                 var targetsFile = Path.Combine(work, "ugg-report.targets");
                 await File.WriteAllTextAsync(targetsFile, ReportTargets(work), cancellationToken).ConfigureAwait(false);
                 var logFile = Path.Combine(work, "build.log");
-                var exitCode = await RunBuildAsync(fullPath, targetsFile, logFile, cancellationToken).ConfigureAwait(false);
+                var exitCode = await RunBuildAsync(fullPath, targetsFile, logFile, artifactsPath: null, cancellationToken).ConfigureAwait(false);
                 if (exitCode != 0)
                 {
                     var log = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
@@ -207,17 +229,18 @@ namespace UnnecessaryGuardGuard.Cli
             }
         }
 
-        private static async Task<int> RunBuildAsync(string fullPath, string targetsFile, string logFile, CancellationToken cancellationToken)
+        private static async Task<int> RunBuildAsync(string fullPath, string targetsFile, string logFile, string? artifactsPath, CancellationToken cancellationToken)
         {
             // The variable is for the build's own children (a project that runs another dotnet build); the build's projects get it as the property =0 (BuildArguments).
             var childEnvironment = new Dictionary<string, string>(StringComparer.Ordinal) { [WorkspaceReport.ChildExecSkipVariable] = "1" };
             using var log = new StreamWriter(logFile, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            return await ProcessRunner.RunAsync("dotnet", BuildArguments(fullPath, targetsFile), log, cancellationToken, childEnvironment).ConfigureAwait(false);
+            return await ProcessRunner.RunAsync("dotnet", BuildArguments(fullPath, targetsFile, artifactsPath), log, cancellationToken, childEnvironment).ConfigureAwait(false);
         }
 
         private static async Task<(WorkspaceAnalysisResult? Result, string? Problem)> TryAnalyzeWorkspaceAsync(
             string fullPath,
             bool inject,
+            string? artifactsPath,
             string[] sarifFiles,
             TextWriter error,
             CancellationToken cancellationToken)
@@ -226,7 +249,7 @@ namespace UnnecessaryGuardGuard.Cli
             var reachedProjects = new HashSet<string>(sarifFiles.Select(SarifReader.ProjectOf), StringComparer.Ordinal);
             try
             {
-                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error).ConfigureAwait(false);
+                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error, artifactsPath).ConfigureAwait(false);
                 return (result, null);
             }
             catch (InvalidOperationException problem)
