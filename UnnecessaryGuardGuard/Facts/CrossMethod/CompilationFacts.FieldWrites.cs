@@ -120,7 +120,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     IInvocationOperation call => CallNeverWrites(call, field, visited),
                     IObjectCreationOperation creation => creation.Constructor is not { } constructor
                         || (constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty
-                            ? DotNetAssemblies.ShipsWithSdk(_compilation, constructor.ContainingType) && creation.Arguments.All(argument => IsInertSdkType(argument.Value.Type))
+                            ? DotNetAssemblies.ShipsWithSdk(_compilation, constructor.ContainingType) && creation.Arguments.All(IsInertArgument)
                             : MethodNeverWritesPrivateField(constructor, field, visited))
                             && HiddenNeverWrites(creation, field, visited),
                     IPropertyReferenceOperation property => PropertyNeverWrites(property, field, visited),
@@ -153,7 +153,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 : DotNetAssemblies.ShipsWithSdk(_compilation, target)
                     && (target.MethodKind == MethodKind.Constructor
                         // `base(...)`: the receiver is the object being made, the arguments are what the SDK's constructor can run.
-                        ? call.Arguments.All(argument => IsInertSdkType(argument.Value.Type))
+                        ? call.Arguments.All(IsInertArgument)
                         : IsInertSdkCall(call));
             return safe && HiddenNeverWrites(call, field, visited);
         }
