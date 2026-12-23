@@ -167,7 +167,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             for (INamedTypeSymbol? current = named; current is { SpecialType: SpecialType.None }; current = current.BaseType)
             {
-                if (current.GetMembers("ToString").OfType<IMethodSymbol>().FirstOrDefault(static method => !method.IsStatic && method.Parameters.IsEmpty) is { } declared)
+                if (current.GetMembers("ToString").OfType<IMethodSymbol>().FirstOrDefault(static method => method.IsOverride && method.Parameters.IsEmpty) is { } declared)
                 {
                     return declared.DeclaringSyntaxReferences.IsEmpty && !declared.IsImplicitlyDeclared ? null : new[] { declared };
                 }
@@ -203,8 +203,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     : null;
         }
 
-        // Formatting or enumerating a value of this type runs no code of ours: a primitive, a string, an enum, an array, and a type of
-        // the SDK that is made of such types and that no type of the program derives from.
+        /// <summary>
+        /// True when the object's own code is the SDK's: enumerating or disposing of it runs none of the program's, whatever it holds.
+        /// </summary>
+        public static bool IsSdkKind(ITypeSymbol? type, Compilation compilation) =>
+            type is { TypeKind: TypeKind.Array } or { SpecialType: SpecialType.System_String }
+            || (type is INamedTypeSymbol { TypeKind: not TypeKind.Interface } named
+                && DotNetAssemblies.ShipsWithSdk(compilation, named)
+                && (named.IsValueType || named.IsSealed || !SourceBasesOf(compilation).Contains(named.OriginalDefinition)));
+
+        // Formatting or enumerating a value of this type runs no code of ours: a primitive, a string, a decimal, a DateTime, an enum, an
+        // array, and a type of the SDK that is made of such types, that no type of the program derives from and that formats nothing it
+        // was handed as an object.
         private static bool RunsOnlySdkCode(ITypeSymbol? type, Compilation? compilation)
         {
             if (type is null)
@@ -212,16 +222,52 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return false;
             }
 
-            if (type.SpecialType is not (SpecialType.None or SpecialType.System_Object) || type.TypeKind is TypeKind.Enum or TypeKind.Array)
+            if (type.TypeKind is TypeKind.Enum or TypeKind.Array || IsSelfContained(type.SpecialType))
             {
                 return true;
             }
 
-            return type is INamedTypeSymbol { TypeKind: not TypeKind.Interface, SpecialType: SpecialType.None } named
+            return type is INamedTypeSymbol { TypeKind: not TypeKind.Interface, SpecialType: SpecialType.None or SpecialType.System_Nullable_T } named
                 && compilation is not null
                 && IsOfTheSdk(named, compilation)
+                && !WellKnown.IsLibraryType(named, "System.Collections.DictionaryEntry")
                 && named.TypeArguments.All(argument => RunsOnlySdkCode(argument, compilation))
-                && (named.IsValueType || named.IsSealed || !SourceBasesOf(compilation).Contains(named.OriginalDefinition));
+                && (named.IsValueType || named.IsSealed || !SourceBasesOf(compilation).Contains(named.OriginalDefinition))
+                && !FormatsOurException(named, compilation);
+        }
+
+        // Values that hold no object.
+        private static bool IsSelfContained(SpecialType type) =>
+            type is SpecialType.System_Boolean
+                or SpecialType.System_Char
+                or SpecialType.System_SByte
+                or SpecialType.System_Byte
+                or SpecialType.System_Int16
+                or SpecialType.System_UInt16
+                or SpecialType.System_Int32
+                or SpecialType.System_UInt32
+                or SpecialType.System_Int64
+                or SpecialType.System_UInt64
+                or SpecialType.System_Single
+                or SpecialType.System_Double
+                or SpecialType.System_Decimal
+                or SpecialType.System_String
+                or SpecialType.System_IntPtr
+                or SpecialType.System_UIntPtr
+                or SpecialType.System_DateTime;
+
+        // An exception's text contains its inner exceptions', which can be ours.
+        private static bool FormatsOurException(INamedTypeSymbol type, Compilation compilation)
+        {
+            for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+            {
+                if (WellKnown.IsLibraryType(current, "System.Exception"))
+                {
+                    return SourceBasesOf(compilation).Contains(current.OriginalDefinition);
+                }
+            }
+
+            return false;
         }
 
         private static bool IsSdkTextHandler(ITypeSymbol? type, Compilation? compilation) =>

@@ -35,6 +35,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("_ = \"x\" + (o, 1);", false)]
         [InlineData("_ = \"x\" + builder;", true)]
         [InlineData("_ = \"x\" + uri;", true)]
+        [InlineData("_ = \"x\" + plainValue;", false)]
+        [InlineData("_ = \"x\" + entry;", false)]
+        [InlineData("_ = \"x\" + other;", false)]
         [InlineData("_ = \"x\" + all0;", true)]
         [InlineData("_ = Calm.X;", true)]
         [InlineData("_ = error.Message;", false)]
@@ -48,7 +51,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         {
             string source = "#nullable enable\nusing System;\n" + Own + "internal static class C\n{\n    internal static string? S;\n"
                 + "    internal static int M(O o, (Source, int) pair, Seq seq, Box box, System.Text.StringBuilder builder, Uri uri, int[] all0,\n"
-                + "        Exception error, System.Collections.Generic.IReadOnlyCollection<int> many, System.Collections.Generic.ICollection<int> plain, Written written)\n    {\n"
+                + "        Exception error, System.Collections.Generic.IReadOnlyCollection<int> many, System.Collections.Generic.ICollection<int> plain, Written written,\n"
+                + "        ValueType plainValue, System.Collections.DictionaryEntry entry, Exception other)\n    {\n"
                 + "        S = \"a\";\n        " + statement + "\n        if (S == null) { return 0; }\n        return 1;\n    }\n}\n";
             var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
             Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
