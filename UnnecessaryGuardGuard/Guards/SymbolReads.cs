@@ -51,6 +51,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private sealed class TraversalState
         {
+            public TraversalState() => FollowCounter.Question();
+
             public HashSet<ISymbol> Active { get; } = new(SymbolEqualityComparer.Default);
 
             public Dictionary<ISymbol, LoudSinkOutcome> Memo { get; } = new(SymbolEqualityComparer.Default);
@@ -80,6 +82,7 @@ namespace UnnecessaryGuardGuard.Guards
             TraversalState state,
             int depth)
         {
+            FollowCounter.Entry();
             if (depth > AnalysisLimits.Current.CrossMethodDepth)
             {
                 return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.HopCap);
@@ -96,6 +99,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return LoudSinkOutcome.ProvenSilent;
             }
 
+            FollowCounter.Expand(definition);
             try
             {
                 var best = LoudSinkOutcome.ProvenSilent;
