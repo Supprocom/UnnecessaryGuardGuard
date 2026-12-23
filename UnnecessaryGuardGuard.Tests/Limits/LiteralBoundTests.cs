@@ -258,7 +258,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var diagnostics = await RunAsync(Method("var r = seq.Take(16);")).ConfigureAwait(true);
             var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
             Assert.Equal(
-                "This Take bound is the literal 16. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
+                "This Take bound is the literal 16, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.",
                 finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         }
 
