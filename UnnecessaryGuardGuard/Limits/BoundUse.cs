@@ -87,6 +87,15 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>Whether some use of the constant bounds or decides something.</summary>
         public BoundKind Of(ISymbol constant) => Answer(constant).Kind;
 
+        /// <summary>Whether this one use of a value bounds or decides something.</summary>
+        public bool Bounds(IdentifierNameSyntax use, SemanticModel model)
+        {
+            var cuts = 0;
+            var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            var explored = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            return Classify(use, model, seen, explored, ref cuts).Kind == BoundKind.Bound;
+        }
+
         private BoundAnswer Answer(ISymbol constant)
         {
             var root = constant.OriginalDefinition;

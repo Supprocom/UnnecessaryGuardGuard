@@ -21,7 +21,14 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly UggCompilationState _state;
         private readonly Dictionary<ISymbol, LimitReach> _symbols = new(SymbolEqualityComparer.Default);
 
-        public TracedLimits(UggCompilationState state) => _state = state;
+        // Its own instance: asking about one use must not add to what the report's instance has found bound.
+        private readonly BoundUse _boundUse;
+
+        public TracedLimits(UggCompilationState state)
+        {
+            _state = state;
+            _boundUse = new BoundUse(state.Compilation, state.GetSemanticModel);
+        }
 
         private Compilation Compilation => _state.Compilation;
 
@@ -66,16 +73,23 @@ namespace UnnecessaryGuardGuard.Limits
             // A symbol asked for again while it is being answered adds nothing.
             _symbols[key] = LimitReach.NotABound;
             var reach = LimitReach.NotABound;
-            foreach (var use in UsesOf(key))
+            foreach (var (use, name, model) in UsesOf(key))
             {
                 var found = UseOf(use);
+
+                // Only bound uses count: a use that has no moment and bounds nothing (an argument, a factor) says nothing about the limit.
+                if (found == LimitReach.NoMoment && !_boundUse.Bounds(name, model))
+                {
+                    continue;
+                }
+
                 reach = found > reach ? found : reach;
             }
 
             return _symbols[key] = reach;
         }
 
-        private IEnumerable<IOperation> UsesOf(ISymbol symbol)
+        private IEnumerable<(IOperation Use, IdentifierNameSyntax Name, SemanticModel Model)> UsesOf(ISymbol symbol)
         {
             var index = ProgramIndex.Of(Compilation);
             if (!index.Names.TryGetValue(symbol.Name, out var names))
@@ -91,7 +105,7 @@ namespace UnnecessaryGuardGuard.Limits
                     SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
                     if (model.GetOperation(node) is { } use)
                     {
-                        yield return use;
+                        yield return (use, name, model);
                     }
                 }
             }
