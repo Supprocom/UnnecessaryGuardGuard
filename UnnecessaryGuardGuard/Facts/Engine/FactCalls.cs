@@ -108,7 +108,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 // A setter runs after the value was computed, and one of the SDK may change what it counts (BitArray.Length).
                 // An indexer's write is judged where the write is.
-                _ when SetterOf(operation) is { SetMethod: { } accessor } setter && !setter.IsIndexer && !IsPlainAutoProperty(setter, WellKnown.CompilationOf(operation)) =>
+                _ when SetterOf(operation) is { SetMethod: { } accessor } setter && !setter.IsIndexer && !(compilation is not null && IsPlainAutoProperty(setter, compilation)) =>
                     new[] { accessor },
                 IPropertyReferenceOperation read => ProgramGettersOf(read, compilation),
                 // The caller of an iterator runs between two of its values.
@@ -191,7 +191,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             member switch
             {
                 IMethodSymbol method => IsOperationTable(method) || IsOfTheSdk(method.ContainingType, compilation) ? NoCallee : new[] { method },
-                IPropertySymbol property => IsNonKillingProperty(property, compilation.Required()) || property.GetMethod is not { } get ? NoCallee : new[] { get },
+                IPropertySymbol property => IsNonKillingProperty(property, compilation) || property.GetMethod is not { } get ? NoCallee : new[] { get },
                 _ => NoCallee,
             };
 
@@ -262,7 +262,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return !type.AllInterfaces.Any(static contract => WellKnown.IsLibraryType(contract, "System.ISpanFormattable"))
                 && formattable.GetMembers("ToString").FirstOrDefault() is { } slot
-                && type.FindImplementationForInterfaceMember(slot) is IMethodSymbol implementation && !implementation.DeclarationsIn(compilation.Required()).IsEmpty
+                && type.FindImplementationForInterfaceMember(slot) is IMethodSymbol implementation && compilation is not null && !implementation.DeclarationsIn(compilation).IsEmpty
                     ? new[] { implementation }
                     : null;
         }
@@ -749,7 +749,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             if (compilation is null)
             {
-                return !IsReadOnlySdkOrThrowHelperCall(invocation, WellKnown.CompilationOf(invocation));
+                return !IsReadOnlySdkOrThrowHelperCall(invocation, compilation: null);
             }
 
             var cache = NonKillingMethodCache.GetValue(
@@ -764,8 +764,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return !nonKilling;
         }
 
-        private static bool IsNonKillingProperty(IPropertySymbol property, Compilation compilation)
+        private static bool IsNonKillingProperty(IPropertySymbol property, Compilation? compilation)
         {
+            // Without a compilation nothing is known to be declared here: only a library's property is known not to kill.
+            if (compilation is null)
+            {
+                return IsLibraryProperty(property, compilation: null);
+            }
+
             var cache = NonKillingPropertyCache.GetValue(
                 compilation,
                 static _ => new System.Collections.Concurrent.ConcurrentDictionary<IPropertySymbol, bool>(SymbolEqualityComparer.Default));
@@ -781,11 +787,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && (creation.Arguments.IsEmpty
                 || (creation.Arguments.Length == sizeof(byte) && creation.Arguments[0].Parameter?.Type.SpecialType == SpecialType.System_Int32));
 
-        private static bool IsReadOnlySdkOrThrowHelperCall(IInvocationOperation invocation, Compilation compilation)
+        private static bool IsReadOnlySdkOrThrowHelperCall(IInvocationOperation invocation, Compilation? compilation)
         {
             IMethodSymbol method = invocation.TargetMethod;
             INamedTypeSymbol? owner = method.ContainingType;
-            if (owner is null || !WellKnown.IsDeclaredInMetadata(owner, compilation))
+            if (owner is null || !WellKnown.IsFromABinary(owner))
             {
                 return false;
             }
@@ -963,7 +969,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>True for a stateless property of an SDK-shipped library type other than the few that read changing state, such as Lazy.Value, Task.Result or IEnumerator.Current.</summary>
         public static bool IsLibraryProperty(IPropertySymbol property, Compilation? compilation) =>
-            !WellKnown.HasSourceLocation(property, compilation.Required())
+            !WellKnown.IsWrittenInSource(property)
             && !IsImpureLibraryProperty(property)
             && ((compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, property.ContainingType))
                 || (property.SetMethod is null && IsReadOnlyRoslynMetadataOwner(property.ContainingType)));

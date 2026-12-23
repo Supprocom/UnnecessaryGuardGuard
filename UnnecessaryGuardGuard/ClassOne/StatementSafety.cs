@@ -74,7 +74,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                 // UGG override: UGG3002
                 // Why: an impure node stops the scan of the statement; the statement is then not safe, so the part that follows it is proven without its facts: UGG says less, never more
-                if (!IsPureNode(node) || (CanThrow(node) && !RanBefore(node, ran, written)))
+                if (!IsPureNode(node, context.Compilation) || (CanThrow(node) && !RanBefore(node, ran, written)))
                 {
                     return false;
                 }
@@ -91,8 +91,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>
         /// True when every operation of a condition is pure and can throw only where the same operation already ran.
         /// </summary>
-        public static bool IsQuietCondition(IOperation condition, IReadOnlyList<IOperation> ran, ISet<ISymbol> written) =>
-            condition.DescendantsAndSelf().All(node => IsPureNode(node) && !HasWrite(node) && (!CanThrow(node) || RanBefore(node, ran, written)));
+        public static bool IsQuietCondition(IOperation condition, IReadOnlyList<IOperation> ran, ISet<ISymbol> written, Compilation compilation) =>
+            condition.DescendantsAndSelf().All(node => IsPureNode(node, compilation) && !HasWrite(node) && (!CanThrow(node) || RanBefore(node, ran, written)));
 
         /// <summary>
         /// True when a later short-circuited clause of the same guard condition can be evaluated safely in <paramref name="state"/>
@@ -103,7 +103,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             var noWrites = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             foreach (IOperation node in condition.DescendantsAndSelf())
             {
-                if (!IsPureNode(node) || HasWrite(node) || node is IThrowOperation or IAwaitOperation)
+                if (!IsPureNode(node, facts.Context.Compilation) || HasWrite(node) || node is IThrowOperation or IAwaitOperation)
                 {
                     return false;
                 }
@@ -315,14 +315,14 @@ namespace UnnecessaryGuardGuard.ClassOne
             return IsQuietFloatMathMethod(method);
         }
 
-        private static bool IsPureNode(IOperation node) =>
+        private static bool IsPureNode(IOperation node, Compilation compilation) =>
             node switch
             {
                 IInvocationOperation invocation => FactCalls.IsOperationTable(invocation.TargetMethod),
                 IObjectCreationOperation or IArrayCreationOperation or IAwaitOperation or IAnonymousFunctionOperation => false,
                 IBinaryOperation binary => binary.OperatorMethod is null || FactCalls.IsOperationTable(binary.OperatorMethod),
                 IConversionOperation conversion => conversion.OperatorMethod is null || IsSpanImplicitConversion(conversion),
-                IPropertyReferenceOperation property => FactCalls.IsLibraryProperty(property.Property, WellKnown.CompilationOf(property)) || FactCalls.IsPlainAutoProperty(property.Property, WellKnown.CompilationOf(property)),
+                IPropertyReferenceOperation property => FactCalls.IsLibraryProperty(property.Property, WellKnown.CompilationOf(property)) || FactCalls.IsPlainAutoProperty(property.Property, compilation),
                 _ => true,
             };
 

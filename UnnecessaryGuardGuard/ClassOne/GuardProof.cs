@@ -273,7 +273,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static (GuardSite Site, IBlockOperation List, int Index)? LaterCoveringGuard(ProofContext context, GuardScope scope, FactState state, FirePart part)
         {
-            GuardAction? action = GuardActions.Of(scope.Site);
+            GuardAction? action = GuardActions.Of(scope.Site, context.Facts.Context.Compilation);
             if (action is null || scope.List is null || scope.Index < 0 || !GuardActions.ContinuesImmediately(scope.Site))
             {
                 return null;
@@ -354,7 +354,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IReadOnlyList<IOperation> ran,
             ISet<ISymbol> written)
         {
-            GuardAction? laterAction = GuardActions.Of(guard);
+            GuardAction? laterAction = GuardActions.Of(guard, context.Facts.Context.Compilation);
             if (laterAction is null
                 || !string.Equals(laterAction.Key, earlyAction.Key, System.StringComparison.Ordinal)
                 || laterAction.ReadSymbols.Any(written.Contains)
@@ -364,7 +364,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             ImmutableArray<FirePart> parts = FireParts.Build(guard);
-            if (parts.IsEmpty || !parts.All(part => StatementSafety.IsQuietCondition(part.Source, ran, written)))
+            if (parts.IsEmpty || !parts.All(part => StatementSafety.IsQuietCondition(part.Source, ran, written, context.Facts.Context.Compilation)))
             {
                 return null;
             }
@@ -512,7 +512,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 {
                     if (seenWrites.Contains(maskSymbol)
                         || maskIndex.DescendantsAndSelf().Any(n => StatementSafety.SymbolOf(n) is { } s && seenWrites.Contains(s))
-                        || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, seenWrites))
+                        || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, seenWrites, context.Facts.Context.Compilation))
                     {
                         return false;
                     }
@@ -562,7 +562,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     || guardReadSymbols.Contains(outSymbol)
                     || written.Contains(outSymbol)
                     || !Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(outIndex.Syntax, maskIndex.Syntax, topLevel: false)
-                    || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, written)
+                    || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, written, context.Facts.Context.Compilation)
                     || !IsNonNullAndBoundedByLoop(forLoop, assign.Target, outSymbol, indexSymbol, facts, start))
                 {
                     return false;

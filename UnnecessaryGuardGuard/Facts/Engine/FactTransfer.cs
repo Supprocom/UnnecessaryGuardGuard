@@ -672,7 +672,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         || (FactContext.IsSpanType(k.Array?.Type, _context.Compilation) && SymbolEqualityComparer.Default.Equals(k.Type, key.Type))));
         }
 
-        private static FactState KillUntracked(FactState state, IOperation target)
+        private FactState KillUntracked(FactState state, IOperation target)
         {
             switch (FactContext.Unwrap(target))
             {
@@ -684,7 +684,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return state.ForgetMutableLengths();
                 case IFieldReferenceOperation field:
                     return state.Kill(TrackedValue.ForField(field.Field));
-                case IPropertyReferenceOperation property when TrackedValue.WrittenFieldOf(property.Property, WellKnown.CompilationOf(property)) is { } written:
+                case IPropertyReferenceOperation property when TrackedValue.WrittenFieldOf(property.Property, _context.Compilation) is { } written:
                     return state.Kill(TrackedValue.ForField(written));
                 default:
                     return state;

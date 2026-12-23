@@ -248,8 +248,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IPropertyReferenceOperation prop:
                     return (FactContext.IsSpanIndexer(prop) && StatementSafety.SpanIndexIsInRange(prop, facts, state))
                         || (prop.Arguments.IsEmpty
-                            && (FactCalls.IsLibraryProperty(prop.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(prop))
-                                || FactCalls.IsPlainAutoProperty(prop.Property, WellKnown.CompilationOf(prop)))
+                            && (FactCalls.IsLibraryProperty(prop.Property, facts.Context.Compilation)
+                                || FactCalls.IsPlainAutoProperty(prop.Property, calleeFacts.Context.Compilation))
                             && IsNonNullReceiver(prop.Instance, facts, state));
                 case IFieldReferenceOperation field:
                     return IsNonNullReceiver(field.Instance, facts, state);

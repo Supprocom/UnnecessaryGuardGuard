@@ -1317,16 +1317,13 @@ namespace UnnecessaryGuardGuard.Guards
                 : new CallSinkResult(CallSink.Some, named, deepest + 1);
         }
 
-        private static ControlFlowGraph? GraphOf(IOperation body)
-        {
-            UnnecessaryGuardGuard.Facts.Engine.WellKnown.NoteFlowGraph(body);
-            return body switch
+        private static ControlFlowGraph? GraphOf(IOperation body) =>
+            body switch
             {
                 IMethodBodyOperation method => ControlFlowGraph.Create(method),
                 IBlockOperation block => ControlFlowGraph.Create(block),
                 _ => null,
             };
-        }
 
         // True when the exit can be reached from the entry without passing through one of the blocks (a throw ends a path).
         private static bool ExitAvoidingBlocks(ControlFlowGraph graph, HashSet<BasicBlock> blocked)

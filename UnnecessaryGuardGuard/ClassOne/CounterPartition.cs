@@ -239,20 +239,20 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         // True when the statement runs no code that could change a collection the method was given: see LeavesTripCountAlone.
         private static bool KeepsTripCount(MethodFacts facts, IOperation statement, IParameterSymbol parameter, HashSet<ILocalSymbol> counters) =>
-            statement.DescendantsAndSelf().All(node => !WriteTargets.TargetsOf(node).Any(target => CanChangeTheCount(target, parameter, counters)) && node switch
+            statement.DescendantsAndSelf().All(node => !WriteTargets.TargetsOf(node).Any(target => CanChangeTheCount(target, parameter, counters, facts.Context.Compilation)) && node switch
             {
                 // Only a counter is known to be a new list with no other name: any other local may be the counted list itself.
                 IInvocationOperation invocation => invocation.Parent is { } parent && GrownBy(parent) is { } grown && counters.Contains(grown),
                 IObjectCreationOperation creation => KeepsToItself(facts, creation),
-                IPropertyReferenceOperation read => FactCalls.IsLibraryProperty(read.Property, facts.Context.Compilation) || FactCalls.IsPlainAutoProperty(read.Property, WellKnown.CompilationOf(read)),
+                IPropertyReferenceOperation read => FactCalls.IsLibraryProperty(read.Property, facts.Context.Compilation) || FactCalls.IsPlainAutoProperty(read.Property, facts.Context.Compilation),
                 // `"" + value` and a positional pattern call ToString and Deconstruct with no invocation to show it.
                 IBinaryOperation { Type.SpecialType: SpecialType.System_String } joined => IsReadAsText(joined.LeftOperand) && IsReadAsText(joined.RightOperand),
-                IRecursivePatternOperation { DeconstructSymbol: { } deconstruct } => !WellKnown.HasSourceLocation(deconstruct, WellKnown.CompilationOf(statement)),
-                IBinaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(statement)),
-                IUnaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(statement)),
-                IConversionOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(statement)),
-                ICompoundAssignmentOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(statement)),
-                IIncrementOrDecrementOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(statement)),
+                IRecursivePatternOperation { DeconstructSymbol: { } deconstruct } => !WellKnown.HasSourceLocation(deconstruct, facts.Context.Compilation),
+                IBinaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, facts.Context.Compilation),
+                IUnaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, facts.Context.Compilation),
+                IConversionOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, facts.Context.Compilation),
+                ICompoundAssignmentOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, facts.Context.Compilation),
+                IIncrementOrDecrementOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, facts.Context.Compilation),
                 IAwaitOperation or IDynamicInvocationOperation or IForEachLoopOperation or IUsingOperation or IUsingDeclarationOperation
                     or IInterpolatedStringOperation or ISpreadOperation or IDeconstructionAssignmentOperation or IEventAssignmentOperation or IWithOperation => false,
                 _ => true,
@@ -273,13 +273,13 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         // A write through a `ref` local of the parameter's type may move the parameter to another collection, and a library property
         // that is set may add to one: a dictionary's indexer does. A list's indexer and a ref-returning one change no count.
-        private static bool CanChangeTheCount(IOperation target, IParameterSymbol parameter, HashSet<ILocalSymbol> counters) =>
+        private static bool CanChangeTheCount(IOperation target, IParameterSymbol parameter, HashSet<ILocalSymbol> counters, Compilation compilation) =>
             CalleeEffects.Unwrap(target) switch
             {
                 ILocalReferenceOperation { Local: { RefKind: not RefKind.None } local } => SymbolEqualityComparer.Default.Equals(local.Type, parameter.Type),
                 IPropertyReferenceOperation { Instance: ILocalReferenceOperation list } when counters.Contains(list.Local) => false,
                 IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } property } =>
-                    !WellKnown.HasSourceLocation(property, WellKnown.CompilationOf(target))
+                    !WellKnown.HasSourceLocation(property, compilation)
                     && !FrameworkApi.IsAny(property, "System.Collections.Generic.List<T>.this[int]", "System.Collections.Generic.IList<T>.this[int]"),
                 _ => false,
             };
@@ -291,9 +291,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             // UGG override: UGG7001
             // Why: the 1 is the language: a constructor is declared in one place, and that declaration is the body read here.
             if (creation is not { Initializer: null, Constructor: { ContainingType.IsValueType: true } constructor }
-                || constructor.DeclarationsIn(WellKnown.CompilationOf(creation)) is not [var declaration]
+                || constructor.DeclarationsIn(facts.Context.Compilation) is not [var declaration]
                 || constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !parameter.Type.IsValueType)
-                || constructor.ContainingType.DeclarationsIn(WellKnown.CompilationOf(creation)).Any(type => HasMemberInitializer(type.GetSyntax())))
+                || constructor.ContainingType.DeclarationsIn(facts.Context.Compilation).Any(type => HasMemberInitializer(type.GetSyntax())))
             {
                 return false;
             }
@@ -308,7 +308,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 {
                     Operation: ISimpleAssignmentOperation { IsRef: false, Value: IParameterReferenceOperation } assignment,
                 }
-                    && IsOwnStorage(assignment.Target));
+                    && IsOwnStorage(assignment.Target, facts.Context.Compilation));
         }
 
         private static bool HasMemberInitializer(SyntaxNode type) =>
@@ -321,11 +321,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             });
 
         // A field or an auto-property of the object being built: writing it runs no code.
-        private static bool IsOwnStorage(IOperation target) =>
+        private static bool IsOwnStorage(IOperation target, Compilation compilation) =>
             target switch
             {
                 IFieldReferenceOperation { Instance: IInstanceReferenceOperation } => true,
-                IPropertyReferenceOperation { Instance: IInstanceReferenceOperation } write => FactCalls.IsPlainAutoProperty(write.Property, WellKnown.CompilationOf(write)),
+                IPropertyReferenceOperation { Instance: IInstanceReferenceOperation } write => FactCalls.IsPlainAutoProperty(write.Property, compilation),
                 _ => false,
             };
 

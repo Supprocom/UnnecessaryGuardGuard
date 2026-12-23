@@ -15,7 +15,10 @@ namespace UnnecessaryGuardGuard.ClassTwo
     internal static class PureCalls
     {
         /// <summary>True when the call is proven free of side effects and mutable state reads.</summary>
-        public static bool IsAllowed(IInvocationOperation invocation, ISymbolFacts? symbolFacts = null)
+        public static bool IsAllowed(IInvocationOperation invocation) => IsAllowed(invocation, symbolFacts: null, compilation: null);
+
+        /// <summary>As <see cref="IsAllowed(IInvocationOperation)"/>, and a pure method of the program's own is allowed too.</summary>
+        public static bool IsAllowed(IInvocationOperation invocation, ISymbolFacts? symbolFacts, Compilation? compilation)
         {
             var method = invocation.TargetMethod;
             if (ValidityTests.IsPureValidityInvocation(invocation) || IsBclThrowHelper(method))
@@ -29,7 +32,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             if (symbolFacts is not null
-                && WellKnown.HasSourceLocation(method.OriginalDefinition, WellKnown.CompilationOf(invocation))
+                && compilation is not null
+                && WellKnown.HasSourceLocation(method.OriginalDefinition, compilation)
                 && (invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }))
             {
                 return symbolFacts.IsPure(method.OriginalDefinition);

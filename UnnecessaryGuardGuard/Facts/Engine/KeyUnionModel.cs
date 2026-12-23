@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     internal static class KeyUnionModel
     {
         /// <summary>1 when the invocation is a <c>ToArray()</c> of the chain above, so that it holds at least one element; null otherwise.</summary>
-        public static long? MinimumLength(IInvocationOperation invocation, IOperation? root, ISymbolFacts symbolFacts, Compilation? compilation)
+        public static long? MinimumLength(IInvocationOperation invocation, IOperation? root, ISymbolFacts symbolFacts, Compilation compilation)
         {
             if (!string.Equals(invocation.TargetMethod.Name, "ToArray", System.StringComparison.Ordinal)
                 || !FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
@@ -33,7 +33,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || Strip(ofTypeValue) is not IInvocationOperation ofType
                 || !OfTypeKeepsNonNull(ofType, out IInvocationOperation? select, out ITypeSymbol? kept)
                 || !SelectKeepsCount(select, out IOperation? source, out IAnonymousFunctionOperation? lambda)
-                || !LambdaYieldsFoundValueOrNull(lambda, out IParameterSymbol? element, out IPropertySymbol? map, out ILocalSymbol? key, out ITypeSymbol? valueType)
+                || !LambdaYieldsFoundValueOrNull(lambda, out IParameterSymbol? element, out IPropertySymbol? map, out ILocalSymbol? key, out ITypeSymbol? valueType, compilation)
                 || !SymbolEqualityComparer.Default.Equals(valueType, kept)
                 || valueType.IsValueType
                 || valueType.NullableAnnotation != NullableAnnotation.NotAnnotated)
@@ -48,7 +48,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// For <c>Enumerable.ToArray(Enumerable.Select(source, f))</c> (or <c>Enumerable.ToArray(source)</c>), returns <c>source</c>:
         /// <c>Select</c> yields one result per element of <c>source</c> and <c>ToArray</c> copies them into an array of that same length (R4).
         /// </summary>
-        public static IOperation? CountPreservingSource(IInvocationOperation invocation, IOperation? root, Compilation? compilation)
+        public static IOperation? CountPreservingSource(IInvocationOperation invocation, IOperation? root, Compilation compilation)
         {
             if (!string.Equals(invocation.TargetMethod.Name, "ToArray", System.StringComparison.Ordinal)
                 || !FrameworkApi.Is(invocation.TargetMethod, "System.Linq.Enumerable.ToArray<TSource>(System.Collections.Generic.IEnumerable<TSource>)")
@@ -122,7 +122,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             out IParameterSymbol element,
             [NotNullWhen(true)] out IPropertySymbol? map,
             [NotNullWhen(true)] out ILocalSymbol? key,
-            [NotNullWhen(true)] out ITypeSymbol? valueType)
+            [NotNullWhen(true)] out ITypeSymbol? valueType, Compilation compilation)
         {
             element = lambda.Symbol.Parameters[0];
             map = null;
@@ -141,7 +141,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || !IsNull(whenFalse)
                 || tryGet.Instance is not IPropertyReferenceOperation { Instance: IParameterReferenceOperation receiver } mapReference
                 || !SymbolEqualityComparer.Default.Equals(receiver.Parameter, element)
-                || !IsGetOnlyAutoProperty(mapReference.Property, WellKnown.CompilationOf(mapReference))
+                || !IsGetOnlyAutoProperty(mapReference.Property, compilation)
                 || mapReference.Property.Type is not INamedTypeSymbol { TypeArguments.Length: 2 } dictionary)
             {
                 return false;
@@ -155,7 +155,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // Rule UnionWith: set.UnionWith(sel(e).Keys) for every e of S, on a set made empty and given nothing else, adds every key of sel(e) to
         // the set, and nothing but those keys. The loop variable `key` runs over that set, and the map of `sel` is the map of the lambda.
-        private static bool KeyIsMemberOfUnion(IInvocationOperation toArray, ILocalSymbol key, IOperation select, IParameterSymbol element, IPropertySymbol map, ISymbolFacts symbolFacts, Compilation? compilation, SyntaxNode[] chain)
+        private static bool KeyIsMemberOfUnion(IInvocationOperation toArray, ILocalSymbol key, IOperation select, IParameterSymbol element, IPropertySymbol map, ISymbolFacts symbolFacts, Compilation compilation, SyntaxNode[] chain)
         {
             for (IOperation? parent = toArray.Parent; parent is not null; parent = parent.Parent)
             {
@@ -284,7 +284,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // (DotNetAssemblies.ShipsWithSdk, never a package) none of whose receiver and arguments can hold the box or the map (their types are, or
         // reach, those types), except the read-only members of the map's type and the calls of the chain itself; a property is proven when it
         // is a library property or a plain auto-property (the facts of FactCalls).
-        private static bool NoCallOfUnprovenEffect(IForEachLoopOperation loop, ISymbolFacts symbolFacts, Compilation? compilation, ITypeSymbol[] reached, SyntaxNode[] chain)
+        private static bool NoCallOfUnprovenEffect(IForEachLoopOperation loop, ISymbolFacts symbolFacts, Compilation compilation, ITypeSymbol[] reached, SyntaxNode[] chain)
         {
             IOperation root = loop;
             while (root.Parent is { } parent)
@@ -298,10 +298,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 {
                     IInvocationOperation call => chain.Any(link => ReferenceEquals(link, call.Syntax))
                         || FrameworkApi.IsAny(call.TargetMethod, ReadOnlyDictionaryApis)
-                        || (CallIsProven(call.TargetMethod, symbolFacts, compilation) && NoReachingOperand(call, reached, root)),
+                        || (CallIsProven(call.TargetMethod, symbolFacts, compilation) && NoReachingOperand(call, reached, root, compilation)),
                     IMethodReferenceOperation reference => CallIsProven(reference.Method, symbolFacts, compilation),
                     IObjectCreationOperation creation => creation.Constructor is null || FactCalls.IsOperationTable(creation.Constructor)
-                        || (WellKnown.HasSourceLocation(creation.Constructor, compilation.Required()) ? symbolFacts.IsPure(creation.Constructor) : CallIsProven(creation.Constructor, symbolFacts, compilation) && creation.Arguments.All(argument => !Reaches(argument.Value.Type, reached))),
+                        || (WellKnown.HasSourceLocation(creation.Constructor, compilation) ? symbolFacts.IsPure(creation.Constructor) : CallIsProven(creation.Constructor, symbolFacts, compilation) && creation.Arguments.All(argument => !Reaches(argument.Value.Type, reached))),
                     _ => !FactCalls.IsKillingCall(node, compilation),
                 };
                 if (!proven)
@@ -313,7 +313,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return true;
         }
 
-        private static bool CallIsProven(IMethodSymbol method, ISymbolFacts symbolFacts, Compilation? compilation)
+        private static bool CallIsProven(IMethodSymbol method, ISymbolFacts symbolFacts, Compilation compilation)
         {
             if (method.MethodKind == MethodKind.DelegateInvoke)
             {
@@ -325,16 +325,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return true;
             }
 
-            return WellKnown.HasSourceLocation(method, compilation.Required())
+            return WellKnown.HasSourceLocation(method, compilation)
                 ? symbolFacts.IsPure(method.OriginalDefinition)
-                : compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, method);
+                : DotNetAssemblies.ShipsWithSdk(compilation, method);
         }
 
         // A framework call cannot change the map or the box unless one of them, or a value that reaches one, is its receiver or an argument. A
         // call of the program's own pure method needs no such check (it writes nothing).
-        private static bool NoReachingOperand(IInvocationOperation call, ITypeSymbol[] reached, IOperation root)
+        private static bool NoReachingOperand(IInvocationOperation call, ITypeSymbol[] reached, IOperation root, Compilation compilation)
         {
-            if (FactCalls.IsOperationTable(call.TargetMethod) || WellKnown.HasSourceLocation(call.TargetMethod, WellKnown.CompilationOf(call)))
+            if (FactCalls.IsOperationTable(call.TargetMethod) || WellKnown.HasSourceLocation(call.TargetMethod, compilation))
             {
                 return true;
             }

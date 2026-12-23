@@ -608,7 +608,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                if (writes.Any(write => SymbolEqualityComparer.Default.Equals(write.Symbol, symbol) && Persists(write, symbol, conditional, arm, bypassedRegion, loops, isConstructor))
+                if (writes.Any(write => SymbolEqualityComparer.Default.Equals(write.Symbol, symbol) && Persists(write, symbol, conditional, arm, bypassedRegion, loops, isConstructor, compilation))
                     || (!IsNonZeroCounterGate(arm, symbol) && CalleeWrites(compilation, scope, conditional.Condition, symbol)))
                 {
                     return true;
@@ -694,7 +694,7 @@ namespace UnnecessaryGuardGuard.Guards
             IOperation arm,
             IReadOnlyList<IOperation> bypassedRegion,
             List<ILoopOperation> loops,
-            bool isConstructor)
+            bool isConstructor, Compilation compilation)
         {
             switch (symbol)
             {
@@ -731,7 +731,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            var declared = symbol.DeclarationsIn(UnnecessaryGuardGuard.Facts.Engine.WellKnown.CompilationOf(write.Node)).FirstOrDefault()?.Span ?? default;
+            var declared = symbol.DeclarationsIn(compilation).FirstOrDefault()?.Span ?? default;
             return loops.Any(loop => StateWrites.IsInside(write.Node, loop) && !loop.Syntax.Span.Contains(declared));
         }
 

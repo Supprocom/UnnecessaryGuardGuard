@@ -24,23 +24,23 @@ namespace UnnecessaryGuardGuard.ClassOne
         private const string CallerArgumentAttributeName = "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute";
 
         /// <summary>A text that is equal for two guards with the same whole-branch action, or null when the action can't be compared.</summary>
-        public static string? KeyOf(GuardSite site) => Of(site)?.Key;
+        public static string? KeyOf(GuardSite site, Compilation compilation) => Of(site, compilation)?.Key;
 
         // The action of a guard does not change, and the walk past later guards asks for it once for every earlier guard.
         private static readonly ConditionalWeakTable<GuardSite, StrongBox<GuardAction?>> BySite = new();
 
         /// <summary>The full action summary of a guard, or null when the action cannot be compared soundly.</summary>
-        public static GuardAction? Of(GuardSite site) =>
-            BySite.GetValue(site, static key => new StrongBox<GuardAction?>(Summarize(key))).Value;
+        public static GuardAction? Of(GuardSite site, Compilation compilation) =>
+            BySite.GetValue(site, key => new StrongBox<GuardAction?>(Summarize(key, compilation))).Value;
 
-        private static GuardAction? Summarize(GuardSite site)
+        private static GuardAction? Summarize(GuardSite site, Compilation compilation)
         {
             var reads = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             var fallThroughTargets = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             string? key = site.Operation switch
             {
-                IInvocationOperation invocation when site.Kind == GuardKind.Refuse => KeyOfThrowHelperInvocation(invocation, reads),
-                IConditionalOperation conditional when site.Node is IfStatementSyntax => KeyOfIf(site, conditional, reads, fallThroughTargets),
+                IInvocationOperation invocation when site.Kind == GuardKind.Refuse => KeyOfThrowHelperInvocation(invocation, reads, compilation),
+                IConditionalOperation conditional when site.Node is IfStatementSyntax => KeyOfIf(site, conditional, reads, fallThroughTargets, compilation),
                 _ => null,
             };
             return key is null
@@ -87,7 +87,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return paramNameArg.Value.ConstantValue is { HasValue: true, Value: string defaultString } ? defaultString : null;
         }
 
-        private static string? KeyOfThrowHelperInvocation(IInvocationOperation invocation, HashSet<ISymbol> reads)
+        private static string? KeyOfThrowHelperInvocation(IInvocationOperation invocation, HashSet<ISymbol> reads, Compilation compilation)
         {
             IMethodSymbol method = invocation.TargetMethod;
             // ArgumentException's static members (ThrowIfNullOrEmpty, ThrowIfNullOrWhiteSpace) are not keyed here.
@@ -131,7 +131,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     continue;
                 }
 
-                if (!AppendActionExpression(builder, argument.Value, reads))
+                if (!AppendActionExpression(builder, argument.Value, reads, compilation))
                 {
                     return null;
                 }
@@ -147,7 +147,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             GuardSite site,
             IConditionalOperation conditional,
             HashSet<ISymbol> reads,
-            HashSet<ISymbol> fallThroughTargets)
+            HashSet<ISymbol> fallThroughTargets, Compilation compilation)
         {
             if (FiringBranchOf(site, conditional) is not { } branch)
             {
@@ -167,13 +167,13 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (!endsWithJumpOrThrow)
             {
-                return site.Kind == GuardKind.Replace ? KeyOfFallThroughWrites(statements, reads, fallThroughTargets) : null;
+                return site.Kind == GuardKind.Replace ? KeyOfFallThroughWrites(statements, reads, fallThroughTargets, compilation) : null;
             }
 
             var prefixBuilder = new StringBuilder();
             for (int i = 0; i < statements.Length - 1; i++)
             {
-                if (WriteKey(statements[i], reads, out _) is not { } writeKey)
+                if (WriteKey(statements[i], reads, out _, compilation) is not { } writeKey)
                 {
                     return null;
                 }
@@ -183,9 +183,9 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             string? jumpKey = last switch
             {
-                IThrowOperation thrown => KeyOfThrowOperation(thrown, reads),
-                IInvocationOperation helperCall when site.Kind == GuardKind.Refuse => KeyOfThrowHelperInvocation(helperCall, reads),
-                IReturnOperation { Kind: OperationKind.Return } returned => KeyOfReturn(returned, reads),
+                IThrowOperation thrown => KeyOfThrowOperation(thrown, reads, compilation),
+                IInvocationOperation helperCall when site.Kind == GuardKind.Refuse => KeyOfThrowHelperInvocation(helperCall, reads, compilation),
+                IReturnOperation { Kind: OperationKind.Return } returned => KeyOfReturn(returned, reads, compilation),
                 IBranchOperation { BranchKind: BranchKind.Break or BranchKind.Continue } branched =>
                     "branch:" + branched.BranchKind + ":" + (branched.Target?.Name ?? string.Empty),
                 _ => null,
@@ -193,7 +193,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return jumpKey is null ? null : prefixBuilder.Append(jumpKey).ToString();
         }
 
-        private static string? KeyOfThrowOperation(IThrowOperation thrown, HashSet<ISymbol> reads)
+        private static string? KeyOfThrowOperation(IThrowOperation thrown, HashSet<ISymbol> reads, Compilation compilation)
         {
             if (thrown.Exception is null
                 || ValidityTests.StripConversions(thrown.Exception) is not IObjectCreationOperation { Constructor: { } ctor } creation
@@ -215,7 +215,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (IArgumentOperation argument in ArgumentOrder.ByParameter(creation.Arguments))
             {
                 builder.Append('|').Append(argument.Parameter?.Name).Append('=');
-                if (!AppendActionExpression(builder, argument.Value, reads))
+                if (!AppendActionExpression(builder, argument.Value, reads, compilation))
                 {
                     return null;
                 }
@@ -224,7 +224,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return builder.ToString();
         }
 
-        private static string? KeyOfReturn(IReturnOperation returned, HashSet<ISymbol> reads)
+        private static string? KeyOfReturn(IReturnOperation returned, HashSet<ISymbol> reads, Compilation compilation)
         {
             IOperation? value = ValidityTests.StripConversions(returned.ReturnedValue);
             if (value is null)
@@ -233,7 +233,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             var builder = new StringBuilder("return:");
-            if (!AppendActionExpression(builder, value, reads))
+            if (!AppendActionExpression(builder, value, reads, compilation))
             {
                 return null;
             }
@@ -245,12 +245,12 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static string? KeyOfFallThroughWrites(
             ImmutableArray<IOperation> statements,
             HashSet<ISymbol> reads,
-            HashSet<ISymbol> fallThroughTargets)
+            HashSet<ISymbol> fallThroughTargets, Compilation compilation)
         {
             var keys = new List<string>(statements.Length);
             foreach (IOperation statement in statements)
             {
-                if (WriteKey(statement, reads, out ISymbol? target) is not { } key || target is null)
+                if (WriteKey(statement, reads, out ISymbol? target, compilation) is not { } key || target is null)
                 {
                     return null;
                 }
@@ -262,7 +262,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return "writes:" + string.Join(";", keys);
         }
 
-        private static string? WriteKey(IOperation statement, HashSet<ISymbol> reads, out ISymbol? targetSymbol)
+        private static string? WriteKey(IOperation statement, HashSet<ISymbol> reads, out ISymbol? targetSymbol, Compilation compilation)
         {
             targetSymbol = null;
             if (statement is not IExpressionStatementOperation { Operation: ISimpleAssignmentOperation { IsRef: false } assignment })
@@ -284,7 +284,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             var builder = new StringBuilder();
             builder.Append(ProofText.Normalize(assignment.Target.Syntax)).Append('=');
-            if (!AppendActionExpression(builder, assignment.Value, reads))
+            if (!AppendActionExpression(builder, assignment.Value, reads, compilation))
             {
                 return null;
             }
@@ -303,7 +303,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 var other => "c:" + constant.Type?.ToDisplayString() + ":" + Convert.ToString(other, CultureInfo.InvariantCulture),
             };
 
-        private static bool AppendActionExpression(StringBuilder builder, IOperation? expression, HashSet<ISymbol> reads)
+        private static bool AppendActionExpression(StringBuilder builder, IOperation? expression, HashSet<ISymbol> reads, Compilation compilation)
         {
             IOperation? stripped = ValidityTests.StripConversions(expression);
             if (stripped is null)
@@ -323,7 +323,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return true;
             }
 
-            if (!IsPureActionExpression(stripped, reads))
+            if (!IsPureActionExpression(stripped, reads, compilation))
             {
                 return false;
             }
@@ -332,7 +332,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             return true;
         }
 
-        private static bool IsPureActionExpression(IOperation root, HashSet<ISymbol> reads)
+        private static bool IsPureActionExpression(IOperation root, HashSet<ISymbol> reads, Compilation compilation)
         {
             foreach (IOperation node in root.DescendantsAndSelf())
             {
@@ -353,7 +353,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         reads.Add(field.Field);
                         break;
                     case IPropertyReferenceOperation property:
-                        if (!FactCalls.IsLibraryProperty(property.Property, WellKnown.CompilationOf(property)) && !FactCalls.IsPlainAutoProperty(property.Property, WellKnown.CompilationOf(property)))
+                        if (!FactCalls.IsLibraryProperty(property.Property, compilation) && !FactCalls.IsPlainAutoProperty(property.Property, compilation))
                         {
                             return false;
                         }

@@ -20,9 +20,6 @@ namespace UnnecessaryGuardGuard.Analysis
                 : compilation.ContainsSyntaxTree(references[0].SyntaxTree);
         }
 
-        public static Compilation Required(this Compilation? compilation) =>
-            compilation ?? throw new System.Diagnostics.UnreachableException("A declaration is asked for only while a compilation is analyzed.");
-
         /// <summary>The symbol's declarations in this compilation: none for a symbol declared anywhere else.</summary>
         public static ImmutableArray<SyntaxReference> DeclarationsIn(this ISymbol symbol, Compilation compilation) =>
             symbol.IsDeclaredIn(compilation) ? symbol.DeclaringSyntaxReferences : ImmutableArray<SyntaxReference>.Empty;

@@ -503,8 +503,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IPropertyReferenceOperation property:
                     return FactContext.IsSpanIndexer(property)
                         || (property.Arguments.IsEmpty
-                            && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property))
-                                || FactCalls.IsPlainAutoProperty(property.Property, WellKnown.CompilationOf(property))));
+                            && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation)
+                                || FactCalls.IsPlainAutoProperty(property.Property, facts.Context.Compilation)));
                 case IArrayCreationOperation arrayCreate:
                     return arrayCreate.DimensionSizes.Length == sizeof(byte);
                 case IObjectCreationOperation objectCreate:
@@ -512,7 +512,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         && (objectCreate.Initializer is null || objectCreate.Initializer.Initializers.IsEmpty)
                         && objectCreate.Arguments.Length <= sizeof(byte);
                 case IInvocationOperation invocation:
-                    return InvocationCanEverBeQuiet(invocation);
+                    return InvocationCanEverBeQuiet(invocation, facts.Context.Compilation);
                 case IArgumentOperation argument:
                     return argument.Parameter is not { RefKind: RefKind.Ref or RefKind.Out }
                         || IsWritableLocal(CalleeEffects.Unwrap(argument.Value), writable);
@@ -521,12 +521,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
-        private static bool InvocationCanEverBeQuiet(IInvocationOperation invocation) =>
+        private static bool InvocationCanEverBeQuiet(IInvocationOperation invocation, Compilation compilation) =>
             FactCalls.IsOperationTable(invocation.TargetMethod)
             || WellKnown.IsLibraryType(invocation.TargetMethod.ContainingType, "System.MemoryExtensions", "System.BitConverter", "System.Numerics.BitOperations", "System.Runtime.Intrinsics.Vector128")
-            || ExitModels.CanBeQuietModelledCallShape(invocation)
+            || ExitModels.CanBeQuietModelledCallShape(invocation, compilation)
             || ((invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
-                && !invocation.TargetMethod.OriginalDefinition.DeclarationsIn(WellKnown.CompilationOf(invocation)).IsEmpty);
+                && !invocation.TargetMethod.OriginalDefinition.DeclarationsIn(compilation).IsEmpty);
 
         private static bool BlockIsQuiet(MethodFacts facts, MethodFacts.ForwardBlock reached, Exit exit, TextSpan? writable)
         {
@@ -670,7 +670,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IPropertyReferenceOperation property:
                     return (FactContext.IsSpanIndexer(property) && StatementSafety.SpanIndexIsInRange(property, facts, state))
                         || (property.Arguments.IsEmpty
-                            && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property)) || FactCalls.IsPlainAutoProperty(property.Property, WellKnown.CompilationOf(property)))
+                            && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation) || FactCalls.IsPlainAutoProperty(property.Property, facts.Context.Compilation))
                             && ReceiverIsNotNull(property.Instance, facts, state));
                 case IArrayElementReferenceOperation element:
                     return StatementSafety.IndexIsInRange(element, facts, state);

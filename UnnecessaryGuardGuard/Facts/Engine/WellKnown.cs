@@ -116,7 +116,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             !symbol.DeclaringSyntaxReferences.IsEmpty || ReferenceEquals(LocationStateCache.GetValue(symbol, ClassifyLocationState), StateInSource);
 
         /// <summary>True when the symbol has no source in any compilation: it comes from a binary.</summary>
-        private static bool IsFromABinary(ISymbol symbol) => !symbol.Locations.IsEmpty && !IsWrittenInSource(symbol);
+        internal static bool IsFromABinary(ISymbol symbol) => !symbol.Locations.IsEmpty && !IsWrittenInSource(symbol);
 
         /// <summary>True when any declaration of the symbol lies in source code of the compilation.</summary>
         public static bool HasSourceLocation(ISymbol? symbol, Compilation compilation)
@@ -292,44 +292,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && !IsWrittenInSource(property)
             && IsType(property.ContainingType, compilation, EmptinessTypes);
 
-        /// <summary>
-        /// The compilation an operation belongs to. An operation of a flow graph carries no model, so the compilation is the one
-        /// noted for its tree when the graph was made.
-        /// </summary>
-        public static Compilation CompilationOf(IOperation operation) =>
-            operation.SemanticModel?.Compilation ?? CompilationOfFlowTree(operation.Syntax.SyntaxTree);
-
-        /// <summary>Notes the compilation of the tree a flow graph is made from; called wherever a graph is made.</summary>
-        public static void NoteFlowGraph(IOperation root)
-        {
-            if (root.SemanticModel?.Compilation is not { } compilation
-                || (FlowTrees.TryGetValue(root.Syntax.SyntaxTree, out var noted) && ReferenceEquals(noted, compilation)))
-            {
-                return;
-            }
-
-            lock (FlowTrees)
-            {
-                FlowTrees.Remove(root.Syntax.SyntaxTree);
-                FlowTrees.Add(root.Syntax.SyntaxTree, compilation);
-            }
-        }
-
-        private static Compilation CompilationOfFlowTree(SyntaxTree tree)
-        {
-            if (FlowTrees.TryGetValue(tree, out var compilation))
-            {
-                return compilation;
-            }
-
-            lock (FlowTrees)
-            {
-                return FlowTrees.TryGetValue(tree, out compilation)
-                    ? compilation
-                    : throw new System.Diagnostics.UnreachableException("A flow graph is noted when it is made.");
-            }
-        }
-
-        private static readonly ConditionalWeakTable<SyntaxTree, Compilation> FlowTrees = new ConditionalWeakTable<SyntaxTree, Compilation>();
+        /// <summary>The compilation an operation belongs to, or null for an operation without a model (a flow graph's).</summary>
+        public static Compilation? CompilationOf(IOperation operation) => operation.SemanticModel?.Compilation;
     }
 }

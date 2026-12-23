@@ -128,7 +128,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IOperation block = operationBlocks[j];
                 if (state.IsAnalyzed(block.Syntax.SyntaxTree) && block.SemanticModel is { } model)
                 {
-                    ImmutableArray<GuardSite> guards = AllCandidatesOf(block, owner, state.FindAll(block, model, owner), out ImmutableHashSet<GuardSite> nonPrimary);
+                    ImmutableArray<GuardSite> guards = AllCandidatesOf(block, owner, state.FindAll(block, model, owner), out ImmutableHashSet<GuardSite> nonPrimary, state.Compilation);
                     if (!guards.IsEmpty)
                     {
                         raw.Add(new RawCandidate(block, owner, guards, nonPrimary));
@@ -317,7 +317,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IOperation block,
             IMethodSymbol owner,
             GuardFindings found,
-            out ImmutableHashSet<GuardSite> nonPrimary)
+            out ImmutableHashSet<GuardSite> nonPrimary, Compilation compilation)
         {
             var extraSet = ImmutableHashSet.CreateBuilder<GuardSite>();
             var seenNodes = new HashSet<SyntaxNode>();
@@ -329,7 +329,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             AddNonPrimarySites(found, seenNodes, list, extraSet);
-            AddTwoPropertyClamps(block, owner, seenNodes, list, extraSet);
+            AddTwoPropertyClamps(block, owner, seenNodes, list, extraSet, compilation);
             nonPrimary = extraSet.ToImmutable();
             return list
                 .OrderBy(static g => g.Node.SpanStart)
@@ -383,7 +383,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             IMethodSymbol owner,
             HashSet<SyntaxNode> seenNodes,
             List<GuardSite> list,
-            ImmutableHashSet<GuardSite>.Builder extraSet)
+            ImmutableHashSet<GuardSite>.Builder extraSet, Compilation compilation)
         {
             foreach (IInvocationOperation inv in block.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
@@ -391,8 +391,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                     && FactCalls.IsMathMember(inv.TargetMethod, "Min", "Max")
                     && !inv.Arguments[0].Value.ConstantValue.HasValue
                     && !inv.Arguments[sizeof(byte)].Value.ConstantValue.HasValue
-                    && IsSourcePropertyRead(inv.Arguments[0].Value)
-                    && IsSourcePropertyRead(inv.Arguments[sizeof(byte)].Value)
+                    && IsSourcePropertyRead(inv.Arguments[0].Value, compilation)
+                    && IsSourcePropertyRead(inv.Arguments[sizeof(byte)].Value, compilation)
                     && seenNodes.Add(inv.Syntax))
                 {
                     var clampSite = new GuardSite(
@@ -414,10 +414,10 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
-        private static bool IsSourcePropertyRead(IOperation expr) =>
+        private static bool IsSourcePropertyRead(IOperation expr, Compilation compilation) =>
             FactContext.Unwrap(expr) is IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false } prop }
             && prop.ContainingType is { } containing
-            && Facts.Engine.WellKnown.HasSourceLocation(containing, Facts.Engine.WellKnown.CompilationOf(expr));
+            && Facts.Engine.WellKnown.HasSourceLocation(containing, compilation);
 
         private static bool AllCommittedHold(
             List<CandidateBlock> ordered,
