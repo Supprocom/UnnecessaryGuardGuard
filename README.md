@@ -28,6 +28,8 @@ Install the `ugg` command, used for reports:
 dotnet tool install --global Supprocom.UnnecessaryGuardGuard.Tool --version 0.1.1
 ```
 
+`ugg report My.slnx --inject` also checks projects that don't use the package, except test projects. It doesn't change your project files, and no setting hides a finding.
+
 Requirements:
 - the .NET 10 SDK or later;
 - nullable reference types switched on (`<Nullable>enable</Nullable>`); a project without it gets UGG4003.
