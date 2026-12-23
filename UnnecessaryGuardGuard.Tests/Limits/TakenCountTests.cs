@@ -7,49 +7,51 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Limits
 {
-    // A Take whose items are only asked what the whole would answer alike limits nothing, and neither does a count compared to tell
-    // none, one and several apart. Each row names the numbers that are reported, in the order they are written.
+    // A Take whose items are only asked what the whole would answer alike limits nothing; what a count is compared with is judged on
+    // its own. Each row names the numbers reported, in the order written, and marks those inside a Take's argument.
     public sealed class TakenCountTests
     {
         [Theory]
-        [InlineData("items.Take(2).Count() > 1", "")]
-        [InlineData("items.Take(2).Count() >= 2", "")]
-        [InlineData("items.Take(2).Count() == 1", "")]
-        [InlineData("items.Take(2).Count() != 1", "")]
-        [InlineData("items.Take(2).Count() < 2", "")]
-        [InlineData("items.Take(2).Count() <= 1", "")]
-        [InlineData("1 < items.Take(2).Count()", "")]
-        [InlineData("2 <= items.Take(2).Count()", "")]
-        [InlineData("2 > items.Take(2).Count()", "")]
-        [InlineData("1 >= items.Take(2).Count()", "")]
-        [InlineData("items.Take(2).LongCount() > 1", "")]
-        [InlineData("items.TakeLast(2).Count() > 1", "")]
-        [InlineData("items.Take(2).Count() is > 1", "")]
-        [InlineData("items.Count() > 1", "")]
+        [InlineData("items.Take(2).Count() > 1", "1")]
+        [InlineData("items.Take(2).Count() >= 2", "2")]
+        [InlineData("items.Take(2).Count() == 1", "1")]
+        [InlineData("items.Take(2).Count() != 1", "1")]
+        [InlineData("items.Take(2).Count() < 2", "2")]
+        [InlineData("items.Take(2).Count() <= 1", "1")]
+        [InlineData("1 < items.Take(2).Count()", "1")]
+        [InlineData("2 <= items.Take(2).Count()", "2")]
+        [InlineData("2 > items.Take(2).Count()", "2")]
+        [InlineData("1 >= items.Take(2).Count()", "1")]
+        [InlineData("items.Take(2).LongCount() > 1", "1")]
+        [InlineData("items.TakeLast(2).Count() > 1", "1")]
+        [InlineData("items.Take(2).Count() is > 1", "1")]
+        [InlineData("items.Take(atMost + 1).Count() > atMost", "")]
+        [InlineData("items.Take(atMost + 1).Count() == atMost", "")]
+        [InlineData("items.Count() > 1", "1")]
         [InlineData("items.Take(101).Count() > 100", "100")]
         [InlineData("items.Count() > 100", "100")]
-        [InlineData("items.Take(3).Count() > 2", "2")]
-        [InlineData("items.Count() > 2", "2")]
+        [InlineData("items.Take(3).Count() == 2", "2")]
         [InlineData("items.Count() == 2", "2")]
-        [InlineData("items.Take(2).Count() > 2", "2,2")]
-        [InlineData("items.Take(2).Count() == 2", "2,2")]
-        [InlineData("items.Take(2).Count(item => item.Length > 0) > 1", "2")]
-        [InlineData("items.Take(2).Count().ToString()", "2")]
-        [InlineData("items.Take(2).ToList()", "2")]
-        [InlineData("items.Take(2).ToList().Count > 1", "")]
+        [InlineData("items.Take(2).Count() > 2", "take 2,2")]
+        [InlineData("items.Take(2).Count() == 2", "take 2,2")]
+        [InlineData("items.Take(2).Count() > 5", "take 2,5")]
+        [InlineData("items.Take(2).Count(item => item.Length > 0) > 1", "take 2,1")]
+        [InlineData("items.Take(2).Count().ToString()", "take 2")]
+        [InlineData("items.Take(2).ToList()", "take 2")]
+        [InlineData("items.Take(2).ToList().Count > 1", "1")]
         [InlineData("items.Take(1).Any()", "")]
         [InlineData("items.TakeLast(1).Any()", "")]
         [InlineData("items.Take(1).First()", "")]
         [InlineData("items.Take(1).FirstOrDefault()", "")]
         [InlineData("items.Take(2).Single()", "")]
         [InlineData("items.Take(2).SingleOrDefault()", "")]
-        [InlineData("items.Take(1).Any(item => item.Length > 0)", "1")]
-        [InlineData("items.Take(5).First(item => item.Length > 0)", "5")]
-        [InlineData("items.Take(1).SingleOrDefault()", "1")]
-        [InlineData("items.TakeLast(3).First()", "3")]
-        public async Task OnlyANumberThatCanChangeTheAnswerIsALimitAsync(string expression, string reported)
+        [InlineData("items.Take(1).Any(item => item.Length > 0)", "take 1")]
+        [InlineData("items.Take(5).First(item => item.Length > 0)", "take 5")]
+        [InlineData("items.Take(1).SingleOrDefault()", "take 1")]
+        [InlineData("items.TakeLast(3).First()", "take 3")]
+        public async Task ATakesNumberIsALimitOnlyWhenItCanChangeTheAnswerAsync(string expression, string reported)
         {
-            var found = await LimitsOfAsync("public static object Ask(IEnumerable<string> items) => " + expression + ";").ConfigureAwait(true);
+            var found = await LimitsOfAsync("public static object Ask(IEnumerable<string> items, int atMost) => " + expression + ";").ConfigureAwait(true);
 
             Assert.Equal(reported, found);
         }
@@ -57,11 +59,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Theory]
         [InlineData("if (items.Take(101).Count() > 100) { throw new ArgumentException(nameof(items)); }", "100")]
         [InlineData("if (items.Count() > 100) { throw new ArgumentException(nameof(items)); }", "100")]
+        [InlineData("if (items.Take(2).Count() > 1) { throw new ArgumentException(nameof(items)); }", "1")]
         [InlineData("if (items.Count() > 1) { throw new ArgumentException(nameof(items)); }", "1")]
-        [InlineData("var count = items.Take(2).Count(); Console.WriteLine(count > 1);", "")]
-        [InlineData("var few = items.Take(2).ToList(); Console.WriteLine(few.Count > 1);", "")]
-        [InlineData("var few = items.Take(2).ToList(); if (few.Count > 1) { Console.WriteLine(few[0]); }", "2")]
-        public async Task ARefusalKeepsItsNumberAndAStoredCountIsFollowedAsync(string body, string reported)
+        [InlineData("var count = items.Take(2).Count(); Console.WriteLine(count > 1);", "1")]
+        [InlineData("var few = items.Take(2).ToList(); Console.WriteLine(few.Count > 1);", "1")]
+        [InlineData("var few = items.Take(2).ToList(); if (few.Count > 1) { Console.WriteLine(few[0]); }", "take 2,1")]
+        public async Task ARefusalAndAStoredCountAreJudgedAlikeAsync(string body, string reported)
         {
             var found = await LimitsOfAsync("public static void Ask(IEnumerable<string> items) { " + body + " }").ConfigureAwait(true);
 
@@ -76,7 +79,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 ",",
                 found.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning)
                     .OrderBy(d => d.Location.SourceSpan.Start)
-                    .Select(d => d.Location.SourceTree!.ToString().Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length)));
+                    .Select(d => Named(source, d.Location.SourceSpan.Start, d.Location.SourceSpan.Length)));
+        }
+
+        // The reported text, marked when it stands inside the argument of the source's Take.
+        private static string Named(string source, int start, int length)
+        {
+            var open = source.IndexOf('(', source.IndexOf(".Take", StringComparison.Ordinal));
+            var taken = open >= 0 && start > open && start < source.IndexOf(')', open);
+            return (taken ? "take " : string.Empty) + source.Substring(start, length);
         }
     }
 }

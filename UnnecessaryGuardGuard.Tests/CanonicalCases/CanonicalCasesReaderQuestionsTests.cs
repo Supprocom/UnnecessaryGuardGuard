@@ -215,9 +215,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Source1755,
                 isPackable: true);
 
-        // CC-1756: two items are enough to answer whether there is more than one, so Take(2) loses nothing.
+        // CC-1756: Take(2) loses nothing when the question is whether there is more than one; the 1 is a literal bound, as any but 0 is.
         private const string Source1756 =
             """"
+            using System;
             using System.Collections.Generic;
             using System.Linq;
             namespace CanonicalCase_1756
@@ -225,7 +226,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Items
                 {
-                    public static bool MoreThanOne(IEnumerable<string> items) => items.Take(2).Count() > 1;   // <- MUST-NOT-FIRE here
+                    public static bool MoreThanOne(IEnumerable<string> items) =>
+                        items.Take(2)   // <- MUST-NOT-FIRE here
+                            .Count() > 1;   // <- MUST-FIRE here
                 }
                 // END_CITED
             }
@@ -235,14 +238,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1756Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1756",
-                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
-                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1756,
                 isPackable: true);
 
         // CC-1757: the twin of CC-1756: the count is returned, and it says 2 for three items.
         private const string Source1757 =
             """"
+            using System;
             using System.Collections.Generic;
             using System.Linq;
             namespace CanonicalCase_1757
@@ -268,6 +272,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         // CC-1758: one more than atMost is enough to answer whether there are more than atMost.
         private const string Source1758 =
             """"
+            using System;
             using System.Collections.Generic;
             using System.Linq;
             namespace CanonicalCase_1758
@@ -290,9 +295,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Source1758,
                 isPackable: true);
 
-        // CC-1759: two items are enough to answer whether there is exactly one.
+        // CC-1759: two items are enough to answer whether there is exactly one; the 1 is reported.
         private const string Source1759 =
             """"
+            using System;
             using System.Collections.Generic;
             using System.Linq;
             namespace CanonicalCase_1759
@@ -300,7 +306,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Items
                 {
-                    public static bool ExactlyOne(IEnumerable<string> items) => items.Take(2).Count() == 1;   // <- MUST-NOT-FIRE here
+                    public static bool ExactlyOne(IEnumerable<string> items) =>
+                        items.Take(2)   // <- MUST-NOT-FIRE here
+                            .Count() == 1;   // <- MUST-FIRE here
                 }
                 // END_CITED
             }
@@ -310,14 +318,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1759Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1759",
-                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
-                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1759,
                 isPackable: true);
 
-        // CC-1760: the list of the two taken is only counted.
+        // CC-1760: the list of the two taken is only counted; the 1 is reported.
         private const string Source1760 =
             """"
+            using System;
             using System.Collections.Generic;
             using System.Linq;
             namespace CanonicalCase_1760
@@ -325,7 +334,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Items
                 {
-                    public static bool MoreThanOne(IEnumerable<string> items) => items.Take(2).ToList().Count > 1;   // <- MUST-NOT-FIRE here
+                    public static bool MoreThanOne(IEnumerable<string> items) =>
+                        items.Take(2)   // <- MUST-NOT-FIRE here
+                            .ToList().Count > 1;   // <- MUST-FIRE here
                 }
                 // END_CITED
             }
@@ -335,14 +346,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1760Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1760",
-                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
-                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1760,
                 isPackable: true);
 
-        // CC-1761: the array of the two taken is only asked its length.
+        // CC-1761: the array of the two taken is only asked its length; the 1 is reported.
         private const string Source1761 =
             """"
+            using System;
             using System.Collections.Generic;
             using System.Linq;
             namespace CanonicalCase_1761
@@ -350,7 +362,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Items
                 {
-                    public static bool MoreThanOne(IEnumerable<string> items) => items.Take(2).ToArray().Length > 1;   // <- MUST-NOT-FIRE here
+                    public static bool MoreThanOne(IEnumerable<string> items) =>
+                        items.Take(2)   // <- MUST-NOT-FIRE here
+                            .ToArray().Length > 1;   // <- MUST-FIRE here
                 }
                 // END_CITED
             }
@@ -360,14 +374,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1761Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1761",
-                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
-                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1761,
                 isPackable: true);
 
         // CC-1762: the twin of CC-1760: the list taken is used itself, so what the Take left out is lost.
         private const string Source1762 =
             """"
+            using System;
             using System.Collections.Generic;
             using System.Linq;
             namespace CanonicalCase_1762
@@ -384,7 +399,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                     }
 
-                    private static void Use(List<string> taken) => System.Console.WriteLine(string.Join(", ", taken));
+                    private static void Use(List<string> taken) => Console.WriteLine(string.Join(", ", taken));
                 }
                 // END_CITED
             }
@@ -399,9 +414,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Source1762,
                 isPackable: true);
 
-        // CC-1763: asking whether there is more than one limits nothing, with no Take either.
+        // CC-1763: the 1 is a literal bound: only 0 is exempt.
         private const string Source1763 =
             """"
+            using System;
             using System.Collections.Generic;
             using System.Linq;
             namespace CanonicalCase_1763
@@ -409,7 +425,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Items
                 {
-                    public static bool MoreThanOne(IEnumerable<string> items) => items.Count() > 1;   // <- MUST-NOT-FIRE here
+                    public static bool MoreThanOne(IEnumerable<string> items) => items.Count() > 1;   // <- MUST-FIRE here
                 }
                 // END_CITED
             }
@@ -419,9 +435,70 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1763Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1763",
-                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
-                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1763,
+                isPackable: true);
+
+        // CC-1764: two items can never be more than five, so the Take decides the answer: both numbers are reported.
+        private const string Source1764 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1764
+            {
+                // BEGIN_CITED
+                public static class Items
+                {
+                    public static bool MoreThanFive(IEnumerable<string> items) =>
+                        items.Take(2)   // <- MUST-FIRE here
+                            .Count() > 5;   // <- MUST-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1764")]
+        public Task CC1764Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1764",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1764,
+                isPackable: true);
+
+        // CC-1765: 101 items are enough to answer whether there are more than 100; the 100 is a limit, also without the Take.
+        private const string Source1765 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1765
+            {
+                // BEGIN_CITED
+                public static class Items
+                {
+                    public static void Check(IEnumerable<string> items)
+                    {
+                        if (items.Take(101)   // <- MUST-NOT-FIRE here
+                            .Count() > 100)   // <- MUST-FIRE here
+                        {
+                            throw new ArgumentException("too many", nameof(items));
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1765")]
+        public Task CC1765Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1765",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1765,
                 isPackable: true);
     }
 }

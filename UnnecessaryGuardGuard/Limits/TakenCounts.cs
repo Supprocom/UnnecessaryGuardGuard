@@ -8,16 +8,11 @@ using UnnecessaryGuardGuard.Guards;
 namespace UnnecessaryGuardGuard.Limits
 {
     /// <summary>
-    /// Numbers that limit nothing because they only shorten or compare a count. Take(n) and TakeLast(n) keep the smaller of n and the
-    /// count of the whole: where all that is ever asked of what they keep has the answer the whole would give, n loses nothing. A count
-    /// compared so as to tell none, one and several apart is not a limit either.
+    /// Take(n) and TakeLast(n) keep the smaller of n and the count of the whole: where all that is ever asked of what they keep has the
+    /// answer the whole would give, n loses nothing and limits nothing. What a count is compared with is judged on its own.
     /// </summary>
     internal static class TakenCounts
     {
-        // UGG override: UGG7001
-        // Why: the source of the 2 is the meaning of "several", more than one; no .NET member or setting gives it, and it limits nothing.
-        private const long Several = 2;
-
         // A constant (no symbol), or a local, parameter or readonly field with a constant added.
         private readonly record struct Term(ISymbol? Of, long Plus);
 
@@ -27,22 +22,6 @@ namespace UnnecessaryGuardGuard.Limits
             && TermOf(ArgumentOf(take, "count")) is { } taken
             && (taken.Of is not null || taken.Plus >= 0)
             && OnlyAsked(take, taken, fromStart: IsLinq(take, "Take"), stored: false);
-
-        /// <summary>True when <paramref name="number"/> is what a count is compared with, to tell none, one and several apart.</summary>
-        public static bool TellsNoneOneSeveralApart(IOperation? number) =>
-            number is not null
-            && Literals.IntegerValue(number) is { } value
-            && Above(number) switch
-            {
-                IBinaryOperation binary => ReferenceEquals(ValidityTests.StripConversions(binary.LeftOperand), ValidityTests.StripConversions(number))
-                    ? IsCount(binary.RightOperand) && AnswersAlike(Turned(binary.OperatorKind), value, Several)
-                    : IsCount(binary.LeftOperand) && AnswersAlike(binary.OperatorKind, value, Several),
-                IRelationalPatternOperation relational => IsCount(SubjectOf(relational)) && AnswersAlike(relational.OperatorKind, value, Several),
-                IConstantPatternOperation constant => IsCount(SubjectOf(constant)) && AnswersAlike(BinaryOperatorKind.Equals, value, Several),
-                ISingleValueCaseClauseOperation { Parent: ISwitchCaseOperation { Parent: ISwitchOperation switched } } =>
-                    IsCount(switched.Value) && AnswersAlike(BinaryOperatorKind.Equals, value, Several),
-                _ => false,
-            };
 
         // Everything done with the kept items (the operation) is a question the whole would answer alike.
         private static bool OnlyAsked(IOperation items, Term taken, bool fromStart, bool stored) =>
@@ -85,7 +64,9 @@ namespace UnnecessaryGuardGuard.Limits
                 return fromStart && keeps > 0;
             }
 
-            return IsLinq(call, "Single", "SingleOrDefault") && keeps >= Several;
+            // UGG override: UGG7001
+            // Why: the source of the 1 is the meaning of Single and SingleOrDefault: they tell one item from several, so what is kept has to be able to hold more than one; no .NET member or setting gives the number.
+            return IsLinq(call, "Single", "SingleOrDefault") && keeps > 1;
         }
 
         private static bool OnlyCompared(IOperation count, Term taken, bool stored) =>
@@ -116,60 +97,9 @@ namespace UnnecessaryGuardGuard.Limits
             return root.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Where(read => SymbolEqualityComparer.Default.Equals(read.Local, local));
         }
 
-        private static bool IsCount(IOperation? compared) =>
-            ValidityTests.StripConversions(compared) switch
-            {
-                IInvocationOperation call => IsLinq(call, "Count", "LongCount"),
-                IPropertyReferenceOperation property => IsSizeOfAll(property),
-                ILocalReferenceOperation local => IsStoredCount(local),
-                _ => false,
-            };
-
-        // A local that is set to a count where it is declared and never written again.
-        private static bool IsStoredCount(ILocalReferenceOperation read)
-        {
-            IOperation root = read;
-            while (root.Parent is { } parent)
-            {
-                root = parent;
-            }
-
-            return root.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>()
-                    .FirstOrDefault(declared => SymbolEqualityComparer.Default.Equals(declared.Symbol, read.Local)) is { Initializer.Value: { } value } declarator
-                && IsCount(value)
-                && !ReadsOf(read.Local, declarator).Any(IsWritten);
-        }
-
-        private static bool IsWritten(ILocalReferenceOperation reference) =>
-            reference.Parent switch
-            {
-                IAssignmentOperation assignment => ReferenceEquals(assignment.Target, reference),
-                IIncrementOrDecrementOperation => true,
-                IArgumentOperation argument => argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out,
-                _ => false,
-            };
-
         private static bool IsSizeOfAll(IPropertyReferenceOperation property) =>
             property.SemanticModel is { } model
             && IdentityUse.PropertyFact(property.Property, property.Instance?.Type, model.Compilation) is "array-length" or "collection-count";
-
-        // What a pattern is matched against: of an is-expression, a switch arm or a case.
-        private static IOperation? SubjectOf(IPatternOperation pattern)
-        {
-            var above = pattern.Parent;
-            while (above is IPatternOperation)
-            {
-                above = above.Parent;
-            }
-
-            return above switch
-            {
-                IIsPatternOperation isPattern => isPattern.Value,
-                ISwitchExpressionArmOperation { Parent: ISwitchExpressionOperation switched } => switched.Value,
-                IPatternCaseClauseOperation { Parent: ISwitchCaseOperation { Parent: ISwitchOperation switched } } => switched.Value,
-                _ => null,
-            };
-        }
 
         private static Term? TermOf(IOperation? operation)
         {
