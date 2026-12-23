@@ -284,7 +284,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            Footprint.Current?.Add(hit.Reads);
+            Footprint.Use(hit.Reads);
             Analysis.DialHits.Current?.AddEngineHits(hit.Value.RefHits, hit.Value.NonConvHits);
             fact = hit.Value.Fact;
             return true;

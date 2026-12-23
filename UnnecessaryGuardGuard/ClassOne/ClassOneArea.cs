@@ -706,7 +706,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             if (key.Removed.Length == 0 && initialResults is not null && initialResults.TryGetValue(guard, out var cachedInitial))
             {
                 (findings, proofReads) = cachedInitial;
-                Footprint.Current?.Add(proofReads);
+                Footprint.Use(proofReads);
             }
             else
             {
