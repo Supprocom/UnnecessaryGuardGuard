@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System;
 using Microsoft.CodeAnalysis;
@@ -47,59 +48,55 @@ namespace UnnecessaryGuardGuard.Typing
             var projectEnabled = IsProjectNullableEnabled(_state.Compilation);
             var root = context.Tree.GetCompilationUnitRoot(context.CancellationToken);
 
-            // The compiler runs no null analysis in a generated file. A file that only the setting calls generated shows no sign of it.
+            // The compiler runs no null analysis in a generated file. A file that only the setting calls generated shows no sign of it,
+            // unless a #nullable directive of its own says what holds. A restore alone leaves the analysis off.
             var offBySetting = projectEnabled && GeneratedFiles.BySettingAlone(_state.Compilation, context.Tree);
-            if (offBySetting)
+            var directives = NullableDirectivesOf(root);
+            if (offBySetting && directives.TrueForAll(directive => !directive.IsActive || directive.SettingToken.IsKind(SyntaxKind.RestoreKeyword)))
             {
                 ReportFileOffBySetting(context, root);
             }
 
+            // Where such a file switched the analysis on, a restore switches it off again.
+            var restoreSwitchesOff = !projectEnabled
+                || (offBySetting && directives.Exists(directive => directive.IsActive && directive.SettingToken.IsKind(SyntaxKind.EnableKeyword)));
+            foreach (var directive in directives)
+            {
+                AnalyzeDirective(context, directive, restoreSwitchesOff);
+            }
+        }
+
+        private static List<NullableDirectiveTriviaSyntax> NullableDirectivesOf(CompilationUnitSyntax root)
+        {
+            var found = new List<NullableDirectiveTriviaSyntax>();
             if (!root.ContainsDirectives)
             {
-                return;
+                return found;
             }
 
             for (var directive = root.GetFirstDirective(); directive is not null; directive = directive.GetNextDirective())
             {
                 if (directive is NullableDirectiveTriviaSyntax nullable)
                 {
-                    AnalyzeDirective(context, nullable, restoreSwitchesOff: !projectEnabled || offBySetting);
+                    found.Add(nullable);
                 }
             }
+
+            return found;
         }
 
-        // Reported at the file's first declaration, unless #nullable has switched the analysis on before it. A file that declares
-        // nothing has nothing to analyze.
+        // Reported at the file's first declaration. A file that declares nothing has nothing to analyze.
         private void ReportFileOffBySetting(SyntaxTreeAnalysisContext context, CompilationUnitSyntax root)
         {
             var declaration = root.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
                 .FirstOrDefault(node => node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax or GlobalStatementSyntax);
-            if (declaration is null || IsSwitchedOnBefore(root, declaration.SpanStart))
+            if (declaration is null)
             {
                 return;
             }
 
             const string message = "Nullable analysis is off in this file: the generated_code setting marks it as generated code. Remove the setting for this file, or add #nullable enable at its top.";
             _state.Sink.Report(Diagnostic.Create(UggDescriptors.TypeCheckingOff, declaration.GetFirstToken().GetLocation(), message), context.ReportDiagnostic);
-        }
-
-        // Whether the #nullable directives ahead of the position leave both annotations and warnings on.
-        private static bool IsSwitchedOnBefore(CompilationUnitSyntax root, int position)
-        {
-            var annotations = false;
-            var warnings = false;
-            for (var directive = root.GetFirstDirective(); directive is not null && directive.SpanStart < position; directive = directive.GetNextDirective())
-            {
-                if (directive is NullableDirectiveTriviaSyntax { IsActive: true } nullable)
-                {
-                    var on = nullable.SettingToken.IsKind(SyntaxKind.EnableKeyword);
-                    var target = nullable.TargetToken.Kind();
-                    annotations = target == SyntaxKind.WarningsKeyword ? annotations : on;
-                    warnings = target == SyntaxKind.AnnotationsKeyword ? warnings : on;
-                }
-            }
-
-            return annotations && warnings;
         }
 
         private void AnalyzeDirective(SyntaxTreeAnalysisContext context, NullableDirectiveTriviaSyntax directive, bool restoreSwitchesOff)
