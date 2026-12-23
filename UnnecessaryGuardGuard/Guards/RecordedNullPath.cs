@@ -298,11 +298,29 @@ namespace UnnecessaryGuardGuard.Guards
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals } notEquals when IsNullTest(notEquals, variable):
                     return (Null.NotNull, Null.Null);
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
-                    var (whenTrue, whenFalse) = Implied(not.Operand, variable);
-                    return (whenFalse, whenTrue);
+                    return Answering(not.Operand, variable, expected: false);
+                // Nullable<T>.HasValue: true with a value, false without.
+                case IPropertyReferenceOperation { Property: { Name: "HasValue", ContainingType.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } } has
+                    when IsVariable(has.Instance, variable):
+                    return (Null.NotNull, Null.Null);
+                case IIsPatternOperation { Pattern: IConstantPatternOperation { Value.ConstantValue.Value: bool expected } } matched:
+                    return Answering(matched.Value, variable, expected);
+                case IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: IConstantPatternOperation { Value.ConstantValue.Value: bool excluded } } } unmatched:
+                    return Answering(unmatched.Value, variable, !excluded);
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, RightOperand.ConstantValue.Value: bool right } compared:
+                    return Answering(compared.LeftOperand, variable, right == (compared.OperatorKind == BinaryOperatorKind.Equals));
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, LeftOperand.ConstantValue.Value: bool left } turned:
+                    return Answering(turned.RightOperand, variable, left == (turned.OperatorKind == BinaryOperatorKind.Equals));
                 default:
                     return (Null.Maybe, Null.Maybe);
             }
+        }
+
+        // What a test of "condition is expected" says: the same as the condition, or the two answers the other way round.
+        private static (Null WhenTrue, Null WhenFalse) Answering(IOperation condition, ISymbol variable, bool expected)
+        {
+            var (whenTrue, whenFalse) = Implied(condition, variable);
+            return expected ? (whenTrue, whenFalse) : (whenFalse, whenTrue);
         }
 
         private static bool IsNullTest(IBinaryOperation binary, ISymbol variable) =>

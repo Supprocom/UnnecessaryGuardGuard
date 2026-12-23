@@ -234,10 +234,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Empty(found);
         }
 
+        // A name used only with == or != is exempt (ruling of 15 Dec); an order comparison with it is a bound.
         [Fact]
-        public async Task ConstantComparedWithALocalThatIsArithmeticStillFiresAsync()
+        public async Task ConstantComparedWithAnArithmeticLocalFiresForAnOrderAndNotForEqualityAsync()
         {
-            var found = await LimitErrorsAsync("""
+            var equal = await LimitErrorsAsync("""
                 using System;
 
                 public static class Check
@@ -254,8 +255,26 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     }
                 }
                 """).ConfigureAwait(true);
+            var ordered = await LimitErrorsAsync("""
+                using System;
 
-            Assert.NotEmpty(found);
+                public static class Check
+                {
+                    private const int Limit = 7;
+
+                    public static void Run(int width, int height)
+                    {
+                        int area = width * height;
+                        if (area >= Limit)
+                        {
+                            return;
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Empty(equal);
+            Assert.NotEmpty(ordered);
         }
 
         [Fact]
