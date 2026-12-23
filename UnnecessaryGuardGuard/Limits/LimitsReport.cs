@@ -158,34 +158,27 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static string DisplayOf(IPropertySymbol property) => property.ToDisplayString();
 
-        // A constant of an enum type names a kind: the order of its numbers is no limit, so a comparison with one is no bound.
+        // A constant of an enum type names a kind: the order of its numbers is no limit, so comparing values of the enum type with
+        // one is no bound. Cast to a number it is a number like any other (the .NET API's own are cleared as named constants).
         private static bool ComparesWithAKind(IOperation? constant)
         {
-            if (constant is null)
+            if (constant?.Type?.TypeKind != TypeKind.Enum)
             {
                 return false;
             }
 
-            var ofAnEnum = false;
-            for (var inner = constant; inner is not null; inner = (inner as IConversionOperation)?.Operand ?? (inner as IParenthesizedOperation)?.Operand)
-            {
-                ofAnEnum |= inner.Type?.TypeKind == TypeKind.Enum;
-            }
-
             var written = constant;
-            while (written.Parent is IConversionOperation or IParenthesizedOperation)
+            while (written.Parent is IParenthesizedOperation or IConversionOperation { IsImplicit: true })
             {
                 written = written.Parent;
-                ofAnEnum |= written.Type?.TypeKind == TypeKind.Enum;
             }
 
-            return ofAnEnum
-                && written.Parent is IRelationalPatternOperation or IConstantPatternOperation
-                    or IBinaryOperation
-                    {
-                        OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.LessThan
-                            or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual
-                    };
+            return written.Parent is IRelationalPatternOperation or IConstantPatternOperation
+                or IBinaryOperation
+                {
+                    OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.LessThan
+                        or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual
+                };
         }
 
         private static string Where(Location location)

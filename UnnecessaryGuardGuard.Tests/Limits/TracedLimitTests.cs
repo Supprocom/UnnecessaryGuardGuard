@@ -223,10 +223,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
         }
 
-        [Fact]
-        public async Task AnEnumReadAsANumberKeepsItsBoundAsync()
+        [Theory]
+        // Cast to a number, an enum of the analyzed code is a number: a limit written as an enum member stays one.
+        [InlineData("public bool M(StringComparison kind) { return (int)kind > 5; }")]
+        [InlineData("public enum Caps { MaxOrders = 100 } public bool M(int count) { return count > (int)Caps.MaxOrders; }")]
+        public async Task AnEnumReadAsANumberKeepsItsBoundAsync(string members)
         {
-            Assert.NotEmpty(await LimitsAsync("public bool M(StringComparison kind) { return (int)kind > 5; }").ConfigureAwait(true));
+            Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
         }
 
         [Fact]
