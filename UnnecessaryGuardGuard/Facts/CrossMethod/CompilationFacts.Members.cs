@@ -216,6 +216,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     continue;
                 }
 
+                // A referenced project's initializer can't be read here: any value of the type.
+                if (!_compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+                {
+                    return declared;
+                }
+
                 var operation = _bodies.ModelOf(syntax.SyntaxTree).GetOperation(initializer.Value);
                 if (operation is { ConstantValue.HasValue: true })
                 {
