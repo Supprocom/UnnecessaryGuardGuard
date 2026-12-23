@@ -3,8 +3,9 @@
 
 Run from the repository root: python3 -I build/list-sdk-timeouts.py /usr/share/dotnet/packs
 
-A parameter is listed when its type can hold a duration and its <param> text speaks of a time-out or of time to wait;
-a property is listed when its <summary> does. No name of a member or a parameter is read to decide it.
+A parameter is listed when its <param> text speaks of a time-out or of time to wait, a property when its <summary> does.
+No name of a member or a parameter is read to decide it; a parameter's name only says which parameter of the member it is,
+because the XML files don't give the <param> elements in the order of the signature. The analyzer checks the type.
 """
 import glob
 import re
@@ -26,50 +27,25 @@ def text(element):
     return " ".join("".join(element.itertext()).split()) if element is not None else ""
 
 
-def parameter_types(member):
-    """The parameter types of a method's documentation ID, split at the commas outside type arguments."""
-    start = member.find("(")
-    if start < 0:
-        return []
-    types, depth, current = [], 0, ""
-    for char in member[start + 1:member.rindex(")")]:
-        depth += (char in "{[") - (char in "}]")
-        if char == "," and depth == 0:
-            types.append(current)
-            current = ""
-        else:
-            current += char
-    return types + [current]
-
-
-def can_hold_a_duration(type_id):
-    nullable = re.fullmatch(r"System\.Nullable\{(.+)\}", type_id)
-    return (nullable.group(1) if nullable else type_id) in DURATIONS
-
-
 def members(packs):
     for pack in PACKS:
         for path in sorted(glob.glob(f"{packs}/{pack}/*/ref/*/*.xml")):
             yield from ET.parse(path).getroot().iter("member")
 
 
+def can_hold_a_duration(member):
+    """Whether the method's documentation ID names a type of a duration among its parameters."""
+    return any(re.search(r"[(,{]" + re.escape(type_id) + r"[,)}@]", member) for type_id in DURATIONS)
+
+
 def main(packs):
-    listed, unmatched = set(), set()
+    listed = set()
     for member in members(packs):
         name = member.get("name", "")
         if name.startswith("P:") and SAYS.search(text(member.find("summary"))):
             listed.add(name)
-        elif name.startswith("M:"):
-            types, documented = parameter_types(name), member.findall("param")
-            for ordinal, parameter in enumerate(documented):
-                if not SAYS.search(text(parameter)):
-                    continue
-                if len(types) != len(documented):
-                    unmatched.add(name)
-                elif can_hold_a_duration(types[ordinal]):
-                    listed.add(f"{name}#{ordinal}")
-    for name in sorted(unmatched):
-        print(f"not listed, its documented parameters don't match its signature: {name}", file=sys.stderr)
+        elif name.startswith("M:") and can_hold_a_duration(name):
+            listed.update(f"{name}#{parameter.get('name')}" for parameter in member.findall("param") if SAYS.search(text(parameter)))
     entries = "".join(f'            "{entry}",\n' for entry in sorted(listed))
     with open(OUTPUT, "w", encoding="utf-8", newline="\n") as output:
         output.write(HEADER + entries + FOOTER)
@@ -86,7 +62,7 @@ namespace UnnecessaryGuardGuard.Limits
 {
     /// <summary>
     /// The SDK members whose documentation says they take a timeout, by documentation ID: a property's ID, or a method's ID, '#' and the
-    /// parameter's position.
+    /// name of that method's parameter.
     /// </summary>
     internal static class SdkTimeouts
     {

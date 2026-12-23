@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -118,11 +117,20 @@ namespace UnnecessaryGuardGuard.Limits
             IsOwner(type, "System.TimeSpan");
 
         // A timeout is a TimeSpan by its type, or a parameter or property of an SDK member that SdkTimeouts lists by documentation ID (and, for a
-        // parameter, position), because the member's documentation says it is one. No name is read.
+        // parameter, its name within that member), because the member's documentation says it is one. A listed parameter counts only when
+        // its type can hold a duration.
         internal static bool IsTimeoutParameter(IParameterSymbol parameter, Compilation? compilation) =>
             IsTimeSpanType(parameter.Type)
-            || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, parameter.ContainingSymbol)
-                && SdkTimeouts.Members.Contains(parameter.ContainingSymbol.OriginalDefinition.GetDocumentationCommentId() + "#" + parameter.Ordinal.ToString(CultureInfo.InvariantCulture)));
+            || (compilation is not null && CanHoldADuration(parameter.Type) && DotNetAssemblies.ShipsWithSdk(compilation, parameter.ContainingSymbol)
+                && SdkTimeouts.Members.Contains(parameter.ContainingSymbol.OriginalDefinition.GetDocumentationCommentId() + "#" + parameter.Name));
+
+        private static bool CanHoldADuration(ITypeSymbol type)
+        {
+            var value = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
+            return IsTimeSpanType(value) || value.SpecialType is SpecialType.System_Int16 or SpecialType.System_Int32 or SpecialType.System_Int64
+                or SpecialType.System_UInt16 or SpecialType.System_UInt32 or SpecialType.System_UInt64
+                or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
+        }
 
         internal static bool IsTimeoutProperty(IPropertySymbol property, Compilation? compilation) =>
             IsTimeSpanType(property.Type)
