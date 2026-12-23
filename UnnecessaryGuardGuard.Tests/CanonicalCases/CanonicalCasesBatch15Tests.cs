@@ -4498,6 +4498,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private readonly long[] Name4 = default!;
                     private int Name3;
                     private int Name1;
+                    internal void Set(int value) => Name1 = value;
                     private static int Name6(long[] value8, float value9, int value10, bool value11) { return default!; }
                     private int Name2(scoped out bool value12) { value12 = default!; return default!; }
                     private static long Name7(long[] value13, int value14, int value15) { return default!; }

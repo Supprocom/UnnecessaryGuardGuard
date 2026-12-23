@@ -1248,6 +1248,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private readonly Row[] value3 = System.Array.Empty<Row>();
                     private readonly Cfg value4 = new();
+                    internal static void Set(Row row, Name5 kind) => row.Name4 = kind;
             // BEGIN_CITED
             private bool Name1(Name2 value1)
             {
