@@ -206,15 +206,20 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static void AddParts(IOperation? condition, ImmutableArray<IOperation>.Builder parts)
         {
-            var stripped = ValidityTests.StripConversions(condition);
-            if (stripped is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } or)
+            var pending = new System.Collections.Generic.Stack<IOperation?>();
+            pending.Push(condition);
+            while (pending.Count > 0)
             {
-                AddParts(or.LeftOperand, parts);
-                AddParts(or.RightOperand, parts);
-            }
-            else if (stripped is not null)
-            {
-                parts.Add(stripped);
+                var stripped = ValidityTests.StripConversions(pending.Pop());
+                if (stripped is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } or)
+                {
+                    pending.Push(or.RightOperand);
+                    pending.Push(or.LeftOperand);
+                }
+                else if (stripped is not null)
+                {
+                    parts.Add(stripped);
+                }
             }
         }
 
@@ -243,23 +248,27 @@ namespace UnnecessaryGuardGuard.Guards
             return statements.Length > 0 && statements.All(IsWrite);
         }
 
+        // The first return of the body in source order; a return of a lambda or of a local function is not one of the body's.
         private static IReturnOperation? FindReturn(IOperation operation)
         {
-            if (operation is IAnonymousFunctionOperation or ILocalFunctionOperation)
+            var pending = new System.Collections.Generic.Stack<IOperation>();
+            pending.Push(operation);
+            while (pending.Count > 0)
             {
-                return null;
-            }
-
-            if (operation is IReturnOperation { Kind: OperationKind.Return } returned)
-            {
-                return returned;
-            }
-
-            foreach (var child in operation.ChildOperations)
-            {
-                if (FindReturn(child) is { } found)
+                var current = pending.Pop();
+                if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
                 {
-                    return found;
+                    continue;
+                }
+
+                if (current is IReturnOperation { Kind: OperationKind.Return } returned)
+                {
+                    return returned;
+                }
+
+                foreach (var child in current.ChildOperations.Reverse())
+                {
+                    pending.Push(child);
                 }
             }
 
@@ -314,7 +323,25 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsNumberValue(object? value) =>
             value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal;
 
-        private void Visit(IOperation operation, ImmutableArray<LoopContext> loops)
+        // The tree is walked with a stack of its own: one level of it is one term of a long chain of operators, and a compiler thread
+        // on Windows has too little stack for a call per level.
+        private void Visit(IOperation body, ImmutableArray<LoopContext> bodyLoops)
+        {
+            var pending = new System.Collections.Generic.Stack<(IOperation Operation, ImmutableArray<LoopContext> Loops)>();
+            pending.Push((body, bodyLoops));
+            while (pending.Count > 0)
+            {
+                var (operation, loops) = pending.Pop();
+                var childLoops = VisitOne(operation, loops);
+                foreach (var child in operation.ChildOperations.Reverse())
+                {
+                    pending.Push((child, childLoops));
+                }
+            }
+        }
+
+        // What one operation adds, and the loops its children are in.
+        private ImmutableArray<LoopContext> VisitOne(IOperation operation, ImmutableArray<LoopContext> loops)
         {
             var childLoops = loops;
             _loops = loops;
@@ -363,10 +390,7 @@ namespace UnnecessaryGuardGuard.Guards
                     break;
             }
 
-            foreach (var child in operation.ChildOperations)
-            {
-                Visit(child, childLoops);
-            }
+            return childLoops;
         }
 
         private void AddGuard(
@@ -1974,7 +1998,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsLoggingStatement(IOperation statement) =>
             statement is IExpressionStatementOperation { Operation: IInvocationOperation invocation }
             && invocation.SemanticModel?.Compilation is { } compilation
-            && SiteColumnRules.IsLogging(compilation, invocation, 0);
+            && SiteColumnRules.IsLogging(compilation, invocation);
 
         private static System.Collections.Generic.IEnumerable<IPatternOperation> SwitchPatterns(ISwitchOperation switchStatement) =>
             switchStatement.Cases.SelectMany(section => section.Clauses).OfType<IPatternCaseClauseOperation>().Select(clause => clause.Pattern);
@@ -4429,7 +4453,7 @@ namespace UnnecessaryGuardGuard.Guards
                     || call.Arguments.Any(a => TypeMentions(a.Value.Type, diagnosticType))))
             || (cfgType is not null && SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType?.OriginalDefinition, cfgType))
             || SiteColumnRules.IsDiagnosticReport(_model.Compilation, call)
-            || SiteColumnRules.IsLogging(_model.Compilation, call, 0)
+            || SiteColumnRules.IsLogging(_model.Compilation, call)
             || (isDrop
                 && !call.TargetMethod.IsStatic
                 && call.Instance is IInstanceReferenceOperation

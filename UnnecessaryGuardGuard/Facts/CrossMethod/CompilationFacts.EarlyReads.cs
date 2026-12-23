@@ -111,8 +111,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // A finalizer runs on an object whose constructor or initializer threw.
             foreach (IMethodSymbol finalizer in FinalizersRunOn(owner))
             {
-                Run(found, owner, finalizer, isStatic: false);
+                Run(found, finalizer, isStatic: false);
             }
+
+            Drain(found, owner);
 
             // Initializers run ahead of every constructor, the base ones included: only the finalizer can find the member unset.
             if (writes.Count == 0)
@@ -139,6 +141,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     || type.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree)))
                 {
                     RunOverridesOfLibraries(found, owner);
+                    Drain(found, owner);
                     continue;
                 }
 
@@ -203,6 +206,22 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // What the code of a region that starts ahead of `end` runs, and whether it lets `this` out.
         private void WalkEarly(EarlyReaders found, INamedTypeSymbol owner, SyntaxNode region, int end, bool isStatic)
         {
+            ReadRegion(found, owner, region, end, isStatic);
+            Drain(found, owner);
+        }
+
+        // Reads what has been run, and what that runs in turn, from a stack of its own: a long chain of calls takes no thread stack.
+        private void Drain(EarlyReaders found, INamedTypeSymbol owner)
+        {
+            while (found.Pending.Count > 0)
+            {
+                (ISymbol called, bool calledStatically) = found.Pending.Pop();
+                Enter(found, owner, called, calledStatically);
+            }
+        }
+
+        private void ReadRegion(EarlyReaders found, INamedTypeSymbol owner, SyntaxNode region, int end, bool isStatic)
+        {
             SemanticModel model = CompilationModels.Of(_compilation, region.SyntaxTree);
             var span = Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(region.SpanStart, System.Math.Min(end, region.Span.End));
             found.Walked.Add((region.SyntaxTree, region.Span));
@@ -216,7 +235,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 if (isStatic && node is BaseObjectCreationExpressionSyntax && model.GetSymbolInfo(node).Symbol is IMethodSymbol made)
                 {
-                    Run(found, owner, made, isStatic);
+                    Run(found, made, isStatic);
                 }
 
                 if (node is SimpleNameSyntax name && model.GetSymbolInfo(name).Symbol is { } named)
@@ -230,7 +249,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             if (named is IMethodSymbol { MethodKind: MethodKind.LocalFunction })
             {
-                Run(found, owner, named, isStatic);
+                Run(found, named, isStatic);
                 return;
             }
 
@@ -238,7 +257,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 if (named is IPropertySymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.ReducedExtension })
                 {
-                    Run(found, owner, named, isStatic);
+                    Run(found, named, isStatic);
                 }
 
                 return;
@@ -267,7 +286,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return;
             }
 
-            Run(found, owner, called, isStatic);
+            Run(found, called, isStatic);
         }
 
         private void RunOverridesOfLibraries(EarlyReaders found, INamedTypeSymbol owner)
@@ -285,7 +304,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     && (slot.DeclaringSyntaxReferences.IsEmpty
                         || slot.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree))))
                 {
-                    Run(found, owner, member, isStatic: false);
+                    Run(found, member, isStatic: false);
                 }
             }
         }
@@ -299,13 +318,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             };
 
         // Marks the member's bodies as early and walks them, its overrides too.
-        private void Run(EarlyReaders found, INamedTypeSymbol owner, ISymbol called, bool isStatic)
+        private static void Run(EarlyReaders found, ISymbol called, bool isStatic)
         {
-            if (!found.Followed.Add(called.OriginalDefinition))
+            if (found.Followed.Add(called.OriginalDefinition))
             {
-                return;
+                found.Pending.Push((called, isStatic));
             }
+        }
 
+        private void Enter(EarlyReaders found, INamedTypeSymbol owner, ISymbol called, bool isStatic)
+        {
             if (called is IPropertySymbol property)
             {
                 foreach (IMethodSymbol accessor in new[] { property.GetMethod, property.SetMethod }.OfType<IMethodSymbol>())
@@ -327,7 +349,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     continue;
                 }
 
-                WalkEarly(found, owner, reference.GetSyntax(), int.MaxValue, isStatic);
+                ReadRegion(found, owner, reference.GetSyntax(), int.MaxValue, isStatic);
             }
 
             if (called.IsVirtual || called.IsAbstract || called.IsOverride)
@@ -337,7 +359,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     .SelectMany(type => type.GetMembers(called.Name))
                     .Where(static other => other.IsOverride))
                 {
-                    Run(found, owner, other, isStatic);
+                    Run(found, other, isStatic);
                 }
             }
         }
@@ -349,6 +371,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             public HashSet<ISymbol> Methods { get; } = new(SymbolEqualityComparer.Default);
 
             public HashSet<ISymbol> Followed { get; } = new(SymbolEqualityComparer.Default);
+
+            // Followed and not yet read.
+            public Stack<(ISymbol Called, bool IsStatic)> Pending { get; } = new();
 
             public List<(SyntaxTree Tree, Microsoft.CodeAnalysis.Text.TextSpan Span)> Regions { get; } = new();
 
