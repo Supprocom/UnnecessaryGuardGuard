@@ -561,6 +561,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 static (existing, item) =>
                 {
                     ImmutableArray<CachedSolve> current = existing.IsDefault ? ImmutableArray<CachedSolve>.Empty : existing;
+                    // UGG override: UGG7001
+                    // Why: it bounds how many solved results are kept for one body; past it UGG solves again and gets the same answer, so nothing is lost but time.
                     return current.Length >= MaxEntriesPerBodyKey ? current : current.Add(item);
                 },
                 candidate);
