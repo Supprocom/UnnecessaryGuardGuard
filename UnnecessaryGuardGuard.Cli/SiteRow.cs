@@ -5,13 +5,13 @@ namespace UnnecessaryGuardGuard.Cli
 {
     /// <summary>
     /// One silent-kind site in <c>ugg report --sites</c> (spec 2.2, 5): a narrowing UGG reports or would report (replace,
-    /// clamp, skip, swallow, drop), or a guard by the principle that 0.1.0 only counts (<c>??</c>, <c>??=</c> and its
+    /// clamp, skip, swallow, drop), or a guard by the principle that UGG only counts (<c>??</c>, <c>??=</c> and its
     /// <c>if</c> form, <c>?.</c>, <c>Where</c>).
     /// </summary>
     /// <param name="Path">The file, relative to the solution's folder, with <c>/</c> separators.</param>
     /// <param name="Line">The 1-based line.</param>
     /// <param name="Column">The 1-based column.</param>
-    /// <param name="Id">The diagnostic ID, or <c>-</c> for a site 0.1.0 only counts.</param>
+    /// <param name="Id">The diagnostic ID, or <c>-</c> for a site UGG only counts.</param>
     /// <param name="Kind">replace, clamp, skip, swallow or drop.</param>
     /// <param name="Form">guard or drop for a narrowing, else the counted form (<c>??</c>, <c>??=</c>, ...).</param>
     /// <param name="Member">The member that holds the site.</param>

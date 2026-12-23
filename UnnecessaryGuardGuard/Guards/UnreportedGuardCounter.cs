@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace UnnecessaryGuardGuard.Guards
 {
     /// <summary>
-    /// Finds the guards by the principle that 0.1.0 does not report yet (spec 2.2), for <c>ugg report</c>. It reports nothing and
+    /// Finds the guards by the principle that UGG does not report (spec 2.2), for <c>ugg report</c>. It reports nothing and
     /// raises no diagnostic; it counts them and lists them.
     /// </summary>
     internal static class UnreportedGuardCounter

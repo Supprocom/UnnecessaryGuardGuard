@@ -113,7 +113,7 @@ what might still need the guard.
 Take the null check in the first example. Make `Submit` a public method of a public class in a library, and there's no
 finding: any caller can now pass null, so the check counts as needed.
 
-We test this thoroughly. [N] test cases contain a guard that is needed or might be needed, and UnnecessaryGuardGuard must
+We test this thoroughly. 94 test cases contain a guard that is needed or might be needed, and UnnecessaryGuardGuard must
 not fire on any of them. You can read them all in the
 [repository](https://github.com/Supprocom/UnnecessaryGuardGuard/tree/main/UnnecessaryGuardGuard.Tests/CanonicalCases).
 Whenever we discover a case where it advises removing a guard that might be needed, we immediately turn it into a new

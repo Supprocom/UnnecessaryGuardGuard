@@ -8,7 +8,8 @@ namespace UnnecessaryGuardGuard.Cli
     /// <summary>
     /// The lines of <c>ugg report --sites</c>: every site in a fixed order (file, line, column, ID), and with an earlier
     /// listing each site marked new, changed (same identity, another ID, status or code) or unchanged, and each earlier site
-    /// that is gone listed as removed.
+    /// that is gone listed as removed. A site that is only counted has one status, the tool's own words for that, so the status
+    /// says nothing about the site and isn't compared.
     /// </summary>
     internal static class SitesFormatter
     {
@@ -38,7 +39,7 @@ namespace UnnecessaryGuardGuard.Cli
                     added++;
                 }
                 else if (string.Equals(earlier.Id, site.Id, StringComparison.Ordinal)
-                    && string.Equals(earlier.Status, site.Status, StringComparison.Ordinal)
+                    && (string.Equals(site.Rule, SiteRows.CountedRule, StringComparison.Ordinal) || string.Equals(earlier.Status, site.Status, StringComparison.Ordinal))
                     && string.Equals(earlier.Code, site.Code, StringComparison.Ordinal))
                 {
                     mark = "unchanged";
