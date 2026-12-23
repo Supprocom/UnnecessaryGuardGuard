@@ -591,14 +591,14 @@ namespace UnnecessaryGuardGuard.Guards
                     && (WriteTargets.AssignedBy(node).Any(static target => !IsOwnLocal(target)) || CallsOwnOperator(node)),
                 IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => !IsOwnLocal(argument.Value),
                 IInvocationOperation call => !call.IsImplicit
-                    && FactCalls.IsKillingCall(call, _compilation)
+                    && FactCalls.IsKillingAsWritten(call, _compilation)
                     && !CalleeEffects.IsSilent(_compilation, call.TargetMethod),
                 IBinaryOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method),
                 IUnaryOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method),
                 IConversionOperation { OperatorMethod: { } method } => WellKnown.HasSourceLocation(method),
                 IDynamicInvocationOperation or IDynamicMemberReferenceOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation => true,
                 // Only what is written: code that runs unwritten ends facts, and is no work an exit leaves undone.
-                _ => !FactCalls.RunsHiddenCode(node, _compilation) && FactCalls.IsKillingCall(node, _compilation),
+                _ => FactCalls.IsKillingAsWritten(node, _compilation),
             };
 
         private static bool CallsOwnOperator(IOperation node) =>

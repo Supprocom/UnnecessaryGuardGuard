@@ -718,43 +718,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 (field.OriginalDefinition, method.OriginalDefinition),
                 pair => MethodNeverWritesPrivateField((IMethodSymbol)pair.Callee, (IFieldSymbol)pair.Field, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)));
 
-        private bool MethodNeverWritesPrivateField(IMethodSymbol method, IFieldSymbol field, HashSet<IMethodSymbol> visited)
-        {
-            bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
-            if (replaceable || _bodies.BodyOf(method)?.Root is not { } body)
-            {
-                return false;
-            }
-
-            if (!visited.Add(method))
-            {
-                return true;
-            }
-
-            if (BodyTouchesField(body, field) || body.DescendantsAndSelf().Any(static n => n.Kind == OperationKind.DynamicInvocation))
-            {
-                return false;
-            }
-
-            foreach (IInvocationOperation call in body.DescendantsAndSelf().OfType<IInvocationOperation>())
-            {
-                IMethodSymbol target = call.TargetMethod.OriginalDefinition;
-                bool safeTarget = WellKnown.HasSourceLocation(target)
-                    ? MethodNeverWritesPrivateField(target, field, visited)
-                    : DotNetAssemblies.ShipsWithSdk(_compilation, target) && IsInertSdkCall(call);
-                if (!safeTarget)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
         internal ValueFact? InstanceFieldBasedReturnFact(IMethodSymbol method, FactState callerState)
         {
             IMethodSymbol def = method.OriginalDefinition;
-            bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
+            bool replaceable = IsReplaceable(def);
             NoteHelperMargin(sizeof(short));
             if (_helperEvalDepth >= sizeof(short)
                 || replaceable
