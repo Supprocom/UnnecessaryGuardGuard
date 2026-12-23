@@ -851,6 +851,11 @@ namespace UnnecessaryGuardGuard.Guards
         internal static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
         {
             var target = CountedTarget(node);
+            if (target is ILocalReferenceOperation local)
+            {
+                return RecordedCounter.Holds(compilation, node, local.Local) ? LoudSinkOutcome.ProvenLoud : LoudSinkOutcome.ProvenSilent;
+            }
+
             return target is IFieldReferenceOperation or IPropertyReferenceOperation && SymbolOfTarget(target) is { } symbol
                 ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
                 : LoudSinkOutcome.ProvenSilent;
