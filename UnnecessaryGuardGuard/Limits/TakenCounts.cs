@@ -82,8 +82,8 @@ namespace UnnecessaryGuardGuard.Limits
         // The local is read, and each read passes.
         private static bool EveryRead(IVariableDeclaratorOperation declared, Func<ILocalReferenceOperation, bool> passes)
         {
-            var reads = ReadsOf(declared.Symbol, declared);
-            return reads.Any() && reads.All(passes);
+            var reads = ReadsOf(declared.Symbol, declared).ToList();
+            return reads.Count > 0 && reads.All(passes);
         }
 
         private static System.Collections.Generic.IEnumerable<ILocalReferenceOperation> ReadsOf(ILocalSymbol local, IOperation from)
