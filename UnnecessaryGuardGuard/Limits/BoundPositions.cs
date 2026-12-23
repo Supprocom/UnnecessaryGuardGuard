@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -116,15 +117,17 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsTimeSpanType(ITypeSymbol? type) =>
             IsOwner(type, "System.TimeSpan");
 
-        // A timeout is a TimeSpan by its type, or a parameter of a member of an assembly that ships with the SDK whose documentation calls it the timeout
-        // (the parameter's name is part of that member's public signature). A name on a type of the analysed code or of a package makes nothing a timeout.
+        // A timeout is a TimeSpan by its type, or a parameter or property of an SDK member that SdkTimeouts lists by documentation ID (and, for a
+        // parameter, position), because the member's documentation says it is one. No name is read.
         internal static bool IsTimeoutParameter(IParameterSymbol parameter, Compilation? compilation) =>
             IsTimeSpanType(parameter.Type)
-            || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, parameter.ContainingSymbol) && LimitNames.HasWordPart(parameter.Name, "timeout"));
+            || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, parameter.ContainingSymbol)
+                && SdkTimeouts.Members.Contains(parameter.ContainingSymbol.OriginalDefinition.GetDocumentationCommentId() + "#" + parameter.Ordinal.ToString(CultureInfo.InvariantCulture)));
 
         internal static bool IsTimeoutProperty(IPropertySymbol property, Compilation? compilation) =>
             IsTimeSpanType(property.Type)
-            || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, property) && LimitNames.HasWordPart(property.Name, "timeout"));
+            || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, property)
+                && SdkTimeouts.Members.Contains(property.OriginalDefinition.GetDocumentationCommentId() ?? string.Empty));
 
         private static void OfInvocation(IInvocationOperation invocation, IOperation root, ValueFlow flow, List<BoundCandidate> found)
         {
