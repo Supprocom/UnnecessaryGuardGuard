@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return Provenance.Unknown;
             }
 
-            if (Literals.IsConstant(operation) || Literals.IsCountListPattern(operation))
+            if (Literals.IsConstant(operation) || Literals.IsCountListPattern(operation) || SizeofBound.IsSize(operation))
             {
                 return Provenance.Literal(operation, ImmutableArray<IFieldSymbol>.Empty);
             }
