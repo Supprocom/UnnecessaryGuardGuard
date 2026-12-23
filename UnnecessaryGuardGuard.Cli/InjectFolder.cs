@@ -62,6 +62,18 @@ namespace UnnecessaryGuardGuard.Cli
             "RestorePackagesWithLockFile", "NuGetLockFilePath",
         };
 
+        // What the walk over the projects has seen.
+        private sealed class Visited
+        {
+            public Queue<string> Pending { get; } = new();
+
+            public HashSet<string> Projects { get; } = new(StringComparer.Ordinal);
+
+            public Dictionary<string, string> Intermediates { get; } = new(StringComparer.Ordinal);
+
+            public List<(string Project, string Path)> Hints { get; } = new();
+        }
+
         private sealed record Evaluation(IReadOnlyDictionary<string, string> Properties, IReadOnlyList<string> References, IReadOnlyList<string> Hints);
 
         /// <summary>The global properties that keep a build, or a design-time build, inside <paramref name="artifacts"/>.</summary>
@@ -76,11 +88,7 @@ namespace UnnecessaryGuardGuard.Cli
         /// </summary>
         public static async Task<string?> RefusalAsync(string path, string artifacts, CancellationToken cancellationToken)
         {
-            Directory.CreateDirectory(artifacts);
-            var targetsFile = SecurityElement.Escape(Path.Combine(artifacts, BeforeTargets));
-            await File.WriteAllTextAsync(Path.Combine(artifacts, BeforeTargets), Targets, cancellationToken).ConfigureAwait(false);
-            await File.WriteAllTextAsync(Path.Combine(artifacts, BeforeProps), string.Format(CultureInfo.InvariantCulture, Props, targetsFile), cancellationToken).ConfigureAwait(false);
-
+            await WriteHooksAsync(artifacts, cancellationToken).ConfigureAwait(false);
             string target;
             try
             {
@@ -91,88 +99,118 @@ namespace UnnecessaryGuardGuard.Cli
                 return problem.Message;
             }
 
-            var pending = new Queue<string>();
+            if (await ProjectsOfAsync(target, cancellationToken).ConfigureAwait(false) is not { } listed)
+            {
+                return "the projects of " + target + " could not be listed";
+            }
+
+            var visited = new Visited();
+            foreach (var project in listed)
+            {
+                visited.Pending.Enqueue(project);
+            }
+
+            while (visited.Pending.TryDequeue(out var project))
+            {
+                if (visited.Projects.Add(project)
+                    && await VisitAsync(project, artifacts, visited, cancellationToken).ConfigureAwait(false) is { } refusal)
+                {
+                    return refusal;
+                }
+            }
+
+            return MissingOutput(visited);
+        }
+
+        private static async Task WriteHooksAsync(string artifacts, CancellationToken cancellationToken)
+        {
+            Directory.CreateDirectory(artifacts);
+            var targetsFile = SecurityElement.Escape(Path.Combine(artifacts, BeforeTargets));
+            await File.WriteAllTextAsync(Path.Combine(artifacts, BeforeTargets), Targets, cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(artifacts, BeforeProps), string.Format(CultureInfo.InvariantCulture, Props, targetsFile), cancellationToken).ConfigureAwait(false);
+        }
+
+        // The project itself, a solution's projects or a filter's; null when they could not be listed.
+        private static async Task<IReadOnlyList<string>?> ProjectsOfAsync(string target, CancellationToken cancellationToken)
+        {
             if (target.EndsWith(ProjectExtension, StringComparison.OrdinalIgnoreCase))
             {
-                pending.Enqueue(target);
+                return new[] { target };
             }
-            else if (target.EndsWith(SolutionFilterExtension, StringComparison.OrdinalIgnoreCase))
+
+            // dotnet sln list takes a filter, but gives its paths relative to the filtered solution; the file says both.
+            if (target.EndsWith(SolutionFilterExtension, StringComparison.OrdinalIgnoreCase))
             {
-                // dotnet sln list takes a filter, but gives its paths relative to the filtered solution; the file says both.
-                foreach (var project in FilteredProjects(target, await File.ReadAllTextAsync(target, cancellationToken).ConfigureAwait(false)))
-                {
-                    pending.Enqueue(project);
-                }
+                return FilteredProjects(target, await File.ReadAllTextAsync(target, cancellationToken).ConfigureAwait(false));
             }
-            else
+
+            using var list = new StringWriter(CultureInfo.InvariantCulture);
+            if (await ProcessRunner.RunAsync("dotnet", new[] { "sln", target, "list" }, list, cancellationToken).ConfigureAwait(false) != 0)
             {
-                using var list = new StringWriter(CultureInfo.InvariantCulture);
-                if (await ProcessRunner.RunAsync("dotnet", new[] { "sln", target, "list" }, list, cancellationToken).ConfigureAwait(false) != 0)
-                {
-                    return "the projects of " + target + " could not be listed";
-                }
-
-                var folder = Path.GetDirectoryName(target) ?? string.Empty;
-                foreach (var line in list.ToString().Split('\n').Select(line => line.Trim()).Where(line => line.EndsWith(ProjectExtension, StringComparison.OrdinalIgnoreCase)))
-                {
-                    pending.Enqueue(Path.GetFullPath(line.Replace('\\', '/'), folder));
-                }
+                return null;
             }
 
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            var intermediates = new Dictionary<string, string>(StringComparer.Ordinal);
-            var hints = new List<(string Project, string Path)>();
-            while (pending.TryDequeue(out var project))
+            var folder = Path.GetDirectoryName(target) ?? string.Empty;
+            return list.ToString().Split('\n')
+                .Select(line => line.Trim())
+                .Where(line => line.EndsWith(ProjectExtension, StringComparison.OrdinalIgnoreCase))
+                .Select(line => Path.GetFullPath(line.Replace('\\', '/'), folder))
+                .ToList();
+        }
+
+        // One project: why it can't be built into the folder, or null; its references and the files it reads are noted.
+        private static async Task<string?> VisitAsync(string project, string artifacts, Visited visited, CancellationToken cancellationToken)
+        {
+            if (await EvaluateAsync(project, artifacts, targetFramework: null, cancellationToken).ConfigureAwait(false) is not { } outer)
             {
-                if (seen.Add(project))
-                {
-                    if (await EvaluateAsync(project, artifacts, targetFramework: null, cancellationToken).ConfigureAwait(false) is not { } outer)
-                    {
-                        return project + " could not be read";
-                    }
-
-                    var evaluations = new List<Evaluation> { outer };
-                    foreach (var framework in Value(outer, "TargetFrameworks").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                    {
-                        if (await EvaluateAsync(project, artifacts, framework, cancellationToken).ConfigureAwait(false) is not { } inner)
-                        {
-                            return project + " could not be read for " + framework;
-                        }
-
-                        evaluations.Add(inner);
-                    }
-
-                    var intermediate = Value(outer, "MSBuildProjectExtensionsPath");
-                    if (!intermediates.TryAdd(intermediate, project))
-                    {
-                        return "two projects would share the obj folder " + intermediate + " (" + intermediates[intermediate] + ", " + project + ")";
-                    }
-
-                    var folder = Path.GetDirectoryName(project) ?? string.Empty;
-                    foreach (var evaluation in evaluations)
-                    {
-                        if (OutsideOf(evaluation, folder, artifacts) is { } outside)
-                        {
-                            return project + " would write to " + outside + ", which its own settings or its SDK choose";
-                        }
-
-                        foreach (var reference in evaluation.References)
-                        {
-                            pending.Enqueue(Path.GetFullPath(reference));
-                        }
-
-                        hints.AddRange(evaluation.Hints.Select(hint => (project, Path.GetFullPath(hint.Replace('\\', '/'), folder))));
-                    }
-                }
+                return project + " could not be read";
             }
 
-            // Another project's output that is there from the user's own build is only read.
-            var built = seen
+            var evaluations = new List<Evaluation> { outer };
+            foreach (var framework in Value(outer, "TargetFrameworks").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (await EvaluateAsync(project, artifacts, framework, cancellationToken).ConfigureAwait(false) is not { } inner)
+                {
+                    return project + " could not be read for " + framework;
+                }
+
+                evaluations.Add(inner);
+            }
+
+            var intermediate = Value(outer, "MSBuildProjectExtensionsPath");
+            if (!visited.Intermediates.TryAdd(intermediate, project))
+            {
+                return "two projects would share the obj folder " + intermediate + " (" + visited.Intermediates[intermediate] + ", " + project + ")";
+            }
+
+            var folder = Path.GetDirectoryName(project) ?? string.Empty;
+            foreach (var evaluation in evaluations)
+            {
+                if (OutsideOf(evaluation, folder, artifacts) is { } outside)
+                {
+                    return project + " would write to " + outside + ", which its own settings or its SDK choose";
+                }
+
+                foreach (var reference in evaluation.References)
+                {
+                    visited.Pending.Enqueue(Path.GetFullPath(reference));
+                }
+
+                visited.Hints.AddRange(evaluation.Hints.Select(hint => (project, Path.GetFullPath(hint.Replace('\\', '/'), folder))));
+            }
+
+            return null;
+        }
+
+        // Another project's output that is there from the user's own build is only read; one that is missing is named.
+        private static string? MissingOutput(Visited visited)
+        {
+            var built = visited.Projects
                 .Select(project => Path.GetDirectoryName(project) ?? string.Empty)
                 .SelectMany(folder => new[] { Path.Combine(folder, "bin"), Path.Combine(folder, "obj") })
                 .ToList();
-            var missing = hints.Where(hint => !File.Exists(hint.Path) && built.Any(folder => Within(hint.Path, folder))).ToList();
-            return missing
+            return visited.Hints
+                .Where(hint => !File.Exists(hint.Path) && built.Any(folder => Within(hint.Path, folder)))
                 .Select(hint => hint.Project + " reads " + hint.Path + " from another project's output, and it isn't there; build the solution yourself first")
                 .FirstOrDefault();
         }
