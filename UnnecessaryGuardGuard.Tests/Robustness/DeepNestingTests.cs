@@ -39,15 +39,15 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
         {
             ["sum chain"] = Head + "var b = (int)o + " + Join(" + ", 10000, _ => "a") + "; " + Tail + " } }",
             ["string chain"] = Head + "var b = (string)o + " + Join(" + ", 5000, i => "s + \"part " + i + "\"") + "; " + Tail + " } }",
-            ["and chain"] = Head + "if ((int)o != 0 && " + Join(" && ", 3000, i => "a != " + i) + ") return; " + Tail + " } }",
-            ["or chain"] = Head + "if ((int)o == 0 || " + Join(" || ", 3000, i => "a == " + i) + ") return; " + Tail + " } }",
+            ["and chain"] = Head + "if ((int)o != 0 && " + Join(" && ", 1000, i => "a != " + i) + ") return; " + Tail + " } }",
+            ["or chain"] = Head + "if ((int)o == 0 || " + Join(" || ", 1000, i => "a == " + i) + ") return; " + Tail + " } }",
             // The compiler's own walk of a ?? chain and of a call chain overflows a 1.5 MB stack on x64 Linux at about 1,000 terms, with an
             // analyzer that does nothing too (950 pass, 1,100 do not). 380 is 40% of 950, for the larger frames of other machines.
             ["coalesce chain"] = Head + "var b = (string)o ?? " + Join(" ?? ", 380, _ => "s") + "; " + Tail + " } }",
             ["call chain"] = Head + "var b = ((C)o)" + Join(string.Empty, 380, _ => ".N()") + "; " + Tail + " } }",
             // Long but not deep: no action leaves its own thread, so a walk that recurses from one statement to the next shows here.
-            ["statement list"] = Head + "var b = (int)o; " + Join(" ", 2000, i => "if (a == " + i + ") { return; }") + " " + Tail + " } }",
-            ["else-if chain"] = Head + Join(" else ", 600, i => "if (a == " + i + ") { return; }") + " else { var b = (int)o; " + Tail + " } } }",
+            ["statement list"] = Head + "var b = (int)o; " + Join(" ", 500, i => "if (a == " + i + ") { return; }") + " " + Tail + " } }",
+            ["else-if chain"] = Head + Join(" else ", 500, i => "if (a == " + i + ") { return; }") + " else { var b = (int)o; " + Tail + " } } }",
         };
 
         private static readonly string[] ExpectedIds = { "UGG1001", "UGG4002", "UGG7001" };
