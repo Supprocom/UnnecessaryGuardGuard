@@ -406,5 +406,56 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1858);
+
+        // CC-1859: The check above returns on null, so a test that repeats it can't make the value null again.
+        private const string Source1859 =
+            """"
+            #nullable enable
+            using System;
+            namespace CanonicalCase_1859
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; }
+                public static class C
+                {
+                    public static void And(Order? order, int n)
+                    {
+                        if (order is null) return;
+                        if (order is null && n < 0) return;
+                        Console.WriteLine(order.Size);   // <- MUST-NOT-FIRE here
+                    }
+
+                    public static void Or(Order? order, int n)
+                    {
+                        if (order is null) return;
+                        var skip = order is null || n < 0;
+                        Console.WriteLine(skip ? 0 : order.Size);   // <- MUST-NOT-FIRE here
+                    }
+
+                    public static void Chosen(Order? order)
+                    {
+                        if (order is null) return;
+                        var found = order == null ? 0 : 1;
+                        Console.WriteLine(order.Size + found);   // <- MUST-NOT-FIRE here
+                    }
+
+                    public static void Matched(Order? order, int n)
+                    {
+                        if (order is null) return;
+                        if (order is { Size: > 0 } && n < 0) return;
+                        Console.WriteLine(order.Size);   // <- MUST-NOT-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1859")]
+        public Task CC1859Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1859",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1859);
     }
 }
