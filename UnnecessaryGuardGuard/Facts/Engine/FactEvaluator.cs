@@ -98,13 +98,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static ValueFact EvaluateObjectCreation(IObjectCreationOperation creation)
         {
             ValueFact result = NotNullOf(creation.Type);
-            bool emptyInit = creation.Initializer is null || creation.Initializer.Initializers.IsEmpty;
-            if (emptyInit
+            // Each element of a collection initializer is one call of List<T>.Add, which adds one. A call of anything else, such as
+            // an extension Add or an indexer write, counts nothing.
+            var written = creation.Initializer?.Initializers ?? ImmutableArray<IOperation>.Empty;
+            bool onlyAdds = written.All(static element => element is IInvocationOperation add
+                && WellKnown.IsLibraryType(add.TargetMethod.ContainingType, "System.Collections.Generic.List`1"));
+            if (onlyAdds
                 && WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
                 && (creation.Arguments.IsEmpty
                     || (creation.Arguments.Length == sizeof(byte) && creation.Arguments[0].Parameter?.Type.SpecialType == SpecialType.System_Int32)))
             {
-                return result.WithLength(Interval.Point(0));
+                return result.WithLength(Interval.Point(written.Length));
             }
 
             return result;
@@ -269,7 +273,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             if (FactTypes.IsNullableValue(to))
             {
-                return FactTypes.IsNullableValue(from) ? source.Nullness : NullState.NotNull;
+                if (FactTypes.IsNullableValue(from))
+                {
+                    return source.Nullness;
+                }
+
+                // A value wraps to one that has it. Unboxing a null reference gives a Nullable<T> without a value, and anything else is
+                // there or throws. Of a dynamic value, or a type parameter that may be either, nothing is known.
+                if (from.IsValueType)
+                {
+                    return NullState.NotNull;
+                }
+
+                return from.IsReferenceType && from.TypeKind != TypeKind.Dynamic ? source.Nullness : NullState.Either;
             }
 
             if (to.IsValueType)
@@ -484,7 +500,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (invocation.Instance is not null
                 || method.DeclaredAccessibility != Accessibility.Private
                 || method.ReturnsVoid
-                || !method.ReturnType.IsValueType
+                // An array's and a string's length is what the call made: nothing changes it afterwards.
+                || !(method.ReturnType.IsValueType || method.ReturnType is IArrayTypeSymbol or { SpecialType: SpecialType.System_String })
                 || invocation.Arguments.IsEmpty
                 || _context.CompilationFacts is not { } compFacts
                 || (!compFacts.HasContractAttributes && WellKnown.IsAlwaysSaturatedStruct(method.ReturnType)))

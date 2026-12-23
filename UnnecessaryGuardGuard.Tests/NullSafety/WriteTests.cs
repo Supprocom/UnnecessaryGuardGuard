@@ -56,6 +56,44 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
         }
 
         [Fact]
+        public async Task TheReceiverOfAConditionalExtensionCallIsThereAsync()
+        {
+            await CheckAsync("""
+                sealed class Box
+                {
+                    public Box? Value => null;
+                }
+
+                static class Extensions
+                {
+                    public static Box? Inner(this Box box) => box.Value;
+
+                    public static Box Same(this Box box) => box;
+                }
+
+                class Calls
+                {
+                    static Box? Arrow(Box? box) => box?.Same();
+
+                    static Box? Choose(Box? box, bool skip) => skip ? null : box?.Same();
+
+                    static Box? Chain(Box? box, bool skip)
+                    {
+                        return skip ? null : box?.Inner()?.Value;
+                    }
+
+                    static Box? Plain(Box? box) => {|UGG5002:box|}.Same();
+
+                    static Box Result(Box? box)
+                    {
+                        Box same = {|UGG5002:box?.Same()|};
+                        return {|UGG5002:same|};
+                    }
+                }
+                """).ConfigureAwait(true);
+        }
+
+        [Fact]
         public async Task OutArgumentsAreFlagged()
         {
             await CheckAsync("""

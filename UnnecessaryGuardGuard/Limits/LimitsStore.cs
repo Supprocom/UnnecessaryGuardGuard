@@ -59,8 +59,6 @@ namespace UnnecessaryGuardGuard.Limits
 
         public ConcurrentBag<NarrowingSite> Narrowings { get; } = new();
 
-        public ConcurrentBag<RefusalSite> Refusals { get; } = new();
-
         /// <summary><c>static readonly</c> fields initialized from a literal, mapped to their formatted initializer value.</summary>
         public ConcurrentDictionary<IFieldSymbol, string> LiteralFields { get; } = new(SymbolEqualityComparer.Default);
 

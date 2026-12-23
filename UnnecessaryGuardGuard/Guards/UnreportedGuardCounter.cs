@@ -5,21 +5,30 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.ClassOne;
 
 namespace UnnecessaryGuardGuard.Guards
 {
     /// <summary>
-    /// Finds the guards by the principle that 0.1.0 does not report yet (spec 2.2), for <c>ugg report</c>. It reports nothing and
+    /// Finds the guards by the principle that UGG does not report (spec 2.2), for <c>ugg report</c>. It reports nothing and
     /// raises no diagnostic; it counts them and lists them.
     /// </summary>
     internal static class UnreportedGuardCounter
     {
-        /// <summary>Counts them in every tree of the compilation that <paramref name="isAnalyzed"/> accepts (the project's Compile items).</summary>
-        public static UnreportedGuards Count(Compilation compilation, Func<SyntaxTree, bool> isAnalyzed)
+        /// <summary>
+        /// Counts them in every tree of the compilation that <paramref name="isAnalyzed"/> accepts (the project's Compile items).
+        /// A site that <paramref name="isReported"/> accepts has a finding, so it is not counted here as well.
+        /// </summary>
+        public static UnreportedGuards Count(Compilation compilation, Func<SyntaxTree, bool> isAnalyzed, Func<UnreportedSite, bool>? isReported = null)
         {
             int coalesce = 0, access = 0, where = 0, lazy = 0;
             foreach (var site in Sites(compilation, isAnalyzed))
             {
+                if (isReported is not null && isReported(site))
+                {
+                    continue;
+                }
+
                 switch (site.Form)
                 {
                     case UnreportedForm.Coalesce:
@@ -81,6 +90,24 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
         }
+
+        /// <summary>
+        /// What tells that a finding is about the null test of <paramref name="site"/>: the start of its message, or null for a
+        /// form that tests no value for null.
+        /// </summary>
+        public static string? FindingStart(UnreportedSite site) =>
+            // A lazy initialization is the null test as written.
+            site.Node is IfStatementSyntax lazy ? "'" + ProofText.Normalize(lazy.Condition) + "' is never true here: "
+            : TestedBy(site.Node) is { } value ? "'" + ProofText.Normalize(value) + " is null' is never true here: " : null;
+
+        /// <summary>The value the site tests for null, or null for a form that tests none.</summary>
+        public static SyntaxNode? TestedBy(SyntaxNode site) => site switch
+        {
+            BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.CoalesceExpression) => binary.Left,
+            AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression) => assignment.Left,
+            ConditionalAccessExpressionSyntax access => access.Expression,
+            _ => null,
+        };
 
         // A site that is only counted: its failing side is known, nothing is traced, and the value is what it puts in place.
         private static SiteColumns Counted(string value) => new("known", "none", value);

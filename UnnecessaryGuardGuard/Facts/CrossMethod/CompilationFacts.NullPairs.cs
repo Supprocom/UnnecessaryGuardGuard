@@ -164,6 +164,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (SyntaxReference reference in pointer.ContainingType.DeclaringSyntaxReferences)
             {
                 SyntaxNode type = reference.GetSyntax();
+
+                // A referenced project's writes can't be read here: nothing shows the pair is kept.
+                if (!_compilation.ContainsSyntaxTree(type.SyntaxTree))
+                {
+                    return false;
+                }
+
                 SemanticModel model = _bodies.ModelOf(type.SyntaxTree);
                 Footprint.Current?.Read(type.SyntaxTree, type.Span, removed: null);
                 if (type.DescendantNodes().OfType<VariableDeclaratorSyntax>().Any(declarator => declarator.Initializer is not null
@@ -196,13 +203,53 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
-            return writes.Keys.GroupBy(statement => (BlockSyntax)statement.Parent!).All(block => ArePairs(block.Key, writes, pointer));
+            return writes.Keys.GroupBy(statement => (BlockSyntax)(statement.Parent ?? throw new System.Diagnostics.UnreachableException("A statement kept here stands in a block."))).All(block => ArePairs(block.Key, writes, pointer));
         }
 
-        private bool IsFilledUnseen(IFieldSymbol field) =>
-            Routes.Uninvited.ContainsKey(field.ContainingType.OriginalDefinition)
-            || Routes.EdgesOf(field).Count != 0
-            || HasUnresolvedRouteTo(field);
+        private bool IsFilledUnseen(IFieldSymbol field)
+        {
+            if (Routes.Uninvited.ContainsKey(field.ContainingType.OriginalDefinition))
+            {
+                return true;
+            }
+
+            IEnumerable<RouteSite> sites = Routes.EdgesOf(field).Select(static edge => edge.Site);
+            if (HasUnresolvedRouteTo(field))
+            {
+                sites = sites.Concat(Routes.UnresolvedSitesOf(field));
+            }
+
+            // A write through a pointer, or by native code, gets to the field only where its address or its object's can. Handing
+            // such a call the field's value is not handing it the field.
+            RouteSite[] found = sites.ToArray();
+            return found.Length != 0
+                && (found.Any(static site => site.Kind is not (RouteKind.UnsafeWrite or RouteKind.Interop))
+                    || CanBeAddressed(field));
+        }
+
+        // A struct's field lies in memory that a pointer to the struct covers, and a field that isn't private is named where this
+        // does not look.
+        private bool CanBeAddressed(IFieldSymbol field) =>
+            field.DeclaredAccessibility != Accessibility.Private
+            || !field.ContainingType.IsReferenceType
+            || Routes.MayBeHandedToMemoryCode(field.ContainingType)
+            || Guards.SymbolReads.ReferencesTo(_compilation, field).Any(HandsOutItsAddress);
+
+        // `&f`, `ref f`, `__makeref(f)`, and an argument taken by reference, `in` and a `ref this` receiver included.
+        private bool HandsOutItsAddress(IdentifierNameSyntax name)
+        {
+            ExpressionSyntax used = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access
+                : name.Parent is MemberBindingExpressionSyntax binding && binding.Name == name ? binding
+                : name;
+            while (used.Parent is ParenthesizedExpressionSyntax || used.Parent.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+            {
+                used = (ExpressionSyntax)(used.Parent ?? throw new System.Diagnostics.UnreachableException("The loop condition has just read the parent."));
+            }
+
+            return used.Parent is RefExpressionSyntax or MakeRefExpressionSyntax
+                || used.Parent.IsKind(SyntaxKind.AddressOfExpression)
+                || _bodies.ModelOf(used.SyntaxTree).GetOperation(used)?.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None };
+        }
 
         // Whose fields a write changes: null for `this`, or a local or parameter nothing writes again. Any other receiver can't be followed.
         private static bool TryReceiver(SemanticModel model, SyntaxNode type, ExpressionSyntax target, out ISymbol? receiver)

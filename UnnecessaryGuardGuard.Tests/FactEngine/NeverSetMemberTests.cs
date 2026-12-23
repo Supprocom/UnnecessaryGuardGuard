@@ -20,8 +20,12 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [InlineData("private", Property, "", true)]
         [InlineData("internal", Property, "", true)]
         [InlineData("private", Field, "", true)]
-        [InlineData("public", Property, "", false)]
-        [InlineData("public", Field, "", false)]
+        // An internal member of a public class is no more open than one of a private class; a public member of a public one is.
+        [InlineData("public", Property, "", true)]
+        [InlineData("public", Field, "", true)]
+        [InlineData("internal", "public int Position { get; set; }", "", true)]
+        [InlineData("public", "public int Position { get; set; }", "", false)]
+        [InlineData("public", "public int Position;", "", false)]
         [InlineData("private", Property, "r.Position = 5;", false)]
         [InlineData("private", Property, "r.Position++;", false)]
         [InlineData("private", Property, "r.Position += 2;", false)]
@@ -37,6 +41,220 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                 + "public static int Read() { var r = new R(); " + write + " if (r.Position > 0) { return r.Position; } return -1; } }";
             var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
             Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
+        }
+
+        // [InternalsVisibleTo] lets another assembly set the internal member.
+        [Theory]
+        [InlineData(Property)]
+        [InlineData(Field)]
+        public async Task AnInternalMemberAnotherAssemblyIsLetIntoIsUnknown(string member)
+        {
+            string source = "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Other\")] public static class P { public sealed class R { "
+                + member + " } public static int Read() { var r = new R(); if (r.Position > 0) { return r.Position; } return -1; } }";
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
+        // Something other than the code UGG reads sets the field here, so the check is covered only while it holds 0.
+        [Theory]
+        // JSON into a private [JsonInclude] field
+        [InlineData(
+            "",
+            """
+            internal sealed class T { [JsonInclude] private int _size; public int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(string j) => JsonSerializer.Deserialize<T>(j)!.Next(); }
+            """,
+            "_size")]
+        // JSON into a public field with IncludeFields
+        [InlineData(
+            "",
+            """
+            internal sealed class T { public int Size; public int Next() { int n = Size == 0 ? 4 : checked(Size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(string j) => JsonSerializer.Deserialize<T>(j, new JsonSerializerOptions { IncludeFields = true })!.Next(); }
+            """,
+            "Size")]
+        // MemoryMarshal.Read
+        [InlineData(
+            "",
+            """
+            internal struct T { private int _size; public readonly int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(byte[] b) => MemoryMarshal.Read<T>(b).Next(); }
+            """,
+            "_size")]
+        // MemoryMarshal.Cast
+        [InlineData(
+            "",
+            """
+            internal struct T { private int _size; public readonly int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(ReadOnlySpan<byte> b) => MemoryMarshal.Cast<byte, T>(b)[0].Next(); }
+            """,
+            "_size")]
+        // pointer cast
+        [InlineData(
+            "",
+            """
+            internal struct T { private int _size; public readonly int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static unsafe class U { public static int Run(byte* b) => ((T*)b)->Next(); }
+            """,
+            "_size")]
+        // Unsafe.As
+        [InlineData(
+            "",
+            """
+            internal struct T { private int _size; public readonly int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(ref byte b) => Unsafe.As<byte, T>(ref b).Next(); }
+            """,
+            "_size")]
+        // ref property
+        [InlineData(
+            "",
+            """
+            internal sealed class T { private int _size; public ref int Slot => ref _size; public int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(int v) { var t = new T(); t.Slot = v; return t.Next(); } }
+            """,
+            "_size")]
+        // [UnsafeAccessor]
+        [InlineData(
+            "",
+            """
+            internal sealed class T { private int _size; public int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_size")] private static extern ref int Size(T t); public static int Run(int v) { var t = new T(); Size(t) = v; return t.Next(); } }
+            """,
+            "_size")]
+        // public field of a public class
+        [InlineData(
+            "",
+            """
+            public sealed class T { public int Size; public int Next() { int n = Size == 0 ? 4 : checked(Size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            """,
+            "Size")]
+        // protected field
+        [InlineData(
+            "",
+            """
+            public class T { protected int Size; public int Next() { int n = Size == 0 ? 4 : checked(Size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            """,
+            "Size")]
+        // internal field with a friend assembly
+        [InlineData(
+            "[assembly: InternalsVisibleTo(\"Tests\")]",
+            """
+            internal sealed class T { internal int Size; public int Next() { int n = Size == 0 ? 4 : checked(Size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            """,
+            "Size")]
+        // Interlocked.Add
+        [InlineData(
+            "",
+            """
+            internal sealed class T { private int _size; public void Grow(int by) => Interlocked.Add(ref _size, by); public int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(int v) { var t = new T(); t.Grow(v); return t.Next(); } }
+            """,
+            "_size")]
+        // reflection
+        [InlineData(
+            "",
+            """
+            internal sealed class T { private int _size; public int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(int v) { var t = new T(); typeof(T).GetField("_size", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(t, v); return t.Next(); } }
+            """,
+            "_size")]
+        // native ref struct
+        [InlineData(
+            "",
+            """
+            internal struct T { private int _size; public readonly int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { [DllImport("native")] private static extern void Fill(ref T t); public static int Run() { T t = default; Fill(ref t); return t.Next(); } }
+            """,
+            "_size")]
+        // native out struct
+        [InlineData(
+            "",
+            """
+            internal struct T { private int _size; public readonly int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { [DllImport("native")] private static extern void Fill(out T t); public static int Run() { Fill(out T t); return t.Next(); } }
+            """,
+            "_size")]
+        // native [Out] class
+        [InlineData(
+            "",
+            """
+            [StructLayout(LayoutKind.Sequential)] internal sealed class T { private int _size; public int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { [DllImport("native")] private static extern void Fill([Out] T t); public static int Run() { var t = new T(); Fill(t); return t.Next(); } }
+            """,
+            "_size")]
+        // Marshal.PtrToStructure
+        [InlineData(
+            "",
+            """
+            [StructLayout(LayoutKind.Sequential)] internal sealed class T { private int _size; public int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(IntPtr p) { var t = new T(); Marshal.PtrToStructure(p, t); return t.Next(); } }
+            """,
+            "_size")]
+        // explicit-layout union
+        [InlineData(
+            "",
+            """
+            [StructLayout(LayoutKind.Explicit)] internal struct T { [FieldOffset(0)] private int _size; [FieldOffset(0)] public float Value; public readonly int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(float v) { T t = default; t.Value = v; return t.Next(); } }
+            """,
+            "_size")]
+        // inline array
+        [InlineData(
+            "",
+            """
+            [InlineArray(8)] internal struct T { private int _size; public readonly int Next() { int n = _size == 0 ? 4 : checked(_size * 2);
+             if (n > 1024)
+             throw new InvalidOperationException("x"); return n; } }
+            public static class U { public static int Run(int v) { T t = default; t[0] = v; return t.Next(); } }
+            """,
+            "_size")]
+        public async Task AMemberSetSomeOtherWayKeepsItsCheck(string assemblyAttribute, string types, string field)
+        {
+            string source = "#nullable enable\nusing System;\nusing System.Reflection;\nusing System.Runtime.CompilerServices;\nusing System.Runtime.InteropServices;\nusing System.Text.Json;\nusing System.Text.Json.Serialization;\nusing System.Threading;\n" + assemblyAttribute + "\nnamespace Unset;\n" + types;
+            Assert.Empty(AnalyzerHarness.CompilerErrors(AnalyzerHarness.Compile(HarnessOptions.Default, source)));
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            var lines = source.Split('\n');
+            var onTheCheck = diagnostics.Where(d => d.Location.IsInSource && lines[d.Location.GetLineSpan().StartLinePosition.Line].Contains("if (n > 1024)", StringComparison.Ordinal))
+                .Select(d => (d.Id, Message: d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))).ToList();
+            Assert.DoesNotContain(onTheCheck, d => d.Message.Contains("never true", StringComparison.Ordinal)
+                || d.Message.Contains("always true", StringComparison.Ordinal) || d.Message.Contains("Delete this check", StringComparison.Ordinal));
+            Assert.Equal(("UGG1003", "'n > 1024' is covered when " + field + " is 0, and needed when " + field + " is not 0."), Assert.Single(onTheCheck));
         }
 
         [Theory]

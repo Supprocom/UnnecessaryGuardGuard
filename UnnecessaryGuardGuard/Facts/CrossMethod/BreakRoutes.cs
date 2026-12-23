@@ -39,6 +39,43 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>The types a deserializer, creation without a constructor or a declaration can fill with any value, and where.</summary>
         public Dictionary<INamedTypeSymbol, List<RouteSite>> Uninvited { get; } = new(SymbolEqualityComparer.Default);
 
+        // What is given to Unsafe, interop or an extern method, or has its address taken: that code can reach the object's fields.
+        private readonly HashSet<ITypeSymbol> _handedToMemoryCode = new(SymbolEqualityComparer.Default);
+
+        /// <summary>True when an instance of the class may be handed to code that writes memory, under its own type or one it has.</summary>
+        public bool MayBeHandedToMemoryCode(INamedTypeSymbol type) =>
+            _handedToMemoryCode.Any(handed => handed is not INamedTypeSymbol named
+                || named.SpecialType == SpecialType.System_Object
+                || IsOrDerivesFrom(type, named)
+                || IsOrDerivesFrom(named, type)
+                || type.AllInterfaces.Any(held => SymbolEqualityComparer.Default.Equals(held.OriginalDefinition, named.OriginalDefinition)));
+
+        private static bool IsOrDerivesFrom(INamedTypeSymbol type, INamedTypeSymbol ancestor)
+        {
+            for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, ancestor.OriginalDefinition))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void HandToMemoryCode(ITypeSymbol? type)
+        {
+            while (type is IArrayTypeSymbol array)
+            {
+                type = array.ElementType;
+            }
+
+            if (type is { IsValueType: false, SpecialType: not SpecialType.System_String })
+            {
+                _ = _handedToMemoryCode.Add(type);
+            }
+        }
+
         /// <summary>True when some route has a target that cannot be resolved (a reflection call, a deserializer, an unsafe write or a start the code does not name).</summary>
         public bool HasUnresolved => _unresolved.Count > 0 || _sharesAll.Count > 0;
 

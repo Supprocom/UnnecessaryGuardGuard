@@ -19,6 +19,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>True when the loop's condition is false after the rest of the pass, whenever the guard's condition is true.</summary>
         public static bool Holds(MethodFacts facts, GuardScope scope, IConditionalOperation guard, ILoopOperation loop, FactState start)
         {
+            // UGG override: UGG3105
+            // Why: false is this proof's own answer: it applies to a while loop whose body holds the guard.
             if (loop is not IWhileLoopOperation { Condition: { } condition, Body: IBlockOperation body }
                 || scope.List != body
                 || scope.Site.FiresWhenConditionFalse
@@ -87,6 +89,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         // The two string variables a true condition gives one length: an ordinal equality (a culture's equality can ignore characters).
         private static (ISymbol First, ISymbol Second)? EqualStrings(MethodFacts facts, FactState state, IOperation condition)
         {
+            // UGG override: UGG7001
+            // Why: the 2 is the two operands of an equality: every static string.Equals compares its first two parameters. The instance form a.Equals(b) is not read yet (IsStatic above), a limit of UGG.
             (IOperation Left, IOperation Right)? operands = condition switch
             {
                 IInvocationOperation { TargetMethod: { IsStatic: true, Name: nameof(string.Equals), ContainingType.SpecialType: SpecialType.System_String }, Arguments: { } arguments }
@@ -126,6 +130,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             Interval range = facts.Evaluate(state, value).Range;
+            // UGG override: UGG7001
+            // Why: the numbers are those of .NET's StringComparison, and UGG doesn't recognize .NET's own assemblies in a netstandard project yet.
             return range.Lo is >= (int)StringComparison.Ordinal && range.Hi is <= (int)StringComparison.OrdinalIgnoreCase;
         }
 
@@ -149,6 +155,9 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         // System.IO.Path.GetDirectoryName cuts at least the last segment off its argument, and returns null when there is none to cut.
+
+        // UGG override: UGG7001
+        // Why: the 1 is the .NET signature: Path.GetDirectoryName takes one path.
         private static bool IsShorterOrNull(IOperation value, ILocalSymbol walked) =>
             value.ConstantValue is { HasValue: true, Value: null }
             || (value is IInvocationOperation { TargetMethod: { Name: nameof(System.IO.Path.GetDirectoryName), ReturnType.SpecialType: SpecialType.System_String } method, Arguments: [var path] }
@@ -315,11 +324,15 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             private (bool MayBeTrue, bool MayBeFalse)? TruthOfCall(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments)
             {
+                // UGG override: UGG7001
+                // Why: the 1 is the .NET signature: string.IsNullOrEmpty and string.IsNullOrWhiteSpace take one string.
                 if (method.Name is nameof(string.IsNullOrEmpty) or nameof(string.IsNullOrWhiteSpace) && arguments is [var tested])
                 {
                     return IsParameter(tested.Value, _walked) ? (true, !_walkedIsNull) : (true, true);
                 }
 
+                // UGG override: UGG7001
+                // Why: the 2 is the two strings an equality compares. An instance call a.Equals(b) has one argument and falls out here: that form is not read yet, a limit of UGG.
                 if (!string.Equals(method.Name, nameof(string.Equals), StringComparison.Ordinal)
                     || !arguments.Where(IsComparison).All(a => IsOrdinalHere(a.Value))
                     || InParameterOrder(arguments) is not [var first, var second, ..])

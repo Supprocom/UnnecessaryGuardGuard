@@ -60,7 +60,8 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var reference in definition.DeclaringSyntaxReferences)
             {
                 // A pattern variable, an out variable, a foreach variable or a parameter gets its value from somewhere else: not proven.
-                if (reference.GetSyntax() is not VariableDeclaratorSyntax)
+                // A referenced project's declaration can't be read here either.
+                if (!_compilation.ContainsSyntaxTree(reference.SyntaxTree) || reference.GetSyntax() is not VariableDeclaratorSyntax)
                 {
                     return false;
                 }

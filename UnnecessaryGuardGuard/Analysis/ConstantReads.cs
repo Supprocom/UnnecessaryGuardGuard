@@ -223,6 +223,17 @@ namespace UnnecessaryGuardGuard.Analysis
             }
         }
 
+        /// <summary>A numeric constant as a decimal, or null when it is none or out of a decimal's range. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
+        [GuardBoundary]
+        public static decimal? DecimalOf(IOperation operation) =>
+            operation.ConstantValue.Value switch
+            {
+                sbyte or byte or short or ushort or int or uint or long or ulong or decimal => Convert.ToDecimal(operation.ConstantValue.Value, CultureInfo.InvariantCulture),
+                double wide when Math.Abs(wide) < (double)decimal.MaxValue => (decimal)wide,
+                float narrow when Math.Abs(narrow) < (float)decimal.MaxValue => (decimal)narrow,
+                _ => null,
+            };
+
         /// <summary>True for a numeric constant strictly less than zero. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
         [GuardBoundary]
         public static bool IsNegativeNumber(IOperation operation) =>

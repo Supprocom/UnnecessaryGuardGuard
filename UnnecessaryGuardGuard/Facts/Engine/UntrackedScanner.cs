@@ -118,6 +118,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case IArrayElementReferenceOperation arrayEl:
                     AddAliasedStorage(arrayEl.ArrayReference, untracked);
                     break;
+                // An element of a read-only span is other storage than the variable that holds the span: nothing that names it can
+                // give that variable another span, so what is known of its length stays.
+                case IPropertyReferenceOperation { Property: { IsIndexer: true, ReturnsByRefReadonly: true }, Instance: { } span }
+                    when WellKnown.IsLibraryType(span.Type, "System.ReadOnlySpan`1"):
+                    break;
                 case IPropertyReferenceOperation prop:
                     if (prop.Instance is { } inst)
                     {

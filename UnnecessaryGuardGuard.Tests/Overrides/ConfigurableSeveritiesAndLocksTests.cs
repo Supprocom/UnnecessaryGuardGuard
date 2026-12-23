@@ -41,8 +41,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [Fact]
         public void AllIdsCoverEveryMainAndListingDiagnostic()
         {
-            Assert.Equal(34, UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
-            Assert.Equal(29, ListingDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(33, UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(28, ListingDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
         }
 
         [Theory]

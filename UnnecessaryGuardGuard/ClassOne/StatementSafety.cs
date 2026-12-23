@@ -492,7 +492,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool IsQuietCallInState(IInvocationOperation invocation, MethodFacts facts, FactState state)
         {
             IMethodSymbol method = invocation.TargetMethod;
-            if (IsQuietCall(invocation))
+            if (IsQuietCall(invocation) || NoOpUpdate.IsCountOrSum(invocation))
             {
                 return true;
             }

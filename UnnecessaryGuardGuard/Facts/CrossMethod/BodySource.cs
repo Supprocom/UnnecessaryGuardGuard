@@ -51,7 +51,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         _ = _bodies.TryAdd(partialDef.OriginalDefinition, root);
                     }
                 }
-                else if (owningSymbol is IFieldSymbol
+                else
+                // UGG override: UGG7001
+                // Why: the 1 is the language: a C# field initializer initializes the one field it stands behind.
+                if (owningSymbol is IFieldSymbol
                     && block is IFieldInitializerOperation { InitializedFields: [_] } fieldInit
                     && fieldInit.Syntax is EqualsValueClauseSyntax)
                 {

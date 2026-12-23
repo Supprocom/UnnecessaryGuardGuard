@@ -73,8 +73,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 var declared = SourceOfTheMark(model, model.GetSymbolInfo(operand).Symbol);
-                var droppable = declared is not null && CanDropTheMark(declared, state, argumentsChecked);
-                return (operand.ToString(), droppable ? declared!.Name : null);
+                return (operand.ToString(), declared is not null && CanDropTheMark(declared, state, argumentsChecked) ? declared.Name : null);
             }
 
             return null;
@@ -160,7 +159,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             _ => null,
         };
 
-        // [NotNull] says it however the call returns; [NotNullWhen] only for the result it names.
+        /// <summary>
+        /// <c>[NotNull]</c> says it however the call returns; <c>[NotNullWhen]</c> only for the result it names.
+        /// </summary>
+        // UGG override: UGG3103
+        // Why: false is the answer for every other attribute: it promises nothing about null.
         private static bool Promises(IParameterSymbol? parameter, bool? result) =>
             parameter is not null && parameter.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() switch
             {
@@ -204,6 +207,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } comparison when IsNull(comparison.LeftOperand) => comparison.RightOperand,
                     IIsPatternOperation pattern => pattern.Value,
                     ICoalesceOperation coalesce => coalesce.Value,
+                    ICoalesceAssignmentOperation assignment => assignment.Target,
                     IConditionalAccessOperation access => access.Operation,
                     IArgumentOperation { Parameter: { } parameter } argument when SaysNullness(parameter) => argument.Value,
                     _ => null,
@@ -260,6 +264,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         // True when the '?' stands in this project's source, nothing else fixes the signature, and every write is non-null.
         private static bool CanDropTheMark(ISymbol declared, UggCompilationState state, bool argumentsChecked)
         {
+            // UGG override: UGG7001
+            // Why: the 1 is the one place the question mark stands: each source parameter, local, field or method symbol asked about here has one declaration to edit.
             if (declared.DeclaringSyntaxReferences is not [var reference])
             {
                 return false;
@@ -323,7 +329,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             if (parameter.RefKind != RefKind.None
                 || parameter.ContainingSymbol is not IMethodSymbol method
-                || (parameter.HasExplicitDefaultValue && parameter.ExplicitDefaultValue is null)
+                || parameter is { HasExplicitDefaultValue: true, ExplicitDefaultValue: null }
                 || state.Facts.AnalyzedCallersOf(method) is not { } sites)
             {
                 return false;

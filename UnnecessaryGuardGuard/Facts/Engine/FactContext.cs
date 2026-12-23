@@ -748,6 +748,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return current;
         }
 
+        /// <summary>The operand as it is written, a boxing aside: code that takes it as an object still gets a value of that type.</summary>
+        public static IOperation AsWritten(IOperation operation)
+        {
+            IOperation current = Unwrap(operation);
+            while (current is IConversionOperation { OperatorMethod: null, IsTryCast: false, Type.IsReferenceType: true, Operand.Type.IsValueType: true } boxed)
+            {
+                current = Unwrap(boxed.Operand);
+            }
+
+            return current;
+        }
+
         /// <summary>
         /// What a comparison or a predicate narrows: a tracked value, or the length of a tracked array, string or
         /// collection (<c>x.Length</c>, <c>x.Count</c>), when the value belongs to the given family.

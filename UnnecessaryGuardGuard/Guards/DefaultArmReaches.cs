@@ -156,18 +156,17 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 foreach (var clause in section.Clauses)
                 {
-                    List<(BigInteger Lo, BigInteger Hi)>? set = clause switch
+                    switch (clause)
                     {
-                        ISingleValueCaseClauseOperation single when ConstantReads.BigIntegerOfOperation(single.Value) is { } val => new() { (val, val) },
-                        IPatternCaseClauseOperation { Guard: null } pat => Cover(pat.Pattern, min, max),
-                        _ => null,
-                    };
-                    if (set is null)
-                    {
-                        return null;
+                        case ISingleValueCaseClauseOperation single when ConstantReads.BigIntegerOfOperation(single.Value) is { } val:
+                            covered = Union(covered, new() { (val, val) });
+                            break;
+                        case IPatternCaseClauseOperation { Guard: null } pat when Cover(pat.Pattern, min, max) is { } set:
+                            covered = Union(covered, set);
+                            break;
+                        default:
+                            return null;
                     }
-
-                    covered = Union(covered, set);
                 }
             }
 

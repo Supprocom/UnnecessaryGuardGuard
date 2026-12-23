@@ -66,8 +66,6 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsNumberLike(IOperation operation) => Literals.IsQuantityType(operation.Type);
 
-        private static string KnownText(Provenance provenance) => provenance.Origin is { } origin ? Literals.TextOf(origin) : string.Empty;
-
         private static IEnumerable<IOperation> Flatten(IOperation operation)
         {
             var stripped = ValidityTests.StripConversions(operation);
@@ -864,7 +862,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (ownTarget && canBeLimit)
                 {
-                    _store.OwnTimeZeros.Add((target!, ZeroTimeSpanSite(candidate, zeroTimeSpan), null));
+                    _store.OwnTimeZeros.Add((target ?? throw new System.Diagnostics.UnreachableException("An own target is not null."), ZeroTimeSpanSite(candidate, zeroTimeSpan), null));
                 }
                 else if (canBeLimit)
                 {
@@ -878,7 +876,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (canBeLimit)
                 {
-                    _store.OwnTimeZeros.Add((target!, null, new ParameterDefaultSite(parameter, candidate.Position)));
+                    _store.OwnTimeZeros.Add((target ?? throw new System.Diagnostics.UnreachableException("A target that can be no limit, or an own one, is not null."), null, new ParameterDefaultSite(parameter, candidate.Position)));
                 }
 
                 AddReached(provenance);
@@ -2169,9 +2167,6 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void RefusalParts(IEnumerable<IOperation> conditionParts, Location guardLocation, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
         {
-            var froms = ImmutableArray.CreateBuilder<Provenance>();
-            var pending = ImmutableArray<IFieldSymbol>.Empty;
-            var literals = new List<string>();
             var containingType = owner.ContainingType?.OriginalDefinition;
             foreach (var part in conditionParts.SelectMany(Flatten))
             {
@@ -2180,7 +2175,7 @@ namespace UnnecessaryGuardGuard.Limits
                     if (TrySplit((left, right), flow, out var value, out var valueProvenance, out var bound)
                         && IsRefusalBoundType(value, ReferenceEquals(value, left) ? right : left, isEquality))
                     {
-                        RecordRefusalBound(value, valueProvenance, bound, ReferenceEquals(value, left) ? right : left, isEquality, memberBlocks, flow, guardLocation, containingType, froms, ref pending, literals);
+                        RecordRefusalBound(value, valueProvenance, bound, ReferenceEquals(value, left) ? right : left, isEquality, memberBlocks, flow, guardLocation, containingType);
                     }
                     else if (!isEquality
                         && (TryExtractCompositeLiteralBound(left, flow, out var compBound) || TryExtractCompositeLiteralBound(right, flow, out compBound))
@@ -2189,11 +2184,6 @@ namespace UnnecessaryGuardGuard.Limits
                         _store.LiteralBounds.Add(new LiteralBoundSite(compOrigin.Syntax.GetLocation(), Literals.TextOf(compOrigin), "refusal", compBound.PendingFields, Provenance.Unknown, guardLocation, WrittenProperty: null, IsRefusal: true, ContainingType: containingType, Origin: compOrigin));
                     }
                 }
-            }
-
-            if (literals.Count > 0)
-            {
-                _store.Refusals.Add(new RefusalSite(guardLocation, string.Join(", ", literals), pending, froms.ToImmutable()));
             }
         }
 
@@ -2206,10 +2196,7 @@ namespace UnnecessaryGuardGuard.Limits
             ImmutableArray<IOperation> memberBlocks,
             ValueFlow flow,
             Location guardLocation,
-            INamedTypeSymbol? containingType,
-            ImmutableArray<Provenance>.Builder froms,
-            ref ImmutableArray<IFieldSymbol> pending,
-            List<string> literals)
+            INamedTypeSymbol? containingType)
         {
             if (!bound.Parameters.IsEmpty)
             {
@@ -2228,13 +2215,6 @@ namespace UnnecessaryGuardGuard.Limits
                     || DotNetMeaning.IsDefinedComparison(valueOperation, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral))
                 {
                     return;
-                }
-
-                if (valueProvenance.IsFromProperty)
-                {
-                    froms.Add(valueProvenance);
-                    pending = Provenance.Union(pending, bound.PendingFields);
-                    literals.Add(KnownText(bound));
                 }
 
                 _store.LiteralBounds.Add(new LiteralBoundSite(

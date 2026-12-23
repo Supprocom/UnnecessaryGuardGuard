@@ -4274,7 +4274,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
             var value1 = new Name1(
-                80UL << 30, 75UL << 30, 4, 49_152, 102_400, 101_376);   // <- MUST-FIRE here
+                80UL << 30, 75UL << 30, 4, 49_152, 102_400, 101_376);   // <- MUST-NOT-FIRE here
             // END_CITED
                         return null;
                     }
@@ -6193,8 +6193,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0238Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0238",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                // Traced (owner, 23 Dec): the one limit on the marked line is `total`, and the constructor throws when `free > total`.
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0238);
 
         [Fact(DisplayName = "CC-0239")]

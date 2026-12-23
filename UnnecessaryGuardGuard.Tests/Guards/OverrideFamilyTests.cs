@@ -81,10 +81,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 "row 3b " + onlyClassOneOverridden);
 
             var bothOverridden = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n" + OverrideOf1001And7001 + "        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
+            // The throwing check above the clamp traces its limit, so there is no UGG7001 and the override that names it is stale.
             Assert.True(
-                bothOverridden.StartsWith("diagnostics: [UGG3104 Info", StringComparison.Ordinal)
-                && bothOverridden.Contains("reported as suggestion", StringComparison.Ordinal)
-                && !bothOverridden.Contains("UGG3004", StringComparison.Ordinal),
+                bothOverridden.StartsWith("diagnostics: [UGG3004 Warning line 12; UGG3104 Info", StringComparison.Ordinal)
+                && bothOverridden.Contains("reported as suggestion", StringComparison.Ordinal),
                 "row 3c " + bothOverridden);
         }
 

@@ -46,9 +46,12 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         {
             foreach ((string member, string write, string check) in Shapes)
             {
-                string head = beside.Contains("class B", StringComparison.Ordinal) ? " : B" : string.Empty;
-                string source = beside + " internal sealed class T" + head + " { " + member + " " + constructor.Replace("WRITE", write, StringComparison.Ordinal) + " "
-                    + reader.Replace("CHECK", check, StringComparison.Ordinal) + " } public static class P { public static int Run() => new T().Read(); }";
+                // "class B " with its blank: "class Bus" is not a base class of T.
+                string head = beside.Contains("class B ", StringComparison.Ordinal) ? " : B" : string.Empty;
+                string body = " { " + member + " " + constructor + " " + reader + " }";
+                string run = reader.StartsWith("private", StringComparison.Ordinal) ? "{ _ = new T(); return 0; }" : "=> new T().Read();";
+                string source = beside + " internal sealed class T" + head + body.Replace("WRITE", write, StringComparison.Ordinal).Replace("CHECK", check, StringComparison.Ordinal)
+                    + " public static class P { public static int Run() " + run + " }";
                 var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
                 Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
             }

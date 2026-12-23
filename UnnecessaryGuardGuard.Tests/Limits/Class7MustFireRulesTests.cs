@@ -187,12 +187,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
                     public static SearchConfig? Load(string json) => JsonSerializer.Deserialize<SearchConfig>(json);
 
-                    public void Validate()
+                    public bool IsValid()
                     {
                         if (MinDepth < 0 || MaxDepth < MinDepth || MaxDepth > 8)
                         {
-                            throw new InvalidDataException("Invalid depth.");
+                            return false;
                         }
+
+                        return true;
                     }
                 }
                 """;
