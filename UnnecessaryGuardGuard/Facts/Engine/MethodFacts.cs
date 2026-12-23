@@ -389,10 +389,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             bool useBank = CrossMethod.CompilationFacts.SupportsSolveBank(symbolFacts);
-            SolveBankKey bankKey = useBank ? MakeBankKey(stepLimit, removedConditions, symbolFacts.SeedsFields) : default;
-            if (useBank && TryReuseFromSolveBank(shape, bankKey, symbolFacts, needed) is { } reused)
+            SolveBankKey bankKey = default;
+            if (useBank)
             {
-                return reused;
+                bankKey = MakeBankKey(stepLimit, removedConditions, symbolFacts.SeedsFields);
+                if (TryReuseFromSolveBank(shape, bankKey, symbolFacts, needed) is { } reused)
+                {
+                    return reused;
+                }
             }
 
             return SolveAndPublishBody(method, root, shape, graph, symbolFacts, stepLimit, removedConditions, needed, useBank, bankKey);

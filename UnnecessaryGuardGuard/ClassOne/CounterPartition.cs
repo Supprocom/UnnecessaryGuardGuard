@@ -65,6 +65,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             var set = new HashSet<ILocalSymbol>(counters, SymbolEqualityComparer.Default);
+            // UGG override: UGG7001
+            // Why: the 1s are index arithmetic: the statements after the loop and before the guard.
             if (Paths(loop.Body, set) is not { } paths
                 || paths.Any(path => path.Grown != Growth.One)
                 || !GrownOnlyIn(RootOf(list), loop.Body, set)

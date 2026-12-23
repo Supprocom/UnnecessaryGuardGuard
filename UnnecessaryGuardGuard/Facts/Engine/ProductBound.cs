@@ -32,6 +32,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
+            // UGG override: UGG7001
+            // Why: divisor - 1 is the greatest remainder of a division by divisor.
             return (first, System.Math.Max(subtrahend, divisor - 1));
         }
 

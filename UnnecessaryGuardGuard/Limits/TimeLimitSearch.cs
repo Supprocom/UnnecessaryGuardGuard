@@ -550,8 +550,9 @@ namespace UnnecessaryGuardGuard.Limits
                     IInvocationOperation invocation => (ISymbol)invocation.TargetMethod,
                     _ => null,
                 })
-                .Where(symbol => symbol is not null && TimeLimitFlow.IsOwn(symbol, _compilation))
-                .Select(symbol => symbol!.OriginalDefinition);
+                .OfType<ISymbol>()
+                .Where(symbol => TimeLimitFlow.IsOwn(symbol, _compilation))
+                .Select(symbol => symbol.OriginalDefinition);
 
         // The values written into a symbol: its initializer or returned expressions, the assignments to it, and a parameter's arguments.
         private IEnumerable<IOperation> WritesInto(ISymbol symbol)

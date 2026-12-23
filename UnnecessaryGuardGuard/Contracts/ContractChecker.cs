@@ -228,6 +228,8 @@ namespace UnnecessaryGuardGuard.Contracts
         private void CheckMember(ISymbol member, ITypeSymbol? type, IOperation? value, IOperation site, IMethodSymbol? function, IOperation functionRoot)
         {
             var symbol = (member is IFieldSymbol { AssociatedSymbol: { } associated } ? associated : member).OriginalDefinition;
+            // UGG override: UGG3105
+            // Why: a member with no claim has nothing to prove about the write.
             if (type is null || Contract.Of(symbol) is not { HasClaim: true } contract || !_state.Facts.ContractVisible(symbol))
             {
                 return;

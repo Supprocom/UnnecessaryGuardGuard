@@ -17,6 +17,8 @@ namespace UnnecessaryGuardGuard.Contracts
     {
         public static void Run(UggCompilationState state, IMethodSymbol method, IOperation block, Action<Diagnostic> report)
         {
+            // UGG override: UGG3105
+            // Why: a method without a body has no return to prove.
             if (method.IsExtern || method.IsAbstract)
             {
                 return;

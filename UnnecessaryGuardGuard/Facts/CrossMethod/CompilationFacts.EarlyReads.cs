@@ -98,7 +98,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (member.IsStatic)
             {
-                FindStaticEarlyReaders(found, member, declaration!, initialized, writes);
+                FindStaticEarlyReaders(found, member, declaration ?? throw new System.Diagnostics.UnreachableException("A member without source returns above."), initialized, writes);
                 return found;
             }
 
@@ -274,8 +274,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 if (!ReferenceEquals(slot, member)
-                    && slot!.DeclaringSyntaxReferences.IsEmpty
-                    && slot.ContainingType.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType))
+                    && slot is { DeclaringSyntaxReferences.IsEmpty: true, ContainingType.SpecialType: not (SpecialType.System_Object or SpecialType.System_ValueType) })
                 {
                     Run(found, owner, member, isStatic: false);
                 }
