@@ -110,6 +110,11 @@ namespace UnnecessaryGuardGuard.Cli
                 return CommandLine.Findings;
             }
 
+            if (Environment.GetEnvironmentVariable("UGG_DUMP_FINDINGS") is { Length: > 0 } dumpPath)
+            {
+                File.WriteAllLines(dumpPath, (workspaceResult is null ? buildFindings : buildFindings.Concat(workspaceResult.Findings)).Select(f => string.Join("\t", f.Project, f.Id, f.Level, f.File, f.Line, f.Message.Replace("\t", " ").Replace("\r", " ").Replace("\n", "\\n"))));
+            }
+
             collectedFindings?.AddRange(workspaceResult is null ? buildFindings : buildFindings.Concat(workspaceResult.Findings));
             var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, workspaceProblem, logFile, exitCode, cancellationToken).ConfigureAwait(false);
             Directory.Delete(work, recursive: true);
