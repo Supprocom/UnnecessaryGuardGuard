@@ -566,7 +566,7 @@ namespace UnnecessaryGuardGuard.Guards
             var isConstructor = conditional.SemanticModel?.GetEnclosingSymbol(conditional.Syntax.SpanStart) is IMethodSymbol { MethodKind: MethodKind.Constructor };
             var exitsWhenTrue = ReferenceEquals(exitingBranch, conditional.WhenTrue);
             var arms = exitsWhenTrue ? SplitTopLevelOr(conditional.Condition) : new List<IOperation> { conditional.Condition };
-            return arms.All(arm => ArmTestsStateTheMethodAdvances(compilation, conditional, arm, bypassedRegion, scope, writes, loops, isConstructor));
+            return arms.All(arm => ArmTestsStateTheMethodAdvances(compilation, conditional, exitingBranch, arm, bypassedRegion, scope, writes, loops, isConstructor));
         }
 
         private static List<IOperation> SplitTopLevelOr(IOperation condition)
@@ -592,6 +592,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool ArmTestsStateTheMethodAdvances(
             Compilation compilation,
             IConditionalOperation conditional,
+            IOperation exitingBranch,
             IOperation arm,
             IReadOnlyList<IOperation> bypassedRegion,
             IOperation scope,
@@ -603,7 +604,7 @@ namespace UnnecessaryGuardGuard.Guards
             var tested = TestedSymbols(arm, scope, loopLocals);
             foreach (var symbol in tested)
             {
-                if (loopLocals.Contains(symbol))
+                if (loopLocals.Contains(symbol) || DiesWithTheReturn(symbol, exitingBranch, loops))
                 {
                     continue;
                 }
@@ -617,6 +618,14 @@ namespace UnnecessaryGuardGuard.Guards
 
             return false;
         }
+
+        // A return from inside a loop ends the method and its locals with it: what the loop noted in a local that the returned value
+        // does not read handles nothing that is left.
+        private static bool DiesWithTheReturn(ISymbol symbol, IOperation exitingBranch, List<ILoopOperation> loops) =>
+            symbol is ILocalSymbol
+            && loops.Count > 0
+            && GuardWalker.ReturnOf(exitingBranch) is { } exit
+            && (exit.ReturnedValue is null || !StateWrites.Referenced(exit.ReturnedValue).Contains(symbol, SymbolEqualityComparer.Default));
 
         private static bool IsNonZeroCounterGate(IOperation arm, ISymbol symbol) =>
             StateWrites.Strip(arm) is IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals } neq
@@ -833,6 +842,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             bool outerHasOr = outerConditional.Condition.DescendantsAndSelf().Any(n => n is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr });
             var statements = branch is IBlockOperation block ? block.Operations : System.Collections.Immutable.ImmutableArray.Create(branch);
+            var returnsFromALoop = GuardWalker.ReturnOf(branch) is not null && EnclosingLoops(outerConditional, StateWrites.ScopeOf(outerConditional)).Count > 0;
             for (var i = 0; i < statements.Length; i++)
             {
                 var statement = statements[i];
@@ -843,6 +853,12 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 if (outerHasOr && statement is IConditionalOperation { WhenFalse: null })
+                {
+                    continue;
+                }
+
+                // A counter is a trace only where something prints, logs or throws on it, which the trace rule reads: it is no work here.
+                if (returnsFromALoop && statement is IExpressionStatementOperation counted && SiteColumnRules.IsCount(compilation, counted.Operation))
                 {
                     continue;
                 }

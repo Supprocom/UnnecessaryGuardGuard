@@ -580,6 +580,12 @@ namespace UnnecessaryGuardGuard.Limits
                 return LimitReach.NotABound;
             }
 
+            // A Take that loses nothing limits nothing: what its count is compared with is judged on its own.
+            if (argument.Parent is IInvocationOperation taking && TakenCounts.LosesNothing(taking))
+            {
+                return LimitReach.NotABound;
+            }
+
             if (!method.DeclarationsIn(_state.Compilation).IsEmpty)
             {
                 return argument.Parameter is { } held ? OfBoundUses(held.OriginalDefinition) : LimitReach.NoMoment;

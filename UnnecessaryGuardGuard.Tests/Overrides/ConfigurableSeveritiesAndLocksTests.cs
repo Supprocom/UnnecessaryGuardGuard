@@ -41,8 +41,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [Fact]
         public void AllIdsCoverEveryMainAndListingDiagnostic()
         {
-            Assert.Equal(32, UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
-            Assert.Equal(27, ListingDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(33, UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(28, ListingDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
         }
 
         [Theory]
@@ -148,6 +148,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [InlineData("UGG5001", DiagnosticSeverity.Info)]
         [InlineData("UGG6001", DiagnosticSeverity.Info)]
         [InlineData("UGG7001", DiagnosticSeverity.Warning)]
+        [InlineData("UGG8001", DiagnosticSeverity.Warning)]
         [InlineData("UGGO1001", DiagnosticSeverity.Info)]
         public async Task LockedModePreservesEveryLockedClassFloorAgainstSuppressionAsync(string id, DiagnosticSeverity expectedFloor)
         {
@@ -178,6 +179,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [InlineData("UGG3002")]
         [InlineData("UGG3103")]
         [InlineData("UGG3105")]
+        [InlineData("UGG8001")]
         public async Task TheNarrowingFloorIsALockedModeFloorAndNeverOverADevelopersSettingInTheDefaultConfigurationAsync(string id)
         {
             // Default configuration: raising, lowering and none are all honoured.
