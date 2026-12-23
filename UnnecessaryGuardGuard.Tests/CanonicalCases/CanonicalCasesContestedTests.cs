@@ -125,15 +125,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // Contested entry MB-4: a named constant ordered against.
                 internal static class Bits
                 {
-                    private const ulong ExponentMask = 0x7ff0000000000000ul;
-                    private const int FirstMaskedSource = 59;
-
                     // BEGIN_CITED
-                    internal static bool IsNaN(ulong bits) => (bits & 0x7ffffffffffffffful) > ExponentMask;   // <- MUST-FIRE here
+                    private const ulong ExponentMask = 0x7ff0000000000000ul;   // <- MUST-FIRE here
+                    private const int FirstMaskedSource = 59;   // <- MUST-FIRE here
+
+                    internal static bool IsNaN(ulong bits) => (bits & 0x7ffffffffffffffful) > ExponentMask;
 
                     internal static int Masked(int source)
                     {
-                        if (source >= FirstMaskedSource)   // <- MUST-FIRE here
+                        if (source >= FirstMaskedSource)
                             return 0;
                         return source;
                     }
@@ -190,9 +190,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 public sealed record WeightResolutionSettings(int? WeightResolution)
                 {
                     // BEGIN_CITED
-                    public const int Default = 256;
+                    public const int Default = 256;   // <- MUST-FIRE here
 
-                    public int Resolve() => WeightResolution ?? Default;   // <- MUST-FIRE here
+                    public int Resolve() => WeightResolution ?? Default;
                     // END_CITED
                 }
             }
