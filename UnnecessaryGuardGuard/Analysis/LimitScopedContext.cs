@@ -23,28 +23,39 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private CompilationStartAnalysisContext Inner => Real ?? throw new InvalidOperationException("The real context is not set.");
 
+        private void Run(Action action) => DeepStack.Run(DeepStack.SizeFor(Compilation), action);
+
         private AnalysisLimits LimitsOf(SyntaxTree? tree) => tree is null ? _state.GlobalLimits : _state.LimitsFor(tree);
 
         public override void RegisterCompilationEndAction(Action<CompilationAnalysisContext> action) =>
             Inner.RegisterCompilationEndAction(context =>
             {
-                using var scope = AnalysisLimits.Enter(_state.GlobalLimits);
-                action(context);
+                Run(() =>
+                {
+                    using var scope = AnalysisLimits.Enter(_state.GlobalLimits);
+                    action(context);
+                });
             });
 
         public override void RegisterSemanticModelAction(Action<SemanticModelAnalysisContext> action) =>
             Inner.RegisterSemanticModelAction(context =>
             {
-                using var scope = AnalysisLimits.Enter(LimitsOf(context.SemanticModel.SyntaxTree));
-                action(context);
+                Run(() =>
+                {
+                    using var scope = AnalysisLimits.Enter(LimitsOf(context.SemanticModel.SyntaxTree));
+                    action(context);
+                });
             });
 
         public override void RegisterSymbolAction(Action<SymbolAnalysisContext> action, ImmutableArray<SymbolKind> symbolKinds) =>
             Inner.RegisterSymbolAction(
                 context =>
                 {
-                    using var scope = AnalysisLimits.Enter(LimitsOf(context.Symbol.Locations.Select(location => location.SourceTree).FirstOrDefault(tree => tree is not null)));
-                    action(context);
+                    Run(() =>
+                    {
+                        using var scope = AnalysisLimits.Enter(LimitsOf(context.Symbol.Locations.Select(location => location.SourceTree).FirstOrDefault(tree => tree is not null)));
+                        action(context);
+                    });
                 },
                 symbolKinds);
 
@@ -57,30 +68,42 @@ namespace UnnecessaryGuardGuard.Analysis
         public override void RegisterCodeBlockAction(Action<CodeBlockAnalysisContext> action) =>
             Inner.RegisterCodeBlockAction(context =>
             {
-                using var scope = AnalysisLimits.Enter(LimitsOf(context.CodeBlock.SyntaxTree));
-                action(context);
+                Run(() =>
+                {
+                    using var scope = AnalysisLimits.Enter(LimitsOf(context.CodeBlock.SyntaxTree));
+                    action(context);
+                });
             });
 
         public override void RegisterSyntaxTreeAction(Action<SyntaxTreeAnalysisContext> action) =>
             Inner.RegisterSyntaxTreeAction(context =>
             {
-                using var scope = AnalysisLimits.Enter(LimitsOf(context.Tree));
-                action(context);
+                Run(() =>
+                {
+                    using var scope = AnalysisLimits.Enter(LimitsOf(context.Tree));
+                    action(context);
+                });
             });
 
         public override void RegisterAdditionalFileAction(Action<AdditionalFileAnalysisContext> action) =>
             Inner.RegisterAdditionalFileAction(context =>
             {
-                using var scope = AnalysisLimits.Enter(_state.GlobalLimits);
-                action(context);
+                Run(() =>
+                {
+                    using var scope = AnalysisLimits.Enter(_state.GlobalLimits);
+                    action(context);
+                });
             });
 
         public override void RegisterSyntaxNodeAction<TLanguageKindEnum>(Action<SyntaxNodeAnalysisContext> action, ImmutableArray<TLanguageKindEnum> syntaxKinds) =>
             Inner.RegisterSyntaxNodeAction(
                 context =>
                 {
-                    using var scope = AnalysisLimits.Enter(LimitsOf(context.Node.SyntaxTree));
-                    action(context);
+                    Run(() =>
+                    {
+                        using var scope = AnalysisLimits.Enter(LimitsOf(context.Node.SyntaxTree));
+                        action(context);
+                    });
                 },
                 syntaxKinds);
 
@@ -90,16 +113,22 @@ namespace UnnecessaryGuardGuard.Analysis
         public override void RegisterOperationBlockAction(Action<OperationBlockAnalysisContext> action) =>
             Inner.RegisterOperationBlockAction(context =>
             {
-                using var scope = AnalysisLimits.Enter(LimitsOf(context.OperationBlocks.Select(block => block.Syntax.SyntaxTree).FirstOrDefault()));
-                action(context);
+                Run(() =>
+                {
+                    using var scope = AnalysisLimits.Enter(LimitsOf(context.OperationBlocks.Select(block => block.Syntax.SyntaxTree).FirstOrDefault()));
+                    action(context);
+                });
             });
 
         public override void RegisterOperationAction(Action<OperationAnalysisContext> action, ImmutableArray<OperationKind> operationKinds) =>
             Inner.RegisterOperationAction(
                 context =>
                 {
-                    using var scope = AnalysisLimits.Enter(LimitsOf(context.Operation.Syntax.SyntaxTree));
-                    action(context);
+                    Run(() =>
+                    {
+                        using var scope = AnalysisLimits.Enter(LimitsOf(context.Operation.Syntax.SyntaxTree));
+                        action(context);
+                    });
                 },
                 operationKinds);
     }

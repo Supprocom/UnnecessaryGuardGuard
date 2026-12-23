@@ -54,12 +54,13 @@ namespace UnnecessaryGuardGuard.Guards
             var results = new TResult[items.Count];
             var limits = AnalysisLimits.Current;
             var dials = DialHits.Current;
-            Parallel.For(0, items.Count, index =>
+            var stack = DeepStack.Current;
+            Parallel.For(0, items.Count, index => DeepStack.Run(stack, () =>
             {
                 using var limitScope = AnalysisLimits.Enter(limits);
                 using var dialScope = dials?.Enter();
                 results[index] = map(items[index]);
-            });
+            }));
             return results;
         }
 
