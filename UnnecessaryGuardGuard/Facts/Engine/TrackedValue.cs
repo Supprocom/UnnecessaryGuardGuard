@@ -157,6 +157,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 bool generated = accessor.Body is null && accessor.ExpressionBody is null;
                 if (accessor.IsKind(SyntaxKind.GetAccessorDeclaration))
                 {
+                    // UGG override: UGG7001
+                    // Why: the 1 is a getter that only returns its field. A getter with another statement before the return, even a harmless one, is not read yet, a limit of UGG.
                     handsOut = generated || IsFieldKeyword(accessor.ExpressionBody?.Expression
                         ?? (accessor.Body?.Statements is [ReturnStatementSyntax returned] ? returned.Expression : null));
                 }

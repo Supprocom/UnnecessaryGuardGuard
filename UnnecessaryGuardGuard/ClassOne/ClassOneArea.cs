@@ -1113,7 +1113,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument && !WritesNothingVisible(argument, part.Source));
                     // UGG override: UGG7001
                     // Why: the source of the 1 is the meaning of "another part": a killing call (one that writes state) only matters to a part when the fire has a second part to be hurt by it, so the number is the first part itself; the count is parts.Length of this fire, and no symbol or API gives that fact.
-                    if (writes || (parts.Length > 1 && FactCalls.IsKillingCall(node)))
+                    if (writes || (parts.Length > 1 && FactCalls.IsKillingCall(node) && !ReadsOnlyOneSetStatic(node, parts)))
                     {
                         return false;
                     }
@@ -1122,6 +1122,21 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return true;
         }
+
+        // Reading a static field can run its type's initializer, once. Where the parts read that one read-only field and otherwise
+        // only constants, locals, parameters and lengths of arrays and strings, the initializer can change none of it between parts.
+        private static bool ReadsOnlyOneSetStatic(IOperation read, ImmutableArray<FirePart> parts) =>
+            read is IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } field }
+            && parts.All(part => part.Source.DescendantsAndSelf().All(node => node switch
+            {
+                IFieldReferenceOperation other => SymbolEqualityComparer.Default.Equals(other.Field, field),
+                IPropertyReferenceOperation property => property.Instance?.Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String },
+                IBinaryOperation binary => binary.OperatorMethod is null,
+                IUnaryOperation unary => unary.OperatorMethod is null,
+                IConversionOperation conversion => conversion.OperatorMethod is null,
+                IIsPatternOperation or IPatternOperation or ILiteralOperation or ILocalReferenceOperation or IParameterReferenceOperation => true,
+                _ => false,
+            }));
 
         // A ref or out argument writes nothing the rest of the code can see when it is a local made inside the part itself (`out var x`),
         // which nothing read before the part.

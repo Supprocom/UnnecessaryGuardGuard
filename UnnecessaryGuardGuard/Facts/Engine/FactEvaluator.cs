@@ -488,7 +488,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (invocation.Instance is not null
                 || method.DeclaredAccessibility != Accessibility.Private
                 || method.ReturnsVoid
-                || !method.ReturnType.IsValueType
+                // An array's and a string's length is what the call made: nothing changes it afterwards.
+                || !(method.ReturnType.IsValueType || method.ReturnType is IArrayTypeSymbol or { SpecialType: SpecialType.System_String })
                 || invocation.Arguments.IsEmpty
                 || _context.CompilationFacts is not { } compFacts
                 || (!compFacts.HasContractAttributes && WellKnown.IsAlwaysSaturatedStruct(method.ReturnType)))

@@ -287,6 +287,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         // that only stores its parameters in its own fields and auto-properties.
         private static bool KeepsToItself(MethodFacts facts, IObjectCreationOperation creation)
         {
+            // UGG override: UGG7001
+            // Why: the 1 is the language: a constructor is declared in one place, and that declaration is the body read here.
             if (creation is not { Initializer: null, Constructor: { ContainingType.IsValueType: true, DeclaringSyntaxReferences: [var declaration] } constructor }
                 || constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !parameter.Type.IsValueType)
                 || constructor.ContainingType.DeclaringSyntaxReferences.Any(type => HasMemberInitializer(type.GetSyntax())))

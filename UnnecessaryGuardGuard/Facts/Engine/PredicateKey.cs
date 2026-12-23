@@ -61,6 +61,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public bool IsUpperBound(TrackedValue small, TrackedValue total, out long? maxExactExclusive)
         {
             maxExactExclusive = _halfMaxExactExclusive;
+            // UGG override: UGG7001
+            // Why: the 2 is the two operands of the relation the tag records, the small value and the total.
             return !_isHalfRelationTag
                 && _constants is [_, UpperBoundMark]
                 && _keys is [var first, var second]

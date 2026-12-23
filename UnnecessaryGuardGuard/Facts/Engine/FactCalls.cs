@@ -34,7 +34,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// each has its own effect.
         /// </summary>
         public static bool IsKillingAsWritten(IOperation operation, Compilation? compilation = null) =>
-            operation switch
+            !IsLoweredForEachOfArray(operation, compilation)
+            && operation switch
             {
                 IInvocationOperation invocation => IsKillingInvocation(invocation, compilation ?? WellKnown.CompilationOf(invocation)),
                 IObjectCreationOperation creation => creation.Constructor is { } constructor
@@ -147,12 +148,22 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 // Dispose and MoveNext: the graph lowers these into calls; here as they stand.
                 IUsingOperation or IUsingDeclarationOperation => null,
                 IForEachLoopOperation loop => FactContext.Unwrap(loop.Collection).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String }
+                    || EnumeratesAsWrittenOnlySdk(loop, compilation)
                     ? NoCallee
                     : null,
                 ITypeParameterObjectCreationOperation or IFunctionPointerInvocationOperation => null,
                 IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation => null,
                 _ => NoCallee,
             };
+
+        // A collection of the SDK where nothing of the program can be enumerated, each element taken as it is: a user conversion or
+        // a Deconstruct in the loop's head would be code of the program.
+        private static bool EnumeratesAsWrittenOnlySdk(IForEachLoopOperation loop, Compilation? compilation) =>
+            loop.LoopControlVariable is IVariableDeclaratorOperation
+            && loop.Syntax is ForEachStatementSyntax statement
+            && loop.SemanticModel is { } model
+            && !model.GetForEachStatementInfo(statement).ElementConversion.IsUserDefined
+            && EnumeratesOnlySdk(FactContext.Unwrap(loop.Collection).Type, compilation);
 
         private static IReadOnlyList<IMethodSymbol> NoCallee => System.Array.Empty<IMethodSymbol>();
 
@@ -186,6 +197,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsOfTheSdk(ITypeSymbol? type, Compilation? compilation) =>
             type is INamedTypeSymbol named && compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, named);
 
+        // UGG override: UGG7001
+        // Why: the 1 is the .NET declaration Nullable<T>: one type argument, the underlying type.
         private static ITypeSymbol? Underlying(ITypeSymbol? type) =>
             type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlying] }
                 ? underlying
@@ -193,7 +206,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // Text made of an object calls its ToString.
         private static IReadOnlyList<IMethodSymbol>? TextOf(IOperation operand, Compilation? compilation) =>
-            Underlying(FactContext.Unwrap(operand).Type) is { } type ? ToStringOf(type, compilation) : NoCallee;
+            Underlying(FactContext.AsWritten(operand).Type) is { } type ? ToStringOf(type, compilation) : NoCallee;
 
         private static IReadOnlyList<IMethodSymbol>? ToStringOf(ITypeSymbol type, Compilation? compilation)
         {
@@ -230,7 +243,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // An interpolation calls IFormattable's method where the type has it, else ToString.
         private static IReadOnlyList<IMethodSymbol>? FormattedOf(IOperation operand, Compilation? compilation)
         {
-            if (Underlying(FactContext.Unwrap(operand).Type) is not { } type)
+            if (Underlying(FactContext.AsWritten(operand).Type) is not { } type)
             {
                 return NoCallee;
             }
@@ -377,7 +390,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && WellKnown.IsSdkType(compilation, named, "System.Runtime.CompilerServices.DefaultInterpolatedStringHandler");
 
         private static bool TakesOnlySdkValues(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments, Compilation? compilation) =>
-            arguments.All(argument => RunsOnlySdkCode(Underlying(FactContext.Unwrap(argument.Value).Type), compilation));
+            arguments.All(argument => FactContext.Unwrap(argument.Value).ConstantValue is { HasValue: true, Value: null }
+                || RunsOnlySdkCode(Underlying(FactContext.AsWritten(argument.Value).Type), compilation));
 
         private static INamedTypeSymbol[] SourceTypesOf(Compilation compilation) =>
             SourceTypeCache.GetValue(compilation, static built =>
@@ -695,10 +709,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsSdkTextHandlerCreation(IObjectCreationOperation creation, Compilation? compilation) =>
             IsSdkTextHandler(creation.Type, compilation) && TakesOnlySdkValues(creation.Arguments, compilation);
 
+        // The graph lowers `foreach` into calls and a `Current` on an enumerator. Over an array or a string the enumerator is the
+        // runtime's own.
+        private static bool IsLoweredForEachOfArray(IOperation operation, Compilation? compilation) =>
+            operation is IInvocationOperation or IPropertyReferenceOperation
+            && operation.IsImplicit
+            && (operation.Syntax as ForEachStatementSyntax ?? operation.Syntax.Parent as ForEachStatementSyntax) is { } loop
+            && (operation.Syntax == loop || operation.Syntax == loop.Expression || operation.Syntax == loop.Type)
+            && compilation is not null
+            && Analysis.CompilationModels.Of(compilation, loop.SyntaxTree).GetTypeInfo(loop.Expression).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
+
+        // `string.Create(null, $"...")`: it hands out what the handler holds, and each value was judged where it was appended. A
+        // format provider is code that may be the program's.
+        private static bool IsTextOfSdkHandler(IInvocationOperation invocation, Compilation? compilation) =>
+            invocation.TargetMethod is { IsStatic: true, ContainingType.SpecialType: SpecialType.System_String, Parameters: [_, var handler] }
+            && IsSdkTextHandler(handler.Type, compilation)
+            && invocation.Arguments.Any(static argument => argument.Parameter?.Ordinal == 0
+                && FactContext.Unwrap(argument.Value).ConstantValue is { HasValue: true, Value: null });
+
         private static bool IsKillingInvocation(IInvocationOperation invocation, Compilation? compilation)
         {
             IMethodSymbol method = invocation.TargetMethod;
             if (IsOperationTable(method)
+                || IsTextOfSdkHandler(invocation, compilation)
                 || (IsSdkTextHandler(method.ContainingType, compilation) && TakesOnlySdkValues(invocation.Arguments, compilation)))
             {
                 return false;
