@@ -141,6 +141,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case IInvocationOperation invocation:
                     NoteReinterpreted(invocation);
                     break;
+                // From the address of one field of an object, arithmetic reaches the others.
+                case IAddressOfOperation { Reference: IFieldReferenceOperation { Instance: not null } addressed }:
+                    NoteHanded(addressed.Field.ContainingType);
+                    break;
                 case IDelegateCreationOperation creation:
                     NoteUntyped(creation, creation.Type);
                     break;
@@ -164,6 +168,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     || Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Linq.Queryable")
                     || Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Linq.ParallelEnumerable"))
                 && !(invocation.Arguments is [var source, ..] && ElementOf(Guards.ValidityTests.StripConversions(source.Value)?.Type) is { } element && IsDeclaredHere(element));
+            if (reads || Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Runtime.InteropServices.MemoryMarshal"))
+            {
+                foreach (IArgumentOperation argument in invocation.Arguments)
+                {
+                    if (argument is { Parameter.RefKind: not RefKind.None, Value: IFieldReferenceOperation { Instance: not null } passed })
+                    {
+                        NoteHanded(passed.Field.ContainingType);
+                    }
+                }
+            }
+
             if (reads || casts)
             {
                 foreach (ITypeSymbol typeArgument in target.TypeArguments)
@@ -565,6 +580,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     break;
                 case IMethodReferenceOperation reference:
                     _escaped.Add(reference.Method.OriginalDefinition);
+                    NoteInstantiation(reference.Method);
                     break;
                 case ISimpleAssignmentOperation { Target: IPropertyReferenceOperation { Property.SetMethod.IsInitOnly: true } target }:
                     if (!IsOwnConstructorWrite(target, function))

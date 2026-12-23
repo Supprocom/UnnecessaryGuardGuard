@@ -105,6 +105,11 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             + "public static int Read() { var made = As<R>(); var r = new R(); " + Check + " } }")]
         [InlineData(Settings + "internal static class P { public static void Map() { System.Delegate handler = (R r) => { " + Check + " }; Lib.Host.Map(\"/\", handler); } }")]
         [InlineData(Settings + "internal static class P { public static void Map() { object handler = (R r) => { " + Check + " }; Lib.Host.Map(\"/\", (System.Delegate)handler); } }")]
+        // The address of one field, or a ref handed to Unsafe, reaches the fields beside it.
+        [InlineData("internal sealed class R { internal int First; internal int Position; } internal static class P { public static unsafe int Read() { var r = new R(); "
+            + "fixed (int* at = &r.First) { at[1] = 5; } " + Check + " } }")]
+        [InlineData("internal sealed class R { internal int First; internal int Position; } internal static class P { public static int Read() { var r = new R(); "
+            + "System.Runtime.CompilerServices.Unsafe.Add(ref r.First, 1) = 5; " + Check + " } }")]
         public async Task AMemberAFrameworkFillsIsUnknown(string source)
         {
             var options = new HarnessOptions { ExtraReferences = new[] { InMemoryLibrary.Build("ThirdParty.Host", Host) } };
