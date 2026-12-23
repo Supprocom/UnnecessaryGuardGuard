@@ -15,7 +15,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         // The member the constructor writes, and the check that only its default passes.
         private static readonly (string Member, string Write, string Check)[] Shapes =
         {
-            ("private readonly string _value;", "_value = \\"a\\";", "if (_value == null) { return 1; }"),
+            ("private readonly string _value;", "_value = \"a\";", "if (_value == null) { return 1; }"),
             ("private readonly int _value;", "_value = 4;", "if (_value == 0) { return 1; }"),
             ("private readonly int[] _value;", "_value = new int[4];", "if (_value == null || _value.Length == 0) { return 1; }"),
         };

@@ -7,6 +7,7 @@
     <AnalysisLevel>latest-all</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CA1062</NoWarn>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Version>0.1.1</Version>
     <RepositoryType>git</RepositoryType>

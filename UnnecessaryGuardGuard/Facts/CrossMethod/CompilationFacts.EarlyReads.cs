@@ -119,6 +119,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 WalkEarly(found, owner, constructor, end, isStatic: false);
             }
 
+            WalkBaseConstructors(found, owner);
+
+            return found;
+        }
+
+        // The base constructors run ahead of the body that writes the member.
+        private void WalkBaseConstructors(EarlyReaders found, INamedTypeSymbol owner)
+        {
             for (INamedTypeSymbol? type = owner.BaseType; type is not null && type.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType); type = type.BaseType)
             {
                 if (type.DeclaringSyntaxReferences.IsEmpty)
@@ -135,8 +143,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     }
                 }
             }
-
-            return found;
         }
 
         // The static initializers that run ahead of the write, and the static constructor up to it.

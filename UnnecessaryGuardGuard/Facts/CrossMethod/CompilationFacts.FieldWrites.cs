@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             // `this(...)` runs the initializers and the base constructor there.
-            if (chained is not null && chained.ThisOrBaseKeyword.ValueText == "this")
+            if (chained is not null && string.Equals(chained.ThisOrBaseKeyword.ValueText, "this", System.StringComparison.Ordinal))
             {
                 return true;
             }

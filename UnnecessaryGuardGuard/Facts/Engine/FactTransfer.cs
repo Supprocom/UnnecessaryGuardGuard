@@ -621,7 +621,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return state;
         }
 
-        private FactState KillNonLocalsPreservingFields(FactState state, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee)
+        private static FactState KillNonLocalsPreservingFields(FactState state, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee)
         {
             FactState killed = state
                 .TaintFieldArrays()
@@ -738,7 +738,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return !held.SameAs(ValueFact.Top) && !promised.SameAs(ValueFact.Top) && promised.Meet(held).SameAs(promised);
         }
 
-        private FactState KillNonLocals(FactState state) =>
+        private static FactState KillNonLocals(FactState state) =>
             state
                 .TaintFieldArrays()
                 .KillNonLocalKeys(preserveField: null)
