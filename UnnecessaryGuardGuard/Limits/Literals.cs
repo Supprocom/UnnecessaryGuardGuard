@@ -215,12 +215,13 @@ namespace UnnecessaryGuardGuard.Limits
 
             var bound = ValidityTests.StripConversions(operation);
 
-            // A size is a source only of a bound about the bytes or bits of its type.
+            // A size is a source only of a bound about the bytes or bits of its type, alone or beside a variable.
             return compilation is null
                 || bound is null
-                || !SizeofBound.IsFixed(bound)
                 || ContainsNamedSource(operation, compilation, modelProvider, visitedSymbols: null, dotNetNamedClears, sizes: false)
-                || SizeofBound.Of(bound, compilation) == SizeofVerdict.Connected;
+                || (SizeofBound.IsFixed(bound)
+                    ? SizeofBound.Of(bound, compilation) == SizeofVerdict.Connected
+                    : SizeofBound.FixedSizes(bound).All(size => SizeofBound.Of(size, compilation) == SizeofVerdict.Connected));
         }
 
         private static bool ContainsNamedSource(

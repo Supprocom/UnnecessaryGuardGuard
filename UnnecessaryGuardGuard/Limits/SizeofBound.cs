@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Limits
 {
@@ -28,8 +30,6 @@ namespace UnnecessaryGuardGuard.Limits
     /// </summary>
     internal static class SizeofBound
     {
-        private const int BitsPerByte = 8;
-
         public static bool IsSize(IOperation node) =>
             node is ISizeOfOperation
             || (node is IInvocationOperation call && Literals.IsSizeOfCall(call.TargetMethod, call.SemanticModel?.Compilation));
@@ -71,9 +71,22 @@ namespace UnnecessaryGuardGuard.Limits
                     : null;
         }
 
-        public static SizeofVerdict Of(IOperation value, Compilation compilation) =>
-            new Reading(compilation, CastEnum(value) is { } written ? Unit.Members : IsTextLength(value) ? Unit.Characters : Unit.Bytes, CastEnum(value))
-                .Use(value);
+        public static SizeofVerdict Of(IOperation value, Compilation compilation) => Trace(value, compilation).Verdict;
+
+        /// <summary>The verdict, and how many symbols and uses the question looked at.</summary>
+        internal static (SizeofVerdict Verdict, int Steps) Trace(IOperation value, Compilation compilation)
+        {
+            var written = CastEnum(value);
+            var reading = new Reading(compilation, written is not null ? Unit.Members : IsTextLength(value) ? Unit.Characters : Unit.Bytes, written);
+            return (reading.Answer(value), reading.Steps);
+        }
+
+        /// <summary>The largest parts of a value that are nothing but constants and sizes and hold a size.</summary>
+        public static IEnumerable<IOperation> FixedSizes(IOperation value) =>
+            value.DescendantsAndSelf().Where(part =>
+                IsFixed(part)
+                && (part.Parent is null || !IsFixed(part.Parent))
+                && part.DescendantsAndSelf().Any(IsSize));
 
         // What the written number is a number of.
         private enum Unit
@@ -86,10 +99,10 @@ namespace UnnecessaryGuardGuard.Limits
         private sealed class Reading
         {
             private readonly Compilation _compilation;
-            private readonly HashSet<ISymbol> _followed = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-
             private readonly Unit _unit;
             private readonly ITypeSymbol? _enum;
+            private readonly Queue<ISymbol> _holders = new Queue<ISymbol>();
+            private readonly HashSet<ISymbol> _held = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
 
             public Reading(Compilation compilation, Unit unit, ITypeSymbol? written)
             {
@@ -98,7 +111,53 @@ namespace UnnecessaryGuardGuard.Limits
                 _enum = written;
             }
 
-            public SizeofVerdict Use(IOperation value)
+            public int Steps { get; private set; }
+
+            // Every end use of the size, through each constant, local and parameter that holds it, each entered once: one that counts
+            // something else decides; all of them about the unit make it the source. A cycle of holders adds no use of its own.
+            public SizeofVerdict Answer(IOperation value)
+            {
+                var ends = new List<SizeofVerdict>();
+                Add(ends, Use(value));
+                while (_holders.Count > 0)
+                {
+                    var holder = _holders.Dequeue();
+                    Steps++;
+                    foreach (var reference in References(holder))
+                    {
+                        Steps++;
+                        if (reference.Parent is not ISimpleAssignmentOperation assignment || !ReferenceEquals(assignment.Target, reference))
+                        {
+                            Add(ends, Use(reference));
+                        }
+                    }
+                }
+
+                return ends.Contains(SizeofVerdict.Other) ? SizeofVerdict.Other
+                    : ends.Count > 0 && ends.All(end => end == SizeofVerdict.Connected) ? SizeofVerdict.Connected
+                    : SizeofVerdict.Unshown;
+            }
+
+            private static void Add(List<SizeofVerdict> ends, SizeofVerdict? end)
+            {
+                if (end is { } shown)
+                {
+                    ends.Add(shown);
+                }
+            }
+
+            // Null when the use only hands the size to a holder, whose own uses answer.
+            private SizeofVerdict? Hand(ISymbol holder)
+            {
+                if (_held.Add(holder.OriginalDefinition))
+                {
+                    _holders.Enqueue(holder.OriginalDefinition);
+                }
+
+                return null;
+            }
+
+            private SizeofVerdict? Use(IOperation value)
             {
                 bool scaled = value.DescendantsAndSelf().Any(IsScaling);
                 var current = value;
@@ -110,17 +169,8 @@ namespace UnnecessaryGuardGuard.Limits
                     current = parent;
                 }
 
-                var verdict = At(current, scaled);
-
-                // A size times eight is a bit width: its source, unless what it bounds is shown to count something else.
-                bool bits = _unit == Unit.Bytes
-                    && current.DescendantsAndSelf().OfType<IBinaryOperation>().Any(product =>
-                        product.OperatorKind == BinaryOperatorKind.Multiply
-                        && (IsEight(product.LeftOperand) || IsEight(product.RightOperand)));
-                return bits && verdict == SizeofVerdict.Unshown ? SizeofVerdict.Connected : verdict;
+                return At(current, scaled, term: null);
             }
-
-            private static bool IsEight(IOperation operand) => operand.ConstantValue is { HasValue: true, Value: BitsPerByte };
 
             private static bool IsScaling(IOperation operation) =>
                 operation is IBinaryOperation
@@ -136,11 +186,15 @@ namespace UnnecessaryGuardGuard.Limits
                 kind is BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr
                     or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift;
 
-            // A scaled size may be the same quantity in another unit (two hex characters to a byte): that shows nothing.
-            private static SizeofVerdict Unscaled(SizeofVerdict verdict, bool scaled) =>
-                scaled && verdict == SizeofVerdict.Other ? SizeofVerdict.Unshown : verdict;
+            // A scaled size against a string's length may be the same quantity in another unit (two hex characters to a byte).
+            private static SizeofVerdict Unscaled(SizeofVerdict verdict, bool scaled, IOperation other) =>
+                scaled && verdict == SizeofVerdict.Other
+                && ValidityTests.StripConversions(other) is IPropertyReferenceOperation { Instance.Type.SpecialType: SpecialType.System_String }
+                    ? SizeofVerdict.Unshown
+                    : verdict;
 
-            private SizeofVerdict At(IOperation current, bool scaled)
+            // What the expression the size stands in shows; term is what a variable added to the size was found to count.
+            private SizeofVerdict? At(IOperation current, bool scaled, SizeofVerdict? term)
             {
                 switch (current.Parent)
                 {
@@ -148,49 +202,89 @@ namespace UnnecessaryGuardGuard.Limits
                         var other = ReferenceEquals(binary.LeftOperand, current) ? binary.RightOperand : binary.LeftOperand;
                         if (IsComparison(binary.OperatorKind))
                         {
-                            return Unscaled(Measure(other), scaled);
+                            // One size compared with another is about sizes.
+                            if (IsFixed(current) && IsFixed(other) && other.DescendantsAndSelf().Any(IsSize))
+                            {
+                                return SizeofVerdict.Connected;
+                            }
+
+                            return term is { } counted && IsFixed(other) ? counted : Unscaled(Measure(other), scaled, other);
                         }
 
-                        if (IsBitOperation(binary.OperatorKind) || IsScaling(binary))
+                        if (IsBitOperation(binary.OperatorKind))
                         {
                             return SizeofVerdict.Connected;
                         }
 
-                        var term = Measure(other);
-                        return term == SizeofVerdict.Connected ? term : At(binary, scaled);
+                        if (IsScaling(binary))
+                        {
+                            // A number of elements times the size of one is a number of bytes.
+                            return IsLengthOfThoseElements(other, current) || Measure(other) == SizeofVerdict.Connected
+                                ? SizeofVerdict.Connected
+                                : At(binary, scaled: true, term);
+                        }
+
+                        var beside = Measure(other);
+                        return beside == SizeofVerdict.Connected ? beside : At(binary, scaled, beside);
                     case IRelationalPatternOperation or IConstantPatternOperation or INegatedPatternOperation or IBinaryPatternOperation:
-                        return At(current.Parent, scaled);
+                        return At(current.Parent, scaled, term);
                     case IIsPatternOperation test:
-                        return Unscaled(Measure(test.Value), scaled);
+                        return Unscaled(Measure(test.Value), scaled, test.Value);
                     case IArgumentOperation argument:
-                        return Unscaled(Passed(argument, scaled), scaled);
+                        return Passed(argument);
                     // One slot for each member of the enum.
                     case IArrayCreationOperation when _unit == Unit.Members:
                         return SizeofVerdict.Unshown;
                     case IArrayCreationOperation { Type: IArrayTypeSymbol array }:
-                        return Unscaled(OfElement(array.ElementType), scaled);
+                        return OfElement(array.ElementType);
                     case IArrayElementReferenceOperation element:
-                        return Unscaled(OfSequence(element.ArrayReference.Type), scaled);
+                        return OfSequence(element.ArrayReference.Type);
                     case IPropertyReferenceOperation { Property.IsIndexer: true } indexer:
-                        return Unscaled(OfSequence(indexer.Instance?.Type), scaled);
+                        return OfSequence(indexer.Instance?.Type);
                     case IFieldInitializerOperation initializer:
-                        return Uses(initializer.InitializedFields[0]);
+                        return Hand(initializer.InitializedFields[0]);
                     case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:
-                        return Uses(declarator.Symbol);
+                        return Hand(declarator.Symbol);
                     default:
                         // stackalloc has no operation of its own: the element type is written beside the size.
                         return current.Syntax.Parent is ArrayRankSpecifierSyntax { Parent: ArrayTypeSyntax { Parent: StackAllocArrayCreationExpressionSyntax } written }
                             && current.SemanticModel?.GetTypeInfo(written.ElementType).Type is { } stackElement
-                                ? Unscaled(OfElement(stackElement), scaled)
-                                : SizeofVerdict.Unshown;
+                                ? OfElement(stackElement)
+                                : term ?? SizeofVerdict.Unshown;
                 }
+            }
+
+            private static bool IsLengthOfThoseElements(IOperation length, IOperation size)
+            {
+                var measured = ValidityTests.StripConversions(size) switch
+                {
+                    ISizeOfOperation written => written.TypeOperand,
+                    IInvocationOperation { TargetMethod.TypeArguments: { Length: 1 } types } => types[0],
+                    _ => null,
+                };
+                return measured is not null
+                    && ValidityTests.StripConversions(length) is IPropertyReferenceOperation { Instance.Type: { } holder, Property.Name: "Length" or "LongLength" or "Count" }
+                    && SymbolEqualityComparer.Default.Equals(holder is IArrayTypeSymbol array ? array.ElementType : ElementOf(holder), measured);
             }
 
             private SizeofVerdict OfElement(ITypeSymbol element) =>
                 _unit == Unit.Bytes && element.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Boolean
-                    || _unit == Unit.Characters && element.SpecialType == SpecialType.System_Char
+                    || (_unit == Unit.Characters && element.SpecialType == SpecialType.System_Char)
                     ? SizeofVerdict.Connected
                     : element is ITypeParameterSymbol ? SizeofVerdict.Unshown : SizeofVerdict.Other;
+
+            private bool IsStream(ITypeSymbol? type)
+            {
+                for (var current = type; current is not null; current = current.BaseType)
+                {
+                    if (WellKnown.IsType(current, _compilation, "System.IO.Stream"))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
 
             // What a length or a position in the value counts.
             private SizeofVerdict OfSequence(ITypeSymbol? type)
@@ -200,14 +294,9 @@ namespace UnnecessaryGuardGuard.Limits
                     return SizeofVerdict.Unshown;
                 }
 
-                if (type.SpecialType == SpecialType.System_String)
+                if (type.SpecialType == SpecialType.System_String || WellKnown.IsType(type, _compilation, "System.Text.StringBuilder"))
                 {
                     return _unit == Unit.Characters ? SizeofVerdict.Connected : SizeofVerdict.Other;
-                }
-
-                if (_unit == Unit.Characters && WellKnown.IsType(type, _compilation, "System.Text.StringBuilder"))
-                {
-                    return SizeofVerdict.Connected;
                 }
 
                 if (type is IArrayTypeSymbol array)
@@ -215,12 +304,9 @@ namespace UnnecessaryGuardGuard.Limits
                     return OfElement(array.ElementType);
                 }
 
-                for (var current = type; current is not null; current = current.BaseType)
+                if (IsStream(type))
                 {
-                    if (WellKnown.IsType(current, _compilation, "System.IO.Stream"))
-                    {
-                        return SizeofVerdict.Connected;
-                    }
+                    return _unit == Unit.Bytes ? SizeofVerdict.Connected : SizeofVerdict.Other;
                 }
 
                 if (type is INamedTypeSymbol { TypeArguments.Length: 1 } span
@@ -229,19 +315,62 @@ namespace UnnecessaryGuardGuard.Limits
                     return OfElement(span.TypeArguments[0]);
                 }
 
-                var sequence = type.AllInterfaces.Concat(new[] { type }.OfType<INamedTypeSymbol>())
-                    .FirstOrDefault(candidate => candidate.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
-                return sequence is null ? SizeofVerdict.Unshown : OfElement(sequence.TypeArguments[0]);
+                return ElementOf(type) is { } element ? OfElement(element) : SizeofVerdict.Unshown;
             }
 
-            private SizeofVerdict Passed(IArgumentOperation argument, bool scaled)
+            private static ITypeSymbol? ElementOf(ITypeSymbol? type) =>
+                type?.AllInterfaces.Concat(new[] { type }.OfType<INamedTypeSymbol>())
+                    .FirstOrDefault(candidate => candidate.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
+                    ?.TypeArguments[0];
+
+            private static (IMethodSymbol? Method, IOperation? Receiver, List<IOperation> Others) CallOf(IArgumentOperation argument)
             {
                 var (method, instance, arguments) = argument.Parent switch
                 {
                     IInvocationOperation call => (call.TargetMethod, call.Instance, call.Arguments),
                     IObjectCreationOperation creation => (creation.Constructor, null, creation.Arguments),
-                    _ => (null, null, default),
+                    _ => (null, null, ImmutableArray<IArgumentOperation>.Empty),
                 };
+                var others = arguments.Where(one => !ReferenceEquals(one, argument)).Select(one => one.Value).ToList();
+                return (method, instance ?? (method is { IsExtensionMethod: true } ? arguments[0].Value : null), others);
+            }
+
+            private static ITypeSymbol? Unconverted(IOperation? value) =>
+                value is IConversionOperation converted ? converted.Operand.Type : value?.Type;
+
+            // A .NET method that takes a number of bytes, or a position among them; null when this is none.
+            private SizeofVerdict? ByteApi(IArgumentOperation argument)
+            {
+                var (method, receiver, others) = CallOf(argument);
+                if (method is null || method.DeclaringSyntaxReferences.Length > 0)
+                {
+                    return null;
+                }
+
+                if (_unit == Unit.Bytes
+                    && ((WellKnown.IsType(method.ContainingType, _compilation, "System.Runtime.InteropServices.Marshal")
+                            && method.Name is "AllocHGlobal" or "AllocCoTaskMem" or "ReAllocHGlobal" or "ReAllocCoTaskMem")
+                        || (WellKnown.IsType(method.ContainingType, _compilation, "System.Runtime.InteropServices.NativeMemory")
+                            && method.Name is "Alloc" or "AllocZeroed" or "AlignedAlloc" or "Realloc" or "AlignedRealloc")))
+                {
+                    return SizeofVerdict.Connected;
+                }
+
+                if (WellKnown.IsType(method.ContainingType, _compilation, "System.String", "System.Span`1", "System.ReadOnlySpan`1", "System.Memory`1",
+                        "System.ReadOnlyMemory`1", "System.MemoryExtensions", "System.ArraySegment`1", "System.Text.StringBuilder")
+                    && method.Name is "Slice" or "AsSpan" or "AsMemory" or "Substring" or "Remove")
+                {
+                    return OfSequence(Unconverted(receiver));
+                }
+
+                return others.Append(receiver).Any(one => one is not null && OfSequence(Unconverted(one)) == SizeofVerdict.Connected)
+                    ? SizeofVerdict.Connected
+                    : null;
+            }
+
+            private SizeofVerdict? Passed(IArgumentOperation argument)
+            {
+                var (method, _, others) = CallOf(argument);
                 if (method is null)
                 {
                     return SizeofVerdict.Unshown;
@@ -250,233 +379,236 @@ namespace UnnecessaryGuardGuard.Limits
                 if (WellKnown.IsType(method.ContainingType, _compilation, "System.Linq.Enumerable", "System.Linq.Queryable")
                     && method.Name is "Take" or "Skip" or "TakeLast" or "SkipLast" or "Chunk")
                 {
-                    return OfSequence(arguments[0].Value is IConversionOperation source ? source.Operand.Type : arguments[0].Value.Type);
+                    return OfSequence(Unconverted(((IInvocationOperation)argument.Parent!).Arguments[0].Value));
                 }
 
-                var others = arguments.Where(one => !ReferenceEquals(one, argument)).Select(one => one.Value).ToList();
                 if (WellKnown.IsType(method.ContainingType, _compilation, "System.Math") && method.Name is "Min" or "Max" or "Clamp")
                 {
-                    return others.Any(one => !IsFixed(one) && Measure(one) == SizeofVerdict.Connected) ? SizeofVerdict.Connected
-                        : others.Any(one => !IsFixed(one) && Measure(one) == SizeofVerdict.Other) ? SizeofVerdict.Other
+                    var measured = others.Where(one => !IsFixed(one)).Select(Measure).ToList();
+                    return measured.Contains(SizeofVerdict.Connected) ? SizeofVerdict.Connected
+                        : measured.Contains(SizeofVerdict.Other) ? SizeofVerdict.Other
                         : SizeofVerdict.Unshown;
-                }
-
-                var receiver = instance ?? (method.IsExtensionMethod ? others.FirstOrDefault() : null);
-                if (_unit == Unit.Bytes
-                    && WellKnown.IsType(method.ContainingType, _compilation, "System.Runtime.InteropServices.Marshal", "System.Runtime.InteropServices.NativeMemory")
-                    && method.Name.StartsWith("Alloc", StringComparison.Ordinal))
-                {
-                    return SizeofVerdict.Connected;
-                }
-
-                if (method.Name is "Slice" or "AsSpan" or "AsMemory" or "Substring" or "Remove")
-                {
-                    return OfSequence(receiver?.Type);
                 }
 
                 if (method.DeclaringSyntaxReferences.Length > 0 && argument.Parameter is { } parameter)
                 {
-                    return Uses(parameter.OriginalDefinition);
+                    return Hand(parameter);
                 }
 
-                return others.Append(receiver).Any(one => one is not null && OfSequence(one is IConversionOperation converted ? converted.Operand.Type : one.Type) == SizeofVerdict.Connected)
-                    ? SizeofVerdict.Connected
+                return ByteApi(argument) ?? SizeofVerdict.Unshown;
+            }
+
+            // What the value on the other side of the bound counts. Everything it is made of and stored in is looked at once.
+            private SizeofVerdict Measure(IOperation value)
+            {
+                var found = new Count();
+                found.Values.Enqueue(value);
+                while (found.Values.Count > 0 || found.Symbols.Count > 0)
+                {
+                    Steps++;
+                    if (found.Values.Count > 0)
+                    {
+                        Read(found.Values.Dequeue(), found);
+                        continue;
+                    }
+
+                    var symbol = found.Symbols.Dequeue();
+                    foreach (var reference in References(symbol))
+                    {
+                        Steps++;
+                        ReadUse(symbol, reference, found);
+                    }
+
+                    if (symbol is ILocalSymbol && symbol.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax()
+                            is VariableDeclaratorSyntax { Initializer.Value: { } initial }
+                        && CompilationModels.Of(_compilation, initial.SyntaxTree).GetOperation(initial) is { } start && !IsFixed(start))
+                    {
+                        found.Values.Enqueue(start);
+                    }
+                }
+
+                return found.Unit ? SizeofVerdict.Connected
+                    : found.Elements || (found.Stepped && !found.Unknown) ? SizeofVerdict.Other
                     : SizeofVerdict.Unshown;
             }
 
-            // What the value on the other side of the bound counts.
-            private SizeofVerdict Measure(IOperation value)
+            // What one value says it counts; a size in it says nothing by itself.
+            private void Read(IOperation value, Count found)
             {
-                var operand = ValidityTests.StripConversions(value);
-                if (operand is null)
-                {
-                    return SizeofVerdict.Unshown;
-                }
-
-                if (_unit == Unit.Bytes && operand.DescendantsAndSelf().Any(IsSize))
-                {
-                    return SizeofVerdict.Connected;
-                }
-
-                // The same enum as a number on the other side: a position among its members.
-                if (_enum is not null && value is IConversionOperation cast && SymbolEqualityComparer.Default.Equals(cast.Operand.Type, _enum))
-                {
-                    return SizeofVerdict.Connected;
-                }
-
-                switch (operand)
+                switch (ValidityTests.StripConversions(value))
                 {
                     case IParenthesizedOperation parenthesized:
-                        return Measure(parenthesized.Operand);
-                    case IPropertyReferenceOperation { Instance: { } instance, Property.Name: "Length" or "LongLength" or "Count" or "Position" }:
-                        return OfSequence(instance.Type);
+                        found.Values.Enqueue(parenthesized.Operand);
+                        break;
+                    case IPropertyReferenceOperation { Instance: { } instance, Property: { Name: "Length" or "LongLength" or "Count" or "Position" } property }:
+                        var declared = property;
+                        while (declared.OverriddenProperty is { } overridden)
+                        {
+                            declared = overridden;
+                        }
+
+                        var owner = declared.ContainingType;
+                        if (owner.SpecialType is not (SpecialType.System_Array or SpecialType.System_String) && !DotNetAssemblies.ShipsWithSdk(_compilation, owner))
+                        {
+                            found.Unknown = true;
+                        }
+                        else if (WellKnown.IsType(owner, _compilation, "System.IO.FileInfo") || IsStream(owner))
+                        {
+                            found.Take(_unit == Unit.Bytes ? SizeofVerdict.Connected : SizeofVerdict.Other);
+                        }
+                        else
+                        {
+                            found.Take(property.Name == "Position" ? SizeofVerdict.Unshown : OfSequence(instance.Type));
+                        }
+
+                        break;
                     case IInvocationOperation { TargetMethod: { Name: "Count" or "LongCount" } method, Arguments: { Length: > 0 } arguments }
                         when WellKnown.IsType(method.ContainingType, _compilation, "System.Linq.Enumerable", "System.Linq.Queryable"):
-                        return OfSequence(ValidityTests.StripConversions(arguments[0].Value)?.Type);
+                        found.Take(OfSequence(Unconverted(arguments[0].Value)));
+                        break;
                     case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum:
                         if (IsFixed(sum.RightOperand))
                         {
-                            return Measure(sum.LeftOperand);
+                            found.Values.Enqueue(sum.LeftOperand);
                         }
-
-                        if (IsFixed(sum.LeftOperand))
+                        else if (IsFixed(sum.LeftOperand))
                         {
-                            return Measure(sum.RightOperand);
+                            found.Values.Enqueue(sum.RightOperand);
+                        }
+                        else
+                        {
+                            found.Unknown = true;
                         }
 
-                        return Measure(sum.LeftOperand) == SizeofVerdict.Connected || Measure(sum.RightOperand) == SizeofVerdict.Connected
-                            ? SizeofVerdict.Connected
-                            : SizeofVerdict.Unshown;
+                        break;
+                    case IConversionOperation or ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation when
+                        _enum is not null && value is IConversionOperation cast && SymbolEqualityComparer.Default.Equals(cast.Operand.Type, _enum):
+                        // The same enum as a number on the other side: a position among its members.
+                        found.Unit = true;
+                        break;
                     case ILocalReferenceOperation local:
-                        return Counted(local.Local);
+                        found.Follow(local.Local);
+                        break;
                     case IParameterReferenceOperation parameter:
-                        return Counted(parameter.Parameter.OriginalDefinition);
+                        found.Follow(parameter.Parameter);
+                        break;
                     case IFieldReferenceOperation field:
-                        return Counted(field.Field.OriginalDefinition);
+                        found.Follow(field.Field);
+                        break;
                     default:
-                        return SizeofVerdict.Unshown;
+                        found.Unknown = true;
+                        break;
                 }
             }
 
-            // Connected when the value shifts, masks or indexes bytes; Other when it only steps and is compared, a count of events.
-            private SizeofVerdict Counted(ISymbol symbol)
+            // One use of a value that is compared with the size: it shows bytes (a shift, a mask, an index among bytes), a number of
+            // elements, a step of a counter, or nothing.
+            private void ReadUse(ISymbol symbol, IOperation reference, Count found)
             {
-                if (!_followed.Add(symbol))
+                var current = reference;
+                bool offset = false;
+                while (current.Parent is IConversionOperation or IParenthesizedOperation
+                    || (current.Parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
+                        && IsFixed(ReferenceEquals(sum.LeftOperand, current) ? sum.RightOperand : sum.LeftOperand)))
                 {
-                    return SizeofVerdict.Unshown;
+                    offset |= current.Parent is IBinaryOperation;
+                    current = current.Parent!;
                 }
 
-                bool stepped = false;
-                bool otherwiseUsed = false;
-                bool positions = false;
-                SizeofVerdict? assigned = null;
-                foreach (var reference in References(symbol))
+                switch (current.Parent)
                 {
-                    var current = reference;
-                    bool offset = false;
-                    while (current.Parent is IConversionOperation or IParenthesizedOperation
-                        || (current.Parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
-                            && IsFixed(ReferenceEquals(sum.LeftOperand, current) ? sum.RightOperand : sum.LeftOperand)))
-                    {
-                        offset |= current.Parent is IBinaryOperation;
-                        current = current.Parent!;
-                    }
+                    case IBinaryOperation binary when IsBitOperation(binary.OperatorKind)
+                        || (IsScaling(binary) && binary.Parent is IBinaryOperation outer && IsBitOperation(outer.OperatorKind)):
+                        found.Unit = true;
+                        break;
+                    case IArrayElementReferenceOperation element:
+                        found.Take(OfSequence(element.ArrayReference.Type));
+                        break;
+                    case IPropertyReferenceOperation { Property.IsIndexer: true } indexer
+                        when SymbolEqualityComparer.Default.Equals(ElementOf(indexer.Instance?.Type), indexer.Type) || OfSequence(indexer.Instance?.Type) == SizeofVerdict.Connected:
+                        found.Take(OfSequence(indexer.Instance?.Type));
+                        break;
+                    case IBinaryOperation comparison when IsComparison(comparison.OperatorKind):
+                    case IRelationalPatternOperation or IIsPatternOperation or IReturnOperation:
+                        break;
+                    case IIncrementOrDecrementOperation:
+                        found.Stepped = true;
+                        break;
+                    case ICompoundAssignmentOperation compound when ReferenceEquals(compound.Target, current) && IsFixed(compound.Value):
+                        found.Stepped = true;
+                        break;
+                    case IArgumentOperation argument:
+                        if (ByteApi(argument) == SizeofVerdict.Connected)
+                        {
+                            found.Unit = true;
+                        }
+                        else if (argument.Parameter is { } passed && passed.DeclaringSyntaxReferences.Length > 0)
+                        {
+                            found.Stepped |= offset;
+                            found.Follow(passed);
+                        }
+                        else
+                        {
+                            found.Unknown = true;
+                        }
 
-                    switch (current.Parent)
-                    {
-                        case IBinaryOperation binary when IsBitOperation(binary.OperatorKind)
-                            || (IsScaling(binary) && binary.Parent is IBinaryOperation outer && IsBitOperation(outer.OperatorKind)):
-                        case IArrayElementReferenceOperation element when OfSequence(element.ArrayReference.Type) == SizeofVerdict.Connected:
-                        case IPropertyReferenceOperation { Property.IsIndexer: true } indexer when OfSequence(indexer.Instance?.Type) == SizeofVerdict.Connected:
-                        case ICompoundAssignmentOperation step when step.Value.DescendantsAndSelf().Any(IsSize):
-                            _followed.Remove(symbol);
-                            return SizeofVerdict.Connected;
-                        case IArrayElementReferenceOperation position when OfSequence(position.ArrayReference.Type) == SizeofVerdict.Other:
-                        case IPropertyReferenceOperation { Property.IsIndexer: true } at when OfSequence(at.Instance?.Type) == SizeofVerdict.Other
-                            && SymbolEqualityComparer.Default.Equals(ElementOf(at.Instance?.Type), at.Type):
-                            positions = true;
-                            break;
-                        case IReturnOperation:
-                            break;
-                        case IArgumentOperation { Parameter: { } given } argument when !SymbolEqualityComparer.Default.Equals(given.OriginalDefinition, symbol):
-                            if (Passed(argument, false) == SizeofVerdict.Connected)
-                            {
-                                _followed.Remove(symbol);
-                                return SizeofVerdict.Connected;
-                            }
+                        break;
+                    case ISimpleAssignmentOperation assignment when ReferenceEquals(assignment.Target, current):
+                        if (!IsFixed(assignment.Value))
+                        {
+                            found.Values.Enqueue(assignment.Value);
+                        }
 
-                            otherwiseUsed = true;
-                            break;
-                        case IBinaryOperation comparison when IsComparison(comparison.OperatorKind):
-                        case IRelationalPatternOperation or IIsPatternOperation:
-                            break;
-                        case IIncrementOrDecrementOperation:
-                            stepped = true;
-                            break;
-                        case ICompoundAssignmentOperation { Value.ConstantValue.HasValue: true } compound when ReferenceEquals(compound.Target, current):
-                            stepped = true;
-                            break;
-                        case IArgumentOperation { Parameter: { } passed } when offset && SymbolEqualityComparer.Default.Equals(passed.OriginalDefinition, symbol):
-                            stepped = true;
-                            break;
-                        case ISimpleAssignmentOperation assignment when ReferenceEquals(assignment.Target, current):
-                            if (!IsFixed(assignment.Value))
-                            {
-                                assigned = Measure(assignment.Value);
-                            }
-
-                            break;
-                        default:
-                            otherwiseUsed = true;
-                            break;
-                    }
+                        break;
+                    default:
+                        found.Unknown = true;
+                        break;
                 }
-
-                if (symbol is ILocalSymbol && symbol.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax()
-                        is VariableDeclaratorSyntax { Initializer.Value: { } initial }
-                    && CompilationModels.Of(_compilation, initial.SyntaxTree).GetOperation(initial) is { } start && !IsFixed(start))
-                {
-                    assigned = Measure(start);
-                }
-
-                _followed.Remove(symbol);
-                return assigned ?? (positions || (stepped && !otherwiseUsed) ? SizeofVerdict.Other : SizeofVerdict.Unshown);
-            }
-
-            private static ITypeSymbol? ElementOf(ITypeSymbol? type) =>
-                type?.AllInterfaces.Concat(new[] { type }.OfType<INamedTypeSymbol>())
-                    .FirstOrDefault(candidate => candidate.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
-                    ?.TypeArguments[0];
-
-            // Every use of a constant, local or parameter holding the size: one that counts something else decides.
-            private SizeofVerdict Uses(ISymbol symbol)
-            {
-                if (!_followed.Add(symbol))
-                {
-                    return SizeofVerdict.Unshown;
-                }
-
-                var verdicts = References(symbol)
-                    .Where(reference => reference.Parent is not ISimpleAssignmentOperation assignment || !ReferenceEquals(assignment.Target, reference))
-                    .Select(Use)
-                    .ToList();
-                _followed.Remove(symbol);
-                return verdicts.Contains(SizeofVerdict.Other) ? SizeofVerdict.Other
-                    : verdicts.Count > 0 && verdicts.All(verdict => verdict == SizeofVerdict.Connected) ? SizeofVerdict.Connected
-                    : SizeofVerdict.Unshown;
             }
 
             private IEnumerable<IOperation> References(ISymbol symbol)
             {
-                // A local or a parameter is used within its type; a field or a constant wherever the compilation names it.
-                var trees = symbol is ILocalSymbol or IParameterSymbol || symbol.DeclaredAccessibility == Accessibility.Private
-                    ? (symbol.ContainingType?.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax()) ?? Enumerable.Empty<SyntaxNode>())
-                    : _compilation.SyntaxTrees.Select(tree => tree.GetRoot());
-                foreach (var root in trees)
+                foreach (var name in SymbolReads.ReferencesTo(_compilation, symbol))
                 {
-                    var names = root.DescendantNodes().OfType<IdentifierNameSyntax>()
-                        .Where(name => string.Equals(name.Identifier.ValueText, symbol.Name, StringComparison.Ordinal));
-                    foreach (var name in names)
+                    SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
+                    if (CompilationModels.Of(_compilation, name.SyntaxTree).GetOperation(node) is ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation)
                     {
-                        var model = CompilationModels.Of(_compilation, name.SyntaxTree);
-                        SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
-                        if (model.GetOperation(node) is { } operation
-                            && SymbolEqualityComparer.Default.Equals(Referenced(operation)?.OriginalDefinition, symbol.OriginalDefinition))
-                        {
-                            yield return operation;
-                        }
+                        yield return CompilationModels.Of(_compilation, name.SyntaxTree).GetOperation(node)!;
                     }
                 }
             }
 
-            private static ISymbol? Referenced(IOperation operation) =>
-                operation switch
+            private sealed class Count
+            {
+                private readonly HashSet<ISymbol> _entered = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+
+                public Queue<IOperation> Values { get; } = new Queue<IOperation>();
+
+                public Queue<ISymbol> Symbols { get; } = new Queue<ISymbol>();
+
+                public bool Unit { get; set; }
+
+                public bool Elements { get; set; }
+
+                public bool Stepped { get; set; }
+
+                public bool Unknown { get; set; }
+
+                public void Follow(ISymbol symbol)
                 {
-                    ILocalReferenceOperation local => local.Local,
-                    IParameterReferenceOperation parameter => parameter.Parameter,
-                    IFieldReferenceOperation field => field.Field,
-                    _ => null,
-                };
+                    if (_entered.Add(symbol.OriginalDefinition))
+                    {
+                        Symbols.Enqueue(symbol.OriginalDefinition);
+                    }
+                }
+
+                public void Take(SizeofVerdict verdict)
+                {
+                    Unit |= verdict == SizeofVerdict.Connected;
+                    Elements |= verdict == SizeofVerdict.Other;
+                    Unknown |= verdict == SizeofVerdict.Unshown;
+                }
+            }
         }
     }
 }
