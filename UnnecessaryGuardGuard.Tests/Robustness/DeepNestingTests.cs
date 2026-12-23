@@ -90,10 +90,10 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
         {
             var limits = AnalysisLimits.Defaults with { PathCap = AnalysisLimits.Defaults.PathCap + 1 };
             var dials = new DialHits();
-            using var limitScope = AnalysisLimits.Enter(limits);
-            using var dialScope = dials.Enter();
             DeepStack.Run(1 << 24, () =>
             {
+                using var limitScope = AnalysisLimits.Enter(limits);
+                using var dialScope = dials.Enter();
                 var seen = ProgramIndex.InParallel(Enumerable.Range(0, 64).ToList(), _ => (AnalysisLimits.Current, DialHits.Current));
                 Assert.All(seen, pair =>
                 {
