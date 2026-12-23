@@ -72,7 +72,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                 internal bool Big => Mode > 5;
                 internal Cfg(int mode, int size) { Mode = mode; Size = size; }
             }
-            internal sealed class Src { internal int Level { get; set; } }
+            internal sealed class Src { internal int Level { get; init; } }
             public static class P {
                 internal static Cfg Make(Src s) => new Cfg(s.Level, s.Level > 5 ? 50 : 10);
                 internal static void Reset(Cfg c) { c.Size = 0; }
@@ -88,7 +88,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                 internal bool Big => Mode > 5;
                 internal Cfg(int mode, int size) { Mode = mode; Size = size; }
             }
-            internal sealed class Src { internal int Level { get; set; } }
+            internal sealed class Src { internal int Level { get; init; } }
             public static class P {
                 internal static Cfg Make(Src s) => new Cfg(s.Level, s.Level > 5 ? 50 : 10);
                 internal static int Use(Cfg c) { if (c.Big) { if (c.Size != 50) { return -1; } return 1; } return 0; }
@@ -212,6 +212,41 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         {
             await AssertNoErrorAsync(ListAlias).ConfigureAwait(true);
             Assert.Equal("1", Run(ListAlias, "Run"));
+        }
+
+        // The twins of the sources above, each without the one thing that keeps its guard: the same check is then reported, so the silence
+        // above is not for want of a value.
+        public static TheoryData<string> Twins => new()
+        {
+            SettableSibling.Replace("int Size { get; set; }", "int Size { get; }", StringComparison.Ordinal)
+                .Replace("internal static void Reset(Cfg c) { c.Size = 0; }", string.Empty, StringComparison.Ordinal)
+                .Replace("Reset(c); ", string.Empty, StringComparison.Ordinal),
+            SettableMode.Replace("int Mode { get; set; }", "int Mode { get; }", StringComparison.Ordinal)
+                .Replace("c.Mode = 9; ", string.Empty, StringComparison.Ordinal),
+            LambdaMutator.Replace("Action a = () => c.Set(-5); a();", "c.Set(5);", StringComparison.Ordinal),
+            LocalFunctionMutator.Replace("void Go() { c.Set(-5); } Go();", "c.Set(5);", StringComparison.Ordinal),
+            ListAlias.Replace("l.Add(1);", string.Empty, StringComparison.Ordinal),
+            ConditionalAccessNull.Replace("s?.Length ?? -1", "s.Length", StringComparison.Ordinal)
+                .Replace("s?.ToUpperInvariant()", "s.ToUpperInvariant()", StringComparison.Ordinal),
+            RefReadonlyAlias.Replace("ref readonly int r = ref x;", "int r = x;", StringComparison.Ordinal),
+            LazyForeachCallee.Replace("{ foreach (var x in items) { } }", "{ }", StringComparison.Ordinal),
+        };
+
+        [Theory]
+        [MemberData(nameof(Twins))]
+        public async Task TheTwinWithoutWhatKeepsTheGuardIsReported(string source)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
+        // The same check of the same member declared in the analysed code, where its one value is seen.
+        [Fact]
+        public async Task AnOwnPropertyThatIsNeverNullIsReported()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(
+                "public sealed class Lib { public string Name { get; } = \"a\"; } public static class P { public static bool NameIsNull(Lib t) { if (t.Name == null) { return true; } return false; } }").ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
         }
 
         [Theory]

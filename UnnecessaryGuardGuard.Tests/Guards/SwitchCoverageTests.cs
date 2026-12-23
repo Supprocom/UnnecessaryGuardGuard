@@ -450,14 +450,16 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                     {
                         case Mode.A:
                             return 1;
-                        default:
-                            return (int)next;
+                        case Mode.B:
+                            return 2;
                     }
+
+                    return (int)next;
                 }
             }
             """;
 
-        // A deconstruction into the switched value undoes the validator, so the default narrows; into another value it stays closed.
+        // A deconstruction into the switched value undoes the validator, so the switch narrows; into another value it stays closed.
         [Theory]
         [InlineData("(mode, next) = (next, mode);", true)]
         [InlineData("(next, _) = (Mode.C, 0);", false)]
@@ -466,7 +468,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var diagnostics = await UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.RunAsync(ValidatedSwitch.Replace("WRITE", write, System.StringComparison.Ordinal)).ConfigureAwait(true);
             Assert.Equal(narrows, System.Linq.Enumerable.Any(diagnostics, d => DiagnosticIds.IsNarrowing(d.Id)
                 && d.Location.SourceTree is { } tree
-                && tree.GetText().Lines[d.Location.GetLineSpan().StartLinePosition.Line].ToString().Contains("default", System.StringComparison.Ordinal)));
+                && tree.GetText().Lines[d.Location.GetLineSpan().StartLinePosition.Line].ToString().Contains("switch (mode)", System.StringComparison.Ordinal)));
         }
     }
 }

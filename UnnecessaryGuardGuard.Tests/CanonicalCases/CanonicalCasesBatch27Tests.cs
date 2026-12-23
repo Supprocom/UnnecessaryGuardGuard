@@ -5930,7 +5930,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1273Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1273",
-                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1273);
 
@@ -5989,7 +5989,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1281Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1281",
-                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1281);
 
@@ -6005,7 +6005,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1283Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1283",
-                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1283);
 
@@ -6037,7 +6037,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1285Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1285",
-                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoErrorOrWarning,
                 Source1285);
 
@@ -6053,7 +6053,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1353Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1353",
-                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoErrorOrWarning,
                 Source1353);
     }

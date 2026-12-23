@@ -18,14 +18,14 @@ Add the analyzer to each project:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Supprocom.UnnecessaryGuardGuard" Version="0.1.0" PrivateAssets="all" />
+  <PackageReference Include="Supprocom.UnnecessaryGuardGuard" Version="0.1.1" PrivateAssets="all" />
 </ItemGroup>
 ```
 
 Install the `ugg` command, used for reports:
 
 ```bash
-dotnet tool install --global Supprocom.UnnecessaryGuardGuard.Tool --version 0.1.0
+dotnet tool install --global Supprocom.UnnecessaryGuardGuard.Tool --version 0.1.1
 ```
 
 Requirements:
@@ -47,7 +47,7 @@ private static void Submit(Order order)
 ```
 
 ```
-UGG1001 Error line 14: 'order is null' is never true here: order is not null. Delete this check.
+UGG1001 Warning line 14: 'order is null' is never true here: order is not null. Delete this check.
 ```
 
 The only caller passes a new order, so `order` is never null here and the check can't fire. Run your tests before you delete it.
@@ -104,23 +104,42 @@ private static decimal TakerFee(decimal? rate) =>
 
 The missing rate now throws, so UGG reports no finding.
 
+## It must never cost you a guard you need
+
+UnnecessaryGuardGuard must never tell you to delete a guard that your code needs, or might need. It calls a guard
+unnecessary only when it has proven that it is. Where a doubt remains, it says nothing, or gives a suggestion that names
+what might still need the guard.
+
+Take the null check in the first example. Make `Submit` a public method of a public class in a library, and there's no
+finding: any caller can now pass null, so the check counts as needed.
+
+We test this thoroughly. [N] test cases contain a guard that is needed or might be needed, and UnnecessaryGuardGuard must
+not fire on any of them. You can read them all in the
+[repository](https://github.com/Supprocom/UnnecessaryGuardGuard/tree/main/UnnecessaryGuardGuard.Tests/CanonicalCases).
+Whenever we discover a case where it advises removing a guard that might be needed, we immediately turn it into a new
+test case that must not fire, and fix it in a patch.
+
+**If you find such a case, please [open an issue](https://github.com/Supprocom/UnnecessaryGuardGuard/issues) on GitHub, even
+if you aren't sure.**
+
 ## What UGG reports
 
 | Findings | What they report | Default severity |
 |---|---|---|
-| UGG1001-UGG1003 | A guard, or a part of one, that never fires, or that a later check covers always or in some cases | Error |
+| UGG1001-UGG1003 | A guard, or a part of one, that never fires, or that a later check covers always or in some cases | Warning |
 | UGG1004 | A guard that looks unnecessary, but UGG can't rule out a route that would need it; the message names the route | Information |
-| UGG1005 | A part of a guard that is always true when it's reached | Error |
-| UGG2001-UGG2003 | A guard in the wrong place: inside a loop it doesn't depend on, repeated on every path from one point, or outside the boundary that creates the value | Error |
+| UGG1005 | A part of a guard that is always true when it's reached | Warning |
+| UGG2001-UGG2003 | A guard in the wrong place: inside a loop it doesn't depend on, repeated on every path from one point, or outside the boundary that creates the value | Warning |
 | UGG3102 | A reject that leaves no trace: a guard or `switch` arm that returns `false`, or a guard, arm or `catch` that returns `null` where the result may be null (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Information |
 | UGG3103-UGG3106, UGG3002 | A replace, clamp, skip, swallow or drop that leaves no trace (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
-| UGG3003, UGG3004 | An override missing a line its ID requires; an override that is no longer needed | Error |
-| UGG4001-UGG4003 | Dynamic dispatch; an untyped value read outside a boundary; type checking switched off (`#nullable disable`, `!`) | Error |
-| UGG5001-UGG5003 | A value that may be null is dereferenced, or written into a non-null declaration; a non-null member is unset when a constructor exits | Error |
-| UGG6001-UGG6003 | A value not proven to meet a `[Finite]`, `[InRange]`, `[NotEmpty]` or `[PropagatesNonFinite]` contract | Error |
+| UGG3003, UGG3004 | An override missing a line its ID requires; an override that is no longer needed | Warning |
+| UGG4001-UGG4003 | Dynamic dispatch; an untyped value read outside a boundary; type checking switched off (`#nullable disable`, `!`) | Warning |
+| UGG5001-UGG5003 | A value that may be null is dereferenced, or written into a non-null declaration; a non-null member is unset when a constructor exits | Warning |
+| UGG6001-UGG6003 | A value not proven to meet a `[Finite]`, `[InRange]`, `[NotEmpty]` or `[PropagatesNonFinite]` contract | Warning |
 | UGG7001-UGG7005 | A limit written as a literal instead of read from configuration (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
-| UGG9002, UGG9004, UGG9005 | Analyzers switched off or UGG's build inputs missing; a test project referenced by production code, or a test project that is packable | Error |
-| UGG9007 | A `ugg_limit_*` setting that isn't a whole number of 0 or more, or that is below UGG's own default where a lower value would hide findings | Error |
+| UGG8001 | A method that throws away all its work as soon as the elements of its input differ, without a trace | Warning |
+| UGG9002, UGG9004, UGG9005 | Analyzers switched off or UGG's build inputs missing; a test project referenced by production code, or a test project that is packable | Warning |
+| UGG9007 | A `ugg_limit_*` setting that isn't a whole number of 0 or more, or that is below UGG's own default where a lower value would hide findings | Warning |
 | UGG0001 | One summary line per project | Information |
 
 ## Checking AI-generated code?
@@ -166,12 +185,6 @@ Don't raise the UGGO diagnostics, which mark each override, to errors: every ove
 - [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md): which narrowings are reported and why, and why every limit is configuration.
 - [Boundaries, overrides and severity](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/boundaries-and-overrides.md): where untyped input is read, how to explain a finding, and how severity is chosen.
 - [The ugg command](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/the-ugg-command.md): `ugg report`.
-
-## Using it with the .NET analyzers
-
-**CA1062.** With `AnalysisMode` set to `All` (or `latest-all`), the .NET analyzer CA1062 asks for a null check on every
-public method's arguments. Where it does, UnnecessaryGuardGuard leaves that check alone. You don't have to switch either of
-them off.
 
 ## Building from source
 

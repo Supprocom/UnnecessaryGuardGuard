@@ -26,7 +26,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                 internal bool Big => Mode < 5;
                 internal Cfg(int mode, int size) { Mode = mode; Size = size; }
             }
-            internal sealed class Src { internal int Level { get; set; } }
+            internal sealed class Src { internal int Level { get; init; } }
             internal static Cfg Make(Src s) => new Cfg(s.Level, s.Level < 5 ? 50 : 10);
             internal static int Use(Cfg c)
             {

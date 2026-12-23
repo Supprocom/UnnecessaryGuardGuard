@@ -122,6 +122,17 @@ namespace UnnecessaryGuardGuard.Limits
             IsTimeSpanType(parameter.Type)
             || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, parameter.ContainingSymbol) && LimitNames.HasWordPart(parameter.Name, "timeout"));
 
+        // A zero handed to the analysed code's own `TimeSpan?` parameter is a chosen limit where it reaches a wait, as into a `TimeSpan` one.
+        private static bool IsTimeoutArgument(IArgumentOperation argument, Compilation? compilation) =>
+            argument.Parameter is { } parameter
+            && (IsTimeoutParameter(parameter, compilation)
+                || (parameter.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments: [var underlying] }
+                    && IsTimeSpanType(underlying)
+                    && compilation is not null
+                    && TimeLimitFlow.IsOwn(parameter, compilation)
+                    && ValidityTests.StripConversions(argument.Value) is { } value
+                    && Literals.IsZeroTimeSpanValue(value)));
+
         internal static bool IsTimeoutProperty(IPropertySymbol property, Compilation? compilation) =>
             IsTimeSpanType(property.Type)
             || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, property) && LimitNames.HasWordPart(property.Name, "timeout"));
@@ -267,7 +278,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             foreach (var argument in invocation.Arguments)
             {
-                if (argument.Parameter is { } parameter && IsTimeoutParameter(parameter, compilation))
+                if (IsTimeoutArgument(argument, compilation))
                 {
                     Add(found, argument.Value, "timeout");
                 }
@@ -344,7 +355,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             foreach (var argument in creation.Arguments)
             {
-                if (argument.Parameter is { } parameter && IsTimeoutParameter(parameter, compilation))
+                if (IsTimeoutArgument(argument, compilation))
                 {
                     Add(found, argument.Value, "timeout");
                 }

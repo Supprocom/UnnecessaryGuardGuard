@@ -157,7 +157,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (operation is IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true, Type: IArrayTypeSymbol } staticArrayField }
                 && TryReadStaticArrayFieldLength(staticArrayField) is { } fixedLen)
             {
-                return NotNullOf(operation.Type).WithLength(Interval.Point(fixedLen));
+                return _context.AsRead(staticArrayField, NotNullOf(operation.Type).WithLength(Interval.Point(fixedLen)));
             }
 
             if (_context.TryGetKey(operation) is { } key)
@@ -167,7 +167,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             // A readonly field of another instance: what every constructor leaves in it.
             return operation is IFieldReferenceOperation { Field.IsReadOnly: true } field
-                ? FactTypes.TopOfExpression(operation.Type).Meet(_context.SymbolFacts.FactOf(field.Field))
+                ? FactTypes.TopOfExpression(operation.Type).Meet(_context.AsRead(field.Field, _context.SymbolFacts.FactOf(field.Field)))
                 : FactTypes.TopOfExpression(operation.Type);
         }
 
@@ -704,7 +704,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             // A get-only or init-only auto-property of another instance: what every constructor leaves in it.
-            return property.Parameters.IsEmpty ? typed.Meet(_context.SymbolFacts.FactOf(property)) : typed;
+            return property.Parameters.IsEmpty ? typed.Meet(_context.AsRead(property, _context.SymbolFacts.FactOf(property))) : typed;
         }
 
         // Only Roslyn implements its operation tree ([InternalImplementationOnly]), so a get-only property that an IOperation interface

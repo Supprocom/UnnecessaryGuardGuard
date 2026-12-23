@@ -886,7 +886,7 @@ namespace UnnecessaryGuardGuard.Guards
             : SymbolOfTarget(collection);
 
         // A count traces only when the field or property it moves is then logged, printed or thrown on.
-        private static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
+        internal static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
         {
             var target = CountedTarget(node);
             return target is IFieldReferenceOperation or IPropertyReferenceOperation && SymbolOfTarget(target) is { } symbol
@@ -1442,13 +1442,8 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var conditional = false;
             var defined = false;
-            foreach (var attribute in call.TargetMethod.GetAttributes())
+            foreach (var attribute in ConditionalsOf(compilation, call.TargetMethod))
             {
-                if (!WellKnown.IsSdkType(compilation, attribute.AttributeClass, "System.Diagnostics.ConditionalAttribute"))
-                {
-                    continue;
-                }
-
                 conditional = true;
                 if (attribute.ConstructorArguments is [{ Value: string symbol }, ..] && IsDefinedAt(call.Syntax, symbol))
                 {
@@ -1459,6 +1454,22 @@ namespace UnnecessaryGuardGuard.Guards
             return conditional && !defined;
         }
 
+        /// <summary>True when the method is <c>[Conditional]</c>: some configuration compiles its calls and another leaves them out.</summary>
+        internal static bool IsConditional(Compilation compilation, IMethodSymbol method) => ConditionalsOf(compilation, method).Any();
+
+        // An override is conditional as the method it overrides is: only that one may carry the attribute.
+        private static IEnumerable<AttributeData> ConditionalsOf(Compilation compilation, IMethodSymbol method)
+        {
+            var slot = method;
+            while (slot.OverriddenMethod is { } overridden)
+            {
+                slot = overridden;
+            }
+
+            return slot.GetAttributes()
+                .Where(attribute => WellKnown.IsSdkType(compilation, attribute.AttributeClass, "System.Diagnostics.ConditionalAttribute"));
+        }
+
         private static bool IsDefinedAt(SyntaxNode node, string symbol)
         {
             var tree = node.SyntaxTree;
@@ -1467,10 +1478,10 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 switch (directive)
                 {
-                    case Microsoft.CodeAnalysis.CSharp.Syntax.DefineDirectiveTriviaSyntax define when string.Equals(define.Name.ValueText, symbol, StringComparison.Ordinal):
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.DefineDirectiveTriviaSyntax { IsActive: true } define when string.Equals(define.Name.ValueText, symbol, StringComparison.Ordinal):
                         defined = true;
                         break;
-                    case Microsoft.CodeAnalysis.CSharp.Syntax.UndefDirectiveTriviaSyntax undef when string.Equals(undef.Name.ValueText, symbol, StringComparison.Ordinal):
+                    case Microsoft.CodeAnalysis.CSharp.Syntax.UndefDirectiveTriviaSyntax { IsActive: true } undef when string.Equals(undef.Name.ValueText, symbol, StringComparison.Ordinal):
                         defined = false;
                         break;
                     default:

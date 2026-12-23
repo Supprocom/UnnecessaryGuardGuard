@@ -16,6 +16,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly Dictionary<ISymbol, List<CallSite>> _sites = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _escaped = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _foreignInitWrites = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _handedOut = new(SymbolEqualityComparer.Default);
 
         private readonly List<CreationSite> _creations = new();
 
@@ -36,6 +37,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         /// <summary>True when the method is used as a method group (converted to a delegate or function pointer).</summary>
         public bool IsEscaped(IMethodSymbol method) => _escaped.Contains(method.OriginalDefinition);
+
+        /// <summary>True when the field is passed by <c>ref</c> or <c>out</c>, referred to by a <c>ref</c>, or has its address taken.</summary>
+        public bool IsHandedOut(IFieldSymbol field) => _handedOut.Contains(field.OriginalDefinition);
 
         /// <summary>True when an init-only property is written by an object initializer, a <c>with</c> or another type's code.</summary>
         public bool HasForeignInitWrite(IPropertySymbol property) => _foreignInitWrites.Contains(property.OriginalDefinition);
@@ -169,6 +173,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
+            if (operation is IFieldReferenceOperation taken
+                && (taken.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } or IAddressOfOperation
+                    || taken.Syntax.Parent is RefExpressionSyntax))
+            {
+                _handedOut.Add(taken.Field.OriginalDefinition);
+            }
+
             switch (operation)
             {
                 case IAnonymousFunctionOperation lambda:

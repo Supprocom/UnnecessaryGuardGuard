@@ -20,6 +20,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         {
             MustFire,
             MustNotFire,
+
+            /// <summary>
+            /// A MUST-NOT-FIRE case whose marked line is a guard that is needed or might be needed, and whose expectation
+            /// forbids Class 1 and 2 there. The README states their number.
+            /// </summary>
+            MustNotFireNeededGuard,
         }
 
         internal enum Expectation
@@ -61,6 +67,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             OtherFindingClass7NotClass3,
             LimitNamedConstantMessage,
             NoClass123,
+            ThrownAwayWorkAlone,
+            NoThrownAwayWork,
+            NoThrownAwayWorkOrSkip,
         }
 
         private static readonly Lazy<PortableExecutableReference> AliasHelperReference = new(BuildAliasHelperReference);
@@ -80,6 +89,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             bool roslynReferences = false,
             bool eitherMarkedLine = false)
         {
+            CheckNeededGuard(caseId, verdict, expectation);
             var extraRefs = new List<MetadataReference>();
             if (externAlias)
             {
@@ -112,6 +122,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             Conclude(caseId, verdict, expectation, diagnostics, source, RecordedMissIds.Value, eitherMarkedLine);
         }
+
+        private static void CheckNeededGuard(string caseId, Verdict verdict, Expectation expectation) =>
+            Assert.True(
+                verdict != Verdict.MustNotFireNeededGuard
+                    || expectation is Expectation.NoClass1Or2 or Expectation.NoErrorOrWarning or Expectation.NoFindingAtAnySeverity or Expectation.NoClass123,
+                caseId + " is counted as a needed guard but its expectation does not forbid Class 1 and 2");
 
         /// <summary>Case IDs that fired as expected misses in this run (a listed MUST-FIRE case whose finding is absent).</summary>
         internal static readonly ConcurrentQueue<string> ExpectedMisses = new();
@@ -319,13 +335,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.SilentClamp => HasId(diagnostics, exactFireLines, "UGG3104", includeIfBody) ? null : "Expected UGG3104 silent clamp (>= Warning) on target line.",
                 Expectation.SilentSkip => HasId(diagnostics, exactFireLines, "UGG3105", includeIfBody) ? null : "Expected UGG3105 silent skip (>= Warning) on target line.",
                 Expectation.SilentSwallow => HasId(diagnostics, exactFireLines, "UGG3106", includeIfBody) ? null : "Expected UGG3106 silent swallow (>= Warning) on target line.",
-                Expectation.Class1Or2ImpliedError => HasOn(diagnostics, exactFireLines, d => IsClass1Or2(d) && d.Severity == DiagnosticSeverity.Error) ? null : "Expected Class 1 or Class 2 Error on target line.",
-                Expectation.Class1NeverTrue => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1001") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG1001 Error on target line.",
-                Expectation.Class1AlwaysTrue => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1005") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG1005 Error on target line.",
-                Expectation.Class1Redundant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1002") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG1002 Error on target line.",
-                Expectation.Class1PartlyRedundant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1003") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG1003 Error on target line.",
-                Expectation.Class2LoopInvariant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2001") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG2001 Error on target line.",
-                Expectation.Class2Duplicated => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2002") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG2002 Error on target line.",
+                Expectation.Class1Or2ImpliedError => HasOn(diagnostics, exactFireLines, d => IsClass1Or2(d) && AtLeastWarning(d)) ? null : "Expected Class 1 or Class 2 Error on target line.",
+                Expectation.Class1NeverTrue => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1001") && AtLeastWarning(d)) ? null : "Expected UGG1001 Error on target line.",
+                Expectation.Class1AlwaysTrue => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1005") && AtLeastWarning(d)) ? null : "Expected UGG1005 Error on target line.",
+                Expectation.Class1Redundant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1002") && AtLeastWarning(d)) ? null : "Expected UGG1002 Error on target line.",
+                Expectation.Class1PartlyRedundant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1003") && AtLeastWarning(d)) ? null : "Expected UGG1003 Error on target line.",
+                Expectation.Class2LoopInvariant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2001") && AtLeastWarning(d)) ? null : "Expected UGG2001 Error on target line.",
+                Expectation.Class2Duplicated => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2002") && AtLeastWarning(d)) ? null : "Expected UGG2002 Error on target line.",
                 Expectation.NoLimit => HasLimit(diagnostics, forbidLines) ? "Expected no UGG7* Error or Warning on target lines." : null,
                 Expectation.NoClass3 => HasNarrowing(diagnostics, forbidLines) ? "Expected no Class 3 Error or Warning on target lines." : null,
                 Expectation.NoDropAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3002")) ? "Expected no UGG3002 (a drop) at any severity on target lines." : null,
@@ -335,16 +351,19 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.NoErrorOrWarning => HasOn(diagnostics, forbidLines, AtLeastWarning) ? "Expected no Error or Warning on target line." : null,
                 Expectation.NoClass1Or2 => HasOn(diagnostics, forbidLines, d => IsClass1Or2(d) && AtLeastWarning(d)) ? "Expected no Class 1 or Class 2 Error or Warning on target line." : null,
                 Expectation.SilentReplaceOrUnnecessaryGuard => (HasId(diagnostics, fireRegion, "UGG3103", includeIfBody) || HasOn(diagnostics, fireRegion, d => IsClass1Or2(d) && AtLeastWarning(d))) ? null : "Expected UGG3103 (>= Warning) or Class 1/2 (>= Warning) on target lines.",
-                Expectation.Class1Implied => HasOn(diagnostics, exactFireLines, d => (IsId(d, "UGG1002") || IsId(d, "UGG1003")) && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG1002 or UGG1003 Error on target line.",
+                Expectation.Class1Implied => HasOn(diagnostics, exactFireLines, d => (IsId(d, "UGG1002") || IsId(d, "UGG1003")) && AtLeastWarning(d)) ? null : "Expected UGG1002 or UGG1003 Error on target line.",
                 Expectation.NoClass4 => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG4") && AtLeastWarning(d)) ? "Expected no Class 4 Error or Warning on target line." : null,
                 Expectation.RightDropWarning => HasId(diagnostics, exactFireLines, "UGG3002", includeIfBody) ? null : "Expected UGG3002 (>= Warning) on target line.",
-                Expectation.RightUntypedReadError => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG4002") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG4002 Error on target line.",
+                Expectation.RightUntypedReadError => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG4002") && AtLeastWarning(d)) ? null : "Expected UGG4002 Error on target line.",
                 Expectation.RightLimitError => HasLimit(diagnostics, fireRegion) ? null : "Expected Class 7 limit (>= Warning) on target line.",
                 Expectation.InfoOnlyClass3 => EvaluateInfoOnlyClass3(diagnostics, exactFireLines, includeIfBody),
                 Expectation.InfoOnlyClass7 => EvaluateInfoOnlyClass7(diagnostics, exactFireLines, includeIfBody),
                 Expectation.OtherFindingClass12NotClass3 => EvaluateOtherFinding(diagnostics, exactFireLines, d => IsClass1Or2(d) && AtLeastWarning(d), "Class 1/2", includeIfBody),
                 Expectation.OtherFindingClass7NotClass3 => EvaluateOtherFinding(diagnostics, exactFireLines, d => IsClass(d, "UGG7") && AtLeastWarning(d), "Class 7", includeIfBody),
                 Expectation.LimitNamedConstantMessage => EvaluateNamedConstantLimit(diagnostics, fireRegion),
+                Expectation.ThrownAwayWorkAlone => EvaluateThrownAway(diagnostics, exactFireLines),
+                Expectation.NoThrownAwayWork => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG8001")) ? "Expected no UGG8001 on target line." : null,
+                Expectation.NoThrownAwayWorkOrSkip => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG8001") || IsId(d, "UGG3105")) ? "Expected no UGG8001 and no UGG3105 on target line." : null,
                 _ => throw new InvalidOperationException("Unhandled expectation."),
             };
 
@@ -410,6 +429,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             return hasWanted && !hasClass3
                 ? null
                 : string.Create(CultureInfo.InvariantCulture, $"Expected {wantedLabel} finding (got={hasWanted}) and no Class 3 Warning/Error (got={hasClass3}) on target line.");
+        }
+
+        // UGG8001 as a Warning, and no reject, skip or drop on the same exit at any severity.
+        private static string? EvaluateThrownAway(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines)
+        {
+            bool thrownAway = HasOn(diagnostics, lines, d => IsId(d, "UGG8001") && d.Severity == DiagnosticSeverity.Warning);
+            bool beside = HasOn(diagnostics, lines, d => IsId(d, "UGG3102") || IsId(d, "UGG3105") || IsId(d, "UGG3002"), includeEnclosingIfBody: true);
+            return thrownAway && !beside
+                ? null
+                : string.Create(CultureInfo.InvariantCulture, $"Expected UGG8001 Warning (got={thrownAway}) and no UGG3102, UGG3105 or UGG3002 (got={beside}) on target line.");
         }
 
         private static string? EvaluateNamedConstantLimit(ImmutableArray<Diagnostic> diagnostics, HashSet<int> lines)

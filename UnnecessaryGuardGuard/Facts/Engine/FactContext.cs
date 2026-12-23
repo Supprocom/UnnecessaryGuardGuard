@@ -2,6 +2,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -138,6 +139,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>The method (or local function or lambda) whose body is analysed.</summary>
         public IMethodSymbol Method { get; }
+
+        /// <summary>
+        /// The field a constructor is solved for to see what it leaves there: a call keeps it, and the settable auto-property it
+        /// backs is read and written as the field. Null in every other solve.
+        /// </summary>
+        public IFieldSymbol? HeldField { get; init; }
 
         /// <summary>The facts that come from outside the method.</summary>
         public ISymbolFacts SymbolFacts { get; }
@@ -470,26 +477,55 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             switch (key.Kind)
             {
                 case TrackedKind.Parameter when key.Symbol is IParameterSymbol parameter:
-                    return unknown.Meet(SymbolFacts.FactOf(parameter));
+                    ValueFact passed = unknown.Meet(SymbolFacts.FactOf(parameter));
+                    return HoldsSinceTheCall(parameter) || FactTransfer.HasImmutableLength(parameter.Type, Compilation)
+                        ? passed
+                        : FactState.WithoutLength(passed);
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
-                    ValueFact baseFieldFact = unknown.Meet(SymbolFacts.FactOf(field));
-                    return !field.IsReadOnly && !SymbolFacts.SeedsFields && CompilationFacts is { } compFacts
+                    ValueFact baseFieldFact = unknown.Meet(AsRead(field, SymbolFacts.FactOf(field)));
+                    // What the calls a reader's instance saw say of a field is not so for a method that waits while others are made.
+                    return !field.IsReadOnly && !SymbolFacts.SeedsFields && !Method.IsAsync && !IsIterator && CompilationFacts is { } compFacts
                         ? baseFieldFact.Meet(compFacts.ReceiverScopedPrivateFieldFact(Method, field))
                         : baseFieldFact;
                 case TrackedKind.Element when key.Array is { Symbol: IParameterSymbol or IFieldSymbol } array && array.Symbol is not null:
                     return unknown.Meet(SymbolFacts.ElementFactOf(array.Symbol));
                 case TrackedKind.Member when key.Symbol is IFieldSymbol held:
-                    return unknown.Meet(SymbolFacts.FactOf(held));
+                    return unknown.Meet(AsRead(held, SymbolFacts.FactOf(held)));
                 case TrackedKind.Member when key.Symbol is IPropertySymbol property:
                     // What every constructor leaves in the property, and, for a parameter of a method whose every caller is in the code, what the callers' own checks say of it.
-                    ValueFact built = unknown.Meet(SymbolFacts.FactOf(property));
-                    return key.Instance is { Kind: TrackedKind.Parameter, Symbol: IParameterSymbol owner }
-                        ? built.Meet(SymbolFacts.MemberFactOf(owner, property))
-                        : built;
+                    ValueFact built = unknown.Meet(AsRead(property, SymbolFacts.FactOf(property)));
+                    if (key.Instance is not { Kind: TrackedKind.Parameter, Symbol: IParameterSymbol owner })
+                    {
+                        return built;
+                    }
+
+                    ValueFact asPassed = built.Meet(SymbolFacts.MemberFactOf(owner, property));
+                    return HoldsSinceTheCall(owner) || FactTransfer.HasImmutableLength(property.Type, Compilation)
+                        ? asPassed
+                        : FactState.WithoutLength(asPassed);
                 default:
                     return unknown;
             }
         }
+
+        /// <summary>The fact of a member as this body may find it: the method can run before the constructor wrote it.</summary>
+        internal ValueFact AsRead(ISymbol member, ValueFact fact) =>
+            CompilationFacts is { } facts ? facts.AsReadBy(Method, member, fact) : fact;
+
+        // What a caller knew of a collection holds where the method's own body starts to run at the call. A lambda or local
+        // function reads an outer parameter at any later time, and an iterator runs when its caller asks for a value.
+        private bool HoldsSinceTheCall(IParameterSymbol parameter) =>
+            SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol?.OriginalDefinition, Method.OriginalDefinition)
+            && !IsIterator;
+
+        private bool IsIterator => _isIterator ??= Method.DeclaringSyntaxReferences.Any(static reference => Yields(reference.GetSyntax()));
+
+        private bool? _isIterator;
+
+        private static bool Yields(SyntaxNode declaration) =>
+            declaration
+                .DescendantNodes(node => node == declaration || node is not (LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax))
+                .Any(static node => node is YieldStatementSyntax);
 
         /// <summary>
         /// What is known about a key when a value of unknown content was written into it: the declaration only. The
@@ -574,7 +610,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
+            // A setter with code of its own may store another value or none: its write only ends what is known of the field.
+            IFieldSymbol? backing = HeldField is { } held && SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)
+                && TrackedValue.StoresInItsField((IPropertySymbol)property.OriginalDefinition)
+                ? held
+                : TrackedValue.BackingFieldOf(property);
             return backing is null || _untracked.Contains(backing) ? null : InternFieldKey(backing);
         }
 

@@ -30,6 +30,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 unchecked((obj.Key.GetHashCode() * 397) ^ System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Value));
         }
 
+        private Microsoft.CodeAnalysis.Text.TextSpan[]? _conditionalCalls;
+
         /// <summary>Builds a transfer function for one method.</summary>
         public FactTransfer(FactContext context, FactEvaluator evaluator, System.Func<IOperation, bool>? isRemoved = null)
         {
@@ -77,6 +79,27 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static IOperation Declared(IOperation operation) =>
             operation is IDeclarationExpressionOperation declaration ? declaration.Expression : operation;
 
+        // A [Conditional] call is compiled in one configuration and not in another: what it, or an argument of it, would prove is no
+        // fact in either.
+        private bool InConditionalCall(IOperation operation)
+        {
+            _conditionalCalls ??= _context.Compilation is { } compilation && _context.Root is { } root
+                ? root.DescendantsAndSelf().OfType<IInvocationOperation>()
+                    .Where(call => Guards.SiteColumnRules.IsConditional(compilation, call.TargetMethod))
+                    .Select(static call => call.Syntax.Span)
+                    .ToArray()
+                : System.Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>();
+            foreach (Microsoft.CodeAnalysis.Text.TextSpan call in _conditionalCalls)
+            {
+                if (call.Contains(operation.Syntax.Span))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private FactState Walk(FactState state, IOperation operation, bool havoc)
         {
             if (state.IsBottom || operation.Kind is OperationKind.AnonymousFunction or OperationKind.LocalFunction or OperationKind.FlowAnonymousFunction)
@@ -90,7 +113,24 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 current = Walk(current, child, havoc);
             }
 
-            return Effect(current, operation, havoc);
+            current = Effect(current, operation, havoc || InConditionalCall(operation));
+            return AfterHiddenCode(current, operation);
+        }
+
+        // Code that runs unwritten: a known method of the program changes what a written call of it can, anything else everything.
+        private FactState AfterHiddenCode(FactState state, IOperation operation)
+        {
+            if (FactCalls.HiddenCalleesOf(operation, _context.Compilation) is not { } callees)
+            {
+                return KillNonLocals(state);
+            }
+
+            foreach (IMethodSymbol callee in callees)
+            {
+                state = _context.CompilationFacts is { } facts ? KillNonLocalsPreservingFields(state, facts, callee) : KillNonLocals(state);
+            }
+
+            return state;
         }
 
         private FactState Effect(FactState state, IOperation operation, bool havoc)
@@ -119,14 +159,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return Capture(state, capture, havoc);
                 case IPropertyReferenceOperation propRef:
                     FactState afterPropRecv = MarkReceiverNotNullIfDereferenced(state, operation, propRef.Instance, havoc);
-                    return FactCalls.IsKillingCall(propRef, _context.Compilation) ? KillNonLocals(afterPropRecv) : afterPropRecv;
+                    // What a hidden getter changes is judged after the operation, as for any hidden code.
+                    return FactCalls.IsKillingAsWritten(propRef, _context.Compilation)
+                        ? KillNonLocals(afterPropRecv)
+                        : afterPropRecv;
                 case IFieldReferenceOperation fieldRef:
                     FactState afterFieldRecv = MarkReceiverNotNullIfDereferenced(state, operation, fieldRef.Instance, havoc);
                     return fieldRef.Type is IArrayTypeSymbol ? AfterArrayUse(afterFieldRecv, fieldRef) : afterFieldRecv;
                 case ILocalReferenceOperation or IParameterReferenceOperation when operation.Type is IArrayTypeSymbol:
                     return AfterArrayUse(state, operation);
                 default:
-                    return FactCalls.IsKillingCall(operation, _context.Compilation) ? KillNonLocals(state) : state;
+                    return FactCalls.IsKillingAsWritten(operation, _context.Compilation)
+                        ? KillNonLocals(state)
+                        : state;
             }
         }
 
@@ -400,12 +445,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return current;
             }
 
-            FactState afterKill = !FactCalls.IsKillingCall(call, _context.Compilation)
+            FactState afterKill = !FactCalls.IsKillingAsWritten(call, _context.Compilation)
                 ? current
                 : (call is IInvocationOperation killInv && _context.CompilationFacts is { } compFacts
                     ? KillNonLocalsPreservingFields(current, compFacts, killInv.TargetMethod)
                     : KillNonLocals(current));
-            return call is IInvocationOperation postInv && _context.CompilationFacts is { } postFacts && _isRemoved?.Invoke(postInv) != true
+            return call is IInvocationOperation postInv && _context.CompilationFacts is { } postFacts && _isRemoved?.Invoke(postInv) != true && !InConditionalCall(postInv)
                 ? ApplyArrayIndexPostFacts(afterKill, state, postInv, postFacts)
                 : afterKill;
         }
@@ -492,7 +537,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState ApplyInvocationSummaries(FactState state, IInvocationOperation inv, out bool nonKillingSummary)
         {
             nonKillingSummary = false;
-            bool removed = _isRemoved?.Invoke(inv) == true;
+            bool removed = _isRemoved?.Invoke(inv) == true || InConditionalCall(inv);
             IMethodSymbol method = inv.TargetMethod;
             if (!removed && !inv.Arguments.IsEmpty)
             {
@@ -579,7 +624,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             state
                 .TaintFieldArrays()
                 .KillNonLocalKeys(f => compFacts.CanPreservePrivateFieldAcrossCall(f, callee))
-                .ForgetMutableLengths(key => HasImmutableLength(key, _context.Compilation));
+                .ForgetMutableLengths();
 
         private FactState KillTargets(FactState state, IOperation target)
         {
@@ -632,10 +677,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return state.KillWhere(static k => k.Kind == TrackedKind.Element);
                 case IPropertyReferenceOperation spanIndexer when FactContext.IsSpanIndexer(spanIndexer):
                     return state.KillWhere(k => k.Kind == TrackedKind.Element && SymbolEqualityComparer.Default.Equals(k.Type, spanIndexer.Type));
+                case IPropertyReferenceOperation keyed when MayAddAnEntry(keyed.Property):
+                    return state.ForgetMutableLengths();
                 case IFieldReferenceOperation field:
                     return state.Kill(TrackedValue.ForField(field.Field));
-                case IPropertyReferenceOperation property when TrackedValue.BackingFieldOf(property.Property) is { } backing:
-                    return state.Kill(TrackedValue.ForField(backing));
+                case IPropertyReferenceOperation property when TrackedValue.WrittenFieldOf(property.Property) is { } written:
+                    return state.Kill(TrackedValue.ForField(written));
                 default:
                     return state;
             }
@@ -691,12 +738,22 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactState KillNonLocals(FactState state) =>
             state
                 .TaintFieldArrays()
-                .KillNonLocalKeys(preserveField: null)
-                .ForgetMutableLengths(key => HasImmutableLength(key, _context.Compilation));
+                .KillNonLocalKeys(_context.HeldField is { } held ? field => SymbolEqualityComparer.Default.Equals(field, held) : null)
+                .ForgetMutableLengths();
 
-        private static bool HasImmutableLength(TrackedValue key, Compilation? compilation) =>
-            key.Type is IArrayTypeSymbol
-            || key.Type?.SpecialType == SpecialType.System_String
-            || FactContext.IsSpanType(key.Type, compilation);
+        internal static bool HasImmutableLength(ITypeSymbol? type, Compilation? compilation) =>
+            type is IArrayTypeSymbol
+            || type?.SpecialType == SpecialType.System_String
+            || FactContext.IsSpanType(type, compilation);
+
+        // `map[key] = value` adds an entry when the key is new, and it is a write, not a call. So it is for any keyed
+        // collection: only an indexer by position surely leaves the count as it was.
+        private static bool MayAddAnEntry(IPropertySymbol property) =>
+            property.IsIndexer
+            && (IsDictionary(property.ContainingType) || property.ContainingType.AllInterfaces.Any(IsDictionary)
+                || property.Parameters.Any(static parameter => parameter.Type.SpecialType != SpecialType.System_Int32));
+
+        private static bool IsDictionary(INamedTypeSymbol type) =>
+            WellKnown.IsLibraryType(type, "System.Collections.Generic.IDictionary`2", "System.Collections.IDictionary");
     }
 }

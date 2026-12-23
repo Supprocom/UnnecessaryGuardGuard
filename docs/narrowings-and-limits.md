@@ -27,7 +27,7 @@ that. Any one of them clears it. Only if the branch really can't do any of these
 explain why (see Overrides): it is the last resort.
 
 A narrowing that can never change a value (for example `Math.Min((long)i, int.MaxValue)` with an `int i`) is an
-unnecessary guard, and is an error by default.
+unnecessary guard, and is a warning by default.
 
 `??`, `?.`, `&&` and `||`, and LINQ `Where` are treated the same way wherever they silently narrow, for example
 `count ?? 0` putting a constant in place of a missing value.

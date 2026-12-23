@@ -175,7 +175,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var run = await RunAsync("ugg_limit_class_one_steps = 1");
 
             var error = Assert.Single(run.All, d => string.Equals(d.Id, "UGG9007", StringComparison.Ordinal));
-            Assert.Equal(DiagnosticSeverity.Error, error.Severity);
+            Assert.Equal(DiagnosticSeverity.Warning, error.Severity);
             Assert.Contains("'ugg_limit_class_one_steps' = 1 is below UnnecessaryGuardGuard's default 5000", error.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
             Assert.Contains("class-one-steps 5000 (default)", run.Summary, StringComparison.Ordinal);
         }

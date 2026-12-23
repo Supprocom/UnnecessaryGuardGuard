@@ -41,8 +41,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [Fact]
         public void AllIdsCoverEveryMainAndListingDiagnostic()
         {
-            Assert.Equal(33, UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
-            Assert.Equal(28, ListingDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(34, UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(29, ListingDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
         }
 
         [Theory]
@@ -148,6 +148,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [InlineData("UGG5001", DiagnosticSeverity.Info)]
         [InlineData("UGG6001", DiagnosticSeverity.Info)]
         [InlineData("UGG7001", DiagnosticSeverity.Warning)]
+        [InlineData("UGG8001", DiagnosticSeverity.Warning)]
         [InlineData("UGGO1001", DiagnosticSeverity.Info)]
         public async Task LockedModePreservesEveryLockedClassFloorAgainstSuppressionAsync(string id, DiagnosticSeverity expectedFloor)
         {
@@ -167,7 +168,9 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
 
             var pragmaAndSuppress = $"#pragma warning disable {id}\n" + MemberSuppressedSourceFor(id, category, isListing) + $"\n#pragma warning restore {id}\n";
             var lockedDefault = new HarnessOptions { NarrowingLocked = true };
-            var expectedDefault = isListing ? DiagnosticSeverity.Info : DiagnosticIds.IsLimits(id) ? DiagnosticSeverity.Error : UggDescriptors.Find(id)!.DefaultSeverity;
+            var expectedDefault = isListing ? DiagnosticSeverity.Info
+                : DiagnosticIds.IsLimits(id) || DiagnosticIds.IsAlwaysError(id) || string.Equals(id, DiagnosticIds.StaleOverride, StringComparison.Ordinal) ? DiagnosticSeverity.Error
+                : UggDescriptors.Find(id)!.DefaultSeverity;
             var matched = await RunRawAsync(id, isListing, lockedDefault, pragmaAndSuppress).ConfigureAwait(true);
             Assert.Equal(expectedDefault, Assert.Single(matched).Severity);
         }
@@ -176,6 +179,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [InlineData("UGG3002")]
         [InlineData("UGG3103")]
         [InlineData("UGG3105")]
+        [InlineData("UGG8001")]
         public async Task TheNarrowingFloorIsALockedModeFloorAndNeverOverADevelopersSettingInTheDefaultConfigurationAsync(string id)
         {
             // Default configuration: raising, lowering and none are all honoured.
