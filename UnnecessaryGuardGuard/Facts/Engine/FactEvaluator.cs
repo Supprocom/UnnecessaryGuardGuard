@@ -274,7 +274,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             if (FactTypes.IsNullableValue(to))
             {
-                return FactTypes.IsNullableValue(from) ? source.Nullness : NullState.NotNull;
+                if (FactTypes.IsNullableValue(from))
+                {
+                    return source.Nullness;
+                }
+
+                // A value wraps to one that has it. Unboxing a null reference gives a Nullable<T> without a value, and anything else is
+                // there or throws. Of a dynamic value, or a type parameter that may be either, nothing is known.
+                if (from.IsValueType)
+                {
+                    return NullState.NotNull;
+                }
+
+                return from.IsReferenceType && from.TypeKind != TypeKind.Dynamic ? source.Nullness : NullState.Either;
             }
 
             if (to.IsValueType)

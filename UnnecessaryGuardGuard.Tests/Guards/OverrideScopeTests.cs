@@ -79,7 +79,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task OverridingTheLimitsErrorOfATracedGuardLeavesItTracedAsync()
         {
             var outcome = await RunAsync(Source(LimitsOverride, "_counted++;")).ConfigureAwait(true);
-            Assert.True(outcome.Diagnostics.Length == 0, "(c) " + outcome.Text);
+            // The skip is counted, so the limit is traced and there is no UGG7001: the override that names it is stale.
+            Assert.True(outcome.Diagnostics is ["UGG3004 Warning"], "(c) " + outcome.Text);
             Assert.True(outcome.StatusOf("UGG3105").StartsWith("traced", StringComparison.Ordinal), "(c) " + outcome.Text);
         }
 

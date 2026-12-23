@@ -397,8 +397,28 @@ namespace UnnecessaryGuardGuard.Limits
             var nodes = RootOf(compared).DescendantsAndSelf().ToList();
             bool Counted(OperationKind step, BinaryOperatorKind compound) => nodes.Any(node =>
                 (node is IIncrementOrDecrementOperation one && one.Kind == step && IsSame(one.Target, value))
-                || (node is ICompoundAssignmentOperation by && by.OperatorKind == compound && IsSame(by.Target, value)));
+                || (node is ICompoundAssignmentOperation by && by.OperatorKind == compound && IsSame(by.Target, value) && Repeats(by)));
             return (Counted(OperationKind.Increment, BinaryOperatorKind.Add), Counted(OperationKind.Decrement, BinaryOperatorKind.Subtract));
+        }
+
+        // `x += y` counts where the step is a fixed number or comes again in a loop. A single sum of two values of unknown sign
+        // takes x either way, so it steps towards no side.
+        private static bool Repeats(ICompoundAssignmentOperation step)
+        {
+            if (step.Value.ConstantValue.HasValue)
+            {
+                return true;
+            }
+
+            for (IOperation? parent = step.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is ILoopOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static IOperation RootOf(IOperation operation)

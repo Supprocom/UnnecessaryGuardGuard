@@ -720,8 +720,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && compilation is not null
             && Analysis.CompilationModels.Of(compilation, loop.SyntaxTree).GetTypeInfo(loop.Expression).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
 
-        // `string.Create(null, $"...")`: it hands out what the handler holds, and each value was judged where it was appended. A
-        // format provider is code that may be the program's.
+        /// <summary>
+        /// <c>string.Create(null, $"...")</c>: it hands out what the handler holds, and each value was judged where it was appended. A
+        /// format provider is code that may be the program's.
+        /// </summary>
+        // UGG override: UGG7001
+        // Why: the 2 is the .NET signature recognised here, string.Create of a format provider and a handler.
         private static bool IsTextOfSdkHandler(IInvocationOperation invocation, Compilation? compilation) =>
             invocation.TargetMethod is { IsStatic: true, ContainingType.SpecialType: SpecialType.System_String, Parameters: [_, var handler] }
             && IsSdkTextHandler(handler.Type, compilation)
