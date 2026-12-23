@@ -47,7 +47,8 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             // A test that stands in a guard's condition, and that the guard's own finding is about, is not reported a second time.
             forms.RemoveAll(form => !ReadsTheOtherSide(form.Operation) && SaidByAGuard(form.Operation.Syntax, reported));
-            if (forms.Count == 0)
+            List<IBinaryOperation> comparisons = NeverWrittenTests(block).Where(test => !SaidByAGuard(test.Syntax, reported)).ToList();
+            if (forms.Count == 0 && comparisons.Count == 0)
             {
                 return null;
             }
@@ -68,6 +69,17 @@ namespace UnnecessaryGuardGuard.ClassOne
                         findings.Add(finding);
                     }
                 }
+            }
+
+            foreach (IGrouping<IOperation, IBinaryOperation> group in comparisons.GroupBy(test => EnclosingFunction(test) ?? block))
+            {
+                MethodFacts? facts = CreateFacts(group.Key, owner, state, state.Facts, state.ProofMode, removedConditions: null, group.Cast<IOperation>().ToList());
+                if (facts is null)
+                {
+                    continue;
+                }
+
+                findings.AddRange(group.Select(test => JudgeNeverWritten(facts, test)).OfType<ClassOneFinding>());
             }
 
             return findings;

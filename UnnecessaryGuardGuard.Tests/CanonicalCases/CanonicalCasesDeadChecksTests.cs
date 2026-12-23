@@ -152,5 +152,147 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.Class1NeverTrue,
                 Source1914);
+
+        // CC-1915: Nothing writes the local after its constant, so the test of the `if` that stays is always true.
+        private const string Source1915 =
+            """"
+            using System;
+            namespace CanonicalCase_1915
+            {
+                // BEGIN_CITED
+                public static class C
+                {
+                    public static double M(double value)
+                    {
+                        double z = 0.0;
+                        if (z == 0.0) value++;   // <- MUST-FIRE here
+                        return value;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1915")]
+        public Task CC1915Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1915",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1AlwaysTrue,
+                Source1915);
+
+        // CC-1916: The same in a `?:`: the sign is never turned.
+        private const string Source1916 =
+            """"
+            using System;
+            namespace CanonicalCase_1916
+            {
+                // BEGIN_CITED
+                public static class C
+                {
+                    public static double M(double total)
+                    {
+                        int reversed = 0;
+                        return reversed == 0 ? total : -total;   // <- MUST-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1916")]
+        public Task CC1916Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1916",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1AlwaysTrue,
+                Source1916);
+
+        // CC-1917: A `ref` argument writes the local.
+        private const string Source1917 =
+            """"
+            using System;
+            namespace CanonicalCase_1917
+            {
+                // BEGIN_CITED
+                public static class C
+                {
+                    public static int M(int value)
+                    {
+                        int kind = 0;
+                        Read(ref kind);
+                        if (kind == 0) value++;   // <- MUST-NOT-FIRE here
+                        return value;
+                    }
+
+                    private static void Read(ref int kind) => kind = Environment.ProcessorCount;
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1917")]
+        public Task CC1917Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1917",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1917);
+
+        // CC-1918: A lambda writes the local.
+        private const string Source1918 =
+            """"
+            using System;
+            namespace CanonicalCase_1918
+            {
+                // BEGIN_CITED
+                public static class C
+                {
+                    public static int M(int value, Action<Action> run)
+                    {
+                        int kind = 0;
+                        run(() => kind = 2);
+                        return kind == 2 ? value : -value;   // <- MUST-NOT-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1918")]
+        public Task CC1918Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1918",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1918);
+
+        // CC-1919: A loop writes the local.
+        private const string Source1919 =
+            """"
+            using System;
+            namespace CanonicalCase_1919
+            {
+                // BEGIN_CITED
+                public static class C
+                {
+                    public static double M(double[] values)
+                    {
+                        double total = 0.0;
+                        foreach (var one in values) total += one;
+                        return total == 0.0 ? 1.0 : total;   // <- MUST-NOT-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1919")]
+        public Task CC1919Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1919",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1919);
     }
 }
