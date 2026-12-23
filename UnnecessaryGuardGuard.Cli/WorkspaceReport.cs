@@ -158,6 +158,7 @@ namespace UnnecessaryGuardGuard.Cli
             var analyzedProjects = new SortedSet<string>(StringComparer.Ordinal);
             var unreported = new SortedDictionary<string, UnreportedGuards>(StringComparer.Ordinal);
             var countedFiles = new HashSet<string>(StringComparer.Ordinal);
+            var projects = new SortedDictionary<string, ProjectUse>(StringComparer.Ordinal);
 
             foreach (var project in ordered)
             {
@@ -169,6 +170,9 @@ namespace UnnecessaryGuardGuard.Cli
                 // UGG override: UGG7001
                 // Why: the source of the 1 is the definition of multi-targeted: tfmCount is how many target frameworks this project file lists (perFileCount), and a project is multi-targeted exactly when it lists more than one, so 1 is the boundary between one framework and several by the definition of the term, not a limit; no symbol or API reports the multi-targeted fact, which is why the count is compared.
                 var multiTargeted = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
+                var projectName = Path.GetFileNameWithoutExtension(projectFile);
+                bool hasAnalyzer = inject || HasUggAnalyzer(project) || (projects.TryGetValue(projectName, out var seen) && seen.HasAnalyzer);
+                projects[projectName] = new ProjectUse(hasAnalyzer, IsTestProject: false);
                 var prepared = await PrepareProjectAsync(project, solution, compilations, workspaceProperties, forceTargets: inject, needTfm: multiTargeted, cancellationToken).ConfigureAwait(false);
                 if (prepared is not { } ready)
                 {
@@ -176,7 +180,7 @@ namespace UnnecessaryGuardGuard.Cli
                 }
 
                 compilations[project.Id] = ready.Compilation;
-                var projectName = Path.GetFileNameWithoutExtension(projectFile);
+                projects[projectName] = new ProjectUse(hasAnalyzer, ready.Build.IsTestProject && !ready.Build.IsPackable);
                 if ((!isProject || string.Equals(Path.GetFullPath(projectFile), targetFile, StringComparison.Ordinal))
                     && !(ready.Build.IsTestProject && !ready.Build.IsPackable)
                     && countedFiles.Add(projectFile))
@@ -197,7 +201,7 @@ namespace UnnecessaryGuardGuard.Cli
                 }
             }
 
-            return new WorkspaceAnalysisResult(findings, analyzedProjects, unreported);
+            return new WorkspaceAnalysisResult(findings, analyzedProjects, unreported, projects);
         }
 
         internal static async Task<PreparedWorkspaceProject?> PrepareProjectAsync(

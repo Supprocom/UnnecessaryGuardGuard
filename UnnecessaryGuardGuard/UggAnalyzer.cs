@@ -73,6 +73,9 @@ namespace UnnecessaryGuardGuard
             context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth, _siteObserver, _proofMode, _testLimits, _proofObserver));
         }
 
+        /// <summary>The summary of a test project; <c>ugg report</c> reads it.</summary>
+        internal const string SkippedTestProject = "UnnecessaryGuardGuard: skipped as a test project.";
+
         /// <summary>Areas in registration order. Each spec area adds one entry; Finish runs after all of them.</summary>
         private static UggArea[] CreateAreas() => new UggArea[]
         {
@@ -114,7 +117,7 @@ namespace UnnecessaryGuardGuard
                 context.RegisterCompilationEndAction(end => ReportIfAny(end, policy.Apply(Diagnostic.Create(
                     UggDescriptors.Summary,
                     Location.None,
-                    "UnnecessaryGuardGuard: skipped as a test project."))));
+                    SkippedTestProject))));
                 return;
             }
 

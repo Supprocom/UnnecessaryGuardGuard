@@ -110,7 +110,8 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             collectedFindings?.AddRange(workspaceResult is null ? buildFindings : buildFindings.Concat(workspaceResult.Findings));
-            var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, logFile, exitCode, cancellationToken).ConfigureAwait(false);
+            var builtProjects = sarifFiles.Select(SarifReader.ProjectOf).Distinct(StringComparer.Ordinal).ToList();
+            var otherErrors = await WriteReportOutputAsync(output, buildFindings, workspaceResult, builtProjects, logFile, exitCode, cancellationToken).ConfigureAwait(false);
             Directory.Delete(work, recursive: true);
             return otherErrors > 0 ? CommandLine.Findings : CommandLine.Success;
         }
@@ -277,6 +278,7 @@ namespace UnnecessaryGuardGuard.Cli
             TextWriter output,
             IReadOnlyList<ReportFinding> buildFindings,
             WorkspaceAnalysisResult? workspaceResult,
+            IReadOnlyList<string> builtProjects,
             string logFile,
             int exitCode,
             CancellationToken cancellationToken)
@@ -294,7 +296,8 @@ namespace UnnecessaryGuardGuard.Cli
                 BuildLogParser.CoreCompileMilliseconds(buildLog),
                 dialHits,
                 workspaceResult?.AnalyzedProjects,
-                limits);
+                limits,
+                UncheckedProjects.Find(workspaceResult?.Projects, builtProjects, combined, buildLog));
             foreach (var line in lines)
             {
                 await output.WriteLineAsync(line).ConfigureAwait(false);
