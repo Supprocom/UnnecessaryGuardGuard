@@ -125,7 +125,8 @@ namespace UnnecessaryGuardGuard.Limits
                     Reached(RecordedNullPath.Holds(Compilation, coalesce)),
                 IRangeOperation range => Cut(range),
                 IInterpolationOperation or INameOfOperation => LimitReach.NotABound,
-                ISimpleAssignmentOperation { Target: IPropertyReferenceOperation written } => OfBoundUses(written.Property),
+                ISimpleAssignmentOperation { Target: IPropertyReferenceOperation written } when ThrowingTimeouts.Is(written.Property) =>
+                    LimitReach.Traced,
                 ISimpleAssignmentOperation assignment => Held(current, assignment.Target),
                 IParameterInitializerOperation { Parameter: { } parameter } => OfBoundUses(parameter),
                 ISymbolInitializerOperation initializer => Initialized(current, initializer),
@@ -229,10 +230,31 @@ namespace UnnecessaryGuardGuard.Limits
             };
         }
 
-        // The loop ends only by its bound, and the statement after it throws, logs or prints.
+        // The statement after the loop says that the bound was reached only when the loop can also leave before it and not come past that
+        // statement: a return in the body, and no jump that lands on it. It then has to throw, log or print.
         private bool EndsTraced(ILoopOperation loop) =>
             !loop.Body.DescendantsAndSelf().OfType<IBranchOperation>().Any(jump => jump.BranchKind != BranchKind.Continue)
+            && loop.Body.DescendantsAndSelf().OfType<IReturnOperation>().Any(left => ReturnsFrom(left, loop))
             && TracedExit.NextStatementTraces(Compilation, loop);
+
+        // A return of the method the loop stands in, not of a lambda or local function inside the loop.
+        private static bool ReturnsFrom(IReturnOperation left, ILoopOperation loop)
+        {
+            if (left.Kind != OperationKind.Return)
+            {
+                return false;
+            }
+
+            for (var current = left.Parent; current is not null && !ReferenceEquals(current, loop); current = current.Parent)
+            {
+                if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
 
         // `kind` reads "compared kind limit" when the condition's test is true.
         private bool Sided(IConditionalOperation conditional, BinaryOperatorKind kind, IOperation compared)
@@ -400,6 +422,17 @@ namespace UnnecessaryGuardGuard.Limits
                 return argument.Parameter is { } held ? OfBoundUses(held.OriginalDefinition) : LimitReach.NoMoment;
             }
 
+            if (argument.Parameter is { } taken && ThrowingTimeouts.Takes(method, taken))
+            {
+                return LimitReach.Traced;
+            }
+
+            // A TimeSpan made from the limit hands it on to whatever takes the TimeSpan.
+            if (WellKnown.IsLibraryType(method.ContainingType, "System.TimeSpan") && argument.Parent is { } made)
+            {
+                return UseOf(made);
+            }
+
             return argument.Parent is IInvocationOperation call ? PassedToLibrary(call, argument) : LimitReach.NoMoment;
         }
 
@@ -427,7 +460,29 @@ namespace UnnecessaryGuardGuard.Limits
                 return UseOf(call);
             }
 
+            if (argument.Parameter is { } wait && ThrowingTimeouts.AnswersFalse(call.TargetMethod, wait))
+            {
+                return Answered(call);
+            }
+
             return SiteColumnRules.IsLogging(Compilation, call, depth: 0) ? LimitReach.NotABound : LimitReach.NoMoment;
+        }
+
+        // A wait that answers false is traced when the code under that answer throws, logs or prints.
+        private LimitReach Answered(IOperation wait)
+        {
+            var negated = false;
+            var current = wait;
+            while (current.Parent is IParenthesizedOperation or IConversionOperation or IUnaryOperation { OperatorKind: UnaryOperatorKind.Not })
+            {
+                negated ^= current.Parent is IUnaryOperation;
+                current = current.Parent;
+            }
+
+            return current.Parent is IConditionalOperation conditional && ReferenceEquals(conditional.Condition, current)
+                && TracesBranch(conditional, conditionIs: negated)
+                    ? LimitReach.Traced
+                    : LimitReach.NoMoment;
         }
 
         // Math.Min, Max and Clamp hold a value to the bound: traced by a check of that value on every path to the call.
