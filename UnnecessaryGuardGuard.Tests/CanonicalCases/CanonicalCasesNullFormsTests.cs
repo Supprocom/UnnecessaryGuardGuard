@@ -720,5 +720,212 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1842);
+
+        // CC-1843: `is null` in an `if` that does not leave, where the value was tested above.
+        private const string Source1843 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1843
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        if (order is null) Console.WriteLine(1);   // <- MUST-FIRE here
+                        return order.Size;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1843")]
+        public Task CC1843Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1843",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                Source1843);
+
+        // CC-1844: `== null` in an `if` that does not leave.
+        private const string Source1844 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1844
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        if (order == null) Console.WriteLine(1);   // <- MUST-FIRE here
+                        return order.Size;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1844")]
+        public Task CC1844Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1844",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                Source1844);
+
+        // CC-1845: `is null` as the condition of `?:`.
+        private const string Source1845 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1845
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        return order is null ? 0 : order.Size;   // <- MUST-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1845")]
+        public Task CC1845Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1845",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                Source1845);
+
+        // CC-1846: `== null` as the condition of `?:`.
+        private const string Source1846 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1846
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        return order == null ? 0 : order.Size;   // <- MUST-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1846")]
+        public Task CC1846Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1846",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                Source1846);
+
+        // CC-1847: `is null` as a value.
+        private const string Source1847 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1847
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        var missing = order is null;   // <- MUST-FIRE here
+                        return missing ? 0 : order.Size;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1847")]
+        public Task CC1847Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1847",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                Source1847);
+
+        // CC-1848: `== null` as a value.
+        private const string Source1848 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1848
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        var missing = order == null;   // <- MUST-FIRE here
+                        return missing ? 0 : order.Size;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1848")]
+        public Task CC1848Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1848",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                Source1848);
+
+        // CC-1849: the value can be null, so the test says something.
+        private const string Source1849 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1849
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order == null) Console.WriteLine(1);   // <- MUST-NOT-FIRE here
+                        return order is null ? 0 : order.Size;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1849")]
+        public Task CC1849Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1849",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1849);
     }
 }

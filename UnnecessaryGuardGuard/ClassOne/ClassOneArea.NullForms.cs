@@ -11,9 +11,9 @@ using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.ClassOne
 {
-    // The forms that decide on null without an `if` that leaves: `??`, `??=`, `?.`, `!= null`, and the tests that only null fails
-    // (`{ }`, `not null`, a type the value already has) in `is`, `is not` and switch arms. Each is judged by the facts an
-    // `is null` check would be judged by, after the removals the guards committed.
+    // The forms that decide on null without an `if` that leaves: `??`, `??=`, `?.`, `== null`, `!= null`, and the tests that only
+    // null passes or only null fails (`null`, `{ }`, a type the value already has) in `is`, `is not` and switch arms. Each is
+    // judged by the facts an `is null` check would be judged by, after the removals the guards committed.
     internal sealed partial class ClassOneArea
     {
         // A form, the value it decides on, and the syntax before which nothing in the statement may change that value.
@@ -82,9 +82,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             bool otherSide = ReadsTheOtherSide(form.Operation);
-            // `not null` turns the one test that null passes: it is true of every other value, as `{ }` is.
-            bool never = otherSide
-                || form.Operation is IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: not IConstantPatternOperation } } or IIsTypeOperation { IsNegated: true };
+            bool never = otherSide || PassesOnlyNull(form.Operation);
             string text = form.Operation switch
             {
                 _ when otherSide => ProofText.Normalize(form.Value.Syntax) + " is null",
@@ -104,6 +102,35 @@ namespace UnnecessaryGuardGuard.ClassOne
             Removal removal = form.Operation is IPatternOperation ? Removal.None : Removal.Delete;
             return new ClassOneFinding(never ? DiagnosticIds.NeverFires : DiagnosticIds.AlwaysTrue, part, reason, removal);
         }
+
+        // `== null`, `is null`, `is not { }` and `is not T`. `not null` turns the one test that null passes, as `{ }` is.
+        private static bool PassesOnlyNull(IOperation test) => test switch
+        {
+            IBinaryOperation comparison => comparison.OperatorKind == BinaryOperatorKind.Equals,
+            IIsTypeOperation type => type.IsNegated,
+            IIsPatternOperation { Pattern: IConstantPatternOperation } => true,
+            IIsPatternOperation { Pattern: INegatedPatternOperation negation } => negation.Pattern is not IConstantPatternOperation,
+            _ => false,
+        };
+
+        // A test for null that decides whether an `if` leaves is a guard, and the guard rules say what it is.
+        private static bool DecidesAnExit(IOperation test)
+        {
+            IOperation current = test;
+            while (current.Parent is IConversionOperation or IParenthesizedOperation or IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }
+                or IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr })
+            {
+                current = current.Parent;
+            }
+
+            return current.Parent is IConditionalOperation { Syntax: IfStatementSyntax } conditional
+                && ReferenceEquals(conditional.Condition, current)
+                && (Leaves(conditional.WhenTrue) || Leaves(conditional.WhenFalse));
+        }
+
+        private static bool Leaves(IOperation? branch) =>
+            ThrowExits.EndsInThrow(branch)
+            || (branch is IBlockOperation { Operations.IsEmpty: false } block ? block.Operations[^1] : branch) is IReturnOperation or IBranchOperation;
 
         // `??`, `??=` and `?.` are edits of their own, whatever the guard around them says.
         private static bool ReadsTheOtherSide(IOperation form) =>
@@ -137,24 +164,30 @@ namespace UnnecessaryGuardGuard.ClassOne
             return new NullForm(operation, value, reached);
         }
 
-        // A test that only null fails, or its negation: `!= null`, `is { }`, `is not null`, `is T` where the value is a T already.
+        // A test that only null passes or only null fails: `== null`, `!= null`, `is null`, `is { }`, `is T` where the value is a T already, and their negations.
         private static (IOperation? Value, SyntaxNode? Reached) NullTestOf(IOperation operation)
         {
             IOperation? value = operation switch
             {
-                IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals, OperatorMethod: null } comparison when IsNullConstant(comparison.RightOperand) => Unconverted(comparison.LeftOperand),
-                IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals, OperatorMethod: null } comparison when IsNullConstant(comparison.LeftOperand) => Unconverted(comparison.RightOperand),
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, OperatorMethod: null } comparison when IsNullConstant(comparison.RightOperand) => Unconverted(comparison.LeftOperand),
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals, OperatorMethod: null } comparison when IsNullConstant(comparison.LeftOperand) => Unconverted(comparison.RightOperand),
                 IIsTypeOperation test when OnlyNullFails(test.ValueOperand.Type, test.TypeOperand) => test.ValueOperand,
-                IIsPatternOperation test when OnlyNullFails(test.Value.Type, test.Pattern is INegatedPatternOperation negation ? negation.Pattern : test.Pattern, negated: test.Pattern is INegatedPatternOperation) => test.Value,
+                IIsPatternOperation test when TestsForNull(test.Value.Type, test.Pattern) => test.Value,
                 _ => null,
             };
+            if (value is not null && PassesOnlyNull(operation) && DecidesAnExit(operation))
+            {
+                return (null, null);
+            }
+
             return value?.Type is { IsReferenceType: true } || IsNullableStruct(value?.Type) ? (value, value!.Syntax) : (null, null);
         }
 
-        // `not null` is the one negation that only null fails; every other pattern is read through a `not` around it.
-        private static bool OnlyNullFails(ITypeSymbol? value, IPatternOperation pattern, bool negated) => pattern switch
+        // `null`, or a pattern that only null fails, with or without one `not` around it.
+        private static bool TestsForNull(ITypeSymbol? value, IPatternOperation pattern) => pattern switch
         {
-            IConstantPatternOperation constant => negated && IsNullConstant(constant.Value),
+            IConstantPatternOperation constant => IsNullConstant(constant.Value),
+            INegatedPatternOperation negation => negation.Pattern is not INegatedPatternOperation && TestsForNull(value, negation.Pattern),
             IDeclarationPatternOperation { MatchesNull: false, MatchedType: { } type } => OnlyNullFails(value, type),
             ITypePatternOperation test => OnlyNullFails(value, test.MatchedType),
             _ => IsNotNullPattern(pattern),

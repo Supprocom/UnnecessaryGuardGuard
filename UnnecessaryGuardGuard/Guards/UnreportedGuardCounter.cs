@@ -96,7 +96,9 @@ namespace UnnecessaryGuardGuard.Guards
         /// form that tests no value for null.
         /// </summary>
         public static string? FindingStart(UnreportedSite site) =>
-            TestedBy(site.Node) is { } value ? "'" + ProofText.Normalize(value) + " is null' is never true here: " : null;
+            // A lazy initialization is the null test as written.
+            site.Node is IfStatementSyntax lazy ? "'" + ProofText.Normalize(lazy.Condition) + "' is never true here: "
+            : TestedBy(site.Node) is { } value ? "'" + ProofText.Normalize(value) + " is null' is never true here: " : null;
 
         /// <summary>The value the site tests for null, or null for a form that tests none.</summary>
         public static SyntaxNode? TestedBy(SyntaxNode site) => site switch
