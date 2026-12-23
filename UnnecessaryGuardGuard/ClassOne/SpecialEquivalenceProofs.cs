@@ -27,10 +27,10 @@ namespace UnnecessaryGuardGuard.ClassOne
             FactState start,
             FirePart part,
             IReadOnlyList<FirePart> remaining) =>
-            CheckNonNegativeClampConsumer(context, scope, part)
-            ?? CheckMonotoneUpperSearch(context, scope, part)
-            ?? CheckTinyDoubleHighWordReturn(context, scope, start, part, remaining)
-            ?? PairwiseEmptyCollectionProof.Check(context, scope, start, part)
+            FitLog.Log("SpecialEquivalenceProofs.CheckNonNegativeClampConsumer", CheckNonNegativeClampConsumer(context, scope, part))
+            ?? FitLog.Log("SpecialEquivalenceProofs.CheckMonotoneUpperSearch", CheckMonotoneUpperSearch(context, scope, part))
+            ?? FitLog.Log("SpecialEquivalenceProofs.CheckTinyDoubleHighWordReturn", CheckTinyDoubleHighWordReturn(context, scope, start, part, remaining))
+            ?? FitLog.Log("PairwiseEmptyCollectionProof.Check", PairwiseEmptyCollectionProof.Check(context, scope, start, part))
             ?? SpecialLoopEquivalenceProofs.Check(context, scope, start, part);
 
         private static ClassOneFinding? CheckNonNegativeClampConsumer(ProofContext context, GuardScope scope, FirePart part)

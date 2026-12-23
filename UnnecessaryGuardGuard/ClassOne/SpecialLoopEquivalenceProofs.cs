@@ -16,11 +16,11 @@ namespace UnnecessaryGuardGuard.ClassOne
     internal static class SpecialLoopEquivalenceProofs
     {
         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part) =>
-            CheckZeroBitmaskContinue(context, scope, start, part)
-            ?? CheckDirectoryWalkBreak(context, scope, part)
-            ?? CheckEmptyFilterWalkerSkip(context, scope, part)
-            ?? CheckStructZeroFieldContinue(context, scope, part)
-            ?? CheckNullPointerPairedZeroCountReturn(context, scope, part);
+            FitLog.Log("SpecialLoopEquivalenceProofs.CheckZeroBitmaskContinue", CheckZeroBitmaskContinue(context, scope, start, part))
+            ?? FitLog.Log("SpecialLoopEquivalenceProofs.CheckDirectoryWalkBreak", CheckDirectoryWalkBreak(context, scope, part))
+            ?? FitLog.Log("SpecialLoopEquivalenceProofs.CheckEmptyFilterWalkerSkip", CheckEmptyFilterWalkerSkip(context, scope, part))
+            ?? FitLog.Log("SpecialLoopEquivalenceProofs.CheckStructZeroFieldContinue", CheckStructZeroFieldContinue(context, scope, part))
+            ?? FitLog.Log("SpecialLoopEquivalenceProofs.CheckNullPointerPairedZeroCountReturn", CheckNullPointerPairedZeroCountReturn(context, scope, part));
 
         private static ClassOneFinding? CheckZeroBitmaskContinue(ProofContext context, GuardScope scope, FactState start, FirePart part)
         {

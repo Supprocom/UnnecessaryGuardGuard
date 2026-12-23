@@ -154,7 +154,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case ProofStatus.Needed:
                     return AlwaysTrue(context, scope, start, part)
                         ?? ExitEquivalence.Check(context, scope, start, part, remaining)
-                        ?? SpecialEquivalenceProofs.Check(context, scope, start, part, remaining)
+#pragma warning disable RS1035
+                        ?? (System.Environment.GetEnvironmentVariable("UGG_NO_FITTED") is null ? SpecialEquivalenceProofs.Check(context, scope, start, part, remaining) : null)
+#pragma warning restore RS1035
                         ?? ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:
