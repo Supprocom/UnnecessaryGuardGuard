@@ -51,41 +51,18 @@ namespace UnnecessaryGuardGuard.Cli
                 MSBuildLocator.RegisterDefaults();
             }
 
-            // With the build step, the build and the design-time build stay out of the user's folder.
-            var artifacts = build ? Path.Combine(Path.GetTempPath(), "ugg-sites-" + Guid.NewGuid().ToString("N")) : null;
-            try
-            {
-                if (artifacts is not null && await InjectFolder.RefusalAsync(full, artifacts, cancellationToken).ConfigureAwait(false) is { } refusal)
-                {
-                    await error.WriteLineAsync("ugg report --sites built nothing, as it could not keep the build out of your folder: " + refusal + ".").ConfigureAwait(false);
-                    return CommandLine.Findings;
-                }
-
-                return await ListAsync(full, artifacts, previous, output, error, cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                if (artifacts is not null && Directory.Exists(artifacts))
-                {
-                    Directory.Delete(artifacts, recursive: true);
-                }
-            }
-        }
-
-        private static async Task<int> ListAsync(string full, string? artifacts, IReadOnlyList<SiteRow>? previous, TextWriter output, TextWriter error, CancellationToken cancellationToken)
-        {
             IReadOnlyList<SiteRow> sites;
             IReadOnlyList<string> failures;
             IReadOnlyList<string> unresolved;
             try
             {
-                if (artifacts is not null)
+                if (build)
                 {
                     // The build `ugg report` runs: restores, and builds the source generators the workspace loads as analyzers. A failed restore stops here.
-                    _ = await ReportCommand.BuildOnlyAsync(full, artifacts, cancellationToken).ConfigureAwait(false);
+                    _ = await ReportCommand.BuildOnlyAsync(full, cancellationToken).ConfigureAwait(false);
                 }
 
-                (sites, failures, unresolved) = await CollectAsync(full, artifacts, error, cancellationToken).ConfigureAwait(false);
+                (sites, failures, unresolved) = await CollectAsync(full, error, cancellationToken).ConfigureAwait(false);
             }
             catch (WorkspaceIncompleteException incomplete)
             {
@@ -147,23 +124,17 @@ namespace UnnecessaryGuardGuard.Cli
         /// among the project's analyzers. Without it the injected targets report UGG9002; in locked mode that fails the design-time build, and the workspace
         /// then hands the compiler's options over without the project's command line (no <c>Nullable</c>).
         /// </summary>
-        internal static (string? TargetsFile, Dictionary<string, string> Properties) WorkspaceSetup(string? artifactsPath = null)
+        internal static (string? TargetsFile, Dictionary<string, string> Properties) WorkspaceSetup()
         {
             var targetsFile = WorkspaceReport.WriteInjectTargetsFile(includeAnalyzer: true);
-            var properties = WorkspaceReport.CreateWorkspaceProperties(treatWarningsAsErrorsFalse: false, targetsFile);
-            if (artifactsPath is not null)
-            {
-                WorkspaceReport.AddFolderProperties(properties, artifactsPath);
-            }
-
-            return (targetsFile, properties);
+            return (targetsFile, WorkspaceReport.CreateWorkspaceProperties(treatWarningsAsErrorsFalse: false, targetsFile));
         }
 
         // MSBuild types stay out of the caller's method so the locator has registered before they load.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures, IReadOnlyList<string> Unresolved)> CollectAsync(string path, string? artifactsPath, TextWriter error, CancellationToken cancellationToken)
+        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures, IReadOnlyList<string> Unresolved)> CollectAsync(string path, TextWriter error, CancellationToken cancellationToken)
         {
-            var (targetsFile, properties) = WorkspaceSetup(artifactsPath);
+            var (targetsFile, properties) = WorkspaceSetup();
             try
             {
                 var openProperties = new Dictionary<string, string>(properties, StringComparer.Ordinal) { [WorkspaceReport.ChildExecSkipVariable] = "0" };

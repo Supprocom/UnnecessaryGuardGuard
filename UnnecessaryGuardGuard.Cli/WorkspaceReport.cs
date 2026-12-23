@@ -27,8 +27,11 @@ namespace UnnecessaryGuardGuard.Cli
     internal static class WorkspaceReport
     {
         internal const string ChildExecSkipVariable = "UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP";
-        private const string MarkerSource = "[assembly: System.Reflection.AssemblyMetadata(\"UnnecessaryGuardGuard.Analyzed\", \"0.1.1\")]\n";
         private const string MarkerFileName = "__UggAnalyzedMarker.g.cs";
+
+        // The package version the tool was built with: what the targets write as the marker's value and as their own version.
+        private static readonly string PackageVersion = typeof(WorkspaceReport).Assembly.GetName().Version!.ToString(3);
+        private static readonly string MarkerSource = "[assembly: System.Reflection.AssemblyMetadata(\"UnnecessaryGuardGuard.Analyzed\", \"" + PackageVersion + "\")]\n";
 
         private static readonly string[] PropertyArgs =
         {
@@ -48,15 +51,14 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlySet<string> reachedCompilations,
             IReadOnlySet<string> reachedProjects,
             CancellationToken cancellationToken,
-            TextWriter? error = null,
-            string? artifactsPath = null)
+            TextWriter? error = null)
         {
             if (!MSBuildLocator.IsRegistered)
             {
                 MSBuildLocator.RegisterDefaults();
             }
 
-            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, error, artifactsPath, cancellationToken).ConfigureAwait(false);
+            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, error, cancellationToken).ConfigureAwait(false);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -66,7 +68,6 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlySet<string> reachedCompilations,
             IReadOnlySet<string> reachedProjects,
             TextWriter? error,
-            string? artifactsPath,
             CancellationToken cancellationToken)
         {
             var targetFile = ResolveTargetFile(path);
@@ -75,11 +76,6 @@ namespace UnnecessaryGuardGuard.Cli
             try
             {
                 var properties = CreateWorkspaceProperties(treatWarningsAsErrorsFalse: true, injectFile);
-                if (artifactsPath is not null)
-                {
-                    AddFolderProperties(properties, artifactsPath);
-                }
-
                 var openProperties = new Dictionary<string, string>(properties, StringComparer.Ordinal) { [ChildExecSkipVariable] = "0" };
                 using var workspace = MSBuildWorkspace.Create(openProperties);
                 var solution = isProject
@@ -91,14 +87,6 @@ namespace UnnecessaryGuardGuard.Cli
             finally
             {
                 DeleteIfExists(injectFile);
-            }
-        }
-
-        internal static void AddFolderProperties(Dictionary<string, string> properties, string artifactsPath)
-        {
-            foreach (var property in InjectFolder.GlobalProperties(artifactsPath))
-            {
-                properties[property.Key] = property.Value;
             }
         }
 
@@ -346,7 +334,7 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 if (!hasTargets)
                 {
-                    builder[BuildProperties.TargetsVersionKey] = "0.1.1";
+                    builder[BuildProperties.TargetsVersionKey] = PackageVersion;
                 }
 
                 builder[BuildProperties.NarrowingLockedKey] = "true";

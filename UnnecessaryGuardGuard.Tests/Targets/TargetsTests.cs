@@ -129,7 +129,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         {
             var outcome = Compile(Analyzed());
 
-            Assert.Equal("0.1.1", outcome.Project.GetPropertyValue("UnnecessaryGuardGuardTargets"));
+            Assert.Equal(typeof(UggAnalyzer).Assembly.GetName().Version!.ToString(3), outcome.Project.GetPropertyValue("UnnecessaryGuardGuardTargets"));
             var properties = outcome.Project.GetItems("CompilerVisibleProperty").Select(i => i.EvaluatedInclude).ToList();
             foreach (var name in new[] { "UnnecessaryGuardGuardTargets", "IsPackable", "IsTestProject", "UnnecessaryGuardGuardProjectReferences", "UnnecessaryGuardGuardNarrowingLocked", "TreatWarningsAsErrors", "WarningsAsErrors", "WarningsNotAsErrors" })
             {
@@ -183,7 +183,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
 
             var marker = Assert.Single(outcome.Project.GetItems("AssemblyMetadata"));
             Assert.Equal("UnnecessaryGuardGuard.Analyzed", marker.EvaluatedInclude);
-            Assert.Equal("0.1.1", marker.GetMetadataValue("Value"));
+            Assert.Equal(typeof(UggAnalyzer).Assembly.GetName().Version!.ToString(3), marker.GetMetadataValue("Value"));
         }
 
         [Fact]

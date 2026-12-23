@@ -20,11 +20,20 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>The analyzer assembly's name in the compiler's analyzer report.</summary>
         public const string AnalyzerAssemblyName = "UnnecessaryGuardGuard";
 
-        /// <summary>The arguments of the build: one SARIF file per project, set by a targets file the build imports at the end of the common targets.</summary>
-        public static IReadOnlyList<string> BuildArguments(string path, string reportTargetsFile) => BuildArguments(path, reportTargetsFile, artifactsPath: null);
+        // What --inject sets over the project's own settings, so that they cannot keep UGG from running: analyzers on, and the
+        // generated editorconfig that carries the build properties and marks the Compile items.
+        private static readonly string[] InjectedProperties =
+        {
+            "-p:RunAnalyzers=true",
+            "-p:RunAnalyzersDuringBuild=true",
+            "-p:GenerateMSBuildEditorConfigFile=true",
+        };
 
-        /// <summary>The same arguments; with <paramref name="artifactsPath"/>, restore, <c>obj</c> and <c>bin</c> go there and a lock file is not rewritten.</summary>
-        public static IReadOnlyList<string> BuildArguments(string path, string reportTargetsFile, string? artifactsPath) => new List<string>
+        /// <summary>The arguments of the build: one SARIF file per project, set by a targets file the build imports at the end of the common targets.</summary>
+        public static IReadOnlyList<string> BuildArguments(string path, string reportTargetsFile) => BuildArguments(path, reportTargetsFile, inject: false);
+
+        /// <summary>The same arguments; with <paramref name="inject"/>, also what a project's settings cannot switch off.</summary>
+        public static IReadOnlyList<string> BuildArguments(string path, string reportTargetsFile, bool inject) => new List<string>
         {
             "build",
             path,
@@ -37,9 +46,7 @@ namespace UnnecessaryGuardGuard.Cli
             "-p:TreatWarningsAsErrors=false",
             "-p:" + WorkspaceReport.ChildExecSkipVariable + "=0",
             "-p:CustomAfterMicrosoftCommonTargets=" + reportTargetsFile,
-        }.Concat(artifactsPath is null
-            ? Array.Empty<string>()
-            : InjectFolder.GlobalProperties(artifactsPath).Select(property => "-p:" + property.Key + "=" + property.Value).Append("-p:RestoreLockedMode=true")).ToList();
+        }.Concat(inject ? InjectedProperties : Array.Empty<string>()).ToList();
 
         /// <summary>
         /// The text of the targets file that gives each project its own SARIF file in <paramref name="directory"/>. One
@@ -89,33 +96,15 @@ namespace UnnecessaryGuardGuard.Cli
             Directory.CreateDirectory(work);
             var targetsFile = Path.Combine(work, "ugg-report.targets");
             await File.WriteAllTextAsync(targetsFile, inject ? ReportTargets(work, analyzerPath, uggTargets) : ReportTargets(work), cancellationToken).ConfigureAwait(false);
-            var artifacts = inject ? Path.Combine(work, "artifacts") : null;
-            if (artifacts is not null && await InjectFolder.RefusalAsync(full, artifacts, cancellationToken).ConfigureAwait(false) is { } refusal)
-            {
-                await error.WriteLineAsync("ugg report --inject built nothing, as it could not keep the build out of your folder: " + refusal + ".").ConfigureAwait(false);
-                Directory.Delete(work, recursive: true);
-                return CommandLine.Findings;
-            }
-
-            try
-            {
-                return await BuildAndReportAsync(full, inject, work, artifacts, output, error, collectedFindings, cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                if (artifacts is not null && Directory.Exists(artifacts))
-                {
-                    Directory.Delete(artifacts, recursive: true);
-                }
-            }
+            return await BuildAndReportAsync(full, inject, work, output, error, collectedFindings, cancellationToken).ConfigureAwait(false);
         }
 
         // The build, the analysis in the tool and the report, in the work folder.
-        private static async Task<int> BuildAndReportAsync(string full, bool inject, string work, string? artifacts, TextWriter output, TextWriter error, List<ReportFinding>? collectedFindings, CancellationToken cancellationToken)
+        private static async Task<int> BuildAndReportAsync(string full, bool inject, string work, TextWriter output, TextWriter error, List<ReportFinding>? collectedFindings, CancellationToken cancellationToken)
         {
             var targetsFile = Path.Combine(work, "ugg-report.targets");
             var logFile = Path.Combine(work, "build.log");
-            var exitCode = await RunBuildAsync(full, targetsFile, logFile, artifacts, cancellationToken).ConfigureAwait(false);
+            var exitCode = await RunBuildAsync(full, targetsFile, logFile, inject, cancellationToken).ConfigureAwait(false);
             var sarifFiles = Directory.GetFiles(work, "*.sarif");
             if (await RefuseOnEmptySarifAsync(sarifFiles, exitCode, logFile, error, cancellationToken).ConfigureAwait(false) is { } refused)
             {
@@ -125,7 +114,7 @@ namespace UnnecessaryGuardGuard.Cli
             WorkspaceAnalysisResult? workspaceResult;
             try
             {
-                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, artifacts, sarifFiles, error, cancellationToken).ConfigureAwait(false);
+                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, error, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception problem) when (problem is WorkspaceLoadException or WorkspaceIncompleteException)
             {
@@ -211,7 +200,7 @@ namespace UnnecessaryGuardGuard.Cli
         /// project is restored and its source generators are built before the workspace opens). Returns its exit code; what a failed build leaves
         /// unresolved is judged afterwards by <see cref="CompilationErrors"/>.
         /// </summary>
-        internal static async Task<int> BuildOnlyAsync(string fullPath, string? artifactsPath, CancellationToken cancellationToken)
+        internal static async Task<int> BuildOnlyAsync(string fullPath, CancellationToken cancellationToken)
         {
             var work = Path.Combine(Path.GetTempPath(), "ugg-build-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(work);
@@ -220,7 +209,7 @@ namespace UnnecessaryGuardGuard.Cli
                 var targetsFile = Path.Combine(work, "ugg-report.targets");
                 await File.WriteAllTextAsync(targetsFile, ReportTargets(work), cancellationToken).ConfigureAwait(false);
                 var logFile = Path.Combine(work, "build.log");
-                var exitCode = await RunBuildAsync(fullPath, targetsFile, logFile, artifactsPath, cancellationToken).ConfigureAwait(false);
+                var exitCode = await RunBuildAsync(fullPath, targetsFile, logFile, inject: false, cancellationToken).ConfigureAwait(false);
                 if (exitCode != 0)
                 {
                     var log = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
@@ -244,18 +233,17 @@ namespace UnnecessaryGuardGuard.Cli
             }
         }
 
-        private static async Task<int> RunBuildAsync(string fullPath, string targetsFile, string logFile, string? artifactsPath, CancellationToken cancellationToken)
+        private static async Task<int> RunBuildAsync(string fullPath, string targetsFile, string logFile, bool inject, CancellationToken cancellationToken)
         {
             // The variable is for the build's own children (a project that runs another dotnet build); the build's projects get it as the property =0 (BuildArguments).
             var childEnvironment = new Dictionary<string, string>(StringComparer.Ordinal) { [WorkspaceReport.ChildExecSkipVariable] = "1" };
             using var log = new StreamWriter(logFile, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            return await ProcessRunner.RunAsync("dotnet", BuildArguments(fullPath, targetsFile, artifactsPath), log, cancellationToken, childEnvironment).ConfigureAwait(false);
+            return await ProcessRunner.RunAsync("dotnet", BuildArguments(fullPath, targetsFile, inject), log, cancellationToken, childEnvironment).ConfigureAwait(false);
         }
 
         private static async Task<(WorkspaceAnalysisResult? Result, string? Problem)> TryAnalyzeWorkspaceAsync(
             string fullPath,
             bool inject,
-            string? artifactsPath,
             string[] sarifFiles,
             TextWriter error,
             CancellationToken cancellationToken)
@@ -264,7 +252,7 @@ namespace UnnecessaryGuardGuard.Cli
             var reachedProjects = new HashSet<string>(sarifFiles.Select(ProjectNames.Of), StringComparer.Ordinal);
             try
             {
-                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error, artifactsPath).ConfigureAwait(false);
+                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error).ConfigureAwait(false);
                 return (result, null);
             }
             catch (InvalidOperationException problem)

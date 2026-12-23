@@ -6,12 +6,12 @@ using System.Linq;
 namespace UnnecessaryGuardGuard.Cli
 {
     /// <summary>
-    /// How <c>ugg report</c> tells projects of one name apart. Inside the report a project is its full path; its build files and
-    /// folders are named <see cref="Key"/>; the user reads the project's name, or its path where another project has the same name.
+    /// How <c>ugg report</c> tells projects of one name apart. Inside the report a project is its full path; its SARIF file is
+    /// named <see cref="Key"/>; the user reads the project's name, or its path where another project has the same name.
     /// </summary>
     internal static class ProjectNames
     {
-        /// <summary>The MSBuild expression for a project's own file and folder name: its name and a hash of its full path.</summary>
+        /// <summary>The MSBuild expression for the name of a project's own SARIF file: its name and a hash of its full path.</summary>
         public const string Key = "$(MSBuildProjectName)-$([MSBuild]::StableStringHash($(MSBuildProjectFullPath)).ToString(\"X8\"))";
 
         /// <summary>The extension of the file beside a SARIF file that holds the project's full path.</summary>
