@@ -51,17 +51,35 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public bool IsSet(ISymbol member) => _setMembers.Contains(member.OriginalDefinition);
 
         /// <summary>
-        /// The source types whose objects leave the compilation's sight, where they can be filled by reflection and no route names it:
-        /// a method outside both the compilation and the SDK is given the type, or a value of it is converted to a type the
-        /// compilation doesn't declare.
+        /// The source types whose objects can be filled out of the compilation's sight, where no route names it: a library outside
+        /// Microsoft.NETCore.App is given the type or gives a value of it back, a value of it is converted to a type the compilation
+        /// doesn't declare, the type derives from such a library's class, or it is a parameter of a method the program never calls;
+        /// and what the fields and properties of such a type hold.
         /// </summary>
         public IReadOnlyCollection<INamedTypeSymbol> HandedToLibraries => _handedToLibraries;
 
+        /// <summary>Counts the type as handed over; true when it was not yet.</summary>
+        internal bool Hand(INamedTypeSymbol type) => _handedToLibraries.Add(type.OriginalDefinition);
+
+        /// <summary>True for an assembly that is neither the compilation nor Microsoft.NETCore.App: its code can fill what it gets.</summary>
+        internal bool Fills(IAssemblySymbol? assembly) =>
+            _compilation is not null
+            && !SymbolEqualityComparer.Default.Equals(assembly, _compilation.Assembly)
+            && !Engine.DotNetAssemblies.IsNetCoreApp(_compilation, assembly);
+
+        // What comes back from a library, as from a database or a cache, it filled. A collection of Microsoft.NETCore.App gives back
+        // what the program put in.
+        private void NoteReturned(ISymbol member, ITypeSymbol? type)
+        {
+            if (member.ContainingAssembly is { } assembly && Fills(assembly))
+            {
+                NoteHanded(type);
+            }
+        }
+
         private void NoteHanded(IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments)
         {
-            if (_compilation is null
-                || SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, _compilation.Assembly)
-                || Engine.DotNetAssemblies.ShipsWithSdk(_compilation, target.ContainingAssembly))
+            if (!Fills(target.ContainingAssembly))
             {
                 return;
             }
@@ -91,6 +109,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
             else if (type is INamedTypeSymbol named)
             {
+                // Whoever gets a delegate calls it with objects of its own making.
+                foreach (IParameterSymbol parameter in named.DelegateInvokeMethod?.Parameters ?? ImmutableArray<IParameterSymbol>.Empty)
+                {
+                    NoteHanded(parameter.Type);
+                }
+
                 if (IsDeclaredHere(named))
                 {
                     _ = _handedToLibraries.Add(named.OriginalDefinition);
@@ -306,6 +330,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case IInvocationOperation invocation:
                     AddSite(invocation.TargetMethod, new CallSite(invocation, invocation.Arguments, function, root));
                     NoteHanded(invocation.TargetMethod, invocation.Arguments);
+                    NoteReturned(invocation.TargetMethod, invocation.Type);
                     AddInvocationCreation(invocation, function);
 
                     break;
@@ -333,6 +358,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     break;
                 case IArrayCreationOperation { Type: IArrayTypeSymbol arrayType }:
                     AddArrayCreation(arrayType, function);
+                    break;
+                case IPropertyReferenceOperation property:
+                    NoteReturned(property.Property, property.Type);
+                    break;
+                case IFieldReferenceOperation field:
+                    NoteReturned(field.Field, field.Type);
+                    break;
+                case IEventAssignmentOperation { EventReference: IEventReferenceOperation subscribed } assignment
+                    when Fills(subscribed.Event.ContainingAssembly):
+                    NoteHanded(Guards.ValidityTests.StripConversions(assignment.HandlerValue)?.Type);
                     break;
                 case IMethodReferenceOperation reference:
                     _escaped.Add(reference.Method.OriginalDefinition);

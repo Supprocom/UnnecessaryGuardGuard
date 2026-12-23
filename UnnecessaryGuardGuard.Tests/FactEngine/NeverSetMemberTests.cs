@@ -77,6 +77,65 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
         }
 
+        private const string Host = "namespace Lib { public class Component { } public class Cache<T> { public T Value => default!; } "
+            + "public static class Host { public static void Configure<T>() { } public static T Get<T>() => default!; public static void Bind(object target) { } "
+            + "public static void Map(string route, System.Delegate handler) { } } }";
+
+        private const string Settings = "internal sealed class R { internal int Position { get; set; } } ";
+
+        private const string Check = "if (r.Position > 0) { return r.Position; } return -1;";
+
+        // A framework fills the class, with or without a call that names it.
+        [Theory]
+        [InlineData(Settings + "internal static class P { public static int Read() { Lib.Host.Configure<R>(); var r = new R(); " + Check + " } }")]
+        [InlineData(Settings + "internal static class P { public static int Read() { var r = Lib.Host.Get<R>(); " + Check + " } }")]
+        [InlineData(Settings + "internal static class P { public static int Read() { var r = new R(); Lib.Host.Bind(r); " + Check + " } }")]
+        [InlineData(Settings + "internal static class P { public static int Read() { var r = new Lib.Cache<R>().Value; " + Check + " } }")]
+        [InlineData(Settings + "internal sealed class Controller { public int Act(R r) { " + Check + " } }")]
+        [InlineData(Settings + "internal static class P { public static void Map() => Lib.Host.Map(\"/\", (R r) => { " + Check + " }); }")]
+        [InlineData(Settings + "internal sealed class Outer { internal R[] Inner { get; set; } = { new R() }; } internal static class P { "
+            + "public static int Read() { Lib.Host.Configure<Outer>(); var r = new R(); " + Check + " } }")]
+        [InlineData("internal sealed class R : Lib.Component { internal int Position { get; set; } } "
+            + "internal static class P { public static int Read() { var r = new R(); " + Check + " } }")]
+        public async Task AMemberAFrameworkFillsIsUnknown(string source)
+        {
+            var options = new HarnessOptions { ExtraReferences = new[] { InMemoryLibrary.Build("ThirdParty.Host", Host) } };
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task AClassOnlyTheProgramCreatesHoldsItsDefault()
+        {
+            const string Source = Settings + "internal static class P { private static int Act(R r) { " + Check + " } public static int Read() => Act(new R()); }";
+            var diagnostics = await AnalyzerHarness.RunAsync(Source).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
+        // The same against the reference pack of ASP.NET the SDK ships, which counts as .NET but fills the program's objects.
+        [Theory]
+        [InlineData("public static void Map(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder app) => "
+            + "Microsoft.AspNetCore.Builder.EndpointRouteBuilderExtensions.MapPost(app, \"/\", (R r) => { " + Check + " });")]
+        [InlineData("public static int Read(Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.Configuration.IConfiguration section) "
+            + "{ Microsoft.Extensions.DependencyInjection.OptionsConfigurationServiceCollectionExtensions.Configure<R>(services, section); var r = new R(); " + Check + " }")]
+        public async Task AMemberAspNetFillsIsUnknown(string member)
+        {
+            var runtime = System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+            var packs = System.IO.Path.Combine(runtime, "..", "..", "..", "packs", "Microsoft.AspNetCore.App.Ref");
+            var references = System.IO.Directory.GetDirectories(packs)
+                .OrderByDescending(static version => version, StringComparer.Ordinal)
+                .Select(static version => System.IO.Path.Combine(version, "ref", "net10.0"))
+                .Where(System.IO.Directory.Exists)
+                .Take(1)
+                .SelectMany(static folder => System.IO.Directory.GetFiles(folder, "Microsoft.*.dll"))
+                .Select(static file => (Microsoft.CodeAnalysis.MetadataReference)Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(file))
+                .ToArray();
+            Assert.NotEmpty(references);
+            var options = new HarnessOptions { ExtraReferences = references };
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Settings + "internal static class P { " + member + " }").ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
         [Fact]
         public async Task AFinalizerCanReadANeverSetMemberBeforeItsInitializerRan()
         {
