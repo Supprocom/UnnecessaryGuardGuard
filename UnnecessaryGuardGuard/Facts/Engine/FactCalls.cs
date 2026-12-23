@@ -13,7 +13,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IMethodSymbol, bool>> NonKillingMethodCache = new();
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IPropertySymbol, bool>> NonKillingPropertyCache = new();
 
-        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, IMethodSymbol[]>> InitializerCodeCache = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, IMethodSymbol[]?>> InitializerCodeCache = new();
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IPropertySymbol, IMethodSymbol[]>> GetterCache = new();
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, INamedTypeSymbol[]> SourceTypeCache = new();
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, HashSet<ISymbol>> SourceBaseCache = new();
@@ -23,6 +23,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// the operation table, a constructor, a property access, <c>await</c> and <c>lock</c>.
         /// </summary>
         public static bool IsKillingCall(IOperation operation, Compilation? compilation = null) =>
+            IsKillingAsWritten(operation, compilation) || RunsHiddenCode(operation, compilation ?? WellKnown.CompilationOf(operation));
+
+        /// <summary>
+        /// The part of <see cref="IsKillingCall"/> the operation is written as. An operation can have this and hidden code too, and
+        /// each has its own effect.
+        /// </summary>
+        public static bool IsKillingAsWritten(IOperation operation, Compilation? compilation = null) =>
             operation switch
             {
                 IInvocationOperation invocation => IsKillingInvocation(invocation, compilation ?? WellKnown.CompilationOf(invocation)),
@@ -30,12 +37,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     && !IsOperationTable(constructor)
                     && !IsEmptyListCreation(creation)
                     && !IsSdkTextHandlerCreation(creation, compilation ?? WellKnown.CompilationOf(creation)),
-                IPropertyReferenceOperation property => !IsNonKillingProperty(property.Property, compilation ?? WellKnown.CompilationOf(property))
-                    || RunsHiddenCode(property, compilation ?? WellKnown.CompilationOf(property)),
+                IPropertyReferenceOperation property => !IsNonKillingProperty(property.Property, compilation ?? WellKnown.CompilationOf(property)),
                 IEventReferenceOperation => true,
                 IAwaitOperation => true,
                 ILockOperation => true,
-                _ => RunsHiddenCode(operation, compilation ?? WellKnown.CompilationOf(operation)),
+                _ => false,
             };
 
         /// <summary>
@@ -50,14 +56,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// when what runs can't be named: what a known method can change is what a written call of it can.
         /// </summary>
         public static IReadOnlyList<IMethodSymbol>? HiddenCalleesOf(IOperation operation, Compilation? compilation) =>
+            Both(TypeInitializersAt(operation, compilation), RunsAt(operation, compilation));
+
+        // The hidden code of the operation itself, type initializers aside.
+        private static IReadOnlyList<IMethodSymbol>? RunsAt(IOperation operation, Compilation? compilation) =>
             operation switch
             {
                 // A setter runs after the value was computed, and one of the SDK may change what it counts (BitArray.Length).
                 // An indexer's write is judged where the write is.
                 _ when SetterOf(operation) is { SetMethod: { } accessor } setter && !setter.IsIndexer && !IsPlainAutoProperty(setter) =>
                     new[] { accessor },
-                // The first access to a static field of another type can run its static constructor.
-                IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } } used => TypeInitializerOf(used, compilation),
                 IPropertyReferenceOperation read => ProgramGettersOf(read, compilation),
                 // The caller of an iterator runs between two of its values.
                 IReturnOperation { Kind: OperationKind.YieldReturn } => null,
@@ -86,7 +94,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 ISlicePatternOperation slice => Run(slice.SliceSymbol, compilation),
                 IImplicitIndexerReferenceOperation implied => Both(Run(implied.LengthSymbol, compilation), Run(implied.IndexerSymbol, compilation)),
                 IWithOperation copied => Run(copied.CloneMethod, compilation),
-                ICollectionExpressionOperation collection => collection.Elements.OfType<ISpreadOperation>().Any(spread => !RunsOnlySdkCode(spread.Operand.Type, compilation))
+                ICollectionExpressionOperation collection => collection.Elements.OfType<ISpreadOperation>().Any(spread => !EnumeratesOnlySdk(FactContext.Unwrap(spread.Operand).Type, compilation))
                     ? null
                     : Run(collection.ConstructMethod, compilation),
                 // The SDK's own handler formats into its own text: only a value of ours runs anything.
@@ -204,13 +212,45 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>
-        /// True when the object's own code is the SDK's: enumerating or disposing of it runs none of the program's, whatever it holds.
+        /// True when enumerating a value of this type runs no code of the program's: an array, a string, or a collection of the SDK
+        /// where no type of the program can be enumerated, for one of the SDK may pass through to what it wraps. A parallel query
+        /// runs what it was built from.
         /// </summary>
-        public static bool IsSdkKind(ITypeSymbol? type, Compilation compilation) =>
+        public static bool EnumeratesOnlySdk(ITypeSymbol? type, Compilation? compilation) =>
             type is { TypeKind: TypeKind.Array } or { SpecialType: SpecialType.System_String }
-            || (type is INamedTypeSymbol { TypeKind: not TypeKind.Interface } named
-                && DotNetAssemblies.ShipsWithSdk(compilation, named)
-                && (named.IsValueType || named.IsSealed || !SourceBasesOf(compilation).Contains(named.OriginalDefinition)));
+            || (compilation is not null
+                && type is INamedTypeSymbol { TypeKind: not TypeKind.Interface } named
+                && IsOfTheSdk(named, compilation)
+                && !IsParallelQuery(named)
+                && !SourceImplements(compilation, static contract => contract.SpecialType == SpecialType.System_Collections_IEnumerable));
+
+        /// <summary>
+        /// True when disposing of a value of this type runs no code of the program's: a struct of the SDK, or a class of the SDK
+        /// where no type of the program is disposable, for one of the SDK may dispose what it wraps.
+        /// </summary>
+        public static bool DisposesOnlySdk(ITypeSymbol? type, Compilation? compilation) =>
+            compilation is not null
+            && type is INamedTypeSymbol { TypeKind: not TypeKind.Interface } named
+            && IsOfTheSdk(named, compilation)
+            && (named.IsValueType
+                || !SourceImplements(compilation, static contract => contract.SpecialType == SpecialType.System_IDisposable
+                    || WellKnown.IsLibraryType(contract, "System.IAsyncDisposable")));
+
+        private static bool SourceImplements(Compilation compilation, System.Func<INamedTypeSymbol, bool> contract) =>
+            SourceTypesOf(compilation).Any(type => type.AllInterfaces.Any(contract));
+
+        private static bool IsParallelQuery(INamedTypeSymbol type)
+        {
+            for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+            {
+                if (WellKnown.IsLibraryType(current, "System.Linq.ParallelQuery", "System.Linq.ParallelQuery`1"))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         // Formatting or enumerating a value of this type runs no code of ours: a primitive, a string, a decimal, a DateTime, an enum, an
         // array, and a type of the SDK that is made of such types, that no type of the program derives from and that formats nothing it
@@ -393,6 +433,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // The equality operator of the type, or of each element of the tuple.
         private static IReadOnlyList<IMethodSymbol>? EqualityOf(ITypeSymbol? type, BinaryOperatorKind kind, Compilation? compilation)
         {
+            type = Underlying(type);
             if (type is INamedTypeSymbol { IsTupleType: true } tuple)
             {
                 return tuple.TupleElements.Aggregate(
@@ -403,57 +444,137 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             string name = kind == BinaryOperatorKind.NotEquals ? WellKnownMemberNames.InequalityOperatorName : WellKnownMemberNames.EqualityOperatorName;
             for (ITypeSymbol? current = type; current is INamedTypeSymbol { SpecialType: SpecialType.None }; current = current.BaseType)
             {
-                if (current.GetMembers(name).OfType<IMethodSymbol>().FirstOrDefault() is { } declared)
+                // Which overload `==` picks isn't looked up: all of them count.
+                IMethodSymbol[] declared = current.GetMembers(name).OfType<IMethodSymbol>().ToArray();
+                if (declared.Length > 0)
                 {
-                    return Run(declared, compilation);
+                    return declared.Aggregate(
+                        (IReadOnlyList<IMethodSymbol>?)NoCallee,
+                        (callees, one) => Both(callees, Run(one, compilation)));
                 }
             }
 
             return NoCallee;
         }
 
-        // The static constructor and what the static initializers call, for an access that stands outside the type.
-        private static IReadOnlyList<IMethodSymbol> TypeInitializerOf(IFieldReferenceOperation used, Compilation? compilation)
+        // The static constructor runs at the first use of the type: a static field, property or method, or a creation, which also
+        // runs those of the base classes. None of it runs for a use inside the type.
+        private static IReadOnlyList<IMethodSymbol>? TypeInitializersAt(IOperation operation, Compilation? compilation)
         {
-            INamedTypeSymbol type = used.Field.ContainingType.OriginalDefinition;
-            if (compilation is null || type.DeclaringSyntaxReferences.IsEmpty)
+            INamedTypeSymbol? used = TypeUsedBy(operation);
+            if (used is null || compilation is null)
             {
                 return NoCallee;
             }
 
-            TypeDeclarationSyntax? within = used.Syntax.FirstAncestorOrSelf<TypeDeclarationSyntax>();
-            if (type.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() == within))
+            TypeDeclarationSyntax? within = operation.Syntax.FirstAncestorOrSelf<TypeDeclarationSyntax>();
+            IReadOnlyList<IMethodSymbol>? callees = NoCallee;
+            for (INamedTypeSymbol? type = used.OriginalDefinition;
+                type is not null && !type.DeclaringSyntaxReferences.IsEmpty;
+                type = operation is IObjectCreationOperation ? type.BaseType?.OriginalDefinition : null)
             {
-                return NoCallee;
+                if (!type.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() == within))
+                {
+                    callees = Both(callees, TypeInitializerOf(type, compilation));
+                }
             }
 
-            var cache = InitializerCodeCache.GetValue(
-                compilation,
-                static _ => new System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, IMethodSymbol[]>(SymbolEqualityComparer.Default));
-            return cache.GetOrAdd(type, held => InitializerCodeOf(held, compilation));
+            return callees;
         }
 
-        private static IMethodSymbol[] InitializerCodeOf(INamedTypeSymbol type, Compilation compilation) =>
-            type.StaticConstructors.Where(static constructor => !constructor.IsImplicitlyDeclared)
-                .Concat(type.DeclaringSyntaxReferences
-                    .Select(static reference => reference.GetSyntax())
-                    .OfType<TypeDeclarationSyntax>()
-                    .SelectMany(static declaration => declaration.Members)
-                    .Where(static member => member.Modifiers.Any(SyntaxKind.StaticKeyword))
-                    .SelectMany(static member => member switch
-                    {
-                        BaseFieldDeclarationSyntax field => field.Declaration.Variables.Select(static variable => variable.Initializer),
-                        PropertyDeclarationSyntax property => new[] { property.Initializer },
-                        _ => Enumerable.Empty<EqualsValueClauseSyntax?>(),
-                    })
-                    .OfType<EqualsValueClauseSyntax>()
+        private static INamedTypeSymbol? TypeUsedBy(IOperation operation) =>
+            operation switch
+            {
+                IFieldReferenceOperation { Field: { IsStatic: true, IsConst: false } field } => field.ContainingType,
+                IPropertyReferenceOperation { Property: { IsStatic: true } property } => property.ContainingType,
+                IInvocationOperation { TargetMethod: { IsStatic: true, MethodKind: not MethodKind.LocalFunction } method } => method.ContainingType,
+                IObjectCreationOperation { Constructor: { } constructor } => constructor.ContainingType,
+                _ => null,
+            };
+
+        private static IReadOnlyList<IMethodSymbol>? TypeInitializerOf(INamedTypeSymbol type, Compilation compilation) =>
+            InitializerCodeCache
+                .GetValue(compilation, static _ => new System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, IMethodSymbol[]?>(SymbolEqualityComparer.Default))
+                .GetOrAdd(type, held => InitializerCodeOf(held, compilation, new HashSet<ISymbol>(SymbolEqualityComparer.Default)));
+
+        // The static constructor and everything the static initializers run; null when that can't be named. The types they use
+        // are initialized with them, each once.
+        private static IMethodSymbol[]? InitializerCodeOf(INamedTypeSymbol type, Compilation compilation, HashSet<ISymbol> visited)
+        {
+            if (!visited.Add(type))
+            {
+                return System.Array.Empty<IMethodSymbol>();
+            }
+
+            var run = new List<IMethodSymbol>(type.StaticConstructors.Where(static constructor => !constructor.IsImplicitlyDeclared));
+            IEnumerable<EqualsValueClauseSyntax> initializers = type.DeclaringSyntaxReferences
+                .Select(static reference => reference.GetSyntax())
+                .OfType<TypeDeclarationSyntax>()
+                .SelectMany(static declaration => declaration.Members)
+                .Where(static member => member.Modifiers.Any(SyntaxKind.StaticKeyword))
+                .SelectMany(static member => member switch
+                {
+                    BaseFieldDeclarationSyntax field => field.Declaration.Variables.Select(static variable => variable.Initializer),
+                    PropertyDeclarationSyntax property => new[] { property.Initializer },
+                    _ => Enumerable.Empty<EqualsValueClauseSyntax?>(),
+                })
+                .OfType<EqualsValueClauseSyntax>();
+            foreach (EqualsValueClauseSyntax initializer in initializers)
+            {
+                if (Analysis.CompilationModels.Of(compilation, initializer.SyntaxTree).GetOperation(initializer.Value) is not { } value)
+                {
+                    return null;
+                }
+
+                var pending = new Stack<IOperation>();
+                pending.Push(value);
+                while (pending.Count > 0)
+                {
+                    IOperation node = pending.Pop();
+
                     // A lambda the initializer only makes doesn't run there.
-                    .SelectMany(static initializer => initializer.DescendantNodes(static node => node is not AnonymousFunctionExpressionSyntax))
-                    .Where(static node => node is InvocationExpressionSyntax or BaseObjectCreationExpressionSyntax)
-                    .Select(node => Analysis.CompilationModels.Of(compilation, node.SyntaxTree).GetSymbolInfo(node).Symbol)
-                    .OfType<IMethodSymbol>()
-                    .Where(static called => !called.DeclaringSyntaxReferences.IsEmpty))
-                .ToArray();
+                    if (node is IAnonymousFunctionOperation)
+                    {
+                        continue;
+                    }
+
+                    foreach (IOperation child in node.ChildOperations)
+                    {
+                        pending.Push(child);
+                    }
+
+                    if (RunsAt(node, compilation) is not { } hidden)
+                    {
+                        return null;
+                    }
+
+                    run.AddRange(hidden);
+                    run.AddRange(WrittenCalleesOf(node));
+                    if (TypeUsedBy(node) is { DeclaringSyntaxReferences.IsEmpty: false } used)
+                    {
+                        if (InitializerCodeOf(used.OriginalDefinition, compilation, visited) is not { } nested)
+                        {
+                            return null;
+                        }
+
+                        run.AddRange(nested);
+                    }
+                }
+            }
+
+            return run.ToArray();
+        }
+
+        // The methods of the program that a written call, creation or property use names.
+        private static IEnumerable<IMethodSymbol> WrittenCalleesOf(IOperation operation) =>
+            operation switch
+            {
+                IInvocationOperation { TargetMethod: { DeclaringSyntaxReferences.IsEmpty: false } called } => new[] { called },
+                IObjectCreationOperation { Constructor: { } made } when !made.ContainingType.DeclaringSyntaxReferences.IsEmpty => new[] { made },
+                IPropertyReferenceOperation { Property: { DeclaringSyntaxReferences.IsEmpty: false } property } =>
+                    new[] { property.GetMethod, property.SetMethod }.OfType<IMethodSymbol>(),
+                _ => Enumerable.Empty<IMethodSymbol>(),
+            };
 
         // What a deconstruction calls: its Deconstruct methods and the conversions of the parts, at every depth.
         private static IReadOnlyList<IMethodSymbol>? DeconstructionOf(IDeconstructionAssignmentOperation deconstruction, Compilation? compilation)

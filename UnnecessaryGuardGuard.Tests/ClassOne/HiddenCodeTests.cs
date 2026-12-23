@@ -24,7 +24,16 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             + "    public System.Collections.Generic.IEnumerator<int> GetEnumerator() { yield break; }\n"
             + "    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator(); }\n"
             + "internal sealed class Written { public int Q { get => 0; set { C.S = null; } } }\n"
-            + "internal static class Calm { internal static int X; static void F() { var x = G(); } static int G() { C.S = null; return 0; } }\n";
+            + "internal static class Calm { internal static int X; static void F() { var x = G(); } static int G() { C.S = null; return 0; } }\n"
+            + "internal static class Stat { static Stat() { C.S = null; } internal static int P { get; set; } }\n"
+            + "internal sealed class Made { static Made() { C.S = null; } }\n"
+            + "internal static class Prop { internal static int Value { get { C.S = null; return 0; } } }\n"
+            + "internal static class Init { internal static int X = Prop.Value; }\n"
+            + "internal struct Val { public static bool operator ==(Val a, Val b) { C.S = null; return true; } public static bool operator !=(Val a, Val b) => false;\n"
+            + "    public override bool Equals(object? o) => true; public override int GetHashCode() => 0; }\n"
+            + "internal sealed class Two { public static bool operator ==(Two a, string b) => true; public static bool operator !=(Two a, string b) => false;\n"
+            + "    public static bool operator ==(Two a, Two b) { C.S = null; return true; } public static bool operator !=(Two a, Two b) => false;\n"
+            + "    public override bool Equals(object? o) => true; public override int GetHashCode() => 0; }\n";
 
         [Theory]
         [InlineData("_ = Other.X;", false)]
@@ -40,6 +49,11 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("_ = \"x\" + other;", false)]
         [InlineData("_ = \"x\" + all0;", true)]
         [InlineData("_ = Calm.X;", true)]
+        [InlineData("_ = Stat.P;", false)]
+        [InlineData("_ = new Made();", false)]
+        [InlineData("_ = Init.X;", false)]
+        [InlineData("_ = ((Val?)null, 1) == ((Val?)null, 1);", false)]
+        [InlineData("_ = (new Two(), 1) == (new Two(), 1);", false)]
         [InlineData("_ = error.Message;", false)]
         [InlineData("_ = many.Count;", false)]
         [InlineData("_ = plain.Count;", true)]

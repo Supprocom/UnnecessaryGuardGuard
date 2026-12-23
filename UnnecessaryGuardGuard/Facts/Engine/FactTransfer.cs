@@ -160,7 +160,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case IPropertyReferenceOperation propRef:
                     FactState afterPropRecv = MarkReceiverNotNullIfDereferenced(state, operation, propRef.Instance, havoc);
                     // What a hidden getter changes is judged after the operation, as for any hidden code.
-                    return !FactCalls.RunsHiddenCode(propRef, _context.Compilation) && FactCalls.IsKillingCall(propRef, _context.Compilation)
+                    return FactCalls.IsKillingAsWritten(propRef, _context.Compilation)
                         ? KillNonLocals(afterPropRecv)
                         : afterPropRecv;
                 case IFieldReferenceOperation fieldRef:
@@ -169,7 +169,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case ILocalReferenceOperation or IParameterReferenceOperation when operation.Type is IArrayTypeSymbol:
                     return AfterArrayUse(state, operation);
                 default:
-                    return !FactCalls.RunsHiddenCode(operation, _context.Compilation) && FactCalls.IsKillingCall(operation, _context.Compilation)
+                    return FactCalls.IsKillingAsWritten(operation, _context.Compilation)
                         ? KillNonLocals(state)
                         : state;
             }
@@ -445,7 +445,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return current;
             }
 
-            FactState afterKill = !FactCalls.IsKillingCall(call, _context.Compilation)
+            FactState afterKill = !FactCalls.IsKillingAsWritten(call, _context.Compilation)
                 ? current
                 : (call is IInvocationOperation killInv && _context.CompilationFacts is { } compFacts
                     ? KillNonLocalsPreservingFields(current, compFacts, killInv.TargetMethod)

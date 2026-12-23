@@ -61,6 +61,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
+            // The arguments and the constructor of a primary constructor's written base are not followed.
+            if (declaration is TypeDeclarationSyntax { BaseList: { } bases } && bases.Types.Any(static basis => basis is PrimaryConstructorBaseTypeSyntax))
+            {
+                return false;
+            }
+
             // `this(...)` runs the initializers and the base constructor there.
             if (chained is not null && chained.ThisOrBaseKeyword.ValueText == "this")
             {
@@ -85,7 +91,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
-            // A written `base(...)` is in the body; arguments of a primary constructor's base are not followed.
+            // A written `base(...)` is in the body.
             if (chained is not null || type.BaseType is not { SpecialType: not (SpecialType.System_Object or SpecialType.System_ValueType) } based)
             {
                 return true;
@@ -116,10 +122,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                             : MethodNeverWritesPrivateField(constructor, field, visited))
                             && HiddenNeverWrites(creation, field, visited),
                     IPropertyReferenceOperation property => PropertyNeverWrites(property, field, visited),
-                    IForEachLoopOperation loop => FactCalls.IsSdkKind(FactContext.Unwrap(loop.Collection).Type, _compilation),
+                    IForEachLoopOperation loop => FactCalls.EnumeratesOnlySdk(FactContext.Unwrap(loop.Collection).Type, _compilation),
                     IUsingOperation used => used.Resources is IVariableDeclarationGroupOperation declared
                         ? DisposesOnlySdk(declared)
-                        : FactCalls.IsSdkKind(used.Resources.Type, _compilation),
+                        : FactCalls.DisposesOnlySdk(FactContext.Unwrap(used.Resources).Type, _compilation),
                     IUsingDeclarationOperation used => DisposesOnlySdk(used.DeclarationGroup),
                     _ => HiddenNeverWrites(node, field, visited),
                 };
@@ -135,7 +141,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool DisposesOnlySdk(IVariableDeclarationGroupOperation resources) =>
             resources.Declarations
                 .SelectMany(static declaration => declaration.Declarators)
-                .All(resource => FactCalls.IsSdkKind(resource.Symbol.Type, _compilation));
+                .All(resource => FactCalls.DisposesOnlySdk(resource.Symbol.Type, _compilation));
 
         private bool CallNeverWrites(IInvocationOperation call, IFieldSymbol field, HashSet<IMethodSymbol> visited)
         {
