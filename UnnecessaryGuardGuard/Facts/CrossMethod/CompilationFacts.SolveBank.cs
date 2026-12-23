@@ -100,6 +100,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             using SolveReceipt.Scope suspended = SolveReceipt.Suspend();
             using Footprint.Recording discarded = Footprint.Record(out _);
             discarded.Discard();
+            // UGG override: UGG7001
+            // Why: a running total starts at what the running request has spent; with no request nothing has been spent.
             long projectedSteps = running?.Steps ?? 0;
             return MatchSharedAndMembers(symbolFacts, compFacts, receipt)
                 && MatchCallsAndOutCalls(compFacts, receipt)

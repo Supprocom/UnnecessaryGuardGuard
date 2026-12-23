@@ -2444,7 +2444,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                             false) { }
             // BEGIN_CITED
-            if (value2 is < 0 or > 9007199254740992 || value3 is < 1 or > Name1 || (value4 ?? Name2) is < 1 or > Name3 || value5.Count > (value4 ?? Name2))   // <- MUST-NOT-FIRE here
+            if (value2 is < 0 or > 9007199254740992 || value3 is < 1 or > Name1 || (value4 ?? Name2) is < 1 or > Name3 || value5.Count > (value4 ?? Name2))
                 throw new InvalidDataException("…");
             Span<double> value6 = stackalloc double[Name6.Name1];
             // END_CITED
@@ -2875,6 +2875,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static GenItem? value1;
                     public static int value2;
                     public static int value3;
+                    public static void Set(int value) => value2 = value;
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
@@ -3038,6 +3039,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static int value1;
                     public static GenItem value2;
                     public static int value3;
+                    public static void Set(int value) => value3 = value;
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {

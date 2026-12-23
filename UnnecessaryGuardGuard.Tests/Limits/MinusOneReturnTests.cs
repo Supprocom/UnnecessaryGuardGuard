@@ -76,11 +76,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
                 public static class Finder
                 {
-                    public static bool Missing(Bag bag, int x)
+                    public static bool Found(Bag bag, int x)
                     {
                         if (bag.IndexOf(x) == -1)
                         {
-                            throw new InvalidOperationException();
+                            return false;
                         }
 
                         return true;

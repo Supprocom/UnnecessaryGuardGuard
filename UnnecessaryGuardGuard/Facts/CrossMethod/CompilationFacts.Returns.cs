@@ -157,6 +157,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             const int HelperCallDepthCap = sizeof(short) + sizeof(byte);
             NoteHelperMargin(HelperCallDepthCap);
+            // UGG override: UGG7001
+            // Why: past this depth UGG doesn't follow a helper: it may miss a finding, and it reports UGG6003 on a body whose proof needs a deeper helper; 0.1.2 replaces it by the setting ugg_limit_cross_method_depth.
             if (_helperEvalDepth >= HelperCallDepthCap
                 || method.OriginalDefinition is not { } definition
                 || arguments.Length != definition.Parameters.Length)

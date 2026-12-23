@@ -1061,6 +1061,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return IsBottom && other.IsBottom;
             }
 
+            // UGG override: UGG3105
+            // Why: false is the answer of this equality: states of different sizes differ.
             if (_facts.Count != other._facts.Count
                 || _aliases.Count != other._aliases.Count
                 || _definitions.Count != other._definitions.Count

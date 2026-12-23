@@ -79,12 +79,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 foreach (SyntaxReference reference in member.DeclaringSyntaxReferences)
                 {
-                    EqualsValueClauseSyntax? initializer = reference.GetSyntax() switch
-                    {
-                        VariableDeclaratorSyntax variable => variable.Initializer,
-                        PropertyDeclarationSyntax property => property.Initializer,
-                        _ => null,
-                    };
+                    SyntaxNode declared = reference.GetSyntax();
+                    EqualsValueClauseSyntax? initializer = (declared as VariableDeclaratorSyntax)?.Initializer ?? (declared as PropertyDeclarationSyntax)?.Initializer;
                     if (initializer is not null
                         && (_bodies.ModelOf(initializer.SyntaxTree).GetOperation(initializer.Value) is not { } value || !NeverWritten(value, field, visited)))
                     {
@@ -120,7 +116,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     IInvocationOperation call => CallNeverWrites(call, field, visited),
                     IObjectCreationOperation creation => creation.Constructor is not { } constructor
                         || (constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty
-                            ? DotNetAssemblies.ShipsWithSdk(_compilation, constructor.ContainingType) && creation.Arguments.All(argument => IsInertSdkType(argument.Value.Type))
+                            ? DotNetAssemblies.ShipsWithSdk(_compilation, constructor.ContainingType) && creation.Arguments.All(IsInertArgument)
                             : MethodNeverWritesPrivateField(constructor, field, visited))
                             && HiddenNeverWrites(creation, field, visited),
                     IPropertyReferenceOperation property => PropertyNeverWrites(property, field, visited),
@@ -153,7 +149,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 : DotNetAssemblies.ShipsWithSdk(_compilation, target)
                     && (target.MethodKind == MethodKind.Constructor
                         // `base(...)`: the receiver is the object being made, the arguments are what the SDK's constructor can run.
-                        ? call.Arguments.All(argument => IsInertSdkType(argument.Value.Type))
+                        ? call.Arguments.All(IsInertArgument)
                         : IsInertSdkCall(call));
             return safe && HiddenNeverWrites(call, field, visited);
         }

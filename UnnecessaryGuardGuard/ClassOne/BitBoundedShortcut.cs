@@ -67,6 +67,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         // The operand x of "(int)(BitConverter.DoubleToInt64Bits(x) >> width of int)", as the reference in the caller.
         private static IOperation? HighWordOf(IOperation read, CompilationFacts compilation)
         {
+            // UGG override: UGG7001
+            // Why: the 1 is the forwarder this reads: a helper with a single parameter that hands its argument on to the shift. A helper with a second parameter is not read yet, so that one is a limit of UGG and a missed finding.
             if (read is IInvocationOperation { Instance: null, Arguments: [var passed] } call
                 && BodyOf(compilation, call.TargetMethod.OriginalDefinition) is { Operations: [IReturnOperation { ReturnedValue: { } returned }] })
             {
@@ -75,6 +77,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                     : null;
             }
 
+            // UGG override: UGG7001
+            // Why: the 1 is the .NET signature: BitConverter.DoubleToInt64Bits takes one double.
             return read is IConversionOperation { OperatorMethod: null, IsChecked: false, Type.SpecialType: SpecialType.System_Int32 } narrowed
                 && FactContext.Unwrap(narrowed.Operand) is IBinaryOperation { OperatorKind: BinaryOperatorKind.RightShift } shifted
                 && Integer(shifted.RightOperand) == WordBits
@@ -257,6 +261,8 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static double? ReturnedDouble(IOperation arm)
         {
+            // UGG override: UGG7001
+            // Why: the 1 is the shape asked for: an arm that is nothing but its return, bare or braced; with a second statement it is no longer just a constant.
             IOperation? only = arm is IBlockOperation block ? block.Operations is [var single] ? single : null : arm;
             return only is IReturnOperation { Kind: OperationKind.Return, ReturnedValue.ConstantValue: { HasValue: true, Value: double value } } ? value : null;
         }

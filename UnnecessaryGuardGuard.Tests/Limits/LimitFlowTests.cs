@@ -187,9 +187,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             public void Wire(IDeserializer d, IEnumerable<int> seq, List<int> list)
             {
                 var settings = d.Deserialize<SearchSettings>("");
-                Build(settings.MaximumOperations);
+                {|UGG1004:Build(settings.MaximumOperations)|};
                 Build(list.Count);
-                Policy(settings.MaximumOperations);
+                {|UGG1004:Policy(settings.MaximumOperations)|};
                 var r = seq.Take(settings.MaximumOperations);
             }
 

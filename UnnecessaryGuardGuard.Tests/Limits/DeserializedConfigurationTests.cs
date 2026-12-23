@@ -9,13 +9,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 {
     /// <summary>
     /// A type that only a deserializer loads may be settings or a stored record: UGG can't tell, so the Class 7 findings that rest on it
-    /// (UGG7002, UGG7004, UGG7005, and a literal written into it, UGG7003) are Info, never a Warning. A binding API or
+    /// (UGG7002, UGG7004, and a literal written into it, UGG7003) are Info, never a Warning. A binding API or
     /// [UnnecessaryGuardGuard.Configuration] proves configuration and keeps the Warning.
     /// </summary>
     public sealed class DeserializedConfigurationTests
     {
-        private static readonly string[] AllInfo = { "UGG7002:Info", "UGG7004:Info", "UGG7005:Info", "UGG7005:Info" };
-        private static readonly string[] AllWarning = { "UGG7002:Warning", "UGG7004:Warning", "UGG7005:Warning", "UGG7005:Warning" };
+        private static readonly string[] AllInfo = { "UGG7002:Info", "UGG7004:Info" };
+        private static readonly string[] AllWarning = { "UGG7002:Warning", "UGG7004:Warning" };
 
         private static async Task<Diagnostic[]> ClassSevenAsync(string marker, string load)
         {

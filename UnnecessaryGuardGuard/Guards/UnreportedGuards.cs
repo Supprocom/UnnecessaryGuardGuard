@@ -1,7 +1,7 @@
 namespace UnnecessaryGuardGuard.Guards
 {
     /// <summary>
-    /// Counts of the guards by the principle (spec 2.2) that 0.1.0 does not report: the <c>??</c> default (kind replace),
+    /// Counts of the guards by the principle (spec 2.2) that UGG does not report: the <c>??</c> default (kind replace),
     /// <c>?.</c> and LINQ <c>Where</c> (kind skip).
     /// </summary>
     /// <param name="CoalesceDefaults">A <c>??</c> whose right side is a default, not a throw, or a <c>??=</c> (kind replace).</param>

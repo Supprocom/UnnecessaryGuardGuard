@@ -31,19 +31,37 @@ namespace UnnecessaryGuardGuard.ClassOne
             && method.ContainingType.TypeArguments.All(static lane => IsInteger(lane)
                 || lane.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
 
+        /// <summary>
+        /// True for <c>BitOperations.PopCount</c> and for <c>Vector128.Sum</c> over integer lanes: each gives a number for every input,
+        /// throws for none and changes nothing.
+        /// </summary>
+        // UGG override: UGG7001
+        // Why: the 1 is the .NET signature: BitOperations.PopCount and Vector128.Sum each take one value.
+        public static bool IsCountOrSum(IInvocationOperation call) =>
+            call.Arguments is [var only]
+            && (FrameworkApi.IsAny(call.TargetMethod, "System.Numerics.BitOperations.PopCount(uint)", "System.Numerics.BitOperations.PopCount(ulong)")
+                || (string.Equals(call.TargetMethod.Name, "Sum", System.StringComparison.Ordinal)
+                    && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Runtime.Intrinsics.Vector128")
+                    && IsIntegerVector(only.Value.Type)));
+
         /// <summary>True when the update adds nothing in the state. The value is read from the body as written, not as lowered.</summary>
         public static bool Keeps(ICompoundAssignmentOperation update, IOperation root, MethodFacts facts, FactState state) =>
             CanBe(update)
             && root.DescendantsAndSelf().OfType<ICompoundAssignmentOperation>().FirstOrDefault(written => written.Syntax == update.Syntax) is { } original
             && new Reader(root, facts, state).IsZero(original.Value);
 
-        // UGG override: UGG7001
-        // Why: the source of the 128 is System.Runtime.Intrinsics.Vector128<T>, whose width in bits is in its name; netstandard2.0 has no such type to ask.
         private const int VectorBits = 128;
 
         private static bool IsInteger(ITypeSymbol? type) =>
             type?.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
+
+        // UGG override: UGG7001
+        // Why: the 1 is the .NET declaration Vector128<T>: one type argument, the lane type.
+        private static bool IsIntegerVector(ITypeSymbol? type) =>
+            type is INamedTypeSymbol { TypeArguments: [var lane] } vector
+            && WellKnown.IsLibraryType(vector, "System.Runtime.Intrinsics.Vector128`1")
+            && IsInteger(lane);
 
         private sealed record Reader(IOperation Root, MethodFacts Facts, FactState State)
         {
@@ -52,6 +70,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             // counts only when it is written once.
             public bool IsZero(IOperation value, bool inInitializer = false)
             {
+                // UGG override: UGG7001
+                // Why: the 1 is the .NET signature of the calls IsCountOrSum accepts: PopCount and Sum take one argument, whose zero is asked for.
                 switch (value)
                 {
                     case { ConstantValue: { HasValue: true } constant }:
@@ -64,11 +84,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         return IsZeroResult(binary, inInitializer);
                     case IConditionalOperation { WhenFalse: { } otherwise } choice:
                         return IsZero(choice.WhenTrue, inInitializer) && IsZero(otherwise, inInitializer);
-                    case IInvocationOperation { Arguments: [var only] } call
-                        when FrameworkApi.IsAny(call.TargetMethod, "System.Numerics.BitOperations.PopCount(uint)", "System.Numerics.BitOperations.PopCount(ulong)")
-                            || (string.Equals(call.TargetMethod.Name, "Sum", System.StringComparison.Ordinal)
-                                && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Runtime.Intrinsics.Vector128")
-                                && IsIntegerVector(only.Value.Type)):
+                    case IInvocationOperation { Arguments: [var only] } call when IsCountOrSum(call):
                         return IsZero(only.Value, inInitializer);
                     case ILocalReferenceOperation reference:
                         return IsZeroLocal(reference, inInitializer);
@@ -150,16 +166,14 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             // `Vector128.Equals` over integer lanes: each lane of the result is all ones or all zeros.
+
+            // UGG override: UGG7001
+            // Why: the 2 is the .NET signature: Vector128.Equals takes a left and a right vector.
             private static bool IsLaneComparison(IOperation value) =>
                 value is IInvocationOperation { Arguments: [var left, _] } call
                 && string.Equals(call.TargetMethod.Name, "Equals", System.StringComparison.Ordinal)
                 && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Runtime.Intrinsics.Vector128")
                 && IsIntegerVector(left.Value.Type);
-
-            private static bool IsIntegerVector(ITypeSymbol? type) =>
-                type is INamedTypeSymbol { TypeArguments: [var lane] } vector
-                && WellKnown.IsLibraryType(vector, "System.Runtime.Intrinsics.Vector128`1")
-                && IsInteger(lane);
 
             // A local the state holds zero was made by a method that returns the masks of its arguments, this vector among them.
             private bool HasZeroMask(ILocalSymbol vector)
@@ -189,6 +203,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             // The mask's local is declared in the vector's own block or below, so it was made from the vector's present value.
+
+            // UGG override: UGG7001
+            // Why: the 1 is the language: a local is declared exactly once.
             private static bool IsInScopeOfTheVector(IVariableDeclaratorOperation mask, ILocalSymbol vector) =>
                 vector.DeclaringSyntaxReferences is [var declared]
                 && declared.GetSyntax().FirstAncestorOrSelf<BlockSyntax>() is { } block
@@ -239,6 +256,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             // The lanes of a Vector128<T>: its bits divided by the bits of the lane type; null for another type or lane.
+
+            // UGG override: UGG7001
+            // Why: the 1 is the single type argument of Vector128<T>, from which the lane count follows.
             private static int? Lanes(ITypeSymbol? type) =>
                 type is INamedTypeSymbol { TypeArguments: [var lane] } vector
                 && WellKnown.IsLibraryType(vector, "System.Runtime.Intrinsics.Vector128`1")

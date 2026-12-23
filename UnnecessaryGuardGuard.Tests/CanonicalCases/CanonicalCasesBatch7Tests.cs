@@ -1700,6 +1700,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private const int Name7 = 4;
                     private const int Name8 = 1024;
                     private int value5;
+                    internal void Set(int value) => value5 = value;
                     private static void Name9(int a, string b) { }
             // BEGIN_CITED
             [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1733,6 +1734,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private const int Name8 = 1024;
                     private const int Name10 = 0;
                     private int value5;
+                    internal void Set(int value) => value5 = value;
                     private Name4 _slot;
                     private static void Name9(int a, string b) { }
             // BEGIN_CITED

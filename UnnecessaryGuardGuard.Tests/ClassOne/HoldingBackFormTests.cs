@@ -61,7 +61,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             + "internal sealed class Shape { public void Deconstruct(out int a, out int b) { C.S = null; a = 0; b = 0; } }\n"
             + "internal sealed class Seq { public int Length { get { C.S = null; return 1; } } public int this[int i] => 1; }\n"
             + "internal sealed class Items { public System.Collections.Generic.IEnumerator<int> GetEnumerator() { C.S = null; yield break; } }\n"
-            + "internal sealed class Res : System.IDisposable { public void Dispose() { C.S = null; } }\n";
+            + "internal sealed class Res : System.IDisposable { public void Dispose() { @} }\n";
 
         // Code that runs with no call written, and the same form where only the runtime's code runs.
         [Theory]
@@ -84,7 +84,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         [InlineData("_ = (nint)run;", true)]
         public async Task ACheckAfterEachFormOfHiddenCodeAsync(string statement, bool unneeded)
         {
-            string source = "#nullable enable\n" + Own + "internal static unsafe class C\n{\n    internal static string? S;\n"
+            // Dispose implements a method from outside the compilation: a field it writes is shared whatever the statement is.
+            string own = Own.Replace("@", statement.StartsWith("using ", StringComparison.Ordinal) ? "C.S = null; " : string.Empty, StringComparison.Ordinal);
+            string source = "#nullable enable\n" + own + "internal static unsafe class C\n{\n    internal static string? S;\n"
                 + "    internal static int M<T>(Op op, int n, Shape shape, (int, int) pair, Seq seq, int[] array, Items items, dynamic late, object plain, delegate*<void> run)\n"
                 + "        where T : new()\n    {\n        S = \"a\";\n        " + statement + "\n        if (S == null) { return 0; }\n        return 1;\n    }\n}\n";
             Assert.Equal(unneeded, await ReportsAsync("if (S == null)", source).ConfigureAwait(true));

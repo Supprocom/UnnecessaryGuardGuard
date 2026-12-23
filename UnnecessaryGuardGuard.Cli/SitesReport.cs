@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Cli
 {
     /// <summary>
     /// <c>ugg report --sites</c> (spec 2.2, 5): loads the solution, runs the analyzer over each non-test project in memory as a
-    /// build would, and lists every silent-kind site, overridden or not, and every site 0.1.0 only counts.
+    /// build would, and lists every silent-kind site, overridden or not, and every site UGG only counts.
     /// </summary>
     internal static class SitesReport
     {

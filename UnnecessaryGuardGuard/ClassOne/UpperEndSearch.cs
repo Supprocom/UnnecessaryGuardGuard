@@ -37,6 +37,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
+            // UGG override: UGG7001
+            // Why: the 2 is the two ends of a binary search, low and high; the 1 is its loop body, which declares the midpoint alone, in a declaration with one declarator.
             if (Strip(condition) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan } open
                 || Strip(open.LeftOperand) is not ILocalReferenceOperation { Local: var low }
                 || Strip(open.RightOperand) is not ILocalReferenceOperation { Local: var high }
@@ -132,6 +134,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static long? ReturnedConstant(IOperation arm) =>
             Single(arm) is IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } value } ? Constant(value) : null;
 
+        // UGG override: UGG7001
+        // Why: the 1 is what a braced arm needs to be the same as an unbraced one: it holds that statement and no other.
         private static IOperation? Single(IOperation arm) =>
             arm is IBlockOperation block ? block.Operations is [var only] ? only : null : arm;
 

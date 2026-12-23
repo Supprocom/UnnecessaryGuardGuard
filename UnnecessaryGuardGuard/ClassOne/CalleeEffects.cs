@@ -236,7 +236,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IIncrementOrDecrementOperation inc:
                     return !inc.IsChecked && IsSilentWriteTarget(inc.Target, facts, state, localArrays);
                 case IArrayElementReferenceOperation el:
-                    return StatementSafety.IndexIsInRange(el, facts, state);
+                    return IsSurelyInside(el, facts, state, localArrays);
                 case IArrayCreationOperation arrCreate:
                     return arrCreate.DimensionSizes.Length == sizeof(byte)
                         && facts.Evaluate(state, arrCreate.DimensionSizes[0]).Range.Lo is >= 0;
@@ -322,7 +322,141 @@ namespace UnnecessaryGuardGuard.ClassOne
                 && FactContext.Unwrap(arrEl.ArrayReference) is ILocalReferenceOperation arrLocal
                 && localArrays.Contains(arrLocal.Local))
             {
-                return StatementSafety.IndexIsInRange(arrEl, facts, state);
+                return IsSurelyInside(arrEl, facts, state, localArrays) && IsStillItsOwn(arrEl, arrLocal.Local, facts.Context.Root);
+            }
+
+            return false;
+        }
+
+        // The index is inside by what is known of its value, or by the loop around it that runs it up to the array's length.
+        private static bool IsSurelyInside(IArrayElementReferenceOperation element, MethodFacts facts, FactState state, HashSet<ILocalSymbol> localArrays)
+        {
+            if (StatementSafety.IndexIsInRange(element, facts, state))
+            {
+                return true;
+            }
+
+            if (facts.Context.Root is not { } body
+                || element.ArrayReference is not ILocalReferenceOperation { Local: var array }
+                || !localArrays.Contains(array)
+                || element.Indices is not [ILocalReferenceOperation { Local: { Type.SpecialType: SpecialType.System_Int32 } index }])
+            {
+                return false;
+            }
+
+            for (IOperation inner = element; inner.Parent is { } parent; inner = parent)
+            {
+                if (parent is IForLoopOperation loop && ReferenceEquals(inner, loop.Body) && CountsUpTo(loop, index, array, body))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // `for (var i = 0; i < bound; i++)`, i written nowhere else, and the bound the array's Length or what the array was made with.
+        private static bool CountsUpTo(IForLoopOperation loop, ILocalSymbol index, ILocalSymbol array, IOperation body) =>
+            loop.Before is [IVariableDeclarationGroupOperation { Declarations: [{ Declarators: [{ Initializer.Value.ConstantValue: { HasValue: true, Value: int and >= 0 } } counter] }] }]
+            && SymbolEqualityComparer.Default.Equals(counter.Symbol, index)
+            && loop.Condition is IBinaryOperation { OperatorKind: BinaryOperatorKind.LessThan, OperatorMethod: null, LeftOperand: ILocalReferenceOperation left } condition
+            && SymbolEqualityComparer.Default.Equals(left.Local, index)
+            && loop.AtLoopBottom is [IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation { Kind: OperationKind.Increment, Target: ILocalReferenceOperation counted } step }]
+            && SymbolEqualityComparer.Default.Equals(counted.Local, index)
+            && body.Descendants().OfType<ILocalReferenceOperation>().All(use =>
+                !SymbolEqualityComparer.Default.Equals(use.Local, index) || ReferenceEquals(use.Parent, step) || !IsWrittenThrough(use))
+            && IsLengthOf(condition.RightOperand, array, body);
+
+        private static bool IsLengthOf(IOperation bound, ILocalSymbol array, IOperation body)
+        {
+            if (bound is IPropertyReferenceOperation { Property.Name: nameof(System.Array.Length), Instance: ILocalReferenceOperation measured })
+            {
+                return SymbolEqualityComparer.Default.Equals(measured.Local, array);
+            }
+
+            ISymbol? held = HeldBy(bound);
+            // UGG override: UGG7001
+            // Why: the 1 is the rank of the array: the loop walks it with one counter, and a one-dimensional array creation has exactly one size.
+            return held is not null
+                && body.Descendants().OfType<IVariableDeclaratorOperation>().Any(declared =>
+                    SymbolEqualityComparer.Default.Equals(declared.Symbol, array)
+                    && declared.Initializer?.Value is IArrayCreationOperation { DimensionSizes: [var size] }
+                    && SymbolEqualityComparer.Default.Equals(HeldBy(size), held))
+                && body.Descendants().All(use => !SymbolEqualityComparer.Default.Equals(HeldBy(use), held) || !IsWrittenThrough(use));
+        }
+
+        private static ISymbol? HeldBy(IOperation operation) =>
+            operation switch
+            {
+                ILocalReferenceOperation local => local.Local,
+                IParameterReferenceOperation parameter => parameter.Parameter,
+                _ => null,
+            };
+
+        private static bool IsWrittenThrough(IOperation use) =>
+            use.Parent is IAssignmentOperation assignment && ReferenceEquals(assignment.Target, use)
+            || use.Parent is IIncrementOrDecrementOperation or IAddressOfOperation
+            || use.Parent is ITupleOperation
+            || use.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None }
+            || use.Parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.IsRef: true } };
+
+        // Nobody else can have the array when the write runs: until then the body only reads and writes its elements, measures it
+        // or returns it. And its type is the one it was made with, so that no element of it refuses a value.
+        private static bool IsStillItsOwn(IArrayElementReferenceOperation write, ILocalSymbol array, IOperation? body)
+        {
+            if (body is null
+                || body.Descendants().OfType<IBranchOperation>().Any(static jump => jump.BranchKind == BranchKind.GoTo)
+                || body.Descendants().OfType<IVariableDeclaratorOperation>().Any(declared =>
+                    SymbolEqualityComparer.Default.Equals(declared.Symbol, array)
+                    && declared.Initializer?.Value is IConversionOperation { Operand: IArrayCreationOperation made }
+                    && !SymbolEqualityComparer.Default.Equals(made.Type, array.Type)))
+            {
+                return false;
+            }
+
+            return body.Descendants().OfType<ILocalReferenceOperation>()
+                .Where(use => SymbolEqualityComparer.Default.Equals(use.Local, array))
+                .All(use => !IsInLambda(use, body)
+                    && !IsInLocalFunction(use)
+                    && !IsWrittenThrough(use)
+                    && (KeepsTheArray(use) || (use.Syntax.SpanStart > write.Syntax.Span.End && !SharesALoop(use, write))));
+        }
+
+        private static bool KeepsTheArray(IOperation use) =>
+            use.Parent switch
+            {
+                IArrayElementReferenceOperation element => ReferenceEquals(element.ArrayReference, use) && !IsElementHandedOut(element),
+                IPropertyReferenceOperation { Property.Name: nameof(System.Array.Length) } => true,
+                IReturnOperation => true,
+                _ => false,
+            };
+
+        private static bool IsElementHandedOut(IOperation element) =>
+            element.Parent is IAddressOfOperation
+            || element.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None }
+            || element.Parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.IsRef: true } };
+
+        private static bool IsInLocalFunction(IOperation operation)
+        {
+            for (IOperation? parent = operation.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is ILocalFunctionOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool SharesALoop(IOperation use, IOperation write)
+        {
+            for (IOperation? parent = write.Parent; parent is not null; parent = parent.Parent)
+            {
+                if (parent is ILoopOperation && parent.Syntax.Span.Contains(use.Syntax.Span))
+                {
+                    return true;
+                }
             }
 
             return false;

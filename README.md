@@ -115,7 +115,7 @@ what might still need the guard.
 Take the null check in the first example. Make `Submit` a public method of a public class in a library, and there's no
 finding: any caller can now pass null, so the check counts as needed.
 
-We test this thoroughly. [N] test cases contain a guard that is needed or might be needed, and UnnecessaryGuardGuard must
+We test this thoroughly. 94 test cases contain a guard that is needed or might be needed, and UnnecessaryGuardGuard must
 not fire on any of them. You can read them all in the
 [repository](https://github.com/Supprocom/UnnecessaryGuardGuard/tree/main/UnnecessaryGuardGuard.Tests/CanonicalCases).
 Whenever we discover a case where it advises removing a guard that might be needed, we immediately turn it into a new
@@ -138,7 +138,7 @@ if you aren't sure.**
 | UGG4001-UGG4003 | Dynamic dispatch; an untyped value read outside a boundary; type checking switched off (`#nullable disable`, `!`) | Warning |
 | UGG5001-UGG5003 | A value that may be null is dereferenced, or written into a non-null declaration; a non-null member is unset when a constructor exits | Warning |
 | UGG6001-UGG6003 | A value not proven to meet a `[Finite]`, `[InRange]`, `[NotEmpty]` or `[PropagatesNonFinite]` contract | Warning |
-| UGG7001-UGG7005 | A limit written as a literal, with nothing recorded when it's reached (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
+| UGG7001-UGG7004 | A limit written as a literal, with nothing recorded when it's reached (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
 | UGG8001 | A method that throws away all its work as soon as the elements of its input differ, without a trace | Warning |
 | UGG9002, UGG9004, UGG9005 | Analyzers switched off or UGG's build inputs missing; a test project referenced by production code, or a test project that is packable | Warning |
 | UGG9007 | A `ugg_limit_*` setting that isn't a whole number of 0 or more, or that is below UGG's own default where a lower value would hide findings | Warning |
