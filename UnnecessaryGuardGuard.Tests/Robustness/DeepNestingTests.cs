@@ -73,7 +73,7 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
                 using var log = new StringWriter(CultureInfo.InvariantCulture);
                 var exit = await ProcessRunner.RunAsync(
                     "dotnet",
-                    new[] { typeof(DeepNestingTests).Assembly.Location, "--filter-method", "*" + nameof(TheChildRunsOneCaseAsync) },
+                    new[] { typeof(DeepNestingTests).Assembly.Location, "-method", "*" + nameof(TheChildRunsOneCaseAsync) },
                     log,
                     TestContext.Current.CancellationToken,
                     environment).ConfigureAwait(true);
