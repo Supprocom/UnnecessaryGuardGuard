@@ -78,6 +78,15 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         }
 
         [Fact]
+        public async Task AFinalizerCanReadANeverSetMemberBeforeItsInitializerRan()
+        {
+            const string Source = "internal sealed class R { private readonly int _first = System.Environment.TickCount; private int _limit = 5; "
+                + "~R() { if (_limit == 0) { System.Console.WriteLine(_first); } } } internal static class P { public static object Make() => new R(); }";
+            var diagnostics = await AnalyzerHarness.RunAsync(Source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
+        [Fact]
         public async Task AnEventInitializerWrites()
         {
             const string Source = "internal sealed class R { internal static int Position; } internal static class P { "

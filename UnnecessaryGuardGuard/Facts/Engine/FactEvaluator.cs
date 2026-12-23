@@ -192,8 +192,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return state.Get(key);
             }
 
-            // A readonly field of another instance: what every constructor leaves in it.
-            return operation is IFieldReferenceOperation { Field.IsReadOnly: true } field
+            // A field of another instance: what every constructor leaves in a readonly one, or what one nothing sets started with.
+            return operation is IFieldReferenceOperation { Field.IsConst: false } field
                 ? FactTypes.TopOfExpression(operation.Type).Meet(_context.AsRead(field.Field, _context.SymbolFacts.FactOf(field.Field)))
                 : FactTypes.TopOfExpression(operation.Type);
         }

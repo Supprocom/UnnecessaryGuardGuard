@@ -90,21 +90,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             ValueFact initial = InitialValue(storage);
 
-            // A static initializer that runs earlier reads the default, not what this member's own initializer gives it later.
-            return storage.IsStatic ? initial.Join(DefaultValue(storage.Type, FactTypes.TopOf(storage.Type))) : initial;
-        }
-
-        private static bool IsOrDerivesFrom(INamedTypeSymbol candidate, INamedTypeSymbol type)
-        {
-            for (INamedTypeSymbol? current = candidate; current is not null; current = current.BaseType)
-            {
-                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, type.OriginalDefinition))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            // A static initializer that runs earlier reads the default, not what this member's own initializer gives it later; so does
+            // a finalizer of an object on which an earlier initializer threw.
+            return storage.IsStatic || FinalizersRunOn(type).Any() ? initial.Join(DefaultValue(storage.Type, FactTypes.TopOf(storage.Type))) : initial;
         }
 
         private static bool IsAttributeType(INamedTypeSymbol type)
