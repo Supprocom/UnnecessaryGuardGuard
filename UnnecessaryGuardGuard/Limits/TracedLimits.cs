@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
@@ -412,7 +413,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if ((conditionIs ? conditional.WhenTrue : conditional.WhenFalse) is { } arm)
             {
-                return Traces(ImmutableArray.Create(arm));
+                return Traces(ImmutableArray.Create(conditionIs ? PastRepeats(conditional, arm) : arm));
             }
 
             var statement = conditional.Parent is IExpressionStatementOperation expression ? expression : (IOperation)conditional;
@@ -420,6 +421,23 @@ namespace UnnecessaryGuardGuard.Limits
                 && statement.Parent is IBlockOperation block
                 && Traces(block.Operations.SkipWhile(other => !ReferenceEquals(other, statement)).Where(other => !ReferenceEquals(other, statement)).ToImmutableArray());
         }
+
+        // An arm that only asks the same question again runs what that inner test runs.
+        private static IOperation PastRepeats(IConditionalOperation outer, IOperation arm)
+        {
+            while ((arm is IBlockOperation { Operations.Length: 1 } block ? block.Operations[0] : arm) is IConditionalOperation { WhenFalse: null } inner
+                && AsksTheSame(outer.Condition, inner.Condition))
+            {
+                arm = inner.WhenTrue;
+            }
+
+            return arm;
+        }
+
+        // The same expression, with nothing in it that can answer differently the second time.
+        private static bool AsksTheSame(IOperation first, IOperation second) =>
+            SyntaxFactory.AreEquivalent(first.Syntax, second.Syntax)
+            && !first.DescendantsAndSelf().Any(node => node is IInvocationOperation or IAssignmentOperation or IIncrementOrDecrementOperation or IAwaitOperation);
 
         // Throws, logs, prints or counts: the trace column of a guard, with no untraced way out ahead of it.
         private bool Traces(ImmutableArray<IOperation> branch) =>
@@ -429,7 +447,35 @@ namespace UnnecessaryGuardGuard.Limits
 
         private bool HasTrace(ImmutableArray<IOperation> branch) =>
             TraceRule.IsTrace(SiteColumnRules.TraceOf(Compilation, GuardKind.Skip, branch, returnType: null, branchIsValue: false))
-            || branch.SelectMany(root => root.DescendantsAndSelf()).Any(CountsIntoARecordedLocal);
+            || CountsOnEveryPath(branch);
+
+        // As for a log: every path through the statements counts. A lambda, and a loop that may not run, count nothing.
+        private bool CountsOnEveryPath(ImmutableArray<IOperation> statements)
+        {
+            foreach (var statement in statements)
+            {
+                if (Counts(statement))
+                {
+                    return true;
+                }
+
+                if (statement.DescendantsAndSelf().Any(node => node is IReturnOperation { Kind: OperationKind.Return } or IBranchOperation))
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        private bool Counts(IOperation statement) =>
+            statement switch
+            {
+                IExpressionStatementOperation expression => CountsIntoARecordedLocal(expression.Operation),
+                IBlockOperation block => CountsOnEveryPath(block.Operations),
+                IConditionalOperation { WhenFalse: { } otherwise } conditional => Counts(conditional.WhenTrue) && Counts(otherwise),
+                _ => CountsIntoARecordedLocal(statement),
+            };
 
         // A local counter that is printed or logged later records each time it was counted.
         private bool CountsIntoARecordedLocal(IOperation node)

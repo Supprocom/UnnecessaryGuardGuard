@@ -56,6 +56,8 @@ namespace UnnecessaryGuardGuard.Guards
             work.Enqueue(graph.Blocks[0].Ordinal);
             var seenUse = false;
             var nullAtCoalesce = false;
+            // A log in a block that a path without a null also runs says nothing about the default being taken.
+            var either = onTheNullSide ? ReachedWithoutNull(graph, variable) : new HashSet<int>();
             // Bounded by the graph: a (block, null state, recorded) triple is queued only when it is new, and there are at most six of them per block.
             while (work.Count > 0)
             {
@@ -65,7 +67,7 @@ namespace UnnecessaryGuardGuard.Guards
                     var current = state;
                     foreach (var operation in block.Operations.Concat(block.BranchValue is { } branch ? new[] { branch } : System.Array.Empty<IOperation>()))
                     {
-                        var (afterNull, afterRecorded, atUse, fails, atCoalesce) = Step(compilation, operation, variable, result, leftSyntax, current, onTheNullSide);
+                        var (afterNull, afterRecorded, atUse, fails, atCoalesce) = Step(compilation, operation, variable, result, leftSyntax, current, !either.Contains(block.Ordinal));
                         seenUse |= atUse;
                         nullAtCoalesce |= atCoalesce;
                         if (fails)
@@ -95,6 +97,33 @@ namespace UnnecessaryGuardGuard.Guards
 
             // Only a coalesce whose default can be taken is judged: where every null path already ended before it, the fallback is dead code.
             return seenUse && nullAtCoalesce;
+        }
+
+        // The blocks that run while the variable is not known to be null.
+        private static HashSet<int> ReachedWithoutNull(ControlFlowGraph graph, ISymbol variable)
+        {
+            var reached = new HashSet<int>();
+            var seen = new HashSet<(int Block, Null Null)> { (graph.Blocks[0].Ordinal, Null.Maybe) };
+            var work = new Queue<(int Block, Null Null)>(seen);
+            // Bounded by the graph: each (block, null state) pair is queued once.
+            while (work.Count > 0)
+            {
+                var (ordinal, state) = work.Dequeue();
+                if (state != Null.Null)
+                {
+                    reached.Add(ordinal);
+                }
+
+                foreach (var (destination, edge) in Successors(graph.Blocks[ordinal], variable, state))
+                {
+                    if (seen.Add((destination.Ordinal, edge)))
+                    {
+                        work.Enqueue((destination.Ordinal, edge));
+                    }
+                }
+            }
+
+            return reached;
         }
 
         private static ControlFlowGraph? GraphOf(IOperation root) =>
@@ -157,7 +186,7 @@ namespace UnnecessaryGuardGuard.Guards
             ILocalSymbol? result,
             SyntaxNode leftSyntax,
             (Null Null, bool Recorded) state,
-            bool onTheNullSide)
+            bool logCounts)
         {
             var nullState = state.Null;
             var recorded = state.Recorded;
@@ -186,7 +215,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var node in operation.DescendantsAndSelf())
             {
-                if (node is IInvocationOperation call && nullState != Null.NotNull && Records(compilation, call, variable, nullState, onTheNullSide))
+                if (node is IInvocationOperation call && nullState != Null.NotNull && (SiteColumnRules.IsThrowing(compilation, call) || (logCounts && SiteColumnRules.IsLogging(compilation, call, 0))))
                 {
                     recorded = true;
                 }
@@ -202,12 +231,6 @@ namespace UnnecessaryGuardGuard.Guards
 
             return (nullState, recorded, atUse, false, atCoalesce);
         }
-
-        // A call that throws, or a log. On the null side only: a log counts where the variable is known to be null or is what is logged.
-        private static bool Records(Compilation compilation, IInvocationOperation call, ISymbol variable, Null state, bool onTheNullSide) =>
-            SiteColumnRules.IsThrowing(compilation, call)
-            || (SiteColumnRules.IsLogging(compilation, call, 0)
-                && (!onTheNullSide || state == Null.Null || call.Descendants().Any(part => IsVariable(part, variable))));
 
         private static bool IsRead(ILocalReferenceOperation reference) =>
             !(reference.Parent is ISimpleAssignmentOperation assignment && ReferenceEquals(assignment.Target, reference));
