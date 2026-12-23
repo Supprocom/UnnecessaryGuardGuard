@@ -32,12 +32,17 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <inheritdoc />
         public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
         {
-            ReportGuards(context, state);
-            ReportNullForms(context, state);
+            var reported = new List<Location>();
+            ReportGuards(context, state, diagnostic =>
+            {
+                reported.Add(diagnostic.Location);
+                context.ReportDiagnostic(diagnostic);
+            });
+            ReportNullForms(context, state, reported);
         }
 
         // The findings of the guards. The removals they commit are what the null forms are then judged with.
-        private static void ReportGuards(CompilationAnalysisContext context, UggCompilationState state)
+        private static void ReportGuards(CompilationAnalysisContext context, UggCompilationState state, System.Action<Diagnostic> report)
         {
             List<CandidateBlock> ordered = BuildOrderedCandidates(state, context.CancellationToken);
             if (ordered.Count == 0)
@@ -47,14 +52,14 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (!ordered.Any(static candidate => candidate.HasRemovable))
             {
-                EmitUnfiltered(ordered, state, context.ReportDiagnostic, context.CancellationToken);
+                EmitUnfiltered(ordered, state, report, context.CancellationToken);
                 return;
             }
 
             Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock = ResolveCommittedRemovals(ordered, state, context.CancellationToken);
             Dictionary<SyntaxTree, ImmutableArray<TextSpan>>? fullCommitted = BuildMapExcluding(committedByBlock, excludedBlock: null);
             state.SetRemovedClassOneConditions(fullCommitted);
-            EmitWithCommittedRemovals(ordered, committedByBlock, fullCommitted, state, context.ReportDiagnostic, context.CancellationToken);
+            EmitWithCommittedRemovals(ordered, committedByBlock, fullCommitted, state, report, context.CancellationToken);
         }
 
         private readonly record struct RawCandidate(
