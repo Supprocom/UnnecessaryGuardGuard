@@ -103,9 +103,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _instantiations.Add((parameter, target.TypeArguments[parameter.Ordinal]));
             }
 
-            foreach (ITypeParameterSymbol parameter in target.ContainingType.OriginalDefinition.TypeParameters)
+            // A nested type also has the type parameters of every type around it.
+            for (INamedTypeSymbol? type = target.ContainingType; type is not null; type = type.ContainingType)
             {
-                _instantiations.Add((parameter, target.ContainingType.TypeArguments[parameter.Ordinal]));
+                foreach (ITypeParameterSymbol parameter in type.OriginalDefinition.TypeParameters)
+                {
+                    _instantiations.Add((parameter, type.TypeArguments[parameter.Ordinal]));
+                }
             }
         }
 
