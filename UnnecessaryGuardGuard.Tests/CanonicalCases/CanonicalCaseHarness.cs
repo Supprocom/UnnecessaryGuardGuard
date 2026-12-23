@@ -366,18 +366,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 _ => throw new InvalidOperationException("Unhandled expectation."),
             };
 
-            if (primary is not null)
-            {
-                return primary;
-            }
-
-            if (verdict == Verdict.MustFire && mustNotFireLines.Count > 0 && HasOn(diagnostics, mustNotFireLines, AtLeastWarning))
-            {
-                return DualMarkedBreach;
-            }
-
-            return null;
+            return primary ?? SilentLinesBreach(verdict, diagnostics, mustNotFireLines);
         }
+
+        // A must-fire case may also mark lines that stay silent.
+        private static string? SilentLinesBreach(Verdict verdict, ImmutableArray<Diagnostic> diagnostics, HashSet<int> mustNotFireLines) =>
+            verdict == Verdict.MustFire && mustNotFireLines.Count > 0 && HasOn(diagnostics, mustNotFireLines, AtLeastWarning)
+                ? DualMarkedBreach
+                : null;
 
         private static string? EvaluatePair(bool firstOk, bool secondOk, string firstLabel, string secondLabel) =>
             firstOk && secondOk

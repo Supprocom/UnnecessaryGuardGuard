@@ -750,12 +750,13 @@ namespace UnnecessaryGuardGuard.Limits
                     when compilation is not null && IdentityUse.PropertyFact(size.Property, counted.Type, compilation) is not null => IsSame(counted, source),
                 IInvocationOperation call when IsLinq(call.TargetMethod) && call.TargetMethod.Name is "Count" or "LongCount" =>
                     call.Arguments.Length == call.TargetMethod.Parameters.Length && call.Arguments is [{ Value: var counted }] && IsSame(counted, source),
-                _ => stripped is not null && Literals.IsQuantityType(stripped.Type) && IsSame(stripped, source),
+                _ => stripped is { } value && Literals.IsQuantityType(value.Type) && IsSame(value, source),
             };
         }
 
-        // The same local, parameter, or member of the same instance.
-        private static bool IsSame(IOperation left, IOperation right) =>
+        // The same local, parameter, or member of the same instance; of an indexer also the same element, unless any element of
+        // it counts.
+        private static bool IsSame(IOperation left, IOperation right, bool anyElement = false) =>
             (ValidityTests.StripConversions(left), ValidityTests.StripConversions(right)) switch
             {
                 (ILocalReferenceOperation a, ILocalReferenceOperation b) => SymbolEqualityComparer.Default.Equals(a.Local, b.Local),
@@ -764,7 +765,27 @@ namespace UnnecessaryGuardGuard.Limits
                 (IMemberReferenceOperation a, IMemberReferenceOperation b) =>
                     a is IFieldReferenceOperation or IPropertyReferenceOperation
                     && SymbolEqualityComparer.Default.Equals(a.Member, b.Member)
-                    && (a.Instance is null ? b.Instance is null : b.Instance is not null && IsSame(a.Instance, b.Instance)),
+                    && (anyElement || SameElement(a, b))
+                    && (a.Instance, b.Instance) switch
+                    {
+                        (null, null) => true,
+                        ({ } first, { } second) => IsSame(first, second, anyElement),
+                        _ => false,
+                    },
+                _ => false,
+            };
+
+        // An indexer gives the same element only for the same arguments: equal constants, or the same local or parameter.
+        private static bool SameElement(IMemberReferenceOperation left, IMemberReferenceOperation right) =>
+            left is not IPropertyReferenceOperation a || right is not IPropertyReferenceOperation b
+            || a.Arguments.All(argument => b.Arguments.Any(other =>
+                SymbolEqualityComparer.Default.Equals(argument.Parameter, other.Parameter) && SameValue(argument.Value, other.Value)));
+
+        private static bool SameValue(IOperation left, IOperation right) =>
+            (ValidityTests.StripConversions(left), ValidityTests.StripConversions(right)) switch
+            {
+                ({ ConstantValue: { HasValue: true, Value: var first } }, { ConstantValue: { HasValue: true, Value: var second } }) => Equals(first, second),
+                (ILocalReferenceOperation or IParameterReferenceOperation, ILocalReferenceOperation or IParameterReferenceOperation) => IsSame(left, right),
                 _ => false,
             };
 
@@ -821,12 +842,14 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        // The written or passed expression is the source or something the source is reached through.
+        // The written or passed expression is the source, something the source is reached through, or an index it is read at.
+        // A write at another index of the same indexer may be a write of this element.
         private static bool Reaches(IOperation source, IOperation target)
         {
             for (IOperation? current = source; current is not null and not IInstanceReferenceOperation; current = (current as IMemberReferenceOperation)?.Instance)
             {
-                if (IsSame(current, target))
+                if (IsSame(current, target, anyElement: true)
+                    || (current is IPropertyReferenceOperation element && element.Arguments.Any(argument => IsSame(argument.Value, target))))
                 {
                     return true;
                 }

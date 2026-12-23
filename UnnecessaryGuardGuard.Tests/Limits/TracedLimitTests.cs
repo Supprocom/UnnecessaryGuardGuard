@@ -92,6 +92,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public void M(List<int> list) { if (list.Count > 5) Console.WriteLine(1); foreach (var o in list.SkipLast(5)) { } }")]
         // A lambda runs at another time than the check.
         [InlineData("List<int> _list = new(); public Action M() { if (_list.Count > 50) Console.WriteLine(1); return () => _list.Take(50).ToList(); }")]
+        // Another element of the same indexer is another collection, also when the index is changed in between.
+        [InlineData("public void M(List<List<int>> lists) { if (lists[0].Count > 50) Console.WriteLine(1); foreach (var o in lists[1].Take(50)) { } }")]
+        [InlineData("public void M(List<List<int>> lists, int i) { if (lists[i].Count > 50) Console.WriteLine(1); i++; foreach (var o in lists[i].Take(50)) { } }")]
         public async Task ALimitReachedUnrecordedIsStillAFinding(string members)
         {
             Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
@@ -103,6 +106,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public void M(int x) { if (x < 2) { Console.WriteLine(x); x = 2; } Console.ReadLine(); }")]
         [InlineData("public void M(List<int> list) { ArgumentOutOfRangeException.ThrowIfGreaterThan(list.Count, 50); foreach (var o in list.Take(50)) { } }")]
         [InlineData("public void M(List<int> list) { ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(list.Count, 51); foreach (var o in list.Take(50)) { } }")]
+        // The same element of an indexer.
+        [InlineData("public void M(List<List<int>> lists) { if (lists[0].Count > 50) Console.WriteLine(1); foreach (var o in lists[0].Take(50)) { } }")]
         public async Task ARecordedBoundIsNoFinding(string members)
         {
             Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
