@@ -3,40 +3,43 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 {
-    public class CanonicalCasesHelperDepthTests
+    /// <summary>
+    /// A <c>?? "none"</c> fallback passed through a three-deep chain of helpers, none of which throws. The answer is a Warning: helpers
+    /// are read to their end, whatever the chain's length.
+    /// </summary>
+    [Trait("Lane", "Canonical")]
+    public sealed class CanonicalCasesHelperDepthTests
     {
-        // CC-1769: each of four helpers adds to the next one's result, so a non-finite p gives a non-finite result.
-        private const string Source1769 =
+        private const string Source1330 =
             """"
-            #nullable enable
             using System;
-            using UnnecessaryGuardGuard;
-            namespace CanonicalCase_1769
+
+            namespace CanonicalCase_1330
             {
-                // BEGIN_CITED
-                public static class U
+                internal static class Name1
                 {
-                    public static float M([PropagatesNonFinite] float p) => H1(p); // <- MUST-NOT-FIRE here
-                    private static float H1(float x) => H2(x) + 1f;
-                    private static float H2(float x) => H3(x) + 1f;
-                    private static float H3(float x) => H4(x) + 1f;
-                    private static float H4(float x) => x + 1f;
+                    private static void Name2(string value1) => _ = value1.Length;
+
+                    private static void Name3(string value1) => Name2(value1);
+
+                    private static void Name4(string value1) => Name3(value1);
+
+            // BEGIN_CITED
+                    internal static void Name5(string? value1)
+                    {
+                        Name4(value1 ?? "none");   // <- MUST-FIRE here
+                    }
+            // END_CITED
                 }
-                // END_CITED
-            }
-            namespace UnnecessaryGuardGuard
-            {
-                [System.AttributeUsage(System.AttributeTargets.Parameter)]
-                public sealed class PropagatesNonFiniteAttribute : System.Attribute { }
             }
             """";
 
-        [Fact(DisplayName = "CC-1769")]
-        public Task CC1769Async() =>
+        [Fact(DisplayName = "CC-1330")]
+        public Task CC1330Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-1769",
-                CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
-                Source1769);
+                "CC-1330",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentReplace,
+                Source1330);
     }
 }
