@@ -28,14 +28,12 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>The finding for a part whose exit is the same as what the code below does, or null.</summary>
         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part, IReadOnlyList<FirePart> remaining)
         {
-            CounterPartition.Trace?.Invoke($"check: {scope.Site?.Node}".Split('\n')[0]);
             if (scope.Site is not { Operation: IConditionalOperation conditional, Node: IfStatementSyntax ifStatement }
                 || scope.List is null
                 || scope.Index < 0
                 || !GuardActions.ContinuesImmediately(scope.Site)
                 || ExitOf(scope.Site, conditional) is not { } exit)
             {
-                CounterPartition.Trace?.Invoke("check: not an exit this proof reads");
                 return null;
             }
 
@@ -54,15 +52,17 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             MethodFacts facts = context.Facts;
+<<<<<<< HEAD
             CounterPartition.Trace?.Invoke($"check: exit={exit.Kind} seed bottom={seed.IsBottom}");
             if (CounterPartition.Trace is { } counts && facts.Context.Method is { } solved)
             {
                 counts($"check: in {solved.Name} listParent={scope.List.Parent?.Kind} after the check: {string.Join(" ", solved.Parameters.Select(p => $"{p.Name}={seed.Get(TrackedValue.ForParameter(p)).Range}"))}");
             }
 
+=======
+>>>>>>> parent of d152447 (chore: probe the counter proof's steps, to be taken out again (unbuilt))
             if (!seed.IsBottom && CoveredWithoutARun(facts, scope, conditional, loop, exit.Kind, seed, part))
             {
-                CounterPartition.Trace?.Invoke("check: covered without a run");
                 return Covered(part, exit);
             }
 
@@ -73,7 +73,6 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            CounterPartition.Trace?.Invoke("check: blocks found");
             TextSpan? written = WrittenSpanOf(exit.Kind, ifStatement);
             if (exit.Kind != ExitKind.ReturnVoid && exit.Kind != ExitKind.ReturnConstant && exit.Kind != ExitKind.ReturnEmptyArray && written is null)
             {
@@ -85,15 +84,6 @@ namespace UnnecessaryGuardGuard.ClassOne
                 ? block => !facts.IsInCatch(block.Ordinal) && BlockCanEverBeQuiet(block, facts, exit, written)
                 : null;
             MethodFacts.ForwardRun? run = facts.RunForward(seedBlock, seed, fireBlock, canReachBlock);
-            if (CounterPartition.Trace is { } trace)
-            {
-                trace($"run: converged={run?.Converged} seedBlock={seedBlock} fireBlock={fireBlock}");
-                if (run is { Converged: true })
-                {
-                    TraceBlocks(trace, facts, run, exit, written, seedBlock, known);
-                }
-            }
-
             if (run is not { Converged: true } || !Equivalent(facts, run, exit, written, seedBlock, known, loop, seed))
             {
                 CounterPartition.Trace?.Invoke($"check: not equivalent, converged={run?.Converged} stopped={run?.Stopped.Count}");
@@ -539,6 +529,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             || ((invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
                 && !invocation.TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty);
 
+<<<<<<< HEAD
         // Probe only: each reached block, the first operation in it that is not quiet, and what it returns.
         private static void TraceBlocks(System.Action<string> trace, MethodFacts facts, MethodFacts.ForwardRun run, Exit exit, TextSpan? written, int seedBlock, KnownTypes? known)
         {
@@ -569,6 +560,8 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
+=======
+>>>>>>> parent of d152447 (chore: probe the counter proof's steps, to be taken out again (unbuilt))
         private static bool BlockIsQuiet(MethodFacts facts, MethodFacts.ForwardBlock reached, Exit exit, TextSpan? writable)
         {
             BasicBlock block = reached.Block;
