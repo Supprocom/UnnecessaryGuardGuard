@@ -79,7 +79,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
 
         private const string Host = "namespace Lib { public class Component { } public class Cache<T> { public T Value => default!; } "
             + "public static class Host { public static void Configure<T>() { } public static T Get<T>() => default!; public static void Bind(object target) { } "
-            + "public static void Map(string route, System.Delegate handler) { } } }";
+            + "public static object Make() => new(); public static void Map(string route, System.Delegate handler) { } } }";
 
         private const string Settings = "internal sealed class R { internal int Position { get; set; } } ";
 
@@ -97,6 +97,19 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             + "public static int Read() { Lib.Host.Configure<Outer>(); var r = new R(); " + Check + " } }")]
         [InlineData("internal sealed class R : Lib.Component { internal int Position { get; set; } } "
             + "internal static class P { public static int Read() { var r = new R(); " + Check + " } }")]
+        // Cast from what the program didn't declare, and a lambda that lost its signature.
+        [InlineData(Settings + "internal static class P { public static int Read() { var made = (R)Lib.Host.Make(); var r = new R(); " + Check + " } }")]
+        [InlineData(Settings + "internal static class P { public static int Read() { var made = Lib.Host.Make() as R; var r = new R(); " + Check + " } }")]
+        [InlineData(Settings + "internal static class P { public static int Read() { var made = Lib.Host.Make() is R other; var r = new R(); " + Check + " } }")]
+        [InlineData(Settings + "internal static class P { private static T As<T>() => (T)Lib.Host.Make(); "
+            + "public static int Read() { var made = As<R>(); var r = new R(); " + Check + " } }")]
+        [InlineData(Settings + "internal static class P { public static void Map() { System.Delegate handler = (R r) => { " + Check + " }; Lib.Host.Map(\"/\", handler); } }")]
+        [InlineData(Settings + "internal static class P { public static void Map() { object handler = (R r) => { " + Check + " }; Lib.Host.Map(\"/\", (System.Delegate)handler); } }")]
+        // The address of one field, or a ref handed to Unsafe, reaches the fields beside it.
+        [InlineData("internal sealed class R { internal int First; internal int Position; } internal static class P { public static unsafe int Read() { var r = new R(); "
+            + "fixed (int* at = &r.First) { at[1] = 5; } " + Check + " } }")]
+        [InlineData("internal sealed class R { internal int First; internal int Position; } internal static class P { public static int Read() { var r = new R(); "
+            + "System.Runtime.CompilerServices.Unsafe.Add(ref r.First, 1) = 5; " + Check + " } }")]
         public async Task AMemberAFrameworkFillsIsUnknown(string source)
         {
             var options = new HarnessOptions { ExtraReferences = new[] { InMemoryLibrary.Build("ThirdParty.Host", Host) } };
@@ -108,6 +121,16 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         public async Task AClassOnlyTheProgramCreatesHoldsItsDefault()
         {
             const string Source = Settings + "internal static class P { private static int Act(R r) { " + Check + " } public static int Read() => Act(new R()); }";
+            var diagnostics = await AnalyzerHarness.RunAsync(Source).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task ACastInAnEqualsOverrideHandsNothingOver()
+        {
+            const string Source = "internal sealed class R { internal int Position { get; set; } "
+                + "public override bool Equals(object? o) => o is R other && other.Position == Position; public override int GetHashCode() => 1; } "
+                + "internal static class P { public static int Read() { var r = new R(); " + Check + " } }";
             var diagnostics = await AnalyzerHarness.RunAsync(Source).ConfigureAwait(true);
             Assert.Contains(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
         }

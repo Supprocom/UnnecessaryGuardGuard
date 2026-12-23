@@ -21,6 +21,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly List<CreationSite> _creations = new();
         private readonly HashSet<ISymbol> _setMembers = new(SymbolEqualityComparer.Default);
         private readonly HashSet<INamedTypeSymbol> _handedToLibraries = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ITypeParameterSymbol> _castTypeParameters = new(SymbolEqualityComparer.Default);
+        private readonly List<(ITypeParameterSymbol Parameter, ITypeSymbol Argument)> _instantiations = new();
         private Compilation? _compilation;
 
         private BreakRoutes.Collector? _collector;
@@ -49,6 +51,210 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// ref or out, takes its address or a ref to it.
         /// </summary>
         public bool IsSet(ISymbol member) => _setMembers.Contains(member.OriginalDefinition);
+
+        /// <summary>Hands over what reaches a type parameter of the compilation that an object from outside is cast to.</summary>
+        internal void HandCastTypeArguments()
+        {
+            bool grown = true;
+            while (grown)
+            {
+                grown = false;
+                foreach ((ITypeParameterSymbol parameter, ITypeSymbol argument) in _instantiations)
+                {
+                    if (!_castTypeParameters.Contains(parameter))
+                    {
+                        continue;
+                    }
+
+                    if (argument is ITypeParameterSymbol passedOn)
+                    {
+                        grown |= _castTypeParameters.Add(passedOn.OriginalDefinition);
+                    }
+                    else
+                    {
+                        NoteHanded(argument);
+                    }
+                }
+            }
+        }
+
+        // An object from outside, taken for a type of the compilation: whoever made it filled it.
+        private void NoteCast(ITypeSymbol? type)
+        {
+            if (type is ITypeParameterSymbol parameter && IsDeclaredHere(parameter))
+            {
+                _ = _castTypeParameters.Add(parameter.OriginalDefinition);
+            }
+            else
+            {
+                NoteHanded(type);
+            }
+        }
+
+        private void NoteInstantiation(IMethodSymbol target)
+        {
+            if (!IsDeclaredHere(target.ContainingType))
+            {
+                return;
+            }
+
+            foreach (ITypeParameterSymbol parameter in target.OriginalDefinition.TypeParameters)
+            {
+                _instantiations.Add((parameter, target.TypeArguments[parameter.Ordinal]));
+            }
+
+            foreach (ITypeParameterSymbol parameter in target.ContainingType.OriginalDefinition.TypeParameters)
+            {
+                _instantiations.Add((parameter, target.ContainingType.TypeArguments[parameter.Ordinal]));
+            }
+        }
+
+        // Casts, `as`, type patterns and a `foreach` that names the type of its elements turn what the program didn't declare into its type.
+        private void NoteTyped(IOperation operation, IMethodSymbol? function)
+        {
+            switch (operation)
+            {
+                case IConversionOperation { Operand.Type: { } from, Type: { } to, OperatorMethod: null } conversion
+                    when !IsDeclaredHere(from) && !conversion.GetConversion().IsImplicit && !IsEqualsArgument(conversion.Operand, function):
+                    NoteCast(to);
+                    break;
+                case IIsTypeOperation test when test.ValueOperand.Type is { } from && !IsDeclaredHere(from) && !IsEqualsArgument(test.ValueOperand, function):
+                    NoteCast(test.TypeOperand);
+                    break;
+                case IPatternOperation pattern when !IsDeclaredHere(pattern.InputType) && !IsEqualsArgument(TestedBy(pattern), function):
+                    NoteCast(pattern switch
+                    {
+                        IDeclarationPatternOperation declaration => declaration.MatchedType,
+                        IRecursivePatternOperation recursive => recursive.MatchedType,
+                        ITypePatternOperation type => type.MatchedType,
+                        _ => null,
+                    });
+                    break;
+                case IForEachLoopOperation { Syntax: ForEachStatementSyntax loop, SemanticModel: { } model }:
+                    ForEachStatementInfo info = model.GetForEachStatementInfo(loop);
+                    if (info.ElementType is { } element && !IsDeclaredHere(element) && info.ElementConversion.IsExplicit)
+                    {
+                        NoteCast(model.GetDeclaredSymbol(loop)?.Type);
+                    }
+
+                    break;
+                case IInvocationOperation invocation:
+                    NoteReinterpreted(invocation);
+                    break;
+                // From the address of one field of an object, arithmetic reaches the others.
+                case IAddressOfOperation { Reference: IFieldReferenceOperation { Instance: not null } addressed }:
+                    NoteHanded(addressed.Field.ContainingType);
+                    break;
+                case IDelegateCreationOperation creation:
+                    NoteUntyped(creation, creation.Type);
+                    break;
+                default:
+                    break;
+            }
+
+            if (operation is IConversionOperation { Type: { } target } untyped)
+            {
+                NoteUntyped(untyped.Operand, target);
+            }
+        }
+
+        // Enumerable.OfType and Cast over elements the program didn't declare are casts; Unsafe reads an object as another type.
+        private void NoteReinterpreted(IInvocationOperation invocation)
+        {
+            IMethodSymbol target = invocation.TargetMethod;
+            bool reads = Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Runtime.CompilerServices.Unsafe");
+            bool casts = target.Name is "OfType" or "Cast"
+                && (Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Linq.Enumerable")
+                    || Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Linq.Queryable")
+                    || Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Linq.ParallelEnumerable"))
+                && !(invocation.Arguments is [var source, ..] && ElementOf(Guards.ValidityTests.StripConversions(source.Value)?.Type) is { } element && IsDeclaredHere(element));
+            if (reads || Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Runtime.InteropServices.MemoryMarshal"))
+            {
+                foreach (IArgumentOperation argument in invocation.Arguments)
+                {
+                    if (argument is { Parameter.RefKind: not RefKind.None, Value: IFieldReferenceOperation { Instance: not null } passed })
+                    {
+                        NoteHanded(passed.Field.ContainingType);
+                    }
+                }
+            }
+
+            if (reads || casts)
+            {
+                foreach (ITypeSymbol typeArgument in target.TypeArguments)
+                {
+                    NoteCast(typeArgument);
+                }
+            }
+        }
+
+        private static ITypeSymbol? ElementOf(ITypeSymbol? type) =>
+            type switch
+            {
+                IArrayTypeSymbol array => array.ElementType,
+                INamedTypeSymbol { TypeArguments: [var element] } => element,
+                _ => null,
+            };
+
+        // A lambda or method group that loses its signature can be called later by whoever makes the arguments.
+        private void NoteUntyped(IOperation value, ITypeSymbol? to)
+        {
+            if (to?.SpecialType is not (SpecialType.System_Object or SpecialType.System_Delegate or SpecialType.System_MulticastDelegate))
+            {
+                return;
+            }
+
+            IMethodSymbol? method = value is IDelegateCreationOperation creation
+                ? creation.Target switch
+                {
+                    IAnonymousFunctionOperation lambda => lambda.Symbol,
+                    IMethodReferenceOperation reference => reference.Method,
+                    _ => null,
+                }
+                : (value.Type as INamedTypeSymbol)?.DelegateInvokeMethod;
+            foreach (IParameterSymbol parameter in method?.Parameters ?? ImmutableArray<IParameterSymbol>.Empty)
+            {
+                NoteHanded(parameter.Type);
+            }
+        }
+
+        private static IOperation? TestedBy(IPatternOperation pattern)
+        {
+            for (IOperation? current = pattern.Parent; current is not null; current = current.Parent)
+            {
+                switch (current)
+                {
+                    case IPropertySubpatternOperation:
+                        return null;
+                    case IIsPatternOperation test:
+                        return test.Value;
+                    case ISwitchExpressionOperation choice:
+                        return choice.Value;
+                    case ISwitchOperation choice:
+                        return choice.Value;
+                    default:
+                        break;
+                }
+            }
+
+            return null;
+        }
+
+        // The argument of an override of Equals(object) was made in the program, or another rule hands it over: without this every
+        // class that compares itself would count as filled.
+        private static bool IsEqualsArgument(IOperation? value, IMethodSymbol? function)
+        {
+            IMethodSymbol? root = function;
+            while (root?.OverriddenMethod is { } overridden)
+            {
+                root = overridden;
+            }
+
+            return function is { IsOverride: true, Name: nameof(object.Equals) }
+                && root!.ContainingType.SpecialType == SpecialType.System_Object
+                && Guards.ValidityTests.StripConversions(value) is IParameterReferenceOperation argument
+                && SymbolEqualityComparer.Default.Equals(argument.Parameter.ContainingSymbol, function);
+        }
 
         /// <summary>
         /// The source types whose objects can be filled out of the compilation's sight, where no route names it: a library outside
@@ -312,6 +518,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
             NoteSet(operation);
+            NoteTyped(operation, function);
             if (operation is IConversionOperation converted)
             {
                 NoteConverted(converted);
@@ -331,6 +538,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     AddSite(invocation.TargetMethod, new CallSite(invocation, invocation.Arguments, function, root));
                     NoteHanded(invocation.TargetMethod, invocation.Arguments);
                     NoteReturned(invocation.TargetMethod, invocation.Type);
+                    NoteInstantiation(invocation.TargetMethod);
                     AddInvocationCreation(invocation, function);
 
                     break;
@@ -339,6 +547,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     {
                         AddSite(constructor, new CallSite(creation, creation.Arguments, function, root));
                         NoteHanded(constructor, creation.Arguments);
+                        NoteInstantiation(constructor);
                     }
 
                     if (creation.Type is { } createdType)
@@ -371,6 +580,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     break;
                 case IMethodReferenceOperation reference:
                     _escaped.Add(reference.Method.OriginalDefinition);
+                    NoteInstantiation(reference.Method);
                     break;
                 case ISimpleAssignmentOperation { Target: IPropertyReferenceOperation { Property.SetMethod.IsInitOnly: true } target }:
                     if (!IsOwnConstructorWrite(target, function))
