@@ -264,5 +264,164 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1757,
                 isPackable: true);
+
+        // CC-1758: one more than atMost is enough to answer whether there are more than atMost.
+        private const string Source1758 =
+            """"
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1758
+            {
+                // BEGIN_CITED
+                public static class Items
+                {
+                    public static bool MoreThan(IEnumerable<string> items, int atMost) => items.Take(atMost + 1).Count() > atMost;   // <- MUST-NOT-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1758")]
+        public Task CC1758Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1758",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1758,
+                isPackable: true);
+
+        // CC-1759: two items are enough to answer whether there is exactly one.
+        private const string Source1759 =
+            """"
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1759
+            {
+                // BEGIN_CITED
+                public static class Items
+                {
+                    public static bool ExactlyOne(IEnumerable<string> items) => items.Take(2).Count() == 1;   // <- MUST-NOT-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1759")]
+        public Task CC1759Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1759",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1759,
+                isPackable: true);
+
+        // CC-1760: the list of the two taken is only counted.
+        private const string Source1760 =
+            """"
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1760
+            {
+                // BEGIN_CITED
+                public static class Items
+                {
+                    public static bool MoreThanOne(IEnumerable<string> items) => items.Take(2).ToList().Count > 1;   // <- MUST-NOT-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1760")]
+        public Task CC1760Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1760",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1760,
+                isPackable: true);
+
+        // CC-1761: the array of the two taken is only asked its length.
+        private const string Source1761 =
+            """"
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1761
+            {
+                // BEGIN_CITED
+                public static class Items
+                {
+                    public static bool MoreThanOne(IEnumerable<string> items) => items.Take(2).ToArray().Length > 1;   // <- MUST-NOT-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1761")]
+        public Task CC1761Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1761",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1761,
+                isPackable: true);
+
+        // CC-1762: the twin of CC-1760: the list taken is used itself, so what the Take left out is lost.
+        private const string Source1762 =
+            """"
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1762
+            {
+                // BEGIN_CITED
+                public static class Items
+                {
+                    public static void Show(IEnumerable<string> items)
+                    {
+                        var first = items.Take(2).ToList();   // <- MUST-FIRE here
+                        if (first.Count > 1)
+                        {
+                            Use(first);
+                        }
+                    }
+
+                    private static void Use(List<string> taken) => System.Console.WriteLine(string.Join(", ", taken));
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1762")]
+        public Task CC1762Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1762",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source1762,
+                isPackable: true);
+
+        // CC-1763: asking whether there is more than one limits nothing, with no Take either.
+        private const string Source1763 =
+            """"
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1763
+            {
+                // BEGIN_CITED
+                public static class Items
+                {
+                    public static bool MoreThanOne(IEnumerable<string> items) => items.Count() > 1;   // <- MUST-NOT-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1763")]
+        public Task CC1763Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1763",
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
+                CanonicalCaseHarness.Expectation.NoErrorOrWarning,
+                Source1763,
+                isPackable: true);
     }
 }
