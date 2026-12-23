@@ -41,10 +41,20 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 ISizeOfOperation written => written.TypeOperand,
                 IInvocationOperation { TargetMethod.TypeArguments: { Length: 1 } types } when IsSize(node) => types[0],
+                IInvocationOperation { Arguments: { Length: 1 } arguments } when IsSize(node) => MeasuredBy(arguments[0].Value),
                 _ => null,
             };
             return measured is not null && IsOpen(measured);
         }
+
+        // Marshal.SizeOf also takes typeof(T) or a value of the type.
+        private static ITypeSymbol? MeasuredBy(IOperation argument) =>
+            argument switch
+            {
+                ITypeOfOperation named => named.TypeOperand,
+                IConversionOperation converted => converted.Operand.Type,
+                _ => argument.Type,
+            };
 
         private static bool IsOpen(ITypeSymbol type) =>
             type switch
@@ -283,7 +293,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
 
-            private static bool IsLengthOfThoseElements(IOperation length, IOperation size)
+            private bool IsLengthOfThoseElements(IOperation length, IOperation size)
             {
                 var measured = ValidityTests.StripConversions(size) switch
                 {
@@ -292,9 +302,25 @@ namespace UnnecessaryGuardGuard.Limits
                     _ => null,
                 };
                 return measured is not null
-                    && ValidityTests.StripConversions(length) is IPropertyReferenceOperation { Instance.Type: { } holder, Property.Name: "Length" or "LongLength" or "Count" }
+                    && ValidityTests.StripConversions(length) is IPropertyReferenceOperation { Instance.Type: { } holder, Property: { Name: "Length" or "LongLength" or "Count" } property }
+                    && IsDotNet(Declared(property).ContainingType)
                     && SymbolEqualityComparer.Default.Equals(holder is IArrayTypeSymbol array ? array.ElementType : ElementOf(holder), measured);
             }
+
+            // The property an override stands for, so a .NET length is known by the symbol that declares it.
+            private static IPropertySymbol Declared(IPropertySymbol property)
+            {
+                var declared = property;
+                while (declared.OverriddenProperty is { } overridden)
+                {
+                    declared = overridden;
+                }
+
+                return declared;
+            }
+
+            private bool IsDotNet(INamedTypeSymbol owner) =>
+                owner.SpecialType is SpecialType.System_Array or SpecialType.System_String || DotNetAssemblies.ShipsWithSdk(_compilation, owner);
 
             private SizeofVerdict OfElement(ITypeSymbol element) =>
                 _unit == Unit.Bytes && element.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Boolean
@@ -470,14 +496,8 @@ namespace UnnecessaryGuardGuard.Limits
                         found.Values.Enqueue(parenthesized.Operand);
                         break;
                     case IPropertyReferenceOperation { Instance: { } instance, Property: { Name: "Length" or "LongLength" or "Count" or "Position" } property }:
-                        var declared = property;
-                        while (declared.OverriddenProperty is { } overridden)
-                        {
-                            declared = overridden;
-                        }
-
-                        var owner = declared.ContainingType;
-                        if (owner.SpecialType is not (SpecialType.System_Array or SpecialType.System_String) && !DotNetAssemblies.ShipsWithSdk(_compilation, owner))
+                        var owner = Declared(property).ContainingType;
+                        if (!IsDotNet(owner))
                         {
                             found.Unknown = true;
                         }
