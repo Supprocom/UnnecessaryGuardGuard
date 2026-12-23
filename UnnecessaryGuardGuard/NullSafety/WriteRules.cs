@@ -245,9 +245,21 @@ namespace UnnecessaryGuardGuard.NullSafety
             }
         }
 
+        // The x of x?.M() is what M is called on only where x is there, so it is not null as an extension's `this` argument.
+        private static bool IsPresentReceiver(IOperation value)
+        {
+            var written = value;
+            while (written is IConversionOperation { OperatorMethod: null } conversion)
+            {
+                written = conversion.Operand;
+            }
+
+            return written is IConditionalAccessInstanceOperation;
+        }
+
         private bool Check(OperationAnalysisContext context, IOperation? value, NullTarget? target, bool requireMaybeNullState = true)
         {
-            if (value is null || target is null || !target.RejectsNull)
+            if (value is null || target is null || !target.RejectsNull || IsPresentReceiver(value))
             {
                 return false;
             }
