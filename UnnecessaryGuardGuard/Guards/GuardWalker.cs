@@ -445,14 +445,19 @@ namespace UnnecessaryGuardGuard.Guards
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
             // A clamp with neither a range phrase nor a one-sided bound has no words for a Warning: it stays an Info whatever the proof of loss says, so no
             // input reaches WarningText with a clamp it cannot word.
+            // A catch that loses the exception by returning, or by falling into a return that reads nothing it wrote, is a proven loss.
+            var losesException = applied.Reported
+                && operation is ICatchClauseOperation caught
+                && (ExceptionPaths.LosesByReturning(caught, IsRecording) || ExceptionPaths.LosesByFallingThrough(caught, IsRecording));
             var unprovenMaybe = applied.Reported
                 && (columns.TraceUnproven is not null
-                    || !IsCheckedLoss(kind, operation, firesWhenConditionFalse)
-                    || (kind == GuardKind.Clamp && columns.Phrase is null && columns.OneSided is null)
-                    || (kind == GuardKind.Replace && columns.Phrase is null));
+                    || (!losesException
+                        && (!IsCheckedLoss(kind, operation, firesWhenConditionFalse)
+                            || (kind == GuardKind.Clamp && columns.Phrase is null && columns.OneSided is null)
+                            || (kind == GuardKind.Replace && columns.Phrase is null))));
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
-                applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
+                applied with { CapReached = capReached && applied.Reported, LosesException = losesException, UnprovenMaybe = unprovenMaybe, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
         }
 
@@ -2546,9 +2551,16 @@ namespace UnnecessaryGuardGuard.Guards
                     ImmutableArray<IOperation>.Empty,
                     firesWhenConditionFalse: false,
                     exceptionType: null,
-                    SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, SiteColumnRules.Branch(clause.Handler), _returnType, FindReturn(clause.Handler)?.ReturnedValue));
+                    SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, FilterAndHandler(clause), _returnType, FindReturn(clause.Handler)?.ReturnedValue));
             }
         }
+
+        private bool IsRecording(IOperation part) =>
+            TraceRule.IsTrace(SiteColumnRules.TraceOf(_model.Compilation, GuardKind.Swallow, ImmutableArray.Create(part), returnType: null, branchIsValue: false));
+
+        // A `when` filter runs before the handler does: what it logs is recorded as much as what the handler logs.
+        private static ImmutableArray<IOperation> FilterAndHandler(ICatchClauseOperation clause) =>
+            clause.Filter is { } filter ? ImmutableArray.Create(filter, clause.Handler) : SiteColumnRules.Branch(clause.Handler);
 
         private ExitInfo? ExitOfCatch(ICatchClauseOperation clause)
         {
