@@ -68,12 +68,14 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static IOperation? HighWordOf(IOperation read, CompilationFacts compilation)
         {
             // UGG override: UGG7001
-            // Why: the 1 is the forwarder this reads: a helper with a single parameter that hands its argument on to the shift. A helper with a second parameter is not read yet, so that one is a limit of UGG and a missed finding.
-            if (read is IInvocationOperation { Instance: null, Arguments: [var passed] } call
+            // Why: the 1 is the forwarder's shape: a body that is nothing but its return.
+            if (read is IInvocationOperation { Instance: null } call
                 && BodyOf(compilation, call.TargetMethod.OriginalDefinition) is { Operations: [IReturnOperation { ReturnedValue: { } returned }] })
             {
-                return HighWordOf(FactContext.Unwrap(returned), compilation) is IParameterReferenceOperation
-                    ? FactContext.Unwrap(passed.Value)
+                return HighWordOf(FactContext.Unwrap(returned), compilation) is IParameterReferenceOperation forwarded
+                    ? call.Arguments.Where(argument => argument.Parameter?.Ordinal == forwarded.Parameter.Ordinal)
+                        .Select(argument => FactContext.Unwrap(argument.Value))
+                        .FirstOrDefault()
                     : null;
             }
 

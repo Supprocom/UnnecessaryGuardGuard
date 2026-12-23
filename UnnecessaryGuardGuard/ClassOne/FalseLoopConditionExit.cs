@@ -90,26 +90,33 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static (ISymbol First, ISymbol Second)? EqualStrings(MethodFacts facts, FactState state, IOperation condition)
         {
             // UGG override: UGG7001
-            // Why: the 2 is the two operands of an equality: every static string.Equals compares its first two parameters. The instance form a.Equals(b) is not read yet (IsStatic above), a limit of UGG.
+            // Why: the 2 is the two operands of an equality: string.Equals compares its first two parameters, or its receiver and its argument.
             (IOperation Left, IOperation Right)? operands = condition switch
             {
-                IInvocationOperation { TargetMethod: { IsStatic: true, Name: nameof(string.Equals), ContainingType.SpecialType: SpecialType.System_String }, Arguments: { } arguments }
-                    when arguments.Where(IsComparison).All(a => IsOrdinal(facts, state, a.Value))
-                        && InParameterOrder(arguments) is [var left, var right, ..]
+                IInvocationOperation { TargetMethod: { Name: nameof(string.Equals), ContainingType.SpecialType: SpecialType.System_String } } call
+                    when call.Arguments.Where(IsComparison).All(a => IsOrdinal(facts, state, a.Value))
+                        && Compared(call) is [var left, var right, ..]
                     => (left, right),
                 IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } binary
                     when binary.LeftOperand.Type?.SpecialType == SpecialType.System_String && binary.RightOperand.Type?.SpecialType == SpecialType.System_String
                     => (binary.LeftOperand, binary.RightOperand),
                 _ => null,
             };
-            return operands is { } pair && VariableOf(pair.Left) is { } first && VariableOf(pair.Right) is { } second
+            return operands is { } pair && IsString(pair.Left) && IsString(pair.Right) && VariableOf(pair.Left) is { } first && VariableOf(pair.Right) is { } second
                 && !SymbolEqualityComparer.Default.Equals(first, second)
                 ? (first, second)
                 : null;
         }
 
-        private static IOperation[] InParameterOrder(ImmutableArray<IArgumentOperation> arguments) =>
-            arguments.OrderBy(argument => argument.Parameter?.Ordinal).Select(argument => argument.Value).ToArray();
+        // The operands of an Equals in order: the receiver of an instance call, then the arguments by their parameters.
+        private static IOperation[] Compared(IInvocationOperation call)
+        {
+            IEnumerable<IOperation> arguments = call.Arguments.OrderBy(argument => argument.Parameter?.Ordinal).Select(argument => argument.Value);
+            return (call.Instance is { } receiver ? arguments.Prepend(receiver) : arguments).ToArray();
+        }
+
+        // Equals(object) takes any object; only a string one is read.
+        private static bool IsString(IOperation value) => FactContext.Unwrap(value).Type?.SpecialType == SpecialType.System_String;
 
         private static bool IsComparison(IArgumentOperation argument) =>
             argument.Parameter?.Type is { } type && WellKnown.IsLibraryType(type, "System.StringComparison");
@@ -315,15 +322,19 @@ namespace UnnecessaryGuardGuard.ClassOne
                             : Truth(or.RightOperand) is (bool otherTrue, bool otherFalse) ? (orTrue || otherTrue, otherFalse) : null;
                     case IBinaryOperation comparison when IsLengthOf(comparison.LeftOperand, _walked) && IsLengthOf(comparison.RightOperand, _bound):
                         return _walkedIsNull ? null : OfShorter(comparison.OperatorKind);
-                    case IInvocationOperation { TargetMethod: { IsStatic: true, ContainingType.SpecialType: SpecialType.System_String } method, Arguments: { } arguments }:
-                        return TruthOfCall(method, arguments);
+                    case IInvocationOperation { TargetMethod.ContainingType.SpecialType: SpecialType.System_String } call
+                        when call.TargetMethod.IsStatic || string.Equals(call.TargetMethod.Name, nameof(string.Equals), StringComparison.Ordinal):
+                        return TruthOfCall(call);
                     default:
                         return null;
                 }
             }
 
-            private (bool MayBeTrue, bool MayBeFalse)? TruthOfCall(IMethodSymbol method, ImmutableArray<IArgumentOperation> arguments)
+            private (bool MayBeTrue, bool MayBeFalse)? TruthOfCall(IInvocationOperation call)
             {
+                IMethodSymbol method = call.TargetMethod;
+                ImmutableArray<IArgumentOperation> arguments = call.Arguments;
+
                 // UGG override: UGG7001
                 // Why: the 1 is the .NET signature: string.IsNullOrEmpty and string.IsNullOrWhiteSpace take one string.
                 if (method.Name is nameof(string.IsNullOrEmpty) or nameof(string.IsNullOrWhiteSpace) && arguments is [var tested])
@@ -332,10 +343,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 // UGG override: UGG7001
-                // Why: the 2 is the two strings an equality compares. An instance call a.Equals(b) has one argument and falls out here: that form is not read yet, a limit of UGG.
+                // Why: the 2 is the two strings an equality compares.
                 if (!string.Equals(method.Name, nameof(string.Equals), StringComparison.Ordinal)
                     || !arguments.Where(IsComparison).All(a => IsOrdinalHere(a.Value))
-                    || InParameterOrder(arguments) is not [var first, var second, ..])
+                    || Compared(call) is not [var first, var second, ..]
+                    || MayThrowOnItsReceiver(call))
                 {
                     return null;
                 }
@@ -343,6 +355,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                 bool theTwo = (IsParameter(first, _walked) && IsParameter(second, _bound)) || (IsParameter(first, _bound) && IsParameter(second, _walked));
                 return theTwo && !_walkedIsNull ? (false, true) : (true, true);
             }
+
+            // An instance call throws on a null receiver: only the bound, and the walked string where it isn't null, are known to be there.
+            private bool MayThrowOnItsReceiver(IInvocationOperation call) =>
+                call.Instance is { } receiver && !IsParameter(receiver, _bound) && (_walkedIsNull || !IsParameter(receiver, _walked));
 
             private bool IsOrdinalHere(IOperation value) =>
                 value.ConstantValue is { HasValue: true, Value: int number }
