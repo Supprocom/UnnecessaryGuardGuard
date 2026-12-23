@@ -39,7 +39,9 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [InlineData("<RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>", null, null)]
         [InlineData("<WarningLevel>0</WarningLevel>", null, null)]
         [InlineData("<GenerateMSBuildEditorConfigFile>false</GenerateMSBuildEditorConfigFile>", null, null)]
-        public async Task TheSettingHidesNoFindingAsync(string properties, string? configName, string? config)
+        // Nullable off is not hidden: the report says it with UGG4003.
+        [InlineData("<Nullable>disable</Nullable>", null, null, "UGG4003")]
+        public async Task TheSettingHidesNoFindingAsync(string properties, string? configName, string? config, string? also = null)
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
@@ -66,6 +68,11 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 var line = Assert.Single(report.Split('\n'), entry => entry.StartsWith("  Lib", StringComparison.Ordinal) && entry.Contains("UGG0001", StringComparison.Ordinal));
                 Assert.Contains("UGG1001", line, StringComparison.Ordinal);
                 Assert.Contains("UGG3103", line, StringComparison.Ordinal);
+                if (also is not null)
+                {
+                    Assert.Contains(also, line, StringComparison.Ordinal);
+                }
+
                 Assert.Equal(before, Snapshot(root));
             }
             finally
