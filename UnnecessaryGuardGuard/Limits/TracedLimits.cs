@@ -229,15 +229,26 @@ namespace UnnecessaryGuardGuard.Limits
         private LimitReach Decided(IOperation test, BinaryOperatorKind kind, IOperation compared)
         {
             var current = test;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation or IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }
-                or IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.And or BinaryOperatorKind.Or })
+            while (true)
             {
-                if (current.Parent is IUnaryOperation)
+                if (current.Parent is IConversionOperation or IParenthesizedOperation or IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }
+                    or IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.And or BinaryOperatorKind.Or })
                 {
-                    kind = Negated(kind);
-                }
+                    if (current.Parent is IUnaryOperation)
+                    {
+                        kind = Negated(kind);
+                    }
 
-                current = current.Parent;
+                    current = current.Parent;
+                }
+                else if (QuantifierOver(current) is { } asked)
+                {
+                    current = asked;
+                }
+                else
+                {
+                    break;
+                }
             }
 
             return current.Parent switch
@@ -250,6 +261,15 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => LimitReach.Silent,
             };
         }
+
+        // The call that asks whether some or every item passes the predicate whose result `test` is: its answer is the test's.
+        private static IInvocationOperation? QuantifierOver(IOperation test) =>
+            test.Parent is IReturnOperation { Parent: IBlockOperation { Parent: IAnonymousFunctionOperation { Parent: IDelegateCreationOperation { Parent: IArgumentOperation { Parent: IInvocationOperation call } } } } }
+            && ((call.TargetMethod.Name is "Any" or "All" && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Linq.Enumerable"))
+                || (call.TargetMethod.Name is "Exists" or "TrueForAll"
+                    && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Array", "System.Collections.Generic.List`1")))
+                ? call
+                : null;
 
         // The statement after the loop says that the bound was reached only when the loop can also leave before it and not come past that
         // statement: a return in the body, and no jump that lands on it. It then has to throw, log or print.
