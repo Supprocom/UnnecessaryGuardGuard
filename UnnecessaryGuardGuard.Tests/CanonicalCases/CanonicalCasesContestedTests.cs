@@ -129,7 +129,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     private const ulong ExponentMask = 0x7ff0000000000000ul;   // <- MUST-FIRE here
                     private const int FirstMaskedSource = 59;   // <- MUST-FIRE here
 
-                    internal static bool IsNaN(ulong bits) => (bits & 0x7ffffffffffffffful) > ExponentMask;
+                    internal static bool IsNaN(ulong bits) => (bits & 0x7ffffffffffffffful) > ExponentMask;   // <- MUST-NOT-FIRE here
 
                     internal static int Masked(int source)
                     {

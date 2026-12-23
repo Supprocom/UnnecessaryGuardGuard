@@ -1392,7 +1392,13 @@ namespace UnnecessaryGuardGuard.Limits
                 parent = parent.Parent;
             }
 
-            if (parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals })
+            // A mask whose result is only compared is an operand, not a limit, in every comparison.
+            if (parent is IIsPatternOperation
+                || parent is IBinaryOperation
+                {
+                    OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.LessThan
+                        or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual,
+                })
             {
                 return;
             }
