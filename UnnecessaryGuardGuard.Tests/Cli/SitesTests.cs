@@ -93,6 +93,24 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         }
 
         [Fact]
+        public void TheStatusOfACountedSiteIsNotComparedButItsCodeIs()
+        {
+            var counted = new SiteRow("a.cs", 1, 1, "-", "replace", "??", "C.M()", "h1", 0, "counted, not reported", "0", "known", "none", "computed", SiteRows.CountedRule);
+            var rewritten = counted with { Line = 2, Hash = "h2" };
+            var dial = counted with { Line = 3, Hash = "h3", Kind = "dial", Status = "now", Rule = "dial:path-cap" };
+            SiteRow[] earlier =
+            [
+                counted with { Status = "counted, not reported in 0.1.0" },
+                rewritten with { Status = "counted, not reported in 0.1.0", Code = "1" },
+                dial with { Status = "before" },
+            ];
+
+            var lines = SitesFormatter.Format([counted, rewritten, dial], earlier);
+
+            Assert.Equal(["unchanged", "changed", "changed"], lines.Skip(2).Take(3).Select(line => line.Split('\t')[1]).ToArray());
+        }
+
+        [Fact]
         public void ASiteLineReadsBackAsTheSameSite()
         {
             var row = new SiteRow("src/A.cs", 12, 5, "UGG3105", "skip", "guard", "C.M(int)", "abc123", 2, "overridden", "continue;", "known", "none", "none", "traceless:input-skip");
