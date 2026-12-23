@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Cli
         {
             var name = SarifReader.CompilationKeyOf(sarifFile);
             var separator = name.LastIndexOf(SarifReader.FrameworkSeparator);
-            return separator < 0 ? Of(sarifFile) : Of(sarifFile) + name.Substring(separator);
+            return separator < 0 ? Of(sarifFile) : string.Concat(Of(sarifFile), name.AsSpan(separator));
         }
 
         /// <summary>What the user reads for each of these projects. A project given as a name stays that name.</summary>
