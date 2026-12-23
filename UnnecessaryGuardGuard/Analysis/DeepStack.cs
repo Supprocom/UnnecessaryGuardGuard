@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Analysis
         public static int Current => _current;
 
         /// <summary>The stack an action of <paramref name="compilation"/> needs; 0 where any thread will do.</summary>
-        public static int SizeFor(Compilation compilation) => Sizes.GetValue(compilation, Measure).Value;
+        public static int SizeFor(Compilation compilation) => 0; // measurement only
 
         /// <summary>Runs <paramref name="action"/> with at least <paramref name="size"/> bytes of stack.</summary>
         public static void Run(int size, Action action)
