@@ -449,6 +449,8 @@ namespace UnnecessaryGuardGuard.Limits
         // An arm that only asks the same question again runs what that inner test runs.
         private static IOperation PastRepeats(IConditionalOperation outer, IOperation arm)
         {
+            // UGG override: UGG7001
+            // Why: a block of one statement is that statement; with more, the arm does more than ask again.
             while ((arm is IBlockOperation { Operations.Length: 1 } block ? block.Operations[0] : arm) is IConditionalOperation { WhenFalse: null } inner
                 && AsksTheSame(outer.Condition, inner.Condition))
             {
@@ -543,19 +545,16 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // A limit handed to a call: a check that throws, a cap, a clamp, or a parameter that holds it.
-        private LimitReach Passed(IArgumentOperation argument)
-        {
-            var method = argument.Parent switch
+        private LimitReach Passed(IArgumentOperation argument) =>
+            argument.Parent switch
             {
-                IInvocationOperation invoked => invoked.TargetMethod,
-                IObjectCreationOperation created => created.Constructor,
-                _ => null,
+                IInvocationOperation invoked => PassedTo(argument, invoked.TargetMethod),
+                IObjectCreationOperation { Constructor: { } constructor } => PassedTo(argument, constructor),
+                _ => LimitReach.NoMoment,
             };
-            if (method is null)
-            {
-                return LimitReach.NoMoment;
-            }
 
+        private LimitReach PassedTo(IArgumentOperation argument, IMethodSymbol method)
+        {
             if (argument.Parent is IObjectCreationOperation && IsException(method.ContainingType))
             {
                 return LimitReach.NotABound;
@@ -801,7 +800,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             // Below a limit is above it with every number negated and every comparison turned.
             var turned = above ? kind : Turned(kind);
-            if (ValueOf(checkedAt) is not { } k || ValueOf(limit) is not { } n)
+            if (ConstantReads.DecimalOf(checkedAt) is not { } k || ConstantReads.DecimalOf(limit) is not { } n)
             {
                 // The same symbol: nothing is known about the two numbers but that they are equal.
                 return !IsSame(checkedAt, limit) ? null : turned switch
@@ -831,15 +830,6 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => null,
             };
         }
-
-        private static decimal? ValueOf(IOperation operation) =>
-            operation.ConstantValue.Value switch
-            {
-                sbyte or byte or short or ushort or int or uint or long or ulong or decimal => Convert.ToDecimal(operation.ConstantValue.Value, System.Globalization.CultureInfo.InvariantCulture),
-                double wide when Math.Abs(wide) < (double)decimal.MaxValue => (decimal)wide,
-                float narrow when Math.Abs(narrow) < (float)decimal.MaxValue => (decimal)narrow,
-                _ => null,
-            };
 
         private static BinaryOperatorKind Turned(BinaryOperatorKind kind) =>
             kind switch

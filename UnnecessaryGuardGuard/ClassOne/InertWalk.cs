@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -248,20 +249,15 @@ namespace UnnecessaryGuardGuard.ClassOne
         // What is known of the value, or null when evaluating it may do more than read.
         private Known? Value(IOperation operation, Dictionary<ISymbol, Known> values)
         {
-            if (operation.ConstantValue is { HasValue: true, Value: var constant })
+            if (operation.ConstantValue.HasValue)
             {
-                return constant switch
-                {
-                    null => Known.Null,
-                    false => Known.False,
-                    _ => Known.NotNull,
-                };
+                return ConstantReads.IsNull(operation) ? Known.Null : ConstantReads.IsFalse(operation) ? Known.False : Known.NotNull;
             }
 
             switch (operation)
             {
                 case ILocalReferenceOperation or IParameterReferenceOperation:
-                    return values.TryGetValue(VariableOf(operation)!, out Known stored) ? stored : Known.Unknown;
+                    return values.TryGetValue(VariableOf(operation) ?? throw new System.Diagnostics.UnreachableException("A local or parameter reference names its variable."), out Known stored) ? stored : Known.Unknown;
                 case IInstanceReferenceOperation:
                     return Known.NotNull;
                 case IFieldReferenceOperation { Instance: IInstanceReferenceOperation } own:
@@ -271,7 +267,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         ? Known.NotNull
                         : Known.Unknown;
                 case IFieldReferenceOperation other:
-                    return IsThere(Value(other.Instance!, values)) ? Known.Unknown : null;
+                    return IsThere(Value(other.Instance ?? throw new System.Diagnostics.UnreachableException("A field reference without an instance is matched above."), values)) ? Known.Unknown : null;
                 case IPropertyReferenceOperation property:
                     return Property(property, values);
                 case IConversionOperation { OperatorMethod: null } conversion:

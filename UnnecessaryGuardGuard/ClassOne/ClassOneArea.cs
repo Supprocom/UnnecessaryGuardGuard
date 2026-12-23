@@ -93,7 +93,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     }
                 },
                 cancellationToken);
-            return evaluated.Where(static c => c is not null).Select(static c => c!).ToList();
+            return evaluated.OfType<CandidateBlock>().ToList();
         }
 
         private static List<RawCandidate> CollectRawCandidates(IReadOnlyList<RecordedOperationBlockBatch> batches, UggCompilationState state)

@@ -79,12 +79,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 foreach (SyntaxReference reference in member.DeclaringSyntaxReferences)
                 {
-                    EqualsValueClauseSyntax? initializer = reference.GetSyntax() switch
-                    {
-                        VariableDeclaratorSyntax variable => variable.Initializer,
-                        PropertyDeclarationSyntax property => property.Initializer,
-                        _ => null,
-                    };
+                    SyntaxNode declared = reference.GetSyntax();
+                    EqualsValueClauseSyntax? initializer = (declared as VariableDeclaratorSyntax)?.Initializer ?? (declared as PropertyDeclarationSyntax)?.Initializer;
                     if (initializer is not null
                         && (_bodies.ModelOf(initializer.SyntaxTree).GetOperation(initializer.Value) is not { } value || !NeverWritten(value, field, visited)))
                     {

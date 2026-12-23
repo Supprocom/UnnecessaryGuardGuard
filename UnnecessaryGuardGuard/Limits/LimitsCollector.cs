@@ -862,7 +862,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (ownTarget && canBeLimit)
                 {
-                    _store.OwnTimeZeros.Add((target!, ZeroTimeSpanSite(candidate, zeroTimeSpan), null));
+                    _store.OwnTimeZeros.Add((target ?? throw new System.Diagnostics.UnreachableException("An own target is not null."), ZeroTimeSpanSite(candidate, zeroTimeSpan), null));
                 }
                 else if (canBeLimit)
                 {
@@ -876,7 +876,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (canBeLimit)
                 {
-                    _store.OwnTimeZeros.Add((target!, null, new ParameterDefaultSite(parameter, candidate.Position)));
+                    _store.OwnTimeZeros.Add((target ?? throw new System.Diagnostics.UnreachableException("A target that can be no limit, or an own one, is not null."), null, new ParameterDefaultSite(parameter, candidate.Position)));
                 }
 
                 AddReached(provenance);
