@@ -147,12 +147,22 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 // Dispose and MoveNext: the graph lowers these into calls; here as they stand.
                 IUsingOperation or IUsingDeclarationOperation => null,
                 IForEachLoopOperation loop => FactContext.Unwrap(loop.Collection).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String }
+                    || EnumeratesAsWrittenOnlySdk(loop, compilation)
                     ? NoCallee
                     : null,
                 ITypeParameterObjectCreationOperation or IFunctionPointerInvocationOperation => null,
                 IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation => null,
                 _ => NoCallee,
             };
+
+        // A collection of the SDK where nothing of the program can be enumerated, each element taken as it is: a user conversion or
+        // a Deconstruct in the loop's head would be code of the program.
+        private static bool EnumeratesAsWrittenOnlySdk(IForEachLoopOperation loop, Compilation? compilation) =>
+            loop.LoopControlVariable is IVariableDeclaratorOperation
+            && loop.Syntax is ForEachStatementSyntax statement
+            && loop.SemanticModel is { } model
+            && !model.GetForEachStatementInfo(statement).ElementConversion.IsUserDefined
+            && EnumeratesOnlySdk(FactContext.Unwrap(loop.Collection).Type, compilation);
 
         private static IReadOnlyList<IMethodSymbol> NoCallee => System.Array.Empty<IMethodSymbol>();
 
