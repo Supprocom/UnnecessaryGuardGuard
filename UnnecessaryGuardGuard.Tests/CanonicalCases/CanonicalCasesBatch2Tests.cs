@@ -2931,7 +2931,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name3
                 {
             // BEGIN_CITED
-            public const int Name1 = 4;   // <- MUST-FIRE here
+            public const int Name1 = 4;   // <- MUST-NOT-FIRE here
             public const int Name2 = 1;
             // END_CITED
                 }
@@ -5403,8 +5403,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0078Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0078",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                // Traced (owner, 23 Dec): the one limit of Name1 is thrown on, and its other use is a factor of a computed value, which is no limit.
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0078);
 
         [Fact(DisplayName = "CC-0079")]
