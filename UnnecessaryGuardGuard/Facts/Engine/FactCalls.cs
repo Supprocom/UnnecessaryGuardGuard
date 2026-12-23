@@ -34,7 +34,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// each has its own effect.
         /// </summary>
         public static bool IsKillingAsWritten(IOperation operation, Compilation? compilation = null) =>
-            operation switch
+            !IsLoweredForEachOfArray(operation)
+            && operation switch
             {
                 IInvocationOperation invocation => IsKillingInvocation(invocation, compilation ?? WellKnown.CompilationOf(invocation)),
                 IObjectCreationOperation creation => creation.Constructor is { } constructor
@@ -387,7 +388,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && WellKnown.IsSdkType(compilation, named, "System.Runtime.CompilerServices.DefaultInterpolatedStringHandler");
 
         private static bool TakesOnlySdkValues(System.Collections.Immutable.ImmutableArray<IArgumentOperation> arguments, Compilation? compilation) =>
-            arguments.All(argument => RunsOnlySdkCode(Underlying(FactContext.AsWritten(argument.Value).Type), compilation));
+            arguments.All(argument => FactContext.Unwrap(argument.Value).ConstantValue is { HasValue: true, Value: null }
+                || RunsOnlySdkCode(Underlying(FactContext.AsWritten(argument.Value).Type), compilation));
 
         private static INamedTypeSymbol[] SourceTypesOf(Compilation compilation) =>
             SourceTypeCache.GetValue(compilation, static built =>
@@ -705,13 +707,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsSdkTextHandlerCreation(IObjectCreationOperation creation, Compilation? compilation) =>
             IsSdkTextHandler(creation.Type, compilation) && TakesOnlySdkValues(creation.Arguments, compilation);
 
-        // The graph lowers `foreach` into calls on an enumerator. Over an array or a string the enumerator is the runtime's own.
-        private static bool IsLoweredForEachOfArray(IInvocationOperation invocation) =>
-            invocation.IsImplicit
-            && invocation.Syntax is ExpressionSyntax collection
-            && collection.Parent is ForEachStatementSyntax loop
-            && loop.Expression == collection
-            && invocation.SemanticModel?.GetTypeInfo(collection).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
+        // The graph lowers `foreach` into calls and a `Current` on an enumerator. Over an array or a string the enumerator is the
+        // runtime's own.
+        private static bool IsLoweredForEachOfArray(IOperation operation) =>
+            operation is IInvocationOperation or IPropertyReferenceOperation
+            && operation.IsImplicit
+            && (operation.Syntax as ForEachStatementSyntax ?? operation.Syntax.Parent as ForEachStatementSyntax) is { } loop
+            && (operation.Syntax == loop || operation.Syntax == loop.Expression || operation.Syntax == loop.Type)
+            && operation.SemanticModel?.GetTypeInfo(loop.Expression).Type is IArrayTypeSymbol or { SpecialType: SpecialType.System_String };
 
         // `string.Create(null, $"...")`: it hands out what the handler holds, and each value was judged where it was appended. A
         // format provider is code that may be the program's.
@@ -725,7 +728,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             IMethodSymbol method = invocation.TargetMethod;
             if (IsOperationTable(method)
-                || IsLoweredForEachOfArray(invocation)
                 || IsTextOfSdkHandler(invocation, compilation)
                 || (IsSdkTextHandler(method.ContainingType, compilation) && TakesOnlySdkValues(invocation.Arguments, compilation)))
             {
