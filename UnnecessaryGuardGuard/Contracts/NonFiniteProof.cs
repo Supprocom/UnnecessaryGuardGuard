@@ -31,6 +31,13 @@ namespace UnnecessaryGuardGuard.Contracts
                     continue;
                 }
 
+                if (state.Facts.HelperChainPassesDepth(block))
+                {
+                    stoppedAtLimit = true;
+                    reason += "; " + HelperDepthReason(state.Facts);
+                    DialHits.Note(DialKind.CrossMethodDepth, method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                }
+
                 if (stoppedAtLimit)
                 {
                     var props = System.Collections.Immutable.ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
@@ -45,6 +52,9 @@ namespace UnnecessaryGuardGuard.Contracts
                 state.Sink.Report(Diagnostic.Create(UggDescriptors.PropagatesNonFiniteUnproven, method.Locations[0], message), report);
             }
         }
+
+        internal static string HelperDepthReason(CompilationFacts facts) =>
+            "the cross-method depth cap was reached (setting ugg_limit_cross_method_depth = " + facts.MaxDepth.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
 
         private static string? WhyNotProven(UggCompilationState state, IMethodSymbol method, IOperation block, IParameterSymbol parameter, out bool stoppedAtLimit)
         {

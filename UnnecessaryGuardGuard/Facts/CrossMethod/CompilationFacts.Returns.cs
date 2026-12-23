@@ -155,21 +155,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
             ISymbolFacts backingFacts)
         {
-            const int HelperCallDepthCap = sizeof(short) + sizeof(byte);
-            NoteHelperMargin(HelperCallDepthCap);
-            // UGG override: UGG7001
-            // Why: past this depth UGG doesn't follow a helper: it may miss a finding, and it reports UGG6003 on a body whose proof needs a deeper helper; 0.1.2 replaces it by the setting ugg_limit_cross_method_depth.
-            if (_helperEvalDepth >= HelperCallDepthCap
+            // A helper deeper than the setting isn't followed. A proof that needed it is unfinished: see HelperChainPassesDepth.
+            NoteHelperMargin(_limits.CrossMethodDepth);
+            if (_helperEvalDepth >= _limits.CrossMethodDepth
                 || method.OriginalDefinition is not { } definition
                 || arguments.Length != definition.Parameters.Length)
             {
                 return null;
             }
 
-            bool replaceable = definition.IsAbstract || definition.IsVirtual || (definition.IsOverride && !definition.IsSealed)
-                || definition.ContainingType is not { } owner || owner.TypeKind == TypeKind.Interface;
-            if (replaceable || definition.MethodKind is not MethodKind.Ordinary
-                || definition.IsAsync || definition.IsExtern || definition.ReturnsVoid || definition.RefKind != RefKind.None
+            if (!IsFollowedHelper(definition)
                 || _bodies.BodyOf(definition) is not { } body)
             {
                 return null;
@@ -187,6 +182,48 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             outerSolveReceipt?.RecordCall(definition, arguments, result);
             return result;
         }
+
+        /// <summary>
+        /// True when a call under <paramref name="root"/> starts a chain of helpers longer than <c>ugg_limit_cross_method_depth</c>,
+        /// so that a proof about the body stopped before the end of it. A recursive helper is such a chain.
+        /// </summary>
+        public bool HelperChainPassesDepth(IOperation root)
+        {
+            var seen = new System.Collections.Generic.HashSet<(ISymbol Helper, int Depth)>();
+            var pending = new System.Collections.Generic.Stack<(IOperation Body, int Depth)>();
+            pending.Push((root, 0));
+            while (pending.Count > 0)
+            {
+                var (body, depth) = pending.Pop();
+                foreach (var call in body.DescendantsAndSelf().OfType<IInvocationOperation>())
+                {
+                    var helper = call.TargetMethod.OriginalDefinition;
+                    if (!IsFollowedHelper(helper) || _bodies.BodyOf(helper) is not { } next)
+                    {
+                        continue;
+                    }
+
+                    if (depth >= _limits.CrossMethodDepth)
+                    {
+                        return true;
+                    }
+
+                    if (seen.Add((helper, depth + 1)))
+                    {
+                        pending.Push((next.Root, depth + 1));
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // A call that can't run another body, and that hands out a value.
+        private static bool IsFollowedHelper(IMethodSymbol definition) =>
+            !(definition.IsAbstract || definition.IsVirtual || (definition.IsOverride && !definition.IsSealed)
+                || definition.ContainingType is not { } owner || owner.TypeKind == TypeKind.Interface)
+            && definition.MethodKind is MethodKind.Ordinary
+            && !definition.IsAsync && !definition.IsExtern && !definition.ReturnsVoid && definition.RefKind == RefKind.None;
 
         internal static void NoteHelperMargin(int cap)
         {
