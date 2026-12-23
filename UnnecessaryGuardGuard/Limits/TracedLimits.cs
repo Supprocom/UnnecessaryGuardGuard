@@ -124,7 +124,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if (operation is IInvocationOperation fallback && Literals.IsParameterlessGetValueOrDefault(fallback) && fallback.Instance is { } receiver)
             {
-                return Reached(RecordedNullPath.Holds(Compilation, fallback, receiver));
+                return Reached(RecordedNullPath.Holds(Compilation, fallback, receiver, onTheNullSide: true));
             }
 
             var current = operation;
@@ -142,7 +142,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Reached(current.Parent.Parent is ISwitchCaseOperation section && Traces(section.Body)),
                 IArgumentOperation argument => Passed(argument),
                 ICoalesceOperation coalesce when ReferenceEquals(coalesce.WhenNull, current) =>
-                    Reached(RecordedNullPath.Holds(Compilation, coalesce)),
+                    Reached(RecordedNullPath.Holds(Compilation, coalesce, coalesce.Value, onTheNullSide: true)),
                 IRangeOperation range => Cut(range),
                 IInterpolationOperation or INameOfOperation => LimitReach.NotABound,
                 ISimpleAssignmentOperation { Target: IPropertyReferenceOperation written } when ThrowingTimeouts.Is(written.Property) =>
@@ -242,7 +242,8 @@ namespace UnnecessaryGuardGuard.Limits
 
             return current.Parent switch
             {
-                IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) => Reached(Sided(conditional, kind, compared)),
+                IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) =>
+                    Sided(conditional, kind, compared) ? LimitReach.Traced : ChoosesAComputation(conditional) ? LimitReach.NoMoment : LimitReach.Silent,
                 IWhileLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached(ReferenceEquals(test, current) && EndsTraced(loop)),
                 IForLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached(ReferenceEquals(test, current) && EndsTraced(loop)),
                 ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Guard, current) => Reached(Traces(ImmutableArray.Create(arm.Value))),
@@ -312,9 +313,27 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.Equals => whenTrue,
                 BinaryOperatorKind.NotEquals => whenFalse,
+                // With an arm for each answer, the one past "below" or "at most" is the false one.
+                BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual when conditional.WhenFalse is not null => whenFalse,
                 _ => whenTrue && whenFalse,
             };
         }
+
+        // Both answers hand out a computed result: the number picks which computation runs, and no moment reaches it.
+        private static bool ChoosesAComputation(IConditionalOperation conditional)
+        {
+            var otherwise = conditional.WhenFalse;
+            if (otherwise is null)
+            {
+                var statement = conditional.Parent is IExpressionStatementOperation expression ? expression : (IOperation)conditional;
+                otherwise = statement.Parent is IBlockOperation block ? block.Operations.LastOrDefault() : null;
+            }
+
+            return ReturnsAComputation(conditional.WhenTrue) && otherwise is not null && ReturnsAComputation(otherwise);
+        }
+
+        private static bool ReturnsAComputation(IOperation branch) =>
+            LastOf(branch) is IReturnOperation { ReturnedValue: { ConstantValue.HasValue: false } };
 
         // Whether the member the value belongs to counts it up or down.
         private static (bool Up, bool Down) Steps(IOperation compared)
@@ -389,7 +408,22 @@ namespace UnnecessaryGuardGuard.Limits
             && !branch.SelectMany(root => root.DescendantsAndSelf()).OfType<IConditionalOperation>().Any(LeavesUntraced);
 
         private bool HasTrace(ImmutableArray<IOperation> branch) =>
-            TraceRule.IsTrace(SiteColumnRules.TraceOf(Compilation, GuardKind.Skip, branch, returnType: null, branchIsValue: false));
+            TraceRule.IsTrace(SiteColumnRules.TraceOf(Compilation, GuardKind.Skip, branch, returnType: null, branchIsValue: false))
+            || branch.SelectMany(root => root.DescendantsAndSelf()).Any(CountsIntoARecordedLocal);
+
+        // A local counter that is printed or logged later records each time it was counted.
+        private bool CountsIntoARecordedLocal(IOperation node)
+        {
+            var target = node switch
+            {
+                IIncrementOrDecrementOperation one => one.Target,
+                ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } by => by.Target,
+                _ => null,
+            };
+            return target is ILocalReferenceOperation local
+                && node.Syntax.FirstAncestorOrSelf<StatementSyntax>() is { } statement
+                && SymbolReads.EvaluateLoudSink(Compilation, local.Local, statement) == LoudSinkOutcome.ProvenLoud;
+        }
 
         private bool LeavesUntraced(IConditionalOperation inner) =>
             new[] { inner.WhenTrue, inner.WhenFalse }.Any(arm =>

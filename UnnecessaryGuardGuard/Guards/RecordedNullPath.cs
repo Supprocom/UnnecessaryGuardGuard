@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Guards
         public static bool Holds(Compilation compilation, ICoalesceOperation coalesce) => Holds(compilation, coalesce, coalesce.Value);
 
         /// <summary>The same for <c>x.GetValueOrDefault()</c> (<paramref name="node"/> is the call, <paramref name="value"/> is x): it is <c>x ?? 0</c>.</summary>
-        public static bool Holds(Compilation compilation, IOperation node, IOperation value)
+        public static bool Holds(Compilation compilation, IOperation node, IOperation value, bool onTheNullSide = false)
         {
             if (RootVariable(value) is not { } variable)
             {
@@ -44,11 +44,11 @@ namespace UnnecessaryGuardGuard.Guards
 
             var graph = Graphs.GetValue(root, GraphOf);
             return graph is not null
-                && Propagate(compilation, graph, variable, ResultLocal(node), (ValidityTests.StripConversions(value) ?? value).Syntax);
+                && Propagate(compilation, graph, variable, ResultLocal(node), (ValidityTests.StripConversions(value) ?? value).Syntax, onTheNullSide);
         }
 
         // Every path from the entry, with the null state of the variable and whether a record has run: false when one reaches a use unrecorded.
-        private static bool Propagate(Compilation compilation, ControlFlowGraph graph, ISymbol variable, ILocalSymbol? result, SyntaxNode leftSyntax)
+        private static bool Propagate(Compilation compilation, ControlFlowGraph graph, ISymbol variable, ILocalSymbol? result, SyntaxNode leftSyntax, bool onTheNullSide)
         {
             var states = new Dictionary<int, HashSet<(Null Null, bool Recorded)>>();
             var work = new Queue<int>();
@@ -65,7 +65,7 @@ namespace UnnecessaryGuardGuard.Guards
                     var current = state;
                     foreach (var operation in block.Operations.Concat(block.BranchValue is { } branch ? new[] { branch } : System.Array.Empty<IOperation>()))
                     {
-                        var (afterNull, afterRecorded, atUse, fails, atCoalesce) = Step(compilation, operation, variable, result, leftSyntax, current);
+                        var (afterNull, afterRecorded, atUse, fails, atCoalesce) = Step(compilation, operation, variable, result, leftSyntax, current, onTheNullSide);
                         seenUse |= atUse;
                         nullAtCoalesce |= atCoalesce;
                         if (fails)
@@ -156,7 +156,8 @@ namespace UnnecessaryGuardGuard.Guards
             ISymbol variable,
             ILocalSymbol? result,
             SyntaxNode leftSyntax,
-            (Null Null, bool Recorded) state)
+            (Null Null, bool Recorded) state,
+            bool onTheNullSide)
         {
             var nullState = state.Null;
             var recorded = state.Recorded;
@@ -185,7 +186,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var node in operation.DescendantsAndSelf())
             {
-                if (node is IInvocationOperation call && nullState != Null.NotNull && (SiteColumnRules.IsLogging(compilation, call, 0) || SiteColumnRules.IsThrowing(compilation, call)))
+                if (node is IInvocationOperation call && nullState != Null.NotNull && Records(compilation, call, variable, nullState, onTheNullSide))
                 {
                     recorded = true;
                 }
@@ -201,6 +202,12 @@ namespace UnnecessaryGuardGuard.Guards
 
             return (nullState, recorded, atUse, false, atCoalesce);
         }
+
+        // A call that throws, or a log. On the null side only: a log counts where the variable is known to be null or is what is logged.
+        private static bool Records(Compilation compilation, IInvocationOperation call, ISymbol variable, Null state, bool onTheNullSide) =>
+            SiteColumnRules.IsThrowing(compilation, call)
+            || (SiteColumnRules.IsLogging(compilation, call, 0)
+                && (!onTheNullSide || state == Null.Null || call.Descendants().Any(part => IsVariable(part, variable))));
 
         private static bool IsRead(ILocalReferenceOperation reference) =>
             !(reference.Parent is ISimpleAssignmentOperation assignment && ReferenceEquals(assignment.Target, reference));
