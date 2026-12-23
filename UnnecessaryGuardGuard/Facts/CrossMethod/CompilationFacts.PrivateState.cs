@@ -708,6 +708,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return IsInertSdkType(array.ElementType);
             }
 
+            // An SDK struct over a type of ours, such as ArraySegment<Key>, holds our objects.
+            for (var holder = type as INamedTypeSymbol; holder is not null; holder = holder.ContainingType)
+            {
+                if (!holder.TypeArguments.All(IsInertSdkType))
+                {
+                    return false;
+                }
+            }
+
             return type is not null
                 && (type.SpecialType == SpecialType.System_String
                     || (type.IsValueType && type is not ITypeParameterSymbol && DotNetAssemblies.ShipsWithSdk(_compilation, type.ContainingAssembly)));

@@ -130,7 +130,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 || !IsDeclaredHere(from)
                 || conversion.Type is not { } to
                 || IsDeclaredHere(to)
-                || conversion.Parent is IBinaryOperation or IForEachLoopOperation
+                || conversion.Parent is IBinaryOperation { OperatorMethod: null } or IForEachLoopOperation
                 || (conversion.Parent is IArgumentOperation { Parent: IInvocationOperation call } && FillsNothing(call.TargetMethod)))
             {
                 return;

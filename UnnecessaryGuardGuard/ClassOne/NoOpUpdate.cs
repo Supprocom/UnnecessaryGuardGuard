@@ -21,10 +21,15 @@ namespace UnnecessaryGuardGuard.ClassOne
             update is { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr }
             && IsInteger(update.Target.Type);
 
-        /// <summary>True for an operator of <c>Vector128&lt;T&gt;</c> that works lane by lane and throws for no value.</summary>
+        /// <summary>
+        /// True for an operator of <c>Vector128&lt;T&gt;</c> that works lane by lane and throws for no value: the lane type is a number,
+        /// for over another one, or a type parameter that may be another one, the operator throws.
+        /// </summary>
         public static bool IsLaneOperator(IBinaryOperation binary) =>
             binary is { OperatorMethod: { } method, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.And or BinaryOperatorKind.Or or BinaryOperatorKind.ExclusiveOr }
-            && WellKnown.IsLibraryType(method.ContainingType, "System.Runtime.Intrinsics.Vector128`1");
+            && WellKnown.IsLibraryType(method.ContainingType, "System.Runtime.Intrinsics.Vector128`1")
+            && method.ContainingType.TypeArguments.All(static lane => IsInteger(lane)
+                || lane.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
 
         /// <summary>True when the update adds nothing in the state. The value is read from the body as written, not as lowered.</summary>
         public static bool Keeps(ICompoundAssignmentOperation update, IOperation root, MethodFacts facts, FactState state) =>
