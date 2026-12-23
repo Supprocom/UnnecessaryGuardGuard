@@ -16,6 +16,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, IMethodSymbol[]?>> InitializerCodeCache = new();
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Collections.Concurrent.ConcurrentDictionary<IPropertySymbol, IMethodSymbol[]>> GetterCache = new();
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, INamedTypeSymbol[]> SourceTypeCache = new();
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, SourceContracts> SourceContractCache = new();
+
+        // The transfer asks at every pass over an operation, and IsKillingCall asks again.
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IOperation, System.Runtime.CompilerServices.StrongBox<IReadOnlyList<IMethodSymbol>?>> CalleeCache = new();
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, HashSet<ISymbol>> SourceBaseCache = new();
 
         /// <summary>
@@ -55,8 +59,46 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// The one place for code that runs although no call is written. The methods it runs, none when nothing of ours can, and null
         /// when what runs can't be named: what a known method can change is what a written call of it can.
         /// </summary>
-        public static IReadOnlyList<IMethodSymbol>? HiddenCalleesOf(IOperation operation, Compilation? compilation) =>
-            Both(TypeInitializersAt(operation, compilation), RunsAt(operation, compilation));
+        public static IReadOnlyList<IMethodSymbol>? HiddenCalleesOf(IOperation operation, Compilation? compilation)
+        {
+            if (!CanHide(operation))
+            {
+                return NoCallee;
+            }
+
+            if (compilation is not null && CalleeCache.TryGetValue(operation, out var known))
+            {
+                return known.Value;
+            }
+
+            IReadOnlyList<IMethodSymbol>? callees = Both(TypeInitializersAt(operation, compilation), RunsAt(operation, compilation));
+            if (compilation is not null)
+            {
+                _ = CalleeCache.GetValue(operation, _ => new System.Runtime.CompilerServices.StrongBox<IReadOnlyList<IMethodSymbol>?>(callees));
+            }
+
+            return callees;
+        }
+
+        // The kinds TypeInitializersAt and RunsAt answer for: the many others cost neither a look nor a cache entry.
+        private static bool CanHide(IOperation operation) =>
+            operation switch
+            {
+                IFieldReferenceOperation field => field.Field.IsStatic && !field.Field.IsConst,
+                IBinaryOperation binary => binary.OperatorMethod is not null || binary.Type?.SpecialType == SpecialType.System_String,
+                IUnaryOperation unary => unary.OperatorMethod is not null,
+                IConversionOperation conversion => conversion.OperatorMethod is not null || conversion.Operand.Type is { IsTupleType: true },
+                ISimpleAssignmentOperation assignment => assignment.Target is IPropertyReferenceOperation,
+                IAssignmentOperation or IIncrementOrDecrementOperation => true,
+                IInvocationOperation invocation => invocation.TargetMethod.IsStatic,
+                IObjectCreationOperation or IPropertyReferenceOperation or IReturnOperation or ICoalesceOperation or ITupleBinaryOperation => true,
+                IInterpolationOperation or IRecursivePatternOperation or IListPatternOperation or ISlicePatternOperation => true,
+                IImplicitIndexerReferenceOperation or IWithOperation or ICollectionExpressionOperation or IInterpolatedStringHandlerCreationOperation => true,
+                IUsingOperation or IUsingDeclarationOperation or IForEachLoopOperation => true,
+                ITypeParameterObjectCreationOperation or IFunctionPointerInvocationOperation => true,
+                IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicMemberReferenceOperation or IDynamicIndexerAccessOperation => true,
+                _ => false,
+            };
 
         // The hidden code of the operation itself, type initializers aside.
         private static IReadOnlyList<IMethodSymbol>? RunsAt(IOperation operation, Compilation? compilation) =>
@@ -222,7 +264,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 && type is INamedTypeSymbol { TypeKind: not TypeKind.Interface } named
                 && IsOfTheSdk(named, compilation)
                 && !IsParallelQuery(named)
-                && !SourceImplements(compilation, static contract => contract.SpecialType == SpecialType.System_Collections_IEnumerable));
+                && !ContractsOfSource(compilation).Enumerable);
 
         /// <summary>
         /// True when disposing of a value of this type runs no code of the program's: a struct of the SDK, or a class of the SDK
@@ -232,12 +274,31 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             compilation is not null
             && type is INamedTypeSymbol { TypeKind: not TypeKind.Interface } named
             && IsOfTheSdk(named, compilation)
-            && (named.IsValueType
-                || !SourceImplements(compilation, static contract => contract.SpecialType == SpecialType.System_IDisposable
-                    || WellKnown.IsLibraryType(contract, "System.IAsyncDisposable")));
+            && (named.IsValueType || !ContractsOfSource(compilation).Disposable);
 
-        private static bool SourceImplements(Compilation compilation, System.Func<INamedTypeSymbol, bool> contract) =>
-            SourceTypesOf(compilation).Any(type => type.AllInterfaces.Any(contract));
+        // Whether any type of the program can be enumerated, and whether any can be disposed of.
+        private static SourceContracts ContractsOfSource(Compilation compilation) =>
+            SourceContractCache.GetValue(compilation, static built =>
+            {
+                INamedTypeSymbol[] implemented = SourceTypesOf(built).SelectMany(static type => type.AllInterfaces).ToArray();
+                return new SourceContracts(
+                    implemented.Any(static contract => contract.SpecialType == SpecialType.System_Collections_IEnumerable),
+                    implemented.Any(static contract => contract.SpecialType == SpecialType.System_IDisposable
+                        || WellKnown.IsLibraryType(contract, "System.IAsyncDisposable")));
+            });
+
+        private sealed class SourceContracts
+        {
+            public SourceContracts(bool enumerable, bool disposable)
+            {
+                Enumerable = enumerable;
+                Disposable = disposable;
+            }
+
+            public bool Enumerable { get; }
+
+            public bool Disposable { get; }
+        }
 
         private static bool IsParallelQuery(INamedTypeSymbol type)
         {
