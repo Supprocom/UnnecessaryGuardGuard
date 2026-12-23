@@ -66,6 +66,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             OtherFindingClass12NotClass3,
             OtherFindingClass7NotClass3,
             LimitNamedConstantMessage,
+
+            /// <summary>No UGG7 finding on the marked lines at any severity: the limit is traced (owner, 23 Dec).</summary>
+            NoLimitAtAnySeverity,
             NoClass123,
         }
 
@@ -84,7 +87,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             bool externAlias = false,
             bool isPackable = false,
             bool roslynReferences = false,
-            bool eitherMarkedLine = false)
+            bool eitherMarkedLine = false,
+            bool isExecutable = false)
         {
             CheckNeededGuard(caseId, verdict, expectation);
             var extraRefs = new List<MetadataReference>();
@@ -102,7 +106,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 AssemblyName = referencingProjectSource is null ? "CanonicalCaseAssembly" : "ProjectA",
                 IsPackable = isPackable,
-                OutputKind = OutputKind.DynamicallyLinkedLibrary,
+                OutputKind = isExecutable ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary,
                 ExtraReferences = extraRefs,
             };
 
@@ -340,6 +344,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.Class2LoopInvariant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2001") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG2001 Error on target line.",
                 Expectation.Class2Duplicated => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2002") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG2002 Error on target line.",
                 Expectation.NoLimit => HasLimit(diagnostics, forbidLines) ? "Expected no UGG7* Error or Warning on target lines." : null,
+                Expectation.NoLimitAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7")) ? "Expected no UGG7* finding at any severity on target lines." : null,
                 Expectation.NoClass3 => HasNarrowing(diagnostics, forbidLines) ? "Expected no Class 3 Error or Warning on target lines." : null,
                 Expectation.NoDropAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3002")) ? "Expected no UGG3002 (a drop) at any severity on target lines." : null,
                 Expectation.NoFindingAtAnySeverity => HasOn(diagnostics, forbidLines, d => !IsId(d, "UGG0001")) ? "Expected no finding of any ID on target lines." : null,

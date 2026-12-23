@@ -83,7 +83,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 }
                 else
                 {
-                    if (x < {|UGG7001:1|}) throw new InvalidOperationException();
+                    if (x < 1) throw new InvalidOperationException();
                 }
             }
             """);
@@ -303,7 +303,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             static void F2(int x)
             {
-                if (x < {|UGG7001:5|}) throw new InvalidOperationException();
+                if (x < 5) throw new InvalidOperationException();
                 Use();
             }
 
@@ -490,7 +490,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Widget w)
             {
-                {|UGG2003:if (w.Limit > {|UGG7001:100|})|} throw new InvalidOperationException();
+                {|UGG2003:if (w.Limit > 100)|} throw new InvalidOperationException();
             }
             """);
 
@@ -522,7 +522,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Widget w)
             {
-                if (w.Limit > {|UGG7001:100|}) throw new InvalidOperationException();
+                if (w.Limit > 100) throw new InvalidOperationException();
             }
             """);
 
@@ -533,7 +533,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             [UnnecessaryGuardGuard.GuardBoundary]
             public static Widget Copy(Widget w)
             {
-                if (w.Limit > {|UGG7001:100|}) throw new InvalidOperationException();
+                if (w.Limit > 100) throw new InvalidOperationException();
                 return new Widget(w.Limit);
             }
             """);
@@ -550,7 +550,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Box b)
             {
-                if (b.Size > {|UGG7001:100|}) throw new InvalidOperationException();
+                if (b.Size > 100) throw new InvalidOperationException();
             }
             """);
 
@@ -566,7 +566,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Pair p)
             {
-                if (p.Limit > {|UGG7001:100|}) throw new InvalidOperationException();
+                if (p.Limit > 100) throw new InvalidOperationException();
             }
             """);
 
@@ -584,7 +584,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Cfg c)
             {
-                if (c.Limit > {|UGG7001:100|}) throw new InvalidOperationException();
+                if (c.Limit > 100) throw new InvalidOperationException();
             }
             """);
 
@@ -600,7 +600,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void B(Cfg c)
             {
-                {|UGG2003:if (c.Limit > {|UGG7001:100|})|} throw new InvalidOperationException();
+                {|UGG2003:if (c.Limit > 100)|} throw new InvalidOperationException();
             }
             """);
 
@@ -613,7 +613,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
                 // UGG override: UGG2003
                 // Why: the bound is checked here because Make is generated.
                 // Why: a widget may be too large.
-                if (w.Limit > {|UGG7001:100|}) throw new InvalidOperationException();
+                if (w.Limit > 100) throw new InvalidOperationException();
             }
             """);
 

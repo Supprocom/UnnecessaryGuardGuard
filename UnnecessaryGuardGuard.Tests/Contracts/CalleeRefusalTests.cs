@@ -20,9 +20,9 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
                 if (!(v > 0)) throw new ArgumentOutOfRangeException(nameof(v));
                 if (!(v < 1)) throw new ArgumentOutOfRangeException(nameof(v));
             }
-            static void IntRange([InRange(0, 10)] int v) { if (v < {|UGG7001:1|} || v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v)); }
+            static void IntRange([InRange(0, 10)] int v) { if (v < 1 || v > 9) throw new ArgumentOutOfRangeException(nameof(v)); }
             static void IntRangeInclusive([InRange(0, 10)] int v) { if (v <= 0 || v >= 10) throw new ArgumentOutOfRangeException(nameof(v)); }
-            static void IntRangeElse([InRange(0, 10)] int v) { if (v >= {|UGG7001:1|} && v <= {|UGG7001:9|}) { Console.WriteLine(v); } else { throw new ArgumentOutOfRangeException(nameof(v)); } }
+            static void IntRangeElse([InRange(0, 10)] int v) { if (v >= 1 && v <= 9) { Console.WriteLine(v); } else { throw new ArgumentOutOfRangeException(nameof(v)); } }
             static void Helpers([InRange(0, 10)] int v)
             {
                 ArgumentOutOfRangeException.ThrowIfNegativeOrZero(v);
@@ -30,7 +30,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             }
             static void Text([NotEmpty] string s) { if (string.IsNullOrWhiteSpace(s)) throw new ArgumentException("s"); }
             static void TextHelper([NotEmpty] string s) { ArgumentException.ThrowIfNullOrWhiteSpace(s); }
-            static void Items([NotEmpty] int[] a) { if (a.Length < {|UGG7001:2|}) throw new ArgumentException("a"); }
+            static void Items([NotEmpty] int[] a) { if (a.Length < 2) throw new ArgumentException("a"); }
 
             public void A(float x, double y, int k, string t, int[] items)
             {
@@ -80,11 +80,11 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
 
         [Fact]
         public Task ACalleeThatRefusesOnlyPartOfTheContractIsStillReportedAsync() => VerifyAsync("""
-            static void LowerOnly([InRange(0, 10)] int v) { if (v < {|UGG7001:1|}) throw new ArgumentOutOfRangeException(nameof(v)); }
-            static void UpperOnly([InRange(0, 10)] int v) { if (v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v)); }
-            static void NaNMissed([InRange(0, 10)] float v) { if (v < {|UGG7001:1|} || v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v)); }
-            static void Narrower([InRange(0, 10)] int v) { if ({|UGG1001:v < -5|} || v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v)); }
-            static void RangeButNotEmpty([InRange(0, 10)] [NotEmpty] int[] a) { if (a.Length < {|UGG7001:2|}) throw new ArgumentException("a"); }
+            static void LowerOnly([InRange(0, 10)] int v) { if (v < 1) throw new ArgumentOutOfRangeException(nameof(v)); }
+            static void UpperOnly([InRange(0, 10)] int v) { if (v > 9) throw new ArgumentOutOfRangeException(nameof(v)); }
+            static void NaNMissed([InRange(0, 10)] float v) { if (v < 1 || v > 9) throw new ArgumentOutOfRangeException(nameof(v)); }
+            static void Narrower([InRange(0, 10)] int v) { if ({|UGG1001:v < -5|} || v > 9) throw new ArgumentOutOfRangeException(nameof(v)); }
+            static void RangeButNotEmpty([InRange(0, 10)] [NotEmpty] int[] a) { if (a.Length < 2) throw new ArgumentException("a"); }
 
             public void A(float x, int k, int[] items)
             {
@@ -99,17 +99,17 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         [Fact]
         public Task ACheckThatDoesNotThrowOrIsNotAtTheTopOrComesAfterAChangeDoesNotRefuseAsync() => VerifyAsync("""
             static void Returns([InRange(0, 10)] int v) { {|UGG3105:if (v < {|UGG7001:1|} || v > {|UGG7001:9|})|} return; }
-            static void Nested([InRange(0, 10)] int v, bool flag) { if (flag) { if (v < {|UGG7001:1|} || v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v)); } }
+            static void Nested([InRange(0, 10)] int v, bool flag) { if (flag) { if (v < 1 || v > 9) throw new ArgumentOutOfRangeException(nameof(v)); } }
             static void Changed([InRange(0, 10)] int v, int w)
             {
                 v += w;
-                if (v < {|UGG7001:1|} || v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v));
+                if (v < 1 || v > 9) throw new ArgumentOutOfRangeException(nameof(v));
             }
-            static void OtherParameter([InRange(0, 10)] int v, int w) { if (w < {|UGG7001:1|} || w > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(w)); }
+            static void OtherParameter([InRange(0, 10)] int v, int w) { if (w < 1 || w > 9) throw new ArgumentOutOfRangeException(nameof(w)); }
             static void Late([InRange(0, 10)] int v)
             {
                 Change(ref v);
-                if (v < {|UGG7001:1|} || v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v));
+                if (v < 1 || v > 9) throw new ArgumentOutOfRangeException(nameof(v));
             }
             static void Change(ref int value) { }
 
@@ -129,11 +129,11 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
             public abstract class Base
             {
                 public abstract void Take([InRange(0, 10)] int v);
-                public virtual void Open([InRange(0, 10)] int v) { if (v < {|UGG7001:1|} || v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v)); }
+                public virtual void Open([InRange(0, 10)] int v) { if (v < 1 || v > 9) throw new ArgumentOutOfRangeException(nameof(v)); }
             }
             public sealed class Impl : Base
             {
-                public override void Take([InRange(0, 10)] int v) { if (v < {|UGG7001:1|} || v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v)); }
+                public override void Take([InRange(0, 10)] int v) { if (v < 1 || v > 9) throw new ArgumentOutOfRangeException(nameof(v)); }
             }
 
             public void A(IGate gate, Base b, Impl impl, int k)
@@ -149,7 +149,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         public Task AConstructorThatRefusesIsNotReportedAsync() => VerifyAsync("""
             sealed class Gate
             {
-                public Gate([InRange(0, 10)] int v) { if (v < {|UGG7001:1|} || v > {|UGG7001:9|}) throw new ArgumentOutOfRangeException(nameof(v)); }
+                public Gate([InRange(0, 10)] int v) { if (v < 1 || v > 9) throw new ArgumentOutOfRangeException(nameof(v)); }
             }
 
             sealed class Open
