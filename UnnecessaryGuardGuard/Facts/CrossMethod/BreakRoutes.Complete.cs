@@ -137,13 +137,31 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return held;
             }
 
+            // The types that load markup at run time, in WPF, WinUI, UWP, MAUI, Xamarin.Forms and Avalonia.
+            private static readonly string[] MarkupLoaders =
+            {
+                "System.Windows.Markup.XamlReader",
+                "Microsoft.UI.Xaml.Markup.XamlReader",
+                "Windows.UI.Xaml.Markup.XamlReader",
+                "Microsoft.Maui.Controls.Xaml.Extensions",
+                "Xamarin.Forms.Xaml.Extensions",
+                "Avalonia.Markup.Xaml.AvaloniaXamlLoader",
+            };
+
             // What a framework can fill with no call written: a class on a library's base class (a page, a component, a window), and the
             // parameters of a method or constructor the program never calls (an action of a controller or a hub). Then all the way down:
             // what a handed type and its bases hold, and the types derived from it or implementing it.
             private void CloseHanded(CallIndex index)
             {
+                // Markup names its classes where no C# shows it: with a loader at hand, any class it can construct may be filled.
+                bool loadsMarkup = MarkupLoaders.Any(name => !_compilation.GetTypesByMetadataName(name).IsEmpty);
                 foreach (INamedTypeSymbol type in SourceTypes)
                 {
+                    if (loadsMarkup && type.TypeKind == TypeKind.Class && type.InstanceConstructors.Any(static constructor => constructor.Parameters.IsEmpty))
+                    {
+                        _ = index.Hand(type);
+                    }
+
                     for (INamedTypeSymbol? baseType = type.BaseType; baseType is not null; baseType = baseType.BaseType)
                     {
                         if (index.Fills(baseType.ContainingAssembly))
