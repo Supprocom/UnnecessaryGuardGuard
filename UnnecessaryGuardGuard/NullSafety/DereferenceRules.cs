@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Concurrent;
-using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -15,14 +13,11 @@ namespace UnnecessaryGuardGuard.NullSafety
     {
         private readonly UggCompilationState _state;
 
-        // Dereferences of a value the member also tests for null: judged when the facts of the whole compilation are there.
-        private readonly ConcurrentBag<ExpressionSyntax> _tested = new();
 
         public DereferenceRules(UggCompilationState state) => _state = state;
 
         public void Register(CompilationStartAnalysisContext context)
         {
-            context.RegisterCompilationEndAction(ReportTested);
             context.RegisterSyntaxNodeAction(AnalyzeMemberAccess, SyntaxKind.SimpleMemberAccessExpression);
             context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
             context.RegisterSyntaxNodeAction(AnalyzeElementAccess, SyntaxKind.ElementAccessExpression);
@@ -138,53 +133,17 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void Report(SyntaxNodeAnalysisContext context, ExpressionSyntax receiver)
         {
-            // A test for null makes the compiler's flow state "may be null" even where the value was proven not null before it.
-            if (IsTestedForNull(context.SemanticModel, receiver))
+            // A test for null makes the compiler's flow state "may be null" even where the value was proven not null before it,
+            // so the method's own facts are asked. They need nothing from other methods, so the finding still shows at once.
+            if (context.SemanticModel.GetOperation(receiver, context.CancellationToken) is { } value
+                && context.SemanticModel.GetEnclosingSymbol(receiver.SpanStart, context.CancellationToken) is { } owner
+                && ClassOneArea.IsProvenNotNull(value, owner, _state))
             {
-                _tested.Add(receiver);
                 return;
             }
 
-            _state.Sink.Report(Finding(receiver), context.ReportDiagnostic);
+            var message = $"'{SyntaxSnippet.Of(receiver)}' may be null here, and this dereferences it. Make the value non-null where it comes from.";
+            _state.Sink.Report(Diagnostic.Create(UggDescriptors.MaybeNullDereference, receiver.GetLocation(), message), context.ReportDiagnostic);
         }
-
-        private void ReportTested(CompilationAnalysisContext context)
-        {
-            foreach (ExpressionSyntax receiver in _tested.OrderBy(static one => one.SyntaxTree.FilePath, StringComparer.Ordinal).ThenBy(static one => one.SpanStart))
-            {
-                context.CancellationToken.ThrowIfCancellationRequested();
-                SemanticModel model = _state.GetSemanticModel(receiver.SyntaxTree);
-                if (model.GetOperation(receiver, context.CancellationToken) is not { } value
-                    || model.GetEnclosingSymbol(receiver.SpanStart, context.CancellationToken) is not { } owner
-                    || !ClassOneArea.IsProvenNotNull(value, owner, _state))
-                {
-                    _state.Sink.Report(Finding(receiver), context.ReportDiagnostic);
-                }
-            }
-        }
-
-        private static Diagnostic Finding(ExpressionSyntax receiver) =>
-            Diagnostic.Create(
-                UggDescriptors.MaybeNullDereference,
-                receiver.GetLocation(),
-                $"'{SyntaxSnippet.Of(receiver)}' may be null here, and this dereferences it. Make the value non-null where it comes from.");
-
-        // True when the member holding the dereference also tests the same value for null.
-        private static bool IsTestedForNull(SemanticModel model, ExpressionSyntax receiver) =>
-            model.GetSymbolInfo(receiver).Symbol is { } symbol
-            && receiver.FirstAncestorOrSelf<MemberDeclarationSyntax>() is { } member
-            && member.DescendantNodes().Any(node => Tested(node) is { } value && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(value).Symbol, symbol));
-
-        private static ExpressionSyntax? Tested(SyntaxNode node) =>
-            node switch
-            {
-                BinaryExpressionSyntax comparison when comparison.IsKind(SyntaxKind.CoalesceExpression) => comparison.Left,
-                BinaryExpressionSyntax comparison when comparison.Right.IsKind(SyntaxKind.NullLiteralExpression) => comparison.Left,
-                IsPatternExpressionSyntax test => test.Expression,
-                ConditionalAccessExpressionSyntax access => access.Expression,
-                SwitchExpressionSyntax choice => choice.GoverningExpression,
-                SwitchStatementSyntax choice => choice.Expression,
-                _ => null,
-            };
     }
 }

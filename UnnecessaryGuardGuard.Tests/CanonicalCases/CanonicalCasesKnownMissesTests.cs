@@ -320,7 +320,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     public int Next()
                     {
-                        int n = _size == 0 ? 4 : checked(_size * 2);
+                        int n = _size;
                         if (n > 1024) // <- MUST-NOT-FIRE here
                             throw new InvalidOperationException("The buffer is full.");
                         return n;
@@ -439,6 +439,27 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         Console.WriteLine(order.Size + found);   // <- MUST-NOT-FIRE here
                     }
 
+                    public static void NullFirst(Order? order, int n)
+                    {
+                        if (order is null) return;
+                        if (null == order && n < 0) return;
+                        Console.WriteLine(order.Size);   // <- MUST-NOT-FIRE here
+                    }
+
+                    public static void Called(Order? order, int n)
+                    {
+                        if (order is null) return;
+                        if (ReferenceEquals(order, null) && n < 0) return;
+                        Console.WriteLine(order.Size);   // <- MUST-NOT-FIRE here
+                    }
+
+                    public static void Named(string? name, int n)
+                    {
+                        if (name is null) return;
+                        if (string.IsNullOrEmpty(name) && n < 0) return;
+                        Console.WriteLine(name.Length);   // <- MUST-NOT-FIRE here
+                    }
+
                     public static void Matched(Order? order, int n)
                     {
                         if (order is null) return;
@@ -457,5 +478,38 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoErrorOrWarning,
                 Source1859);
+
+        // CC-1970: The counterpart of CC-1858: the program fills the dictionary itself, so _size is 0 in every buffer.
+        private const string Source1970 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_1970
+            {
+                // BEGIN_CITED
+                internal sealed class Buffer
+                {
+                    private int _size;
+
+                    public int Next()
+                    {
+                        int n = _size;
+                        if (n > 1024) // <- MUST-FIRE here
+                            throw new InvalidOperationException("The buffer is full.");
+                        return n;
+                    }
+                }
+
+                public sealed class Pool
+                {
+                    private readonly Dictionary<string, Buffer> _buffers = new Dictionary<string, Buffer> { ["main"] = new Buffer() };
+
+                    public int Total() => _buffers.Values.OfType<Buffer>().Sum(buffer => buffer.Next());
+                }
+                // END_CITED
+            }
+            """";
     }
 }
