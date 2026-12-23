@@ -205,7 +205,13 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            if (loop?.Parent is not IBlockOperation block)
+            return loop is not null && NextStatementTraces(compilation, loop);
+        }
+
+        /// <summary>True when the statement right after the loop throws, logs or reports.</summary>
+        internal static bool NextStatementTraces(Compilation compilation, ILoopOperation loop)
+        {
+            if (loop.Parent is not IBlockOperation block)
             {
                 return false;
             }
