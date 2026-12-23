@@ -212,7 +212,10 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 AnalyzerConfig = "dotnet_diagnostic.UGG7001.severity = suggestion\ndotnet_diagnostic.UGG1001.severity = suggestion",
             };
             var asSuggestion = await AnalyzerHarness.RunAsync(suggestionConfig, new UggAnalyzer(), source).ConfigureAwait(true);
-            Assert.Equal(DiagnosticSeverity.Info, Assert.Single(asSuggestion, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal)).Severity);
+            // Take(16), and the Information on the 0 of the first check, where indexes start.
+            Assert.Equal(
+                new[] { DiagnosticSeverity.Info, DiagnosticSeverity.Info },
+                asSuggestion.Where(d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal)).Select(d => d.Severity));
             Assert.Equal(DiagnosticSeverity.Info, Assert.Single(asSuggestion, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal)).Severity);
 
             var noneConfig = new HarnessOptions

@@ -306,7 +306,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task SizeOfAddedToADotNetConstantIsNotAFindingAsync()
+        public async Task SizeOfAddedToADotNetConstantIsOnlyNotedAsync()
         {
             var found = await LimitErrorsAsync("""
                 using System;
@@ -324,7 +324,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """).ConfigureAwait(true);
 
-            Assert.Empty(found);
+            // The one finding is the Information on the value .NET defines.
+            Assert.Equal(DiagnosticSeverity.Info, Assert.Single(found).Severity);
         }
 
         [Fact]
@@ -552,7 +553,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task DotNetConstantWrittenByNameIsNotAFindingAsync()
+        public async Task DotNetConstantWrittenByNameIsOnlyNotedAsync()
         {
             var found = await LimitErrorsAsync("""
                 using System;
@@ -565,7 +566,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """).ConfigureAwait(true);
 
-            Assert.Empty(found);
+            // The one finding is the Information on the value .NET defines.
+            Assert.Equal(DiagnosticSeverity.Info, Assert.Single(found).Severity);
         }
 
         [Fact]
