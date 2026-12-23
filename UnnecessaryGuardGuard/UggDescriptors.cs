@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor SwallowWithoutOverride = Narrowing(DiagnosticIds.SwallowWithoutOverride, "A swallow needs its explanation");
         public static readonly DiagnosticDescriptor DropWithoutOverride = Narrowing(DiagnosticIds.DropWithoutOverride, "A drop needs its explanation");
         public static readonly DiagnosticDescriptor OverrideMissingLine = Error(DiagnosticIds.OverrideMissingLine, "An override is missing a line its ID requires", "{0}");
-        public static readonly DiagnosticDescriptor StaleOverride = Error(DiagnosticIds.StaleOverride, "An override matches no error at its statement", "{0}");
+        public static readonly DiagnosticDescriptor StaleOverride = Reported(DiagnosticIds.StaleOverride, "An override matches no finding at its statement", "{0}");
 
         public static readonly DiagnosticDescriptor DynamicDispatch = Error(DiagnosticIds.DynamicDispatch, "Dynamic dispatch", "{0}");
         public static readonly DiagnosticDescriptor UntypedRead = Error(DiagnosticIds.UntypedRead, "An untyped value is read outside a boundary", "{0}");
@@ -104,7 +104,6 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor LiteralParameterDefaultBound = Limit(DiagnosticIds.LiteralParameterDefaultBound, "A literal parameter default is used as a bound", "{0}");
         public static readonly DiagnosticDescriptor LiteralWrittenIntoLimit = Limit(DiagnosticIds.LiteralWrittenIntoLimit, "A literal is written into a limit property", "{0}");
         public static readonly DiagnosticDescriptor ConfiguredValueNarrowed = Limit(DiagnosticIds.ConfiguredValueNarrowed, "A configured value is narrowed or replaced by a literal", "{0}");
-        public static readonly DiagnosticDescriptor LimitRefusedAtSeveralSites = Limit(DiagnosticIds.LimitRefusedAtSeveralSites, "A limit is refused against literals at more than one site", "{0}");
 
         public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}", compilationEnd: true);
         public static readonly DiagnosticDescriptor LimitSettingRejected = Error(DiagnosticIds.LimitSettingRejected, "A limit setting is not accepted", "{0}", compilationEnd: true);
@@ -132,6 +131,9 @@ namespace UnnecessaryGuardGuard
 
         private static DiagnosticDescriptor Error(string id, string title, string message, bool compilationEnd = false) =>
             Finding(id, title, message, Category, DiagnosticSeverity.Error, compilationEnd);
+
+        private static DiagnosticDescriptor Reported(string id, string title, string message, bool compilationEnd = false) =>
+            Finding(id, title, message, Category, DiagnosticSeverity.Warning, compilationEnd);
 
         private static DiagnosticDescriptor Finding(string id, string title, string message, string category, DiagnosticSeverity defaultSeverity, bool compilationEnd = false)
         {

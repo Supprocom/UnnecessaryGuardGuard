@@ -492,7 +492,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool IsQuietCallInState(IInvocationOperation invocation, MethodFacts facts, FactState state)
         {
             IMethodSymbol method = invocation.TargetMethod;
-            if (IsQuietCall(invocation))
+            if (IsQuietCall(invocation) || NoOpUpdate.IsCountOrSum(invocation))
             {
                 return true;
             }
@@ -539,7 +539,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return !method.Parameters.Any(p => FactContext.IsSpanType(p.Type, facts.Context.Compilation));
             }
 
-            return false;
+            // It only marks its argument as still in use: it runs no code of it and cannot throw.
+            return WellKnown.IsLibraryType(type, "System.GC") && FactCalls.NameIs(method.Name, "KeepAlive");
         }
 
         private static bool RanBefore(IOperation node, IReadOnlyList<IOperation> ran, ISet<ISymbol> written)

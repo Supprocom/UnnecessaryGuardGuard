@@ -45,7 +45,6 @@ namespace UnnecessaryGuardGuard
         public const string LiteralParameterDefaultBound = "UGG7002";
         public const string LiteralWrittenIntoLimit = "UGG7003";
         public const string ConfiguredValueNarrowed = "UGG7004";
-        public const string LimitRefusedAtSeveralSites = "UGG7005";
 
         public const string ToolInputsMissing = "UGG9002";
 
@@ -60,7 +59,7 @@ namespace UnnecessaryGuardGuard
             id.Length == IdFormat.Length && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2')
             && !string.Equals(id, PotentiallyNecessary, System.StringComparison.Ordinal);
 
-        /// <summary>True for UGG7001-UGG7005, the limits (Class 7): at least a warning whatever a project asks (spec 5a).</summary>
+        /// <summary>True for UGG7001-UGG7004, the limits (Class 7): at least a warning whatever a project asks (spec 5a).</summary>
         public static bool IsLimits(string id) =>
             id.Length == IdFormat.Length && id.StartsWith("UGG7", System.StringComparison.Ordinal);
 

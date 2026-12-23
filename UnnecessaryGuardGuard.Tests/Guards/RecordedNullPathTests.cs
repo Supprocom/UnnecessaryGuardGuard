@@ -40,6 +40,15 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(0, await Ugg3103Async(Member, "#define DEBUG\n").ConfigureAwait(true));
         }
 
+        [Theory]
+        [InlineData("#if NEVER\n#define DEBUG\n#endif\n", 1)]
+        [InlineData("#define DEBUG\n#if NEVER\n#undef DEBUG\n#endif\n", 0)]
+        public async Task OnlyAnActiveDefineOrUndefCountsAsync(string directives, int unrecorded)
+        {
+            const string Member = "public int M(int? p) { if (p is null) { System.Diagnostics.Debug.WriteLine(\"no value\"); } return p ?? 0; }\n";
+            Assert.Equal(unrecorded, await Ugg3103Async(Member, directives).ConfigureAwait(true));
+        }
+
         [Fact]
         public void TheSymbolsOfTheProjectDecideWhichConditionalCallsAreCompiled()
         {

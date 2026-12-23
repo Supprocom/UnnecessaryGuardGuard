@@ -264,7 +264,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1307Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1307",
-                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoErrorOrWarning,
                 Source1307);
     }

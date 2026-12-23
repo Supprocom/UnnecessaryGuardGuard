@@ -5,7 +5,7 @@ using UnnecessaryGuardGuard.Analysis;
 namespace UnnecessaryGuardGuard.Limits
 {
     /// <summary>
-    /// Class 7, limits (spec 20): UGG7001 to UGG7005. Members are analyzed as they come and their facts stored; which properties are
+    /// Class 7, limits (spec 20): UGG7001 to UGG7004. Members are analyzed as they come and their facts stored; which properties are
     /// limit properties is decided at the end of the compilation, where the errors are reported.
     /// </summary>
     internal sealed class LimitsArea : UggArea

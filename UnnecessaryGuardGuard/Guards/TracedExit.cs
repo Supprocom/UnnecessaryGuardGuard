@@ -195,17 +195,23 @@ namespace UnnecessaryGuardGuard.Guards
         // The statement right after the enclosing loop throws, logs or reports: the loop only completes when nothing was found.
         private static bool ExhaustionTraced(Compilation compilation, IConditionalOperation conditional, IOperation scope)
         {
-            var loop = (IOperation?)null;
+            var loop = (ILoopOperation?)null;
             for (var current = conditional.Parent; current is not null && !ReferenceEquals(current, scope); current = current.Parent)
             {
-                if (current is ILoopOperation)
+                if (current is ILoopOperation enclosing)
                 {
-                    loop = current;
+                    loop = enclosing;
                     break;
                 }
             }
 
-            if (loop?.Parent is not IBlockOperation block)
+            return loop is not null && NextStatementTraces(compilation, loop);
+        }
+
+        /// <summary>True when the statement right after the loop throws, logs or reports.</summary>
+        internal static bool NextStatementTraces(Compilation compilation, ILoopOperation loop)
+        {
+            if (loop.Parent is not IBlockOperation block)
             {
                 return false;
             }

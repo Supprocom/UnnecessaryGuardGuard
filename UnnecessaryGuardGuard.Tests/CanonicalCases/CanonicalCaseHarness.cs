@@ -20,6 +20,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         {
             MustFire,
             MustNotFire,
+
+            /// <summary>
+            /// A MUST-NOT-FIRE case whose marked line is a guard that is needed or might be needed, and whose expectation
+            /// forbids Class 1 and 2 there. The README states their number.
+            /// </summary>
+            MustNotFireNeededGuard,
         }
 
         internal enum Expectation
@@ -60,6 +66,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             OtherFindingClass12NotClass3,
             OtherFindingClass7NotClass3,
             LimitNamedConstantMessage,
+
+            /// <summary>No UGG7 finding on the marked lines at any severity: the limit is traced (owner, 23 Dec).</summary>
+            NoLimitAtAnySeverity,
             NoClass123,
         }
 
@@ -78,8 +87,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             bool externAlias = false,
             bool isPackable = false,
             bool roslynReferences = false,
-            bool eitherMarkedLine = false)
+            bool eitherMarkedLine = false,
+            bool isExecutable = false)
         {
+            CheckNeededGuard(caseId, verdict, expectation);
             var extraRefs = new List<MetadataReference>();
             if (externAlias)
             {
@@ -95,7 +106,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 AssemblyName = referencingProjectSource is null ? "CanonicalCaseAssembly" : "ProjectA",
                 IsPackable = isPackable,
-                OutputKind = OutputKind.DynamicallyLinkedLibrary,
+                OutputKind = isExecutable ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary,
                 ExtraReferences = extraRefs,
             };
 
@@ -112,6 +123,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             Conclude(caseId, verdict, expectation, diagnostics, source, RecordedMissIds.Value, eitherMarkedLine);
         }
+
+        private static void CheckNeededGuard(string caseId, Verdict verdict, Expectation expectation) =>
+            Assert.True(
+                verdict != Verdict.MustNotFireNeededGuard
+                    || expectation is Expectation.NoClass1Or2 or Expectation.NoErrorOrWarning or Expectation.NoFindingAtAnySeverity or Expectation.NoClass123,
+                caseId + " is counted as a needed guard but its expectation does not forbid Class 1 and 2");
 
         /// <summary>Case IDs that fired as expected misses in this run (a listed MUST-FIRE case whose finding is absent).</summary>
         internal static readonly ConcurrentQueue<string> ExpectedMisses = new();
@@ -327,6 +344,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.Class2LoopInvariant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2001") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG2001 Error on target line.",
                 Expectation.Class2Duplicated => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2002") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG2002 Error on target line.",
                 Expectation.NoLimit => HasLimit(diagnostics, forbidLines) ? "Expected no UGG7* Error or Warning on target lines." : null,
+                Expectation.NoLimitAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7")) ? "Expected no UGG7* finding at any severity on target lines." : null,
                 Expectation.NoClass3 => HasNarrowing(diagnostics, forbidLines) ? "Expected no Class 3 Error or Warning on target lines." : null,
                 Expectation.NoDropAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3002")) ? "Expected no UGG3002 (a drop) at any severity on target lines." : null,
                 Expectation.NoFindingAtAnySeverity => HasOn(diagnostics, forbidLines, d => !IsId(d, "UGG0001")) ? "Expected no finding of any ID on target lines." : null,
@@ -348,18 +366,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 _ => throw new InvalidOperationException("Unhandled expectation."),
             };
 
-            if (primary is not null)
-            {
-                return primary;
-            }
-
-            if (verdict == Verdict.MustFire && mustNotFireLines.Count > 0 && HasOn(diagnostics, mustNotFireLines, AtLeastWarning))
-            {
-                return DualMarkedBreach;
-            }
-
-            return null;
+            return primary ?? SilentLinesBreach(verdict, diagnostics, mustNotFireLines);
         }
+
+        // A must-fire case may also mark lines that stay silent.
+        private static string? SilentLinesBreach(Verdict verdict, ImmutableArray<Diagnostic> diagnostics, HashSet<int> mustNotFireLines) =>
+            verdict == Verdict.MustFire && mustNotFireLines.Count > 0 && HasOn(diagnostics, mustNotFireLines, AtLeastWarning)
+                ? DualMarkedBreach
+                : null;
 
         private static string? EvaluatePair(bool firstOk, bool secondOk, string firstLabel, string secondLabel) =>
             firstOk && secondOk

@@ -35,7 +35,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public async Task AConstantDepthCapThatThrowsIsFlaggedAtTheUseAsync()
+        public async Task AConstantDepthCapThatThrowsIsNoFindingAsync()
         {
             var found = await LimitsOfAsync("""
                 private const int Cap = 4;
@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """);
 
-            Assert.Equal("UGG7001:Cap", Assert.Single(found));
+            Assert.Empty(found);
         }
 
         [Fact]
@@ -207,7 +207,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 var all = await RunAsync(Chain(methods)).ConfigureAwait(true);
                 var diagnostic = Assert.Single(all, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
                 Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Warning, diagnostic.Severity);
-                Assert.Equal("This loop bound is the constant Cap (100). Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+                Assert.Equal("This loop bound is the constant Cap (100), and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
             }
         }
 

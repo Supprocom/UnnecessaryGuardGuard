@@ -257,13 +257,13 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         }
 
         [Fact]
-        public async Task DocsOverrideNoLongerNeededIsAnErrorAsync()
+        public async Task DocsOverrideNoLongerNeededIsReportedAsync()
         {
             var statements = "            // UGG override: UGG3002\n            // Why: a reason.\n            if (row.IsPadding) { throw new InvalidOperationException(\"padding\"); }\n";
 
             var built = await PackedConsumer.BuildAsync(One(RowWith(statements))).ConfigureAwait(true);
 
-            Assert.Contains(built.Findings, f => string.Equals(f.Id, "UGG3004", StringComparison.Ordinal) && string.Equals(f.Severity, "Error", StringComparison.Ordinal));
+            Assert.Contains(built.Findings, f => string.Equals(f.Id, "UGG3004", StringComparison.Ordinal) && string.Equals(f.Severity, "Warning", StringComparison.Ordinal));
         }
     }
 }

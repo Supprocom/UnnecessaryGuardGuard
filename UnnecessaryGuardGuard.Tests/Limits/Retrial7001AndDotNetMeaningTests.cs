@@ -45,17 +45,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 .OrderBy(m => m, StringComparer.Ordinal)
                 .ToArray();
 
-            Assert.Equal(2, ugg7001.Length);
+            // The refusal bound throws when it is reached.
             Assert.Equal(
-                "This loop bound is the constant stepCount (4). Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
-                ugg7001[0]);
-            Assert.Equal(
-                "This refusal bound is the constant MaximumItems (16). Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
-                ugg7001[1]);
+                "This loop bound is the constant stepCount (4), and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.",
+                Assert.Single(ugg7001));
         }
 
         [Fact]
-        public async Task UnloadedOptionsAndValidatorRefusalLiteralBoundsAreReportedAsync()
+        public async Task UnloadedOptionsAndValidatorRefusalLiteralBoundsThrowAndAreNotReportedAsync()
         {
             const string source = """
                 using System;
@@ -104,10 +101,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
             var ugg7001 = diagnostics.Where(d => string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal)).ToArray();
 
-            Assert.Equal(4, ugg7001.Length);
-            Assert.Contains(
-                ugg7001,
-                d => d.GetMessage(CultureInfo.InvariantCulture).Contains("This refusal bound is the constant MaximumCharacters (65536)", StringComparison.Ordinal));
+            Assert.Empty(ugg7001);
         }
 
         [Fact]
@@ -345,15 +339,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                         return -1;
                     }
 
-                    public static int RequireSlot(int[] items, int target)
+                    public static bool HasSlot(int[] items, int target)
                     {
                         int slot = FindSlot(items, target);
                         if (slot == -1)
                         {
-                            throw new InvalidOperationException("Not found.");
+                            return false;
                         }
 
-                        return slot;
+                        return true;
                     }
                 }
                 """;
@@ -414,13 +408,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     [DllImport("libc", EntryPoint = "close")]
                     private static extern int NativeClose(int descriptor);
 
-                    public static void CloseChecked(int descriptor)
+                    public static bool Close(int descriptor)
                     {
                         int rc = NativeClose(descriptor);
                         if (rc == -1)
                         {
-                            throw new InvalidOperationException("close failed.");
+                            return false;
                         }
+
+                        return true;
                     }
                 }
                 """;
@@ -441,7 +437,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     {
                         if (limit < -1)
                         {
-                            throw new ArgumentOutOfRangeException(nameof(limit));
+                            return;
                         }
 
                         apply(limit);

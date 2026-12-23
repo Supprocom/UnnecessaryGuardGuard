@@ -6397,7 +6397,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0555Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0555",
-                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0555);
 
@@ -6406,7 +6406,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0556Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0556",
-                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source0556);
 

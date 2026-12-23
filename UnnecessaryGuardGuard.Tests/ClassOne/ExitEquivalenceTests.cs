@@ -69,6 +69,17 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             }
             """);
 
+        // Claude Overwatch, 2026-12-22: with int locals, skipping `total += 0` is the same as doing it.
+        [Fact]
+        public Task AContinueWhoseBypassedCodeAddsZeroToAnOuterLocalIsReportedAsync() => VerifyAsync("""
+            public int M(int[] items)
+            {
+                var total = 0;
+                foreach (var item in items) { if ({|UGG1002:item == 0|}) continue; total += item; }
+                return total;
+            }
+            """);
+
         [Fact]
         public async Task AContinueWhoseBypassedCodeWritesAnOuterLocalIsKeptAsync()
         {
@@ -76,7 +87,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             public int M(int[] items)
             {
                 var total = 0;
-                foreach (var item in items) { if (item == 0) continue; total += item; }
+                foreach (var item in items) { if (item == 0) continue; total += item + 1; }
                 return total;
             }
             """)).ConfigureAwait(true);
@@ -241,6 +252,92 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.False(await ReportsAsync(members, "if (float.IsInfinity(r)) break;").ConfigureAwait(true));
         }
 
+        // The method below the guard copies what a helper collected: for no items the helper's loop runs over an array of length 0, so its
+        // list is empty and so is the returned array.
+        private const string CollectedCopy = """
+            public int[] M(int[] items)
+            {
+                if (items.Length == 0) return System.Array.Empty<int>();
+                var kept = Kept(items);
+                var result = new int[kept.Count];
+                for (var i = 0; i < kept.Count; i++) { result[i] = kept[i]; }
+                return result;
+            }
+
+            private static System.Collections.Generic.List<int> Kept(int[] items)
+            {
+                var copy = Copy(items);
+                var kept = new System.Collections.Generic.List<int>();
+                for (var i = 0; i < copy.Length; i++) { kept.Add(copy[i]); }
+                return kept;
+            }
+
+            private static int[] Copy(int[] items)
+            {
+                var copy = new int[items.Length];
+                for (var i = 0; i < items.Length; i++) { copy[i] = items[i]; }
+                return copy;
+            }
+
+            private static int _calls;
+            """;
+
+        private const string CollectedGuard = "if (items.Length == 0) return System.Array.Empty<int>();";
+
+        [Fact]
+        public async Task AReturnedEmptyArrayTheCodeBelowBuildsFromAnEmptyListIsReportedAsync() =>
+            Assert.True(await ReportsAsync(CollectedCopy, CollectedGuard).ConfigureAwait(true));
+
+        [Theory]
+        // An effect on the way: the helper counts its calls in a field.
+        [InlineData("var copy = Copy(items);", "_calls++; var copy = Copy(items);")]
+        // Another exception: the helper reads the first item, which there is none of.
+        [InlineData("var copy = new int[items.Length];", "var first = items[0]; var copy = new int[items.Length];")]
+        // A result that differs in its length: an element the helper adds whatever it is given.
+        [InlineData("return kept;", "kept.Add(0); return kept;")]
+        // And one the caller adds room for.
+        [InlineData("new int[kept.Count];", "new int[kept.Count + 1];")]
+        // The list is handed to code that may add to it.
+        [InlineData("return kept;", "Grow(kept); return kept;")]
+        public async Task AReturnedEmptyArrayTheCodeBelowDoesNotBuildIsKeptAsync(string from, string to)
+        {
+            var members = CollectedCopy.Replace(from, to, StringComparison.Ordinal)
+                + "\nprivate static void Grow(System.Collections.Generic.List<int> list) { list.Add(0); }";
+            Assert.False(await ReportsAsync(members, CollectedGuard).ConfigureAwait(true));
+        }
+
+        // The helper takes an interface, so its count can change, and it calls a method of the program before it reads that count.
+        [Fact]
+        public async Task AHelperCallThatChangesNoLengthLeavesTheCountOfAnInterfaceKnownAsync() =>
+            Assert.True(await ReportsAsync(
+                """
+                public int[] M(System.Collections.Generic.IReadOnlyList<int> items)
+                {
+                    if (items.Count == 0) return System.Array.Empty<int>();
+                    var kept = Kept(items.Count, items);
+                    var result = new int[kept.Count];
+                    for (var i = 0; i < kept.Count; i++) { result[i] = kept[i]; }
+                    return result;
+                }
+
+                private static System.Collections.Generic.List<int> Kept(int count, System.Collections.Generic.IReadOnlyList<int> items)
+                {
+                    var order = Order(count);
+                    var copy = new int[items.Count];
+                    var kept = new System.Collections.Generic.List<int>();
+                    for (var i = 0; i < copy.Length; i++) { kept.Add(items[order[i]]); }
+                    return kept;
+                }
+
+                private static int[] Order(int count)
+                {
+                    var order = new int[count];
+                    for (var i = 0; i < count; i++) { order[i] = i; }
+                    return order;
+                }
+                """,
+                "if (items.Count == 0) return System.Array.Empty<int>();").ConfigureAwait(true));
+
         [Fact]
         public Task AReturnWhoseBypassedCodeCallsCalleesThatWriteOnlyLocalsIsReportedAsync() => VerifyAsync("""
             public void M(float v)
@@ -305,6 +402,27 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             private static float Inner(float[] x) { return 0f; }
             """)).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
+        }
+
+        [Theory]
+        [InlineData("var a = new int[n]; for (var i = 0; i < a.Length; i++) a[i] = i; return a;", true)]
+        [InlineData("var a = new int[n]; for (var i = 0; i < n; i++) a[i] = i; return a;", true)]
+        [InlineData("var a = new int[n]; for (var i = 0; i < n; i++) a[k] = i; return a;", false)]
+        [InlineData("var a = new int[n]; for (var i = 0; i < n; i++) a[i + 1] = i; return a;", false)]
+        [InlineData("var a = new int[n]; for (var i = 0; i <= n; i++) a[i] = i; return a;", false)]
+        [InlineData("var a = new int[n]; _kept = a; for (var i = 0; i < n; i++) a[i] = i; return a;", false)]
+        [InlineData("var a = new int[n]; Keep(a); for (var i = 0; i < n; i++) a[i] = i; return a;", false)]
+        [InlineData("var a = new int[n]; System.Action keep = () => _kept = a; for (var i = 0; i < n; i++) a[i] = i; keep(); return a;", false)]
+        [InlineData("object[] a = new string[n]; for (var i = 0; i < n; i++) a[i] = i; return new int[n];", false)]
+        public async Task AWriteIntoTheArrayTheBypassedCodeMadeIsNoEffectAsync(string make, bool reported)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            private int[] _kept;
+            private void Keep(int[] x) { _kept = x; }
+            public void M(int[] source, int k) { if (source.Length <= 1) return; Make(source.Length, k); }
+            private int[] Make(int n, int k) { MAKE }
+            """.Replace("MAKE", make, System.StringComparison.Ordinal))).ConfigureAwait(true);
+            Assert.Equal(reported, diagnostics.Any(d => d.Id is "UGG1002"));
         }
     }
 }

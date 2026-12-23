@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.ClassTwo
@@ -18,6 +20,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
         private bool _writesIndexer;
         private readonly HashSet<ITypeSymbol> _arrayElementTypes = new(SymbolEqualityComparer.Default);
 
+        private Compilation? _compilation;
+
         private LoopWrites(UnnecessaryGuardGuard.Facts.Engine.ISymbolFacts? symbolFacts)
         {
             _symbolFacts = symbolFacts;
@@ -29,7 +33,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
         /// <summary>The writes of one loop operation.</summary>
         public static LoopWrites Of(ILoopOperation loop, UnnecessaryGuardGuard.Facts.Engine.ISymbolFacts? symbolFacts = null)
         {
-            var writes = new LoopWrites(symbolFacts);
+            var writes = new LoopWrites(symbolFacts) { _compilation = loop.SemanticModel?.Compilation };
             writes.Visit(loop, insideThrow: false);
             return writes;
         }
@@ -52,7 +56,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             property.IsIndexer ? _writesIndexer : _writtenProperties.Exists(written => !written.IsIndexer && SameMember(written, property));
 
         // The same property, or one overrides the other, or one implements the other (an interface member and its implementation).
-        private static bool SameMember(IPropertySymbol first, IPropertySymbol second) =>
+        private bool SameMember(IPropertySymbol first, IPropertySymbol second) =>
             SymbolEqualityComparer.Default.Equals(first.OriginalDefinition, second.OriginalDefinition)
             || OverridesChain(first, second)
             || OverridesChain(second, first)
@@ -72,10 +76,18 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return false;
         }
 
-        private static bool Implements(IPropertySymbol implementation, IPropertySymbol contract) =>
+        private bool Implements(IPropertySymbol implementation, IPropertySymbol contract) =>
             contract.ContainingType is { TypeKind: TypeKind.Interface }
             && implementation.ContainingType is { TypeKind: not TypeKind.Interface } owner
-            && SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(contract)?.OriginalDefinition, implementation.OriginalDefinition);
+            && (SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(contract)?.OriginalDefinition, implementation.OriginalDefinition)
+                || GivenByADerivedClass(implementation, contract));
+
+        // class D : B, I gives I's property to B's, which B's own interfaces do not show.
+        private bool GivenByADerivedClass(IPropertySymbol implementation, IPropertySymbol contract) =>
+            _compilation is { } compilation
+            && new[] { implementation.GetMethod, implementation.SetMethod }.Any(accessor => accessor is not null
+                && InterfaceImplementations.MembersOf(compilation, accessor)
+                    .Any(member => SymbolEqualityComparer.Default.Equals(member.AssociatedSymbol, contract.OriginalDefinition)));
 
         private void Visit(IOperation operation, bool insideThrow)
         {

@@ -7,7 +7,7 @@ using static UnnecessaryGuardGuard.Tests.Limits.LimitsTestSupport;
 
 namespace UnnecessaryGuardGuard.Tests.Limits
 {
-    /// <summary>UGG7003 to UGG7005 (spec 20.5): limits written, narrowed and refused in code, decided once the limit properties are known.</summary>
+    /// <summary>UGG7003 and UGG7004 (spec 20.5): limits written and narrowed in code, decided once the limit properties are known.</summary>
     public sealed class ConfiguredValueTests
     {
         private const string Reach = """
@@ -115,48 +115,48 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Fact]
-        public Task FourRefusalsOfOneLimitAreFourErrorsAsync() => VerifyAsync(Reach + """
+        public Task FourRefusalsOfOneLimitThatThrowAreNoFindingAsync() => VerifyAsync(Reach + """
             public void R1(Settings o)
             {
-                {|UGG7005:if (o.Max > 8)|} throw new InvalidOperationException();
+                if (o.Max > 8) throw new InvalidOperationException();
             }
 
             public void R2(Settings o)
             {
-                {|UGG7005:if (o.Max is < 1 or > 6)|} throw new InvalidOperationException();
+                if (o.Max is < 1 or > 6) throw new InvalidOperationException();
             }
 
             public void R3(Settings o)
             {
-                {|UGG7005:if (o.Max < 2)|} throw new InvalidOperationException();
+                if (o.Max < 2) throw new InvalidOperationException();
             }
 
             public void R4(Settings o)
             {
-                {|UGG7005:if (o.Max >= 5)|} throw new InvalidOperationException();
+                if (o.Max >= 5) throw new InvalidOperationException();
             }
             """);
 
         [Fact]
-        public Task ThrowHelperRefusalCountsLikeAnIfAsync() => VerifyAsync(Reach + """
+        public Task ThrowHelperRefusalIsNoFindingLikeAnIfAsync() => VerifyAsync(Reach + """
             public void R1(Settings o)
             {
-                {|UGG7005:ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8)|};
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8);
             }
 
             public void R2(Settings o)
             {
-                {|UGG7005:if (o.Max < 2)|} throw new InvalidOperationException();
+                if (o.Max < 2) throw new InvalidOperationException();
             }
 
             public void R3(Settings o)
             {
-                {|UGG7005:ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(o.Max, 1)|};
+                ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(o.Max, 1);
             }
 
             public void R4(Settings o)
             {
-                {|UGG7005:if (o.Max >= 5)|} throw new InvalidOperationException();
+                if (o.Max >= 5) throw new InvalidOperationException();
             }
             """);
 
@@ -169,42 +169,20 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void R2(Settings o)
             {
-                ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, {|UGG7001:8|});
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(o.Max, 8);
             }
             """);
-
-        [Fact]
-        public async Task RefusalMessageListsEverySiteWithItsValuesSortedAsync()
-        {
-            var diagnostics = await RunAsync(Reach + """
-                public void R1(Settings o)
-                {
-                    if (o.Max > 8) throw new InvalidOperationException();
-                }
-
-                public void R2(Settings o)
-                {
-                    if (o.Max is < 1 or > 6) throw new InvalidOperationException();
-                }
-                """).ConfigureAwait(true);
-            var finding = diagnostics.First(d => string.Equals(d.Id, "UGG7005", StringComparison.Ordinal));
-            var message = finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
-            Assert.Contains("Settings.Max", message, StringComparison.Ordinal);
-            Assert.Contains("(8)", message, StringComparison.Ordinal);
-            Assert.Contains("(1, 6)", message, StringComparison.Ordinal);
-            Assert.True(message.IndexOf("(8)", StringComparison.Ordinal) < message.IndexOf("(1, 6)", StringComparison.Ordinal));
-        }
 
         [Fact]
         public Task RefusalsOfAPropertyThatReachesNoBoundAreNotFlaggedAsync() => VerifyAsync("""
             public void R1(Settings o)
             {
-                if (o.Other > {|UGG7001:8|}) throw new InvalidOperationException();
+                if (o.Other > 8) throw new InvalidOperationException();
             }
 
             public void R2(Settings o)
             {
-                if (o.Other > {|UGG7001:9|}) throw new InvalidOperationException();
+                if (o.Other > 9) throw new InvalidOperationException();
             }
             """);
 
@@ -222,7 +200,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void R3(Settings o)
             {
-                if (o.Max > {|UGG7001:8|}) throw new InvalidOperationException();
+                if (o.Max > 8) throw new InvalidOperationException();
             }
             """);
 

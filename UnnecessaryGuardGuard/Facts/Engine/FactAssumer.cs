@@ -119,7 +119,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             || (node is IParameterReferenceOperation && IsTakenByReference(node.Syntax));
 
         // `ref p` (a ref local, a ref reassignment, a ref return or a ref conditional) and `&p`; a `ref` argument is read from its operation.
-        private static bool IsTakenByReference(SyntaxNode use)
+        internal static bool IsTakenByReference(SyntaxNode use)
         {
             SyntaxNode node = use;
             while (node.Parent is ParenthesizedExpressionSyntax or ConditionalExpressionSyntax)
@@ -839,7 +839,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 if (!SymbolEqualityComparer.Default.Equals(sibling, testedProp) && TrackedValue.BackingFieldOf(sibling) is not null)
                 {
-                    ValueFact derivedSibling = compFacts.ConditionalPropertyFactOf(closedOwner, testedProp, narrowedProp, sibling);
+                    ValueFact derivedSibling = _context.AsRead(sibling, compFacts.ConditionalPropertyFactOf(closedOwner, testedProp, narrowedProp, sibling));
                     if (!derivedSibling.SameAs(ValueFact.Top))
                     {
                         TrackedValue sibKey = TrackedValue.ForMember(ownerKey, sibling);

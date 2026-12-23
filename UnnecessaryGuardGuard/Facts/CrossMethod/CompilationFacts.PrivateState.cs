@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
@@ -707,13 +708,25 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool IsInertSdkCall(IInvocationOperation call) =>
             call.TargetMethod.MethodKind != MethodKind.DelegateInvoke
             && (call.Instance is null || IsInertSdkType(call.Instance.Type))
-            && call.Arguments.All(argument => IsInertSdkType(argument.Value.Type));
+            && call.Arguments.All(IsInertArgument);
+
+        // The value as it is written: passing an int[] as an IEnumerable<int> hands over the array, not whatever implements the interface.
+        private bool IsInertArgument(IArgumentOperation argument) => IsInertSdkType(FactContext.Unwrap(argument.Value).Type);
 
         private bool IsInertSdkType(ITypeSymbol? type)
         {
             if (type is IArrayTypeSymbol array)
             {
                 return IsInertSdkType(array.ElementType);
+            }
+
+            // An SDK struct over a type of ours, such as ArraySegment<Key>, holds our objects.
+            for (var holder = type as INamedTypeSymbol; holder is not null; holder = holder.ContainingType)
+            {
+                if (!holder.TypeArguments.All(IsInertSdkType))
+                {
+                    return false;
+                }
             }
 
             return type is not null
@@ -726,43 +739,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 (field.OriginalDefinition, method.OriginalDefinition),
                 pair => MethodNeverWritesPrivateField((IMethodSymbol)pair.Callee, (IFieldSymbol)pair.Field, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)));
 
-        private bool MethodNeverWritesPrivateField(IMethodSymbol method, IFieldSymbol field, HashSet<IMethodSymbol> visited)
-        {
-            bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
-            if (replaceable || _bodies.BodyOf(method)?.Root is not { } body)
-            {
-                return false;
-            }
-
-            if (!visited.Add(method))
-            {
-                return true;
-            }
-
-            if (BodyTouchesField(body, field) || body.DescendantsAndSelf().Any(static n => n.Kind == OperationKind.DynamicInvocation))
-            {
-                return false;
-            }
-
-            foreach (IInvocationOperation call in body.DescendantsAndSelf().OfType<IInvocationOperation>())
-            {
-                IMethodSymbol target = call.TargetMethod.OriginalDefinition;
-                bool safeTarget = WellKnown.HasSourceLocation(target)
-                    ? MethodNeverWritesPrivateField(target, field, visited)
-                    : DotNetAssemblies.ShipsWithSdk(_compilation, target) && IsInertSdkCall(call);
-                if (!safeTarget)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
         internal ValueFact? InstanceFieldBasedReturnFact(IMethodSymbol method, FactState callerState)
         {
             IMethodSymbol def = method.OriginalDefinition;
-            bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
+            bool replaceable = IsReplaceable(def);
             NoteHelperMargin(sizeof(short));
             if (_helperEvalDepth >= sizeof(short)
                 || replaceable
@@ -1071,6 +1051,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
+        // Two get-only instance properties of a sealed class with one constructor. A struct counts as sealed, but default(T) and an
+        // array element are instances no constructor made.
+        private static bool AreSetOnlyByTheOneConstructor(INamedTypeSymbol type, IPropertySymbol first, IPropertySymbol second) =>
+            type is { TypeKind: TypeKind.Class, IsSealed: true }
+            && first is { SetMethod: null, IsStatic: false }
+            && second is { SetMethod: null, IsStatic: false }
+            && type.InstanceConstructors is [_];
+
         internal ValueFact ConditionalPropertyFactOf(
             INamedTypeSymbol closedType,
             IPropertySymbol constrainedProp,
@@ -1080,13 +1068,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             NoteHelperMargin(sizeof(short));
             if (CurrentRequest is not null
                 || _helperEvalDepth >= sizeof(short)
-                // A struct counts as sealed, but default(T) and an array element are instances no constructor made.
-                || closedType is not { TypeKind: TypeKind.Class, IsSealed: true }
-                || constrainedProp.SetMethod is not null
-                || queriedProp.SetMethod is not null
-                || constrainedProp.IsStatic
-                || queriedProp.IsStatic
-                || closedType.InstanceConstructors.Length != sizeof(byte)
+                || !AreSetOnlyByTheOneConstructor(closedType, constrainedProp, queriedProp)
                 || !HasNoUnknownCallers(closedType.InstanceConstructors[0])
                 || Routes.Uninvited.ContainsKey(closedType.OriginalDefinition)
                 || TrackedValue.BackingFieldOf(constrainedProp) is not { } constrainedBacking
@@ -1391,7 +1373,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private ImmutableArray<(int First, int Second)> ComputeEqualLengthParameterPairs(IMethodSymbol method)
         {
-            if (method.Parameters.Length < sizeof(short))
+            if (method.Parameters is [] or [_])
             {
                 return ImmutableArray<(int, int)>.Empty;
             }
@@ -1450,13 +1432,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // or a lambda or local function, which an argument could run.
         private static bool StaysAcrossArguments(CallSite site, IOperation length)
         {
-            ISymbol? held = length switch
-            {
-                ILocalReferenceOperation { Local: { RefKind: RefKind.None } local } => local,
-                IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter } => parameter,
-                _ => null,
-            };
-            return held is not null
+            return PlainVariableReadBy(length) is { } held
                 && site.FunctionRoot is { } root
                 && !Outermost(root).Descendants().Any(use =>
                     SymbolEqualityComparer.Default.Equals(
@@ -1469,9 +1445,24 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         held)
                     && IsWriteOrAlias(use.Syntax)
                     && (use.Syntax.Parent is RefExpressionSyntax
+                        || IsAddressOrRefArgument(use.Syntax)
                         || IsInNestedFunction(use)
                         || site.Arguments.Any(argument => argument.Syntax.Span.Contains(use.Syntax.Span))));
         }
+
+        // The local or parameter the expression reads; null for a ref local, a ref parameter and any other expression.
+        private static ISymbol? PlainVariableReadBy(IOperation value) =>
+            value switch
+            {
+                ILocalReferenceOperation { Local: { RefKind: RefKind.None } local } => local,
+                IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter } => parameter,
+                _ => null,
+            };
+
+        // `&n` and `ref n` handed to a call can leave another name for n behind: a pointer, a returned ref or a ref field.
+        private static bool IsAddressOrRefArgument(SyntaxNode use) =>
+            use.Parent is ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword }
+            || use.Parent is PrefixUnaryExpressionSyntax { RawKind: (int)SyntaxKind.AddressOfExpression };
 
         private static bool IsInNestedFunction(IOperation operation) => EnclosingFunctionOf(operation) is not null;
 

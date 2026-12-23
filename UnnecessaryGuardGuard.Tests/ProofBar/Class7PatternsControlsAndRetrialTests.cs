@@ -138,9 +138,9 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
             // Under Overwatch Ruling A (e83504740), bounding constants MaxBatch (used at line 59) and MinFloor (used at line 50) report once at their declarations (lines 13 and 14).
             Assert.Contains(13, limitLines);
             Assert.Contains(14, limitLines);
-            Assert.Contains(18, limitLines);
-            Assert.Contains(26, limitLines);
-            Assert.Contains(34, limitLines);
+            Assert.DoesNotContain(18, limitLines); // the check throws at the bound
+            Assert.DoesNotContain(26, limitLines); // the check throws at the bound
+            Assert.DoesNotContain(34, limitLines); // the check throws at the bound
 
             // Line 42, `k < pages * 256`: a literal together with a run-time term in a bound is a Warning (CC-1400, the L2 ruling; the 19 Dec Info was interim until a fact separated the twins; Overwatch ruling-2026-12-21-l42).
             Assert.Contains(42, limitLines);

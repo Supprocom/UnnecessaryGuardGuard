@@ -72,10 +72,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 .OfType<IParameterReferenceOperation>()
                 .Any(use => SymbolEqualityComparer.Default.Equals(use.Parameter, parameter) && IsWriteOrAlias(use.Syntax));
 
-        private static bool IsWriteOrAlias(SyntaxNode use)
+        internal static bool IsWriteOrAlias(SyntaxNode use)
         {
             SyntaxNode node = use;
             while (node.Parent is ParenthesizedExpressionSyntax or TupleExpressionSyntax
+                || (node.Parent is PostfixUnaryExpressionSyntax suppressed && suppressed.IsKind(SyntaxKind.SuppressNullableWarningExpression))
                 || (node.Parent is ArgumentSyntax && node.Parent.Parent is TupleExpressionSyntax)
                 || (node.Parent is MemberAccessExpressionSyntax access && access.Name == node)
                 || (node.Parent is MemberBindingExpressionSyntax binding && binding.Name == node))
@@ -91,7 +92,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     || prefix.IsKind(SyntaxKind.AddressOfExpression),
                 PostfixUnaryExpressionSyntax postfix => !postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression),
                 ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword),
-                RefExpressionSyntax => true,
+                RefExpressionSyntax or MakeRefExpressionSyntax => true,
                 _ => false,
             };
         }
@@ -153,6 +154,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // Every write of either field is one of two neighbouring statements that write both, and leaves the count 0 or the pointer not null.
         private bool KeepsNullZero(IFieldSymbol pointer, IFieldSymbol count)
         {
+            // Reflection, a deserializer or unsafe code writes one of them with no statement to read.
+            if (IsFilledUnseen(pointer) || IsFilledUnseen(count))
+            {
+                return false;
+            }
+
             var writes = new Dictionary<StatementSyntax, (IFieldSymbol Field, ISymbol? Receiver, ExpressionSyntax Value)>();
             foreach (SyntaxReference reference in pointer.ContainingType.DeclaringSyntaxReferences)
             {
@@ -190,6 +197,51 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             return writes.Keys.GroupBy(statement => (BlockSyntax)statement.Parent!).All(block => ArePairs(block.Key, writes, pointer));
+        }
+
+        private bool IsFilledUnseen(IFieldSymbol field)
+        {
+            if (Routes.Uninvited.ContainsKey(field.ContainingType.OriginalDefinition))
+            {
+                return true;
+            }
+
+            IEnumerable<RouteSite> sites = Routes.EdgesOf(field).Select(static edge => edge.Site);
+            if (HasUnresolvedRouteTo(field))
+            {
+                sites = sites.Concat(Routes.UnresolvedSitesOf(field));
+            }
+
+            // A write through a pointer, or by native code, gets to the field only where its address or its object's can. Handing
+            // such a call the field's value is not handing it the field.
+            RouteSite[] found = sites.ToArray();
+            return found.Length != 0
+                && (found.Any(static site => site.Kind is not (RouteKind.UnsafeWrite or RouteKind.Interop))
+                    || CanBeAddressed(field));
+        }
+
+        // A struct's field lies in memory that a pointer to the struct covers, and a field that isn't private is named where this
+        // does not look.
+        private bool CanBeAddressed(IFieldSymbol field) =>
+            field.DeclaredAccessibility != Accessibility.Private
+            || !field.ContainingType.IsReferenceType
+            || Routes.MayBeHandedToMemoryCode(field.ContainingType)
+            || Guards.SymbolReads.ReferencesTo(_compilation, field).Any(HandsOutItsAddress);
+
+        // `&f`, `ref f`, `__makeref(f)`, and an argument taken by reference, `in` and a `ref this` receiver included.
+        private bool HandsOutItsAddress(IdentifierNameSyntax name)
+        {
+            ExpressionSyntax used = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access
+                : name.Parent is MemberBindingExpressionSyntax binding && binding.Name == name ? binding
+                : name;
+            while (used.Parent is ParenthesizedExpressionSyntax || used.Parent.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+            {
+                used = (ExpressionSyntax)used.Parent!;
+            }
+
+            return used.Parent is RefExpressionSyntax or MakeRefExpressionSyntax
+                || used.Parent.IsKind(SyntaxKind.AddressOfExpression)
+                || _bodies.ModelOf(used.SyntaxTree).GetOperation(used)?.Parent is IArgumentOperation { Parameter.RefKind: not RefKind.None };
         }
 
         // Whose fields a write changes: null for `this`, or a local or parameter nothing writes again. Any other receiver can't be followed.

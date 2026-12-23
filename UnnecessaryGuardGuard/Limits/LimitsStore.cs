@@ -24,6 +24,9 @@ namespace UnnecessaryGuardGuard.Limits
 
         public ConcurrentBag<LiteralBoundSite> LiteralBounds { get; } = new();
 
+        /// <summary>The expression of every value found in a bound position, whatever it turns out to be.</summary>
+        public ConcurrentBag<SyntaxNode> BoundValues { get; } = new();
+
         /// <summary>
         /// Writes of a field or property outside constructors and object initializers, with the truth value written; null when the
         /// write gives no constant one.
@@ -55,8 +58,6 @@ namespace UnnecessaryGuardGuard.Limits
         public ConcurrentBag<LiteralDefaultSite> LiteralDefaults { get; } = new();
 
         public ConcurrentBag<NarrowingSite> Narrowings { get; } = new();
-
-        public ConcurrentBag<RefusalSite> Refusals { get; } = new();
 
         /// <summary><c>static readonly</c> fields initialized from a literal, mapped to their formatted initializer value.</summary>
         public ConcurrentDictionary<IFieldSymbol, string> LiteralFields { get; } = new(SymbolEqualityComparer.Default);

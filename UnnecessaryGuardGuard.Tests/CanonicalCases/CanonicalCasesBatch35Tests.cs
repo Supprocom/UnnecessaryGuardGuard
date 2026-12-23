@@ -38,7 +38,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1558Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1558",
-                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Verdict.MustNotFireNeededGuard,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1558);
 

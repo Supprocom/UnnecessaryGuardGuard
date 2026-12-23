@@ -155,7 +155,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact UnnarrowedFact(TrackedValue key) =>
             key.Kind == TrackedKind.Element && _taint.IsDead(key.Array)
                 ? FactTypes.TopOfExpression(key.Type)
-                : Context.DefaultFor(key);
+                : Declared(key, _taint.Lengths);
+
+        // The default fact of a key once calls have run: the length of a collection that can change was true only until then.
+        private ValueFact Declared(TrackedValue key, bool lengthsForgotten)
+        {
+            ValueFact fact = Context.DefaultFor(key);
+            return lengthsForgotten && !FactTransfer.HasImmutableLength(key.Type, Context.Compilation) ? WithoutLength(fact) : fact;
+        }
+
+        /// <summary>The fact with nothing known of its length.</summary>
+        internal static ValueFact WithoutLength(ValueFact fact) =>
+            fact.Length.Lo is > 0 || fact.Length.Hi.HasValue ? fact.WithLength(Interval.Top) : fact;
 
         /// <summary>The fact a narrowing set for the key, or null when nothing was narrowed (the key is as its declaration and the outside facts say).</summary>
         public ValueFact? NarrowedFact(TrackedValue key) => _facts.Lookup(Context.SlotOf(key));
@@ -176,7 +187,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return AsBottom();
             }
 
-            return WithPrecheckedDefault(key, fact, Context.DefaultFor(key));
+            return WithPrecheckedDefault(key, fact, Declared(key, _taint.Lengths));
         }
 
         /// <summary>As <see cref="With"/>, using a pre-queried <paramref name="defaultFact"/> for <paramref name="key"/>.</summary>
@@ -258,7 +269,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             int slot = Context.SlotOf(key);
-            ValueFact defaultFact = Context.DefaultFor(key);
+            ValueFact defaultFact = Declared(key, _taint.Lengths);
             FactMap<ValueFact> facts;
             if (fact.SameAs(defaultFact))
             {
@@ -352,7 +363,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             FactState cleared = KillOf(key);
             ValueFact unknown = FactContext.UnknownFor(key);
-            return unknown.SameAs(Context.DefaultFor(key)) ? cleared : cleared.With(key, unknown);
+            return unknown.SameAs(Declared(key, _taint.Lengths)) ? cleared : cleared.With(key, unknown);
         }
 
         // KillWhere of a key and the keys built on it, which the context knows: nothing else in the state is looked at.
@@ -409,24 +420,28 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return selected is null ? this : KillSelected(selected, resetUnsettled: true);
         }
 
-        /// <summary>Clears any narrowed mutable collection length without rebuilding or querying defaults for keys whose length is already Top or immutable.</summary>
-        public FactState ForgetMutableLengths(Func<TrackedValue, bool> hasImmutableLength)
+        /// <summary>
+        /// A call ran that may have changed a collection: no length of one that can change is known any more, whether a
+        /// narrowing set it or it is what callers gave (<see cref="ArrayTaint.Lengths"/>).
+        /// </summary>
+        public FactState ForgetMutableLengths()
         {
-            if (IsBottom || _facts.IsEmpty)
+            if (IsBottom)
             {
                 return this;
             }
 
+            ArrayTaint taint = _taint.WithLengths();
             FactMap<ValueFact>.Entry[] entries = _facts.RawEntries;
             List<FactMap<ValueFact>.Entry>? updated = null;
             for (int i = 0; i < entries.Length; i++)
             {
                 FactMap<ValueFact>.Entry entry = entries[i];
-                if ((entry.Value.Length.Lo is > 0 || entry.Value.Length.Hi.HasValue) && !hasImmutableLength(entry.Key))
+                ValueFact mapped = FactTransfer.HasImmutableLength(entry.Key.Type, Context.Compilation) ? entry.Value : WithoutLength(entry.Value);
+                if (!ReferenceEquals(mapped, entry.Value))
                 {
                     updated ??= CopyEntryPrefix(entries, i);
-                    ValueFact mapped = entry.Value.WithLength(Interval.Top);
-                    if (!mapped.SameAs(Context.DefaultFor(entry.Key)))
+                    if (!mapped.SameAs(Declared(entry.Key, lengthsForgotten: true)))
                     {
                         updated.Add(new FactMap<ValueFact>.Entry(entry.Slot, entry.Key, mapped));
                     }
@@ -437,9 +452,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            return updated is null
-                ? this
-                : new FactState(Context, isBottom: false, FactMap<ValueFact>.FromSorted(updated), _aliases, _definitions, _constraints, _predicates, _taint, unsettled: null);
+            if (updated is null && ReferenceEquals(taint, _taint))
+            {
+                return this;
+            }
+
+            FactMap<ValueFact> facts = updated is null ? _facts : FactMap<ValueFact>.FromSorted(updated);
+            return new FactState(Context, isBottom: false, facts, _aliases, _definitions, _constraints, _predicates, taint, unsettled: null);
         }
 
         private FactState KillSelected(HashSet<TrackedValue> selected, bool resetUnsettled)
@@ -576,7 +595,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if (!mapped.SameAs(entry.Value))
                 {
                     changed ??= CopyEntryPrefix(entries, i);
-                    if (!mapped.SameAs(Context.DefaultFor(entry.Key)))
+                    if (!mapped.SameAs(Declared(entry.Key, _taint.Lengths)))
                     {
                         changed.Add(new FactMap<ValueFact>.Entry(entry.Slot, entry.Key, mapped));
                     }
@@ -740,12 +759,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
                 else if (j < b.Length && (i >= a.Length || b[j].Slot < a[i].Slot))
                 {
-                    JoinRightOnlyFact(a, i, b[j], ref changed);
+                    JoinRightOnlyFact(a, i, b[j], _taint.Lengths || other._taint.Lengths, ref changed);
                     j++;
                 }
                 else
                 {
-                    JoinSharedFact(a, i, b[j], ref changed);
+                    JoinSharedFact(a, i, b[j], _taint.Lengths || other._taint.Lengths, ref changed);
                     i++;
                     j++;
                 }
@@ -768,7 +787,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if (!joined.SameAs(left.Value))
                 {
                     changed ??= CopyEntryPrefix(a, index);
-                    if (!joined.SameAs(Context.DefaultFor(left.Key)))
+                    if (!joined.SameAs(Declared(left.Key, _taint.Lengths || other._taint.Lengths)))
                     {
                         changed.Add(new FactMap<ValueFact>.Entry(left.Slot, left.Key, joined));
                     }
@@ -784,11 +803,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             FactMap<ValueFact>.Entry[] a,
             int leftIndex,
             FactMap<ValueFact>.Entry right,
+            bool lengthsForgotten,
             ref List<FactMap<ValueFact>.Entry>? changed)
         {
             ValueFact ownDefault = UnnarrowedFact(right.Key);
             ValueFact joined = ownDefault.Join(right.Value);
-            if (!joined.SameAs(ownDefault) && !joined.SameAs(Context.DefaultFor(right.Key)))
+            if (!joined.SameAs(ownDefault) && !joined.SameAs(Declared(right.Key, lengthsForgotten)))
             {
                 changed ??= CopyEntryPrefix(a, leftIndex);
                 changed.Add(new FactMap<ValueFact>.Entry(right.Slot, right.Key, joined));
@@ -799,6 +819,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             FactMap<ValueFact>.Entry[] a,
             int index,
             FactMap<ValueFact>.Entry right,
+            bool lengthsForgotten,
             ref List<FactMap<ValueFact>.Entry>? changed)
         {
             FactMap<ValueFact>.Entry left = a[index];
@@ -808,7 +829,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if (!joined.SameAs(left.Value))
                 {
                     changed ??= CopyEntryPrefix(a, index);
-                    if (!joined.SameAs(Context.DefaultFor(left.Key)))
+                    if (!joined.SameAs(Declared(left.Key, lengthsForgotten)))
                     {
                         changed.Add(new FactMap<ValueFact>.Entry(left.Slot, left.Key, joined));
                     }

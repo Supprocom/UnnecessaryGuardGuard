@@ -16,8 +16,35 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactContext _context;
         private FactAssumer? _assumer;
 
-        /// <summary>Builds an evaluator for one method.</summary>
-        public FactEvaluator(FactContext context) => _context = context;
+        // What each call applied so far returns, read with what it was passed before the call was applied.
+        private readonly System.Collections.Generic.Dictionary<IInvocationOperation, Interval> _callLengths = new();
+
+        /// <summary>Builds an evaluator for one method; with <paramref name="callResults"/> it reads what calls return from their bodies.</summary>
+        public FactEvaluator(FactContext context, CallResults? callResults = null)
+        {
+            _context = context;
+            CallResults = callResults;
+        }
+
+        internal CallResults? CallResults { get; }
+
+        /// <summary>Reads what the call returns in the state it runs in; the value of the call is then read with it.</summary>
+        internal void ReadCallResult(FactState state, IInvocationOperation invocation)
+        {
+            if (CallResults is null)
+            {
+                return;
+            }
+
+            if (!state.IsBottom && CallResults.LengthOf(this, state, invocation) is { } length)
+            {
+                _callLengths[invocation] = length;
+            }
+            else
+            {
+                _ = _callLengths.Remove(invocation);
+            }
+        }
 
         private FactAssumer Assumer => _assumer ?? throw new InvalidOperationException();
 
@@ -71,13 +98,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static ValueFact EvaluateObjectCreation(IObjectCreationOperation creation)
         {
             ValueFact result = NotNullOf(creation.Type);
-            bool emptyInit = creation.Initializer is null || creation.Initializer.Initializers.IsEmpty;
-            if (emptyInit
+            // Each element of a collection initializer is one call of List<T>.Add, which adds one. A call of anything else, such as
+            // an extension Add or an indexer write, counts nothing.
+            var written = creation.Initializer?.Initializers ?? ImmutableArray<IOperation>.Empty;
+            bool onlyAdds = written.All(static element => element is IInvocationOperation add
+                && WellKnown.IsLibraryType(add.TargetMethod.ContainingType, "System.Collections.Generic.List`1"));
+            if (onlyAdds
                 && WellKnown.IsLibraryType(creation.Type, "System.Collections.Generic.List`1")
                 && (creation.Arguments.IsEmpty
                     || (creation.Arguments.Length == sizeof(byte) && creation.Arguments[0].Parameter?.Type.SpecialType == SpecialType.System_Int32)))
             {
-                return result.WithLength(Interval.Point(0));
+                return result.WithLength(Interval.Point(written.Length));
             }
 
             return result;
@@ -157,7 +188,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (operation is IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true, Type: IArrayTypeSymbol } staticArrayField }
                 && TryReadStaticArrayFieldLength(staticArrayField) is { } fixedLen)
             {
-                return NotNullOf(operation.Type).WithLength(Interval.Point(fixedLen));
+                return _context.AsRead(staticArrayField, NotNullOf(operation.Type).WithLength(Interval.Point(fixedLen)));
             }
 
             if (_context.TryGetKey(operation) is { } key)
@@ -165,9 +196,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return state.Get(key);
             }
 
-            // A readonly field of another instance: what every constructor leaves in it.
-            return operation is IFieldReferenceOperation { Field.IsReadOnly: true } field
-                ? FactTypes.TopOfExpression(operation.Type).Meet(_context.SymbolFacts.FactOf(field.Field))
+            // A field of another instance: what every constructor leaves in a readonly one, or what one nothing sets started with.
+            return operation is IFieldReferenceOperation { Field.IsConst: false } field
+                ? FactTypes.TopOfExpression(operation.Type).Meet(_context.AsRead(field.Field, _context.SymbolFacts.FactOf(field.Field)))
                 : FactTypes.TopOfExpression(operation.Type);
         }
 
@@ -430,7 +461,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return sdkResult;
             }
 
-            ValueFact result = FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method));
+            ValueFact result = WithLengthRead(invocation, FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method)));
             if (invocation.Instance is IInstanceReferenceOperation
                 && _context.CompilationFacts is { } compFacts
                 && compFacts.InstanceFieldBasedReturnFact(method, state) is { } instReturned)
@@ -446,6 +477,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 ? result.WithFloats(result.Floats.Intersect(FloatClass.NonFinite))
                 : result;
         }
+
+        // With the length read from the body of the method called (see ReadCallResult), when there is one.
+        private ValueFact WithLengthRead(IInvocationOperation invocation, ValueFact result) =>
+            _callLengths.TryGetValue(invocation, out Interval length) ? result.Meet(NotNullOf(invocation.Type).WithLength(length)) : result;
 
         private ValueFact? TryEvaluatePrivateStaticCallWithNarrowedArgs(FactState state, IInvocationOperation invocation)
         {
@@ -704,7 +739,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             // A get-only or init-only auto-property of another instance: what every constructor leaves in it.
-            return property.Parameters.IsEmpty ? typed.Meet(_context.SymbolFacts.FactOf(property)) : typed;
+            return property.Parameters.IsEmpty ? typed.Meet(_context.AsRead(property, _context.SymbolFacts.FactOf(property))) : typed;
         }
 
         // Only Roslyn implements its operation tree ([InternalImplementationOnly]), so a get-only property that an IOperation interface

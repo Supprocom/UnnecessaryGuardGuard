@@ -7,12 +7,11 @@
     <AnalysisLevel>latest-all</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CA1062</NoWarn>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/Supprocom/UnnecessaryGuardGuard</RepositoryUrl>
-    <!-- CA1062 asks for null checks of parameters that nullable reference types already declare non-null. -->
-    <NoWarn>$(NoWarn);CA1062</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Meziantou.Analyzer" Version="[3.0.290]" PrivateAssets="all" />

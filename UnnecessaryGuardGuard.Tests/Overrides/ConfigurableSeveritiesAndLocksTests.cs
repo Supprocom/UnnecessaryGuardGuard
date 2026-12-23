@@ -41,8 +41,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [Fact]
         public void AllIdsCoverEveryMainAndListingDiagnostic()
         {
-            Assert.Equal(33, UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
-            Assert.Equal(28, ListingDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(32, UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(27, ListingDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
         }
 
         [Theory]
@@ -167,7 +167,9 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
 
             var pragmaAndSuppress = $"#pragma warning disable {id}\n" + MemberSuppressedSourceFor(id, category, isListing) + $"\n#pragma warning restore {id}\n";
             var lockedDefault = new HarnessOptions { NarrowingLocked = true };
-            var expectedDefault = isListing ? DiagnosticSeverity.Info : DiagnosticIds.IsLimits(id) ? DiagnosticSeverity.Error : UggDescriptors.Find(id)!.DefaultSeverity;
+            var expectedDefault = isListing ? DiagnosticSeverity.Info
+                : DiagnosticIds.IsLimits(id) || DiagnosticIds.IsAlwaysError(id) || string.Equals(id, DiagnosticIds.StaleOverride, StringComparison.Ordinal) ? DiagnosticSeverity.Error
+                : UggDescriptors.Find(id)!.DefaultSeverity;
             var matched = await RunRawAsync(id, isListing, lockedDefault, pragmaAndSuppress).ConfigureAwait(true);
             Assert.Equal(expectedDefault, Assert.Single(matched).Severity);
         }

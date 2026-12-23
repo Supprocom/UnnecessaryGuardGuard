@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
-namespace UnnecessaryGuardGuard.Tests.Defer
+namespace UnnecessaryGuardGuard.Tests.ClassOne
 {
     /// <summary>A null check UGG proves unnecessary names the way out of the CS86xx its removal would leave, and the way works.</summary>
     public sealed class NullableEndingTests
@@ -43,9 +43,8 @@ namespace UnnecessaryGuardGuard.Tests.Defer
         private const string Movable = Head + "private static int M(string? name, bool loud)\n{\nif (name == null) " + Throw + "var one = 1;\n" + Later
             + "return name.Length + one;\n}\ninternal static int Use(string? any, bool loud) => M(any, loud);\n}\n";
 
-        private const string Require = "private static void Require(string? s, bool loud)\n{\nif (s == null || loud) " + Throw + "}\n";
-
-        private const string Required = "Require(name, loud);\n";
+        // The compiler learns nothing through `|`, which the proof reads as it reads `||`.
+        private const string Either = "if (name == null | loud) " + Throw;
 
         private const string CoveredPart = Head + "private static int M(string? name)\n{\nif (name == null || string.IsNullOrEmpty(name)) " + Throw + "return name.Length;\n}\n"
             + "internal static int Use(string? any) => M(any);\n}\n";
@@ -106,14 +105,14 @@ namespace UnnecessaryGuardGuard.Tests.Defer
             await AssertCleanAsync(Replace(CoveredPart, "name == null || ", string.Empty)).ConfigureAwait(true);
         }
 
-        // The kept guard is a helper that no annotation describes, so the compiler does not follow it.
+        // The kept guard tests the value inside `|`, which the compiler does not follow.
         [Fact]
         public async Task AMovedGuardTheCompilerDoesNotFollowKeepsTheWayOutAsync()
         {
-            var source = Replace(Replace(Movable, Later, Required), "private static int M(", Require + "private static int M(");
+            var source = Replace(Movable, Later, Either);
             await AssertEndsAsync(source, "UGG1002", "Move that guard up to this point, delete this check and write 'name!'" + Way).ConfigureAwait(true);
 
-            var moved = Replace(Replace(source, Required, string.Empty), "if (name == null) " + Throw, Required);
+            var moved = Replace(Replace(source, Either, string.Empty), "if (name == null) " + Throw, Either);
             var warned = AnalyzerHarness.Compile(HarnessOptions.Default, moved).GetDiagnostics(TestContext.Current.CancellationToken);
             Assert.Contains(warned, d => d.Id.StartsWith("CS86", StringComparison.Ordinal));
             await AssertCleanAsync(Replace(moved, "return name.Length + one;\n", Forgiven + "return name!.Length + one;\n")).ConfigureAwait(true);

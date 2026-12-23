@@ -49,6 +49,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             private void VisitAddressOf(IAddressOfOperation address, IMethodSymbol? function)
             {
+                _routes.HandToMemoryCode(Strip(address.Reference).Type);
                 if (function is not null && Strip(address.Reference) is IFieldReferenceOperation { Field: { } field })
                 {
                     if (!_addresses.TryGetValue(function, out List<IFieldSymbol>? fields))
@@ -128,6 +129,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 foreach (IArgumentOperation argument in arguments)
                 {
                     hasInput |= !argument.Value.ConstantValue.HasValue;
+                    _routes.HandToMemoryCode(Strip(argument.Value).Type);
                     resolved |= AddCarriedTarget(site, argument, function);
                 }
 
