@@ -438,7 +438,7 @@ namespace UnnecessaryGuardGuard.Limits
                 statement is IExpressionStatementOperation expression
                 && expression.Operation switch
                 {
-                    IInvocationOperation call => SiteColumnRules.IsLogging(Compilation, call, depth: 0),
+                    IInvocationOperation call => SiteColumnRules.IsLogging(Compilation, call),
                     IAssignmentOperation write => IsSame(write.Target, compared),
                     _ => false,
                 });
@@ -628,7 +628,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return Answered(call);
             }
 
-            return SiteColumnRules.IsLogging(Compilation, call, depth: 0) ? LimitReach.NotABound : LimitReach.NoMoment;
+            return SiteColumnRules.IsLogging(Compilation, call) ? LimitReach.NotABound : LimitReach.NoMoment;
         }
 
         // A wait that answers false is traced when the code under that answer throws, logs or prints.
@@ -962,7 +962,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case IInvocationOperation call:
                     var method = call.TargetMethod;
                     if (IsLinq(method) || method.ContainingType.SpecialType == SpecialType.System_String
-                        || SiteColumnRules.IsLogging(Compilation, call, depth: 0) || _state.Facts.NeverChangesALength(method))
+                        || SiteColumnRules.IsLogging(Compilation, call) || _state.Facts.NeverChangesALength(method))
                     {
                         return false;
                     }

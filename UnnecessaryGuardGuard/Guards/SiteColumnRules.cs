@@ -119,7 +119,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                if (current is IThrowOperation || (current is IInvocationOperation call && (((IsKnownLoggingApi(compilation, call) || hasOwnText) && IsLogging(compilation, call, 0)) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
+                if (current is IThrowOperation || (current is IInvocationOperation call && (((IsKnownLoggingApi(compilation, call) || hasOwnText) && IsLogging(compilation, call)) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
                 {
                     return true;
                 }
@@ -401,7 +401,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return ("throws", null);
             }
 
-            if (calls.Any(call => IsLogging(compilation, call, 0)))
+            if (calls.Any(call => IsLogging(compilation, call)))
             {
                 return ("logs", null);
             }
@@ -1190,15 +1190,14 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A call is logging by what it does. A known logging API: Microsoft.Extensions.Logging, System.Console (also through Console.Out
         // and Console.Error), a [LoggerMessage] method. A callee whose source UGG has counts only when it reaches such a call on every
-        // path from its entry (its control flow graph); on some paths only, the call is an unproven trace. Followed to the cross-method
-        // depth. A call below Information level, or [Conditional], is not.
-        internal static bool IsLogging(Compilation compilation, IInvocationOperation call, int depth) =>
-            FollowCall(compilation, call, depth).Level == CallSink.Every;
+        // path from its entry (its control flow graph); on some paths only, the call is an unproven trace. Followed to the end of every
+        // chain (LogReach). A call below Information level, or [Conditional], is not.
+        internal static bool IsLogging(Compilation compilation, IInvocationOperation call) =>
+            FollowCall(compilation, call).Level == CallSink.Every;
 
         /// <summary>How far <paramref name="call"/> reaches a logging sink, and the chain to it.</summary>
-        internal static CallSinkResult FollowCall(Compilation compilation, IInvocationOperation call, int depth)
+        internal static CallSinkResult FollowCall(Compilation compilation, IInvocationOperation call)
         {
-            var method = call.TargetMethod;
             if (IsCompiledOut(compilation, call))
             {
                 return CallSinkResult.None;
@@ -1206,157 +1205,15 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (IsKnownLoggingApi(compilation, call))
             {
-                return IsBelowInformation(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()), 0);
+                return IsBelowInformation(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()));
             }
 
-            if (!CanInspectHelperBody(compilation, method, out var helperOp) || helperOp is not { } inspected)
-            {
-                return CallSinkResult.None;
-            }
-
-            if (depth >= Analysis.AnalysisLimits.Current.CrossMethodDepth)
-            {
-                _incompleteFollow = true;
-                return CallSinkResult.None;
-            }
-
-            return FollowInspected(compilation, method, inspected, depth);
+            return CanInspectHelperBody(compilation, call.TargetMethod, out _)
+                ? LogReach.Of(compilation).Answer(call.TargetMethod)
+                : CallSinkResult.None;
         }
 
-        // What a callee reaches does not depend on who calls it, so it is worked out once. A result that was cut short (the depth cap, or a
-        // call back into a callee being followed) is not kept: it would depend on where the walk started.
-        private static CallSinkResult FollowInspected(Compilation compilation, IMethodSymbol method, IOperation helperOp, int depth)
-        {
-            var key = method.OriginalDefinition;
-            var memo = FollowMemo.GetValue(compilation, _ => new ConcurrentDictionary<IMethodSymbol, CallSinkResult>(SymbolEqualityComparer.Default));
-            if (memo.TryGetValue(key, out var cached))
-            {
-                // A kept result is the same as a fresh walk only where the depth leaves room for the levels it went down.
-                if (depth + cached.Height > Analysis.AnalysisLimits.Current.CrossMethodDepth)
-                {
-                    _incompleteFollow = true;
-                    return CallSinkResult.None;
-                }
-
-                return cached;
-            }
-
-            if (!FollowsInProgress.Add(key))
-            {
-                _incompleteFollow = true;
-                return CallSinkResult.None;
-            }
-
-            var outerIncomplete = _incompleteFollow;
-            _incompleteFollow = false;
-            CallSinkResult result;
-            try
-            {
-                result = FollowBody(compilation, method, helperOp, depth);
-            }
-            finally
-            {
-                FollowsInProgress.Remove(key);
-            }
-
-            if (!_incompleteFollow)
-            {
-                memo[key] = result;
-            }
-
-            _incompleteFollow |= outerIncomplete;
-            return result;
-        }
-
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, CallSinkResult>> FollowMemo = new();
-
-        [ThreadStatic]
-        private static HashSet<IMethodSymbol>? _followsInProgress;
-
-        [ThreadStatic]
-        private static bool _incompleteFollow;
-
-        private static HashSet<IMethodSymbol> FollowsInProgress => _followsInProgress ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-
-        private static CallSinkResult FollowBody(Compilation compilation, IMethodSymbol method, IOperation helperOp, int depth)
-        {
-            var graph = GraphOf(helperOp);
-            var calls = graph is null
-                ? Nodes(helperOp).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)null, Inner: inner))
-                : graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue is { } value ? new[] { value } : Array.Empty<IOperation>())
-                    .SelectMany(operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)block, Inner: inner)));
-            var sinkBlocks = new HashSet<BasicBlock>();
-            var chain = string.Empty;
-            var any = false;
-            var deepest = 0;
-            foreach (var (block, inner) in calls)
-            {
-                var found = FollowCall(compilation, inner, depth + 1);
-                deepest = Math.Max(deepest, found.Height);
-                if (found.Level == CallSink.None)
-                {
-                    continue;
-                }
-
-                any = true;
-                chain = chain.Length == 0 ? found.Chain : chain;
-                if (found.Level == CallSink.Every && block is not null)
-                {
-                    sinkBlocks.Add(block);
-                }
-            }
-
-            if (!any)
-            {
-                return new CallSinkResult(CallSink.None, string.Empty, deepest + 1);
-            }
-
-            var named = PlaceOf(method.Locations.FirstOrDefault(location => location.IsInSource)) + " > " + chain;
-            return graph is not null && sinkBlocks.Count > 0 && !ExitAvoidingBlocks(graph, sinkBlocks)
-                ? new CallSinkResult(CallSink.Every, named, deepest + 1)
-                : new CallSinkResult(CallSink.Some, named, deepest + 1);
-        }
-
-        private static ControlFlowGraph? GraphOf(IOperation body) =>
-            body switch
-            {
-                IMethodBodyOperation method => ControlFlowGraph.Create(method),
-                IBlockOperation block => ControlFlowGraph.Create(block),
-                _ => null,
-            };
-
-        // True when the exit can be reached from the entry without passing through one of the blocks (a throw ends a path).
-        private static bool ExitAvoidingBlocks(ControlFlowGraph graph, HashSet<BasicBlock> blocked)
-        {
-            var seen = new HashSet<BasicBlock>();
-            var pending = new Stack<BasicBlock>();
-            pending.Push(graph.Blocks[0]);
-            while (pending.Count > 0)
-            {
-                var block = pending.Pop();
-                if (blocked.Contains(block) || !seen.Add(block))
-                {
-                    continue;
-                }
-
-                if (block.Kind == BasicBlockKind.Exit)
-                {
-                    return true;
-                }
-
-                foreach (var next in new[] { block.FallThroughSuccessor?.Destination, block.ConditionalSuccessor?.Destination })
-                {
-                    if (next is not null)
-                    {
-                        pending.Push(next);
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        private static string PlaceOf(Location? location)
+        internal static string PlaceOf(Location? location)
         {
             if (location is null)
             {
@@ -1371,7 +1228,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static string ChainOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue) =>
             TraceNodes(compilation, kind, branch, returnType, branchIsValue)
                 .OfType<IInvocationOperation>()
-                .Select(call => FollowCall(compilation, call, 0))
+                .Select(call => FollowCall(compilation, call))
                 .FirstOrDefault(found => found.Level == CallSink.Every).Chain ?? string.Empty;
 
         /// <summary>
@@ -1440,7 +1297,7 @@ namespace UnnecessaryGuardGuard.Guards
         internal static LoudSinkOutcome? UnprovenLoggingOutcome(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
-            var followed = FollowCall(compilation, call, 0);
+            var followed = FollowCall(compilation, call);
             if (followed.Level == CallSink.Some)
             {
                 return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.SomePaths, method, UnprovenKind.Call);
@@ -1509,7 +1366,7 @@ namespace UnnecessaryGuardGuard.Guards
 
 
         // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
-        private static bool IsBelowInformation(Compilation compilation, IInvocationOperation call) =>
+        internal static bool IsBelowInformation(Compilation compilation, IInvocationOperation call) =>
             (Facts.Engine.WellKnown.IsType(call.TargetMethod.ContainingType, compilation, "Microsoft.Extensions.Logging.LoggerExtensions") && call.TargetMethod.Name is "LogTrace" or "LogDebug")
             || call.Arguments.Any(argument => IsLevelBelowInformation(compilation, argument.Value.Type, argument.Value.ConstantValue.Value))
             || call.TargetMethod.GetAttributes()

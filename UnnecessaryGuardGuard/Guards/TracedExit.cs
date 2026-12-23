@@ -125,7 +125,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             return node is IThrowOperation
                 || (node is IInvocationOperation call
-                    && (SiteColumnRules.IsThrowing(compilation, call) || SiteColumnRules.IsLogging(compilation, call, 0) || SiteColumnRules.IsDiagnosticReport(compilation, call)));
+                    && (SiteColumnRules.IsThrowing(compilation, call) || SiteColumnRules.IsLogging(compilation, call) || SiteColumnRules.IsDiagnosticReport(compilation, call)));
         }
 
         private static bool LoggedBefore(Compilation compilation, IConditionalOperation conditional, IOperation scope)
@@ -139,7 +139,7 @@ namespace UnnecessaryGuardGuard.Guards
                     for (var i = 0; i < index; i++)
                     {
                         if (block.Operations[i] is IExpressionStatementOperation { Operation: IInvocationOperation call }
-                            && (SiteColumnRules.IsLogging(compilation, call, 0) || SiteColumnRules.IsDiagnosticReport(compilation, call)))
+                            && (SiteColumnRules.IsLogging(compilation, call) || SiteColumnRules.IsDiagnosticReport(compilation, call)))
                         {
                             return true;
                         }
@@ -175,7 +175,7 @@ namespace UnnecessaryGuardGuard.Guards
                 var reads = node switch
                 {
                     IConditionalOperation other when ThrowsOrTraces(compilation, other.WhenTrue) || (other.WhenFalse is not null && ThrowsOrTraces(compilation, other.WhenFalse)) => StateWrites.Referenced(other.Condition),
-                    IInvocationOperation call when SiteColumnRules.IsLogging(compilation, call, 0) || SiteColumnRules.IsDiagnosticReport(compilation, call) || SiteColumnRules.IsThrowing(compilation, call) => call.Arguments.SelectMany(argument => StateWrites.Referenced(argument.Value)),
+                    IInvocationOperation call when SiteColumnRules.IsLogging(compilation, call) || SiteColumnRules.IsDiagnosticReport(compilation, call) || SiteColumnRules.IsThrowing(compilation, call) => call.Arguments.SelectMany(argument => StateWrites.Referenced(argument.Value)),
                     IThrowOperation thrown => StateWrites.Referenced(thrown),
                     _ => Enumerable.Empty<ISymbol>(),
                 };
