@@ -17,14 +17,14 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
 
         private const string Check = "if (c.Size != 50) { return -1; }";
 
-        private static string Source(string kind, string run) =>
+        private static string Source(string kind, string run, string body = "Mode = mode; Size = size;") =>
             $$"""
             internal {{kind}} Cfg
             {
                 internal int Mode { get; }
                 internal int Size { get; }
                 internal bool Big => Mode < 5;
-                internal Cfg(int mode, int size) { Mode = mode; Size = size; }
+                internal Cfg(int mode, int size) { {{body}} }
             }
             internal sealed class Src { internal int Level { get; init; } }
             internal static Cfg Make(Src s) => new Cfg(s.Level, s.Level < 5 ? 50 : 10);
@@ -47,6 +47,17 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         public async Task TheSecondPropertyIsKnownOnlyOfAClassAsync(string kind, string run, bool reported)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Source(kind, run))).ConfigureAwait(true);
+            Assert.Equal(reported, diagnostics.Any(d => ErrorIds.Contains(d.Id) && LineOf(d).Contains(Check, System.StringComparison.Ordinal)));
+        }
+
+        // The constructor hands the object on ahead of the second write: what the first says of the second holds only after it.
+        [Theory]
+        [InlineData("Mode = mode; _ = Use(this); Size = size;", false)]
+        [InlineData("Mode = mode; Size = size; _ = Use(this);", true)]
+        public async Task TheSecondPropertyIsNotKnownAheadOfItsWriteAsync(string body, bool reported)
+        {
+            var source = Source("sealed class", "Use(Make(new Src { Level = 1 }))", body);
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(source)).ConfigureAwait(true);
             Assert.Equal(reported, diagnostics.Any(d => ErrorIds.Contains(d.Id) && LineOf(d).Contains(Check, System.StringComparison.Ordinal)));
         }
 

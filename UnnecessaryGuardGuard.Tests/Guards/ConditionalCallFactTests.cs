@@ -28,5 +28,21 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
             Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
         }
+
+        // Only the method overridden carries the attribute: the override is left out with it.
+        [Theory]
+        [InlineData("Require", false)]
+        [InlineData("Ensure", true)]
+        public async Task AnOverrideOfAConditionalMethodProvesNothingAsync(string method, bool unneeded)
+        {
+            const string Throws = "(string? s) { if (s is null) { throw new InvalidOperationException(); } }\n";
+            string source = "#nullable enable\nusing System;\n"
+                + "public class A\n{\n    [System.Diagnostics.Conditional(\"DEBUG\")] protected virtual void Require" + Throws
+                + "    protected virtual void Ensure" + Throws + "}\n"
+                + "public class B : A\n{\n    protected override void Require" + Throws + "    protected override void Ensure" + Throws + "}\n"
+                + "public sealed class C : B\n{\n    public int M(string? s) { base." + method + "(s); if (s is null) { return 0; } return s.Length; }\n}\n";
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
+        }
     }
 }
