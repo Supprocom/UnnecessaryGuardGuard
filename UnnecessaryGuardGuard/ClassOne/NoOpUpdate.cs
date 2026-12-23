@@ -31,6 +31,17 @@ namespace UnnecessaryGuardGuard.ClassOne
             && method.ContainingType.TypeArguments.All(static lane => IsInteger(lane)
                 || lane.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
 
+        /// <summary>
+        /// True for <c>BitOperations.PopCount</c> and for <c>Vector128.Sum</c> over integer lanes: each gives a number for every input,
+        /// throws for none and changes nothing.
+        /// </summary>
+        public static bool IsCountOrSum(IInvocationOperation call) =>
+            call.Arguments is [var only]
+            && (FrameworkApi.IsAny(call.TargetMethod, "System.Numerics.BitOperations.PopCount(uint)", "System.Numerics.BitOperations.PopCount(ulong)")
+                || (string.Equals(call.TargetMethod.Name, "Sum", System.StringComparison.Ordinal)
+                    && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Runtime.Intrinsics.Vector128")
+                    && IsIntegerVector(only.Value.Type)));
+
         /// <summary>True when the update adds nothing in the state. The value is read from the body as written, not as lowered.</summary>
         public static bool Keeps(ICompoundAssignmentOperation update, IOperation root, MethodFacts facts, FactState state) =>
             CanBe(update)
@@ -44,6 +55,11 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool IsInteger(ITypeSymbol? type) =>
             type?.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
+
+        private static bool IsIntegerVector(ITypeSymbol? type) =>
+            type is INamedTypeSymbol { TypeArguments: [var lane] } vector
+            && WellKnown.IsLibraryType(vector, "System.Runtime.Intrinsics.Vector128`1")
+            && IsInteger(lane);
 
         private sealed record Reader(IOperation Root, MethodFacts Facts, FactState State)
         {
@@ -64,11 +80,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                         return IsZeroResult(binary, inInitializer);
                     case IConditionalOperation { WhenFalse: { } otherwise } choice:
                         return IsZero(choice.WhenTrue, inInitializer) && IsZero(otherwise, inInitializer);
-                    case IInvocationOperation { Arguments: [var only] } call
-                        when FrameworkApi.IsAny(call.TargetMethod, "System.Numerics.BitOperations.PopCount(uint)", "System.Numerics.BitOperations.PopCount(ulong)")
-                            || (string.Equals(call.TargetMethod.Name, "Sum", System.StringComparison.Ordinal)
-                                && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Runtime.Intrinsics.Vector128")
-                                && IsIntegerVector(only.Value.Type)):
+                    case IInvocationOperation { Arguments: [var only] } call when IsCountOrSum(call):
                         return IsZero(only.Value, inInitializer);
                     case ILocalReferenceOperation reference:
                         return IsZeroLocal(reference, inInitializer);
@@ -155,11 +167,6 @@ namespace UnnecessaryGuardGuard.ClassOne
                 && string.Equals(call.TargetMethod.Name, "Equals", System.StringComparison.Ordinal)
                 && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Runtime.Intrinsics.Vector128")
                 && IsIntegerVector(left.Value.Type);
-
-            private static bool IsIntegerVector(ITypeSymbol? type) =>
-                type is INamedTypeSymbol { TypeArguments: [var lane] } vector
-                && WellKnown.IsLibraryType(vector, "System.Runtime.Intrinsics.Vector128`1")
-                && IsInteger(lane);
 
             // A local the state holds zero was made by a method that returns the masks of its arguments, this vector among them.
             private bool HasZeroMask(ILocalSymbol vector)

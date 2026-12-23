@@ -25,6 +25,19 @@ namespace UnnecessaryGuardGuard.ClassOne
     internal static class ExitEquivalence
     {
 
+        #pragma warning disable RS1035
+        private static void Trace(string text)
+        {
+            if (System.Environment.GetEnvironmentVariable("UGG_TRACE") is { } path)
+            {
+                lock (typeof(ExitEquivalence))
+                {
+                    System.IO.File.AppendAllText(path, text.Replace('\n', ' ') + "\n");
+                }
+            }
+        }
+#pragma warning restore RS1035
+
         /// <summary>The finding for a part whose exit is the same as what the code below does, or null.</summary>
         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part, IReadOnlyList<FirePart> remaining)
         {
@@ -37,6 +50,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
+            Trace("CHECK " + conditional.Condition.Syntax);
             ILoopOperation? loop = exit.Kind == ExitKind.Break ? LoopLeftByBreak(conditional) : null;
 // UGG override: UGG7001
 // Why: the source of the 1 is the position arithmetic of a statement list: the code below the guard is the next element of the same list, at scope.Index + 1, so the 1 is the distance to the next element.
@@ -69,6 +83,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
+            Trace("RUN " + conditional.Condition.Syntax + " bottom=" + seed.IsBottom);
             KnownTypes? known = KnownTypes.Of(part, scope.Site.FiresWhenConditionFalse, ifStatement.Condition);
             if (!RunAgrees(facts, exit, written, known, loop, seed, seedBlock, fireBlock))
             {
@@ -87,6 +102,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 ? block => !reading.IsInCatch(block.Ordinal) && BlockCanEverBeQuiet(block, reading, exit, written)
                 : null;
             MethodFacts.ForwardRun? run = reading.RunForward(seedBlock, seed, fireBlock, canReachBlock);
+            Trace("RAN null=" + (run is null) + " converged=" + run?.Converged);
             return run is { Converged: true } && Equivalent(reading, run, exit, written, seedBlock, known, loop, seed);
         }
 
@@ -429,6 +445,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 if (!OperationCanEverBeQuiet(operation, facts, writable))
                 {
+                    Trace("NEVER " + operation.Kind + " " + operation.Syntax);
                     return false;
                 }
             }
@@ -628,6 +645,18 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 if (!IsQuietNode(node, facts, state, writable))
                 {
+                    var detail = "";
+                    if (node is IArrayElementReferenceOperation e)
+                    {
+                        detail = " len=" + facts.Evaluate(state, e.ArrayReference).Length + " null=" + facts.Evaluate(state, e.ArrayReference).Nullness + " idx=" + string.Join(",", e.Indices.Select(i => facts.Evaluate(state, i).Range.ToString()));
+                    }
+
+                    if (node is IPropertyReferenceOperation { Instance: { } inst, Arguments.IsEmpty: false } sp)
+                    {
+                        detail = " len=" + facts.Evaluate(state, inst).Length + " idx=" + facts.Evaluate(state, sp.Arguments[0].Value).Range;
+                    }
+
+                    Trace("LOUD " + node.Kind + " " + node.Syntax + detail);
                     return false;
                 }
             }
