@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// guards are proven too. A body whose iteration did not converge, a guard that runs out of budget and a guard whose
     /// shape is not understood give no finding.
     /// </summary>
-    internal sealed class ClassOneArea : UggArea
+    internal sealed partial class ClassOneArea : UggArea
     {
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
@@ -31,6 +31,13 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         /// <inheritdoc />
         public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
+        {
+            ReportGuards(context, state);
+            ReportNullForms(context, state);
+        }
+
+        // The findings of the guards. The removals they commit are what the null forms are then judged with.
+        private static void ReportGuards(CompilationAnalysisContext context, UggCompilationState state)
         {
             List<CandidateBlock> ordered = BuildOrderedCandidates(state, context.CancellationToken);
             if (ordered.Count == 0)

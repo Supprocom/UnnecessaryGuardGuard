@@ -114,7 +114,7 @@ namespace UnnecessaryGuardGuard.Cli
             WorkspaceAnalysisResult? workspaceResult;
             try
             {
-                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, error, cancellationToken).ConfigureAwait(false);
+                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, buildFindings, error, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception problem) when (problem is WorkspaceLoadException or WorkspaceIncompleteException)
             {
@@ -245,6 +245,7 @@ namespace UnnecessaryGuardGuard.Cli
             string fullPath,
             bool inject,
             string[] sarifFiles,
+            IReadOnlyList<ReportFinding> buildFindings,
             TextWriter error,
             CancellationToken cancellationToken)
         {
@@ -252,7 +253,7 @@ namespace UnnecessaryGuardGuard.Cli
             var reachedProjects = new HashSet<string>(sarifFiles.Select(ProjectNames.Of), StringComparer.Ordinal);
             try
             {
-                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error).ConfigureAwait(false);
+                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error, buildFindings).ConfigureAwait(false);
                 return (result, null);
             }
             catch (InvalidOperationException problem)

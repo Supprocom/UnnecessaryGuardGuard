@@ -208,11 +208,12 @@ namespace UnnecessaryGuardGuard.Cli
                 var narrowings = new ConcurrentQueue<NarrowingSite>();
                 var options = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, ready.Options);
                 var analyzer = new UggAnalyzer(narrowings.Enqueue);
-                await ready.Compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(analyzer), options).GetAnalyzerDiagnosticsAsync(cancellationToken).ConfigureAwait(false);
+                var diagnostics = await ready.Compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(analyzer), options).GetAnalyzerDiagnosticsAsync(cancellationToken).ConfigureAwait(false);
+                var reported = WorkspaceReport.ReportedBy(diagnostics.Select(diagnostic => WorkspaceReport.ToFinding(project.Name, diagnostic)));
                 var counted = UnreportedGuardCounter.Sites(
                     ready.Compilation,
                     tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal));
-                sites.AddRange(SiteRows.From(ready.Compilation, narrowings, counted, root));
+                sites.AddRange(SiteRows.From(ready.Compilation, narrowings, counted.Where(site => !reported(site)), root));
             }
 
             return (sites, failures, unresolved);
