@@ -152,7 +152,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)> active = _activeMemberQueries ??= new(MemberFactKeyComparer.Instance);
-            if (active.Count >= sizeof(int) || !active.Add(key))
+            if (active.Count >= _limits.CrossMethodDepth && !active.Contains(key))
+            {
+                Analysis.DialHits.Note(Analysis.DialKind.CrossMethodDepth, parameter.ContainingSymbol.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                _activeMemberCuts++;
+                return ValueFact.Top;
+            }
+
+            if (!active.Add(key))
             {
                 _activeMemberCuts++;
                 return ValueFact.Top;

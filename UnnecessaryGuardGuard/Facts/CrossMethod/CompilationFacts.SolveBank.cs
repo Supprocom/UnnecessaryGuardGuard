@@ -272,7 +272,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ImmutableArray<ValueFact> arguments,
             out ImmutableDictionary<int, ValueFact>? outFacts)
         {
-            if (_helperEvalDepth >= sizeof(short))
+            if (_helperEvalDepth >= _limits.CrossMethodDepth)
             {
                 outFacts = null;
                 return true;

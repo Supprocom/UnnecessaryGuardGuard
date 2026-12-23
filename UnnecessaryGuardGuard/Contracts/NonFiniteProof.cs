@@ -26,12 +26,12 @@ namespace UnnecessaryGuardGuard.Contracts
 
             foreach (var parameter in method.Parameters)
             {
-                if (Contract.Of(parameter) is not { PropagatesNonFinite: true } || WhyNotProven(state, method, block, parameter, out bool stoppedAtLimit) is not { } reason)
+                if (Contract.Of(parameter) is not { PropagatesNonFinite: true } || WhyNotProven(state, method, block, parameter, out bool stoppedAtLimit, out IOperation? unproven) is not { } reason)
                 {
                     continue;
                 }
 
-                if (state.Facts.HelperChainPassesDepth(block))
+                if (unproven is not null && state.Facts.HelperChainPassesDepth(unproven, block))
                 {
                     stoppedAtLimit = true;
                     reason += "; " + HelperDepthReason(state.Facts);
@@ -56,9 +56,10 @@ namespace UnnecessaryGuardGuard.Contracts
         internal static string HelperDepthReason(CompilationFacts facts) =>
             "the cross-method depth cap was reached (setting ugg_limit_cross_method_depth = " + facts.MaxDepth.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
 
-        private static string? WhyNotProven(UggCompilationState state, IMethodSymbol method, IOperation block, IParameterSymbol parameter, out bool stoppedAtLimit)
+        private static string? WhyNotProven(UggCompilationState state, IMethodSymbol method, IOperation block, IParameterSymbol parameter, out bool stoppedAtLimit, out IOperation? unproven)
         {
             stoppedAtLimit = false;
+            unproven = null;
             if (FactTypes.FamilyOf(method.ReturnType) != FactFamily.Float)
             {
                 return "the result is not a float";
@@ -102,6 +103,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 {
                     stoppedAtLimit = facts.Cuts != DialCuts.None;
                     string cutSuffix = facts.Cuts == DialCuts.None ? string.Empty : "; " + DialCutNames.Describe(facts.Cuts);
+                    unproven = value;
                     return "a return can be " + floats + cutSuffix;
                 }
             }

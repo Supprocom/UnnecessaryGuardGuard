@@ -437,7 +437,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             int nonConvDelta = (dials?.NonConvergence ?? 0) - nonConvBefore;
             if (receiptBuilder is { Uncacheable: false } && refDelta == 0 && nonConvDelta == 0)
             {
-                StoreInSolveBank(shape, bankKey, needed, receiptBuilder.Build(), facts);
+                StoreInSolveBank(shape, bankKey, needed, receiptBuilder.Build(), facts, root.Syntax);
             }
 
             return facts;
@@ -553,20 +553,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SolveBankKey bankKey,
             NeededBlocks needed,
             SolveReceipt receipt,
-            MethodFacts solved)
+            MethodFacts solved,
+            SyntaxNode at)
         {
-            const int MaxEntriesPerBodyKey = sizeof(long) * sizeof(short);
+            int kept = AnalysisLimits.Current.SolveEntriesPerBody;
+            ImmutableArray<CachedSolve> held = shape.SolveBankRef(bankKey).Entries;
+            if (!held.IsDefault && held.Length >= kept)
+            {
+                DialHits.Note(DialKind.SolveEntries, at);
+                return;
+            }
+
             var candidate = new CachedSolve(needed, receipt, solved);
             _ = ImmutableInterlocked.Update(
                 ref shape.SolveBankRef(bankKey).Entries,
                 static (existing, item) =>
                 {
                     ImmutableArray<CachedSolve> current = existing.IsDefault ? ImmutableArray<CachedSolve>.Empty : existing;
-                    // UGG override: UGG7001
-                    // Why: it bounds how many solved results are kept for one body; past it UGG solves again and gets the same answer, so nothing is lost but time.
-                    return current.Length >= MaxEntriesPerBodyKey ? current : current.Add(item);
+                    return current.Length >= item.kept ? current : current.Add(item.candidate);
                 },
-                candidate);
+                (candidate, kept));
         }
 
         /// <summary>

@@ -16,6 +16,7 @@ namespace UnnecessaryGuardGuard.Analysis
             DialKind.CrossMethodDepth => "cross-method depth",
             DialKind.RefinementDepth => "refinement depth",
             DialKind.NonConvergence => "non-convergence",
+            DialKind.SolveEntries => "solve entries",
             _ => throw new InvalidOperationException("unknown dial"),
         };
 
@@ -29,6 +30,7 @@ namespace UnnecessaryGuardGuard.Analysis
             DialKind.CrossMethodDepth => new DialHit(kind, "ugg_limit_cross_method_depth", limits.CrossMethodDepth, tree, span),
             DialKind.RefinementDepth => new DialHit(kind, "ugg_limit_refinement_depth", limits.RefinementDepth, tree, span),
             DialKind.NonConvergence => new DialHit(kind, "ugg_limit_steps_per_block", limits.StepsPerBlock, tree, span),
+            DialKind.SolveEntries => new DialHit(kind, "ugg_limit_solve_entries_per_body", limits.SolveEntriesPerBody, tree, span),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
     }
