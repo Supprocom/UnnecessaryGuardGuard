@@ -558,7 +558,8 @@ namespace UnnecessaryGuardGuard.Limits
                 passed = passed.Parent;
             }
 
-            if (passed is not IArgumentOperation { Parameter: { } parameter } || parameter.ContainingSymbol is not IMethodSymbol method)
+            if (passed is not IArgumentOperation { Parameter: { } parameter } || parameter.ContainingSymbol is not IMethodSymbol method
+                || (passed.Parent is IInvocationOperation taking && TakenCounts.LosesNothing(taking)))
             {
                 return default;
             }

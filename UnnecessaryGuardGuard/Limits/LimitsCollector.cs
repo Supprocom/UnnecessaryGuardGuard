@@ -99,7 +99,8 @@ namespace UnnecessaryGuardGuard.Limits
             switch (part)
             {
                 case IBinaryOperation binary when binary.OperatorKind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual
-                    or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals:
+                    or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals
+                    && !TakenCounts.AsksOnlyAboutTheTaken(binary.LeftOperand) && !TakenCounts.AsksOnlyAboutTheTaken(binary.RightOperand):
                     yield return (binary.LeftOperand, binary.RightOperand, binary.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals);
                     break;
                 case IInvocationOperation { Arguments: [var comparedArgument, var boundArgument, ..] } helper when IsComparingThrowHelper(helper.TargetMethod):
@@ -146,6 +147,11 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static IEnumerable<(IOperation Target, IOperation Constant, bool IsEquality)> PatternComparisons(IOperation subject, IPatternOperation pattern)
         {
+            if (TakenCounts.AsksOnlyAboutTheTaken(subject))
+            {
+                yield break;
+            }
+
             switch (pattern)
             {
                 case IRelationalPatternOperation relational:
@@ -351,6 +357,11 @@ namespace UnnecessaryGuardGuard.Limits
             ImmutableArray<IOperation> memberBlocks,
             ValueFlow flow)
         {
+            if (TakenCounts.AsksOnlyAboutTheTaken(left) || TakenCounts.AsksOnlyAboutTheTaken(right))
+            {
+                return;
+            }
+
             if (TrySplit((left, right), flow, out var value, out var valueProvenance, out var bound)
                 && bound is { IsLiteral: true, Origin: { } origin })
             {
