@@ -27,9 +27,10 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
 
         public static TheoryData<string> Cases() => new(Sources.Keys.ToArray());
 
-        // Three findings every case must still give: a repeated check, a literal limit and a cast of an untyped value.
+        // Three findings every case must still give: a repeated check, a literal limit that returns without a record, and a cast of an
+        // untyped value.
         private const string Tail = "if (a < 0) throw new System.ArgumentException(); if (a < 0) throw new System.ArgumentException(); "
-            + "if (items.Count > 100) throw new System.ArgumentException();";
+            + "if (items.Count > 100) return;";
 
         private const string Head = "class C { C N() => this; static void M(int a, object o, string s, System.Collections.Generic.List<int> items) { ";
 
@@ -40,8 +41,10 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
             ["string chain"] = Head + "var b = (string)o + " + Join(" + ", 5000, i => "s + \"part " + i + "\"") + "; " + Tail + " } }",
             ["and chain"] = Head + "if ((int)o != 0 && " + Join(" && ", 10000, i => "a != " + i) + ") return; " + Tail + " } }",
             ["or chain"] = Head + "if ((int)o == 0 || " + Join(" || ", 10000, i => "a == " + i) + ") return; " + Tail + " } }",
-            ["coalesce chain"] = Head + "var b = (string)o ?? " + Join(" ?? ", 10000, _ => "s") + "; " + Tail + " } }",
-            ["call chain"] = Head + "var b = ((C)o)" + Join(string.Empty, 5000, _ => ".N()") + "; " + Tail + " } }",
+            // The compiler's own walk of a ?? chain and of a call chain overflows a 1.5 MB stack on x64 Linux at about 1,000 terms, with an
+            // analyzer that does nothing too (950 pass, 1,100 do not). 380 is 40% of 950, for the larger frames of other machines.
+            ["coalesce chain"] = Head + "var b = (string)o ?? " + Join(" ?? ", 380, _ => "s") + "; " + Tail + " } }",
+            ["call chain"] = Head + "var b = ((C)o)" + Join(string.Empty, 380, _ => ".N()") + "; " + Tail + " } }",
             // Long but not deep: no action leaves its own thread, so a walk that recurses from one statement to the next shows here.
             ["statement list"] = Head + "var b = (int)o; " + Join(" ", 5000, i => "if (a == " + i + ") { return; }") + " " + Tail + " } }",
             ["else-if chain"] = Head + Join(" else ", 1500, i => "if (a == " + i + ") { return; }") + " else { var b = (int)o; " + Tail + " } } }",
@@ -101,6 +104,7 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
 
             var options = HarnessOptions.Default;
             var compilation = AnalyzerHarness.Compile(options, Sources[name]);
+            Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
             var diagnostics = await AnalyzerHarness.RunOnAsync(compilation, options, new UggAnalyzer()).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Id.StartsWith("AD", StringComparison.Ordinal));
             foreach (var id in ExpectedIds)
