@@ -11,8 +11,9 @@ using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.ClassOne
 {
-    // The forms that decide on null without an `if` that leaves: `??`, `??=`, `?.`, `!= null`, the patterns that only null fails
-    // (`{ }`, `not null`, a type the value already has) in `is`, `is not` and switch arms. Each is judged by the facts an `is null` check would be judged by, after the removals the guards committed.
+    // The forms that decide on null without an `if` that leaves: `??`, `??=`, `?.`, `!= null`, and the tests that only null fails
+    // (`{ }`, `not null`, a type the value already has) in `is`, `is not` and switch arms. Each is judged by the facts an
+    // `is null` check would be judged by, after the removals the guards committed.
     internal sealed partial class ClassOneArea
     {
         // A form, the value it decides on, and the syntax before which nothing in the statement may change that value.
@@ -43,6 +44,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static List<ClassOneFinding>? JudgeNullForms(IOperation block, IMethodSymbol owner, UggCompilationState state, List<Location> reported)
         {
             List<NullForm> forms = block.DescendantsAndSelf().Select(NullFormOf).Where(static form => form is not null).Select(static form => form!.Value).ToList();
+
             // A test that stands in a guard's condition, and that the guard's own finding is about, is not reported a second time.
             forms.RemoveAll(form => !ReadsTheOtherSide(form.Operation) && SaidByAGuard(form.Operation.Syntax, reported));
             if (forms.Count == 0)
@@ -193,8 +195,9 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             for (IOperation? current = operation.Parent; current is not null; current = current.Parent)
             {
-                if (current is IInvocationOperation { TargetMethod: { Name: nameof(System.Diagnostics.Debug.Assert), ContainingType: { } type } }
-                    && WellKnown.IsLibraryType(type, "System.Diagnostics.Debug", "System.Diagnostics.Trace"))
+                if (current is IInvocationOperation { TargetMethod: { Name: nameof(System.Diagnostics.Debug.Assert) } method } call
+                    && (WellKnown.IsSdkType(call, method.ContainingType, "System.Diagnostics.Debug")
+                        || WellKnown.IsSdkType(call, method.ContainingType, "System.Diagnostics.Trace")))
                 {
                     return true;
                 }

@@ -467,5 +467,258 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1834);
+
+        // CC-1835: The check above returns on null, so `!= null` is always true.
+        private const string Source1835 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1835
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; public string? Name; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        if (order != null) Send(order);   // <- MUST-FIRE here
+                        return 0;
+                    }
+
+                    private static void Send(Order order) => Console.WriteLine(order.Size);
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1835")]
+        public Task CC1835Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1835",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1AlwaysTrue,
+                Source1835);
+
+        // CC-1836: The check above returns on null, so `is not null` is always true.
+        private const string Source1836 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1836
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; public string? Name; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        if (order is not null) Send(order);   // <- MUST-FIRE here
+                        return 0;
+                    }
+
+                    private static void Send(Order order) => Console.WriteLine(order.Size);
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1836")]
+        public Task CC1836Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1836",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1AlwaysTrue,
+                Source1836);
+
+        // CC-1837: The check above returns on null, so `is object` is always true.
+        private const string Source1837 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1837
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; public string? Name; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        if (order is object) Send(order);   // <- MUST-FIRE here
+                        return 0;
+                    }
+
+                    private static void Send(Order order) => Console.WriteLine(order.Size);
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1837")]
+        public Task CC1837Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1837",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1AlwaysTrue,
+                Source1837);
+
+        // CC-1838: The check above returns on null, so a test for the type the value already has is always true.
+        private const string Source1838 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1838
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; public string? Name; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        if (order is Order again) Send(again);   // <- MUST-FIRE here
+                        return 0;
+                    }
+
+                    private static void Send(Order order) => Console.WriteLine(order.Size);
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1838")]
+        public Task CC1838Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1838",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1AlwaysTrue,
+                Source1838);
+
+        // CC-1839: The check above returns on null, so the condition of `?:` is always true.
+        private const string Source1839 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1839
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; public string? Name; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        return order != null ? order.Size : 0;   // <- MUST-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1839")]
+        public Task CC1839Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1839",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1AlwaysTrue,
+                Source1839);
+
+        // CC-1840: A write after the check can make the value null again.
+        private const string Source1840 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1840
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; public string? Name; }
+                public static class C
+                {
+                    public static int M(Order? order, Order? next)
+                    {
+                        if (order is null) return -1;
+                        order = next;
+                        if (order != null) Send(order);   // <- MUST-NOT-FIRE here
+                        return 0;
+                    }
+
+                    private static void Send(Order order) => Console.WriteLine(order.Size);
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1840")]
+        public Task CC1840Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1840",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1840);
+
+        // CC-1841: The value is not null, but the type test can still fail.
+        private const string Source1841 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1841
+            {
+                // BEGIN_CITED
+                public class Order { public int Size; public static Order Create(bool fast) => fast ? new Rush() : new Order(); }
+                public sealed class Rush : Order { }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        if (order is Rush rush) Send(rush);   // <- MUST-NOT-FIRE here
+                        return 0;
+                    }
+
+                    private static void Send(Order order) => Console.WriteLine(order.Size);
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1841")]
+        public Task CC1841Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1841",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1841);
+
+        // CC-1842: An assertion states what is true; it is not a check to take out.
+        private const string Source1842 =
+            """"
+            using System;
+            using System.Threading.Tasks;
+            namespace CanonicalCase_1842
+            {
+                // BEGIN_CITED
+                public sealed class Order { public int Size; public string? Name; }
+                public static class C
+                {
+                    public static int M(Order? order)
+                    {
+                        if (order is null) return -1;
+                        System.Diagnostics.Debug.Assert(order != null);   // <- MUST-NOT-FIRE here
+                        return order.Size;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1842")]
+        public Task CC1842Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1842",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1842);
     }
 }
