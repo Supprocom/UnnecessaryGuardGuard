@@ -30,7 +30,7 @@ namespace UnnecessaryGuardGuard.Cli
         // common targets work the paths out. A project's or Directory.Build file's own value of either still wins, and then shows.
         private const string Props =
             "<Project><PropertyGroup>"
-            + "<ArtifactsProjectName>$(MSBuildProjectName)-$([MSBuild]::StableStringHash($(MSBuildProjectFullPath)).ToString(\"X8\"))</ArtifactsProjectName>"
+            + "<ArtifactsProjectName>" + ProjectNames.Key + "</ArtifactsProjectName>"
             + "<CustomBeforeMicrosoftCommonTargets>{0}</CustomBeforeMicrosoftCommonTargets>"
             + "<CustomBeforeMicrosoftCommonCrossTargetingTargets>{0}</CustomBeforeMicrosoftCommonCrossTargetingTargets>"
             + "</PropertyGroup></Project>";

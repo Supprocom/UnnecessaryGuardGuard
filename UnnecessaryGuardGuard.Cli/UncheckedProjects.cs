@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Cli
         {
             var results = findings.ToLookup(finding => finding.Project, StringComparer.Ordinal);
             var off = new HashSet<string>(
-                SwitchedOff.Matches(buildLog).Cast<Match>().Select(match => Path.GetFileNameWithoutExtension(match.Groups["path"].Value.Replace('\\', '/'))),
+                SwitchedOff.Matches(buildLog).Cast<Match>().Select(match => Path.GetFullPath(match.Groups["path"].Value)),
                 StringComparer.Ordinal);
             var names = new SortedSet<string>(builtProjects, StringComparer.Ordinal);
             names.UnionWith(workspaceProjects?.Keys ?? Enumerable.Empty<string>());
@@ -65,6 +65,15 @@ namespace UnnecessaryGuardGuard.Cli
 
             return new UncheckedProjects(unchecked_, names.Count > unchecked_.Count);
         }
+
+        /// <summary>The same projects under what the user reads for each, in that order.</summary>
+        public UncheckedProjects Labelled(IReadOnlyDictionary<string, string> labels) => this with
+        {
+            Projects = Projects
+                .Select(pair => (Project: labels.GetValueOrDefault(pair.Project, pair.Project), pair.Reason))
+                .OrderBy(pair => pair.Project, StringComparer.Ordinal)
+                .ToList(),
+        };
 
         private static bool IsTestSkip(ReportFinding finding) =>
             finding.Id == DiagnosticIds.Summary && string.Equals(finding.Message, UggAnalyzer.SkippedTestProject, StringComparison.Ordinal);
