@@ -130,7 +130,9 @@ namespace UnnecessaryGuardGuard.Cli
             return "<Project>"
                 + analyzerItem
                 + "<Import Project=\"" + SecurityElement.Escape(uggTargets) + "\" Condition=\"'$(UnnecessaryGuardGuardTargets)' == ''\" />"
-                + "<PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup>"
+                + "<ItemGroup><CompilerVisibleProperty Include=\"UnnecessaryGuardGuardInjectedLock\" /></ItemGroup>"
+                        + "<PropertyGroup><UnnecessaryGuardGuardInjectedLock Condition=\"'$(UnnecessaryGuardGuardNarrowingLocked)' != 'true'\">true</UnnecessaryGuardGuardInjectedLock>"
+                        + "<UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup>"
                 + "<Target Name=\"UnnecessaryGuardGuardForceInjectedLock\" BeforeTargets=\"GenerateMSBuildEditorConfigFileShouldRun;CoreCompile\"><PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup></Target>"
                 + "</Project>";
         }
@@ -340,6 +342,11 @@ namespace UnnecessaryGuardGuard.Cli
                 if (!hasTargets)
                 {
                     builder[BuildProperties.TargetsVersionKey] = PackageVersion;
+                }
+
+                if (!builder.TryGetValue(BuildProperties.NarrowingLockedKey, out var own) || !string.Equals(own, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    builder[BuildProperties.InjectedLockKey] = "true";
                 }
 
                 builder[BuildProperties.NarrowingLockedKey] = "true";

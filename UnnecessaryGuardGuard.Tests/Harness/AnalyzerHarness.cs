@@ -110,6 +110,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             global[BuildProperties.IsTestProjectKey] = options.IsTestProject ? "true" : "false";
             global[BuildProperties.ProjectReferenceAssembliesKey] = string.Join(";", options.ProjectReferences);
             global[BuildProperties.NarrowingLockedKey] = options.NarrowingLocked ? "true" : "false";
+            global[BuildProperties.InjectedLockKey] = options.InjectedLock ? "true" : "false";
             global[BuildProperties.TreatWarningsAsErrorsKey] = options.TreatWarningsAsErrors ? "true" : "false";
             global[BuildProperties.WarningsAsErrorsKey] = options.WarningsAsErrors;
             global[BuildProperties.WarningsNotAsErrorsKey] = options.WarningsNotAsErrors;

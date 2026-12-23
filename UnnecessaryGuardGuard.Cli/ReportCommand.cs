@@ -67,7 +67,9 @@ namespace UnnecessaryGuardGuard.Cli
                     ? string.Empty
                     : "<ItemGroup><Analyzer Include=\"" + SecurityElement.Escape(injectAnalyzerPath) + "\" /></ItemGroup>"
                         + "<Import Project=\"" + SecurityElement.Escape(injectTargetsPath) + "\" />"
-                        + "<PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup>"
+                        + "<ItemGroup><CompilerVisibleProperty Include=\"UnnecessaryGuardGuardInjectedLock\" /></ItemGroup>"
+                        + "<PropertyGroup><UnnecessaryGuardGuardInjectedLock Condition=\"'$(UnnecessaryGuardGuardNarrowingLocked)' != 'true'\">true</UnnecessaryGuardGuardInjectedLock>"
+                        + "<UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup>"
                         + "<Target Name=\"UnnecessaryGuardGuardForceInjectedLock\" BeforeTargets=\"GenerateMSBuildEditorConfigFileShouldRun;CoreCompile\"><PropertyGroup><UnnecessaryGuardGuardNarrowingLocked>true</UnnecessaryGuardGuardNarrowingLocked></PropertyGroup></Target>")
                 + "<PropertyGroup><ErrorLog>" + folder + compilation + ".sarif,version=2.1</ErrorLog></PropertyGroup>"
                 + "<Target Name=\"UnnecessaryGuardGuardProjectPath\" BeforeTargets=\"CoreCompile\"><WriteLinesToFile File=\"" + folder + compilation + ProjectNames.PathExtension

@@ -35,9 +35,13 @@ namespace UnnecessaryGuardGuard.Analysis
 
         public const string WarningsNotAsErrorsKey = "build_property.WarningsNotAsErrors";
 
-        private BuildProperties(bool targetsImported, bool isPackable, bool isTestProject, bool narrowingLocked, ImmutableHashSet<string> projectReferenceAssemblies, WarningsAsErrorsSettings warnings)
+        /// <summary>Set by <c>ugg report --inject</c> where the lock is its own and not the project's: nothing is hidden, and each finding keeps the severity the project's build gives it.</summary>
+        public const string InjectedLockKey = "build_property.UnnecessaryGuardGuardInjectedLock";
+
+        private BuildProperties(bool targetsImported, bool isPackable, bool isTestProject, bool narrowingLocked, bool injectedLock, ImmutableHashSet<string> projectReferenceAssemblies, WarningsAsErrorsSettings warnings)
         {
             NarrowingLocked = narrowingLocked;
+            InjectedLock = injectedLock;
             TreatWarningsAsErrors = warnings.All;
             WarningsAsErrors = warnings.Raised;
             WarningsNotAsErrors = warnings.Exempt;
@@ -54,6 +58,9 @@ namespace UnnecessaryGuardGuard.Analysis
         public bool IsTestProject { get; }
 
         public bool NarrowingLocked { get; }
+
+        /// <summary>True when the lock is the report's, not the project's.</summary>
+        public bool InjectedLock { get; }
 
         public bool TreatWarningsAsErrors { get; }
 
@@ -76,7 +83,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 IsTrue(global, TreatWarningsAsErrorsKey),
                 ListOf(global, WarningsAsErrorsKey, StringComparer.OrdinalIgnoreCase),
                 ListOf(global, WarningsNotAsErrorsKey, StringComparer.OrdinalIgnoreCase));
-            return new BuildProperties(targetsImported, isPackable, isTestProject, IsTrue(global, NarrowingLockedKey), references, warnings);
+            return new BuildProperties(targetsImported, isPackable, isTestProject, IsTrue(global, NarrowingLockedKey), IsTrue(global, InjectedLockKey), references, warnings);
         }
 
         private static ImmutableHashSet<string> ListOf(AnalyzerConfigOptions options, string key, StringComparer comparer)
