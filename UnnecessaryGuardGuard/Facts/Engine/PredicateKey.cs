@@ -80,6 +80,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public bool IsHalfRelation(TrackedValue small, TrackedValue total, out long? maxExactExclusive)
         {
             maxExactExclusive = _halfMaxExactExclusive;
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the tag itself: a half relation has two keys, the small value and the total.
             return _isHalfRelationTag
                 && _keys.Length == 2
                 && Equals(_keys[0], small)

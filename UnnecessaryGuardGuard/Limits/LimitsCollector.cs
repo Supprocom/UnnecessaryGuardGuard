@@ -43,7 +43,7 @@ namespace UnnecessaryGuardGuard.Limits
                     var flow = new ValueFlow(new[] { block }, _state.Compilation);
                     if (!recordedMember)
                     {
-                        memberFlow = memberBlocks.Length == sizeof(byte) ? flow : new ValueFlow(memberBlocks, _state.Compilation);
+                        memberFlow = memberBlocks.Length == 1 ? flow : new ValueFlow(memberBlocks, _state.Compilation);
                         DotNetMeaning.CollectMemberParameterFacts(owningSymbol, memberBlocks, memberFlow, _state.Compilation, _store);
                         recordedMember = true;
                     }

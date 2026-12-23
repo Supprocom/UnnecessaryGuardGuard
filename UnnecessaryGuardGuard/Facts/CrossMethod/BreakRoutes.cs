@@ -103,7 +103,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             for (int i = 0; i < _unresolved.Count; i++)
             {
                 UnresolvedRoute route = _unresolved[i];
-                if (route.Reaches(key) && (found is null || !route.Site.Equals(found[found.Count - sizeof(byte)])))
+                if (route.Reaches(key) && (found is null || !route.Site.Equals(found[found.Count - 1])))
                 {
                     (found ??= new List<RouteSite>()).Add(route.Site);
                 }
@@ -114,7 +114,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         internal void FreezeUnresolved()
         {
-            if (_unresolved.Count > sizeof(byte))
+            if (_unresolved.Count > 1)
             {
                 _unresolved.Sort(static (first, second) => RouteSite.Compare(first.Site, second.Site));
             }

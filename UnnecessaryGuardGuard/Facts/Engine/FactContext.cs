@@ -245,7 +245,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             if (!_ids.TryGetValue(key, out int id))
             {
-                id = _ids.Count + sizeof(byte);
+                id = _ids.Count + 1;
                 _ids.Add(key, id);
                 _keys.Add(key);
             }
@@ -292,18 +292,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             if (_solving)
             {
-                return _keys[id - sizeof(byte)];
+                return _keys[id - 1];
             }
 
             TrackedValue[] frozen = _frozenKeys;
-            if ((uint)(id - sizeof(byte)) < (uint)frozen.Length)
+            if ((uint)(id - 1) < (uint)frozen.Length)
             {
-                return frozen[id - sizeof(byte)];
+                return frozen[id - 1];
             }
 
             lock (_ids)
             {
-                return _keys[id - sizeof(byte)];
+                return _keys[id - 1];
             }
         }
 

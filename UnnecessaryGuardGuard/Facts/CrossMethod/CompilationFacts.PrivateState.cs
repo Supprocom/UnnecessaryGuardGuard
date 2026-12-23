@@ -1475,6 +1475,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return null;
         }
 
+        // UGG override: UGG7001
+        // Why: the source of the 2 is the .NET signature: Span<T>.Slice(start, length) takes two arguments, and the length is the second.
         private static IOperation? TryExtractSpanSliceLength(IOperation expr) =>
             FactContext.Unwrap(expr) is IInvocationOperation sliceCall
             && string.Equals(sliceCall.TargetMethod.Name, "Slice", StringComparison.Ordinal)
@@ -1497,6 +1499,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)> ComputeArrayIndexPostFacts(IMethodSymbol method)
         {
             bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the fact computed here: it relates an array parameter to an index parameter, so there are at least two.
             if (replaceable
                 || method.MethodKind != MethodKind.Ordinary
                 || method.IsAsync

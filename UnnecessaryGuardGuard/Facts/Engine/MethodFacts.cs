@@ -1085,7 +1085,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 {
                     writeCounts ??= new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
                     writeCounts.TryGetValue(written, out int prev);
-                    writeCounts[written] = prev + sizeof(byte);
+                    writeCounts[written] = prev + 1;
                 }
 
                 if (node is IVariableDeclaratorOperation { Initializer.Value: { } initVal } decl
@@ -1105,8 +1105,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             for (int i = 0; i < candidates.Count; i++)
             {
                 var (flag, dep, ternary) = candidates[i];
-                if (writeCounts.TryGetValue(flag, out int flagWrites) && flagWrites == sizeof(byte)
-                    && writeCounts.TryGetValue(dep, out int depWrites) && depWrites == sizeof(byte))
+                if (writeCounts.TryGetValue(flag, out int flagWrites) && flagWrites == 1
+                    && writeCounts.TryGetValue(dep, out int depWrites) && depWrites == 1)
                 {
                     map ??= new Dictionary<ISymbol, ImmutableArray<(ILocalSymbol, IConditionalOperation)>.Builder>(SymbolEqualityComparer.Default);
                     if (!map.TryGetValue(flag, out var builder))

@@ -508,7 +508,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            if (IsProvablyTopSymbolFact(key) && _limits.CrossMethodSteps > sizeof(byte) && _limits.CrossMethodDepth > 0)
+            if (IsProvablyTopSymbolFact(key) && _limits.CrossMethodSteps > 1 && _limits.CrossMethodDepth > 0)
             {
                 fact = ValueFact.Top;
                 cuts = DialCuts.None;
@@ -602,11 +602,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             if (running.Depth < _limits.CrossMethodDepth
-                && projectedSteps + sizeof(byte) < _limits.CrossMethodSteps
+                && projectedSteps + 1 < _limits.CrossMethodSteps
                 && !running.Active.Contains(closureId)
                 && TryPeekImmediateRequestFact(key, out ValueFact immediateFact))
             {
-                projectedSteps += sizeof(byte);
+                projectedSteps += 1;
                 actualRaw = immediateFact;
                 actualCuts = DialCuts.None;
                 return true;

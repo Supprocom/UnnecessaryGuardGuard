@@ -560,7 +560,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 includeInfoRoutes);
 
             Dictionary<GuardSite, (ImmutableArray<ClassOneFinding> Findings, Footprint Reads)>? initialResults = null;
-            Dictionary<IOperation, List<TextSpan>>? precommitted = analyzable.Count >= sizeof(short)
+            // UGG override: UGG7001
+            // Why: the source of the 2 is what an order is: it is between two things, so there is none to settle among fewer than two guards.
+            Dictionary<IOperation, List<TextSpan>>? precommitted = analyzable.Count >= 2
                 ? ResolveMutualGuardOrderIfNeeded(analyzable, context, out initialResults)
                 : null;
             foreach (AnalyzableGuard item in analyzable)
@@ -617,6 +619,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
+            // UGG override: UGG7001
+            // Why: the source of the 2 is what an order is: it is between two things, so there is none to settle among fewer than two removals.
             if (initialWhole.Count < 2 || initialWhole.All(static item => item.AllNever))
             {
                 return null;

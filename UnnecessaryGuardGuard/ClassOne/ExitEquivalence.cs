@@ -506,11 +506,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                             && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property))
                                 || FactCalls.IsPlainAutoProperty(property.Property)));
                 case IArrayCreationOperation arrayCreate:
-                    return arrayCreate.DimensionSizes.Length == sizeof(byte);
+                    return arrayCreate.Type is IArrayTypeSymbol { IsSZArray: true };
                 case IObjectCreationOperation objectCreate:
                     return WellKnown.IsLibraryType(objectCreate.Type, "System.Collections.Generic.List`1")
                         && (objectCreate.Initializer is null || objectCreate.Initializer.Initializers.IsEmpty)
-                        && objectCreate.Arguments.Length <= sizeof(byte);
+                        && objectCreate.Arguments.Length <= 1;
                 case IInvocationOperation invocation:
                     return InvocationCanEverBeQuiet(invocation);
                 case IArgumentOperation argument:
