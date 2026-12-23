@@ -82,7 +82,9 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             bool otherSide = ReadsTheOtherSide(form.Operation);
-            bool never = otherSide || form.Operation is IIsPatternOperation { Pattern: INegatedPatternOperation } or IIsTypeOperation { IsNegated: true };
+            // `not null` turns the one test that null passes: it is true of every other value, as `{ }` is.
+            bool never = otherSide
+                || form.Operation is IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: not IConstantPatternOperation } } or IIsTypeOperation { IsNegated: true };
             string text = form.Operation switch
             {
                 _ when otherSide => ProofText.Normalize(form.Value.Syntax) + " is null",
