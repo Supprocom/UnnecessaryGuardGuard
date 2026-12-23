@@ -7,40 +7,122 @@ using Microsoft.CodeAnalysis.Operations;
 namespace UnnecessaryGuardGuard.Guards
 {
     /// <summary>
-    /// Whether some path from the start of a catch handler leaves it, by a return, a jump or its end, with the exception neither thrown,
-    /// stored, returned, passed on nor recorded. A record counts where every path runs it: an arm of an <c>if</c> or a <c>switch</c> counts
-    /// for that path only, a loop may not run, and a lambda or a local function that is only declared runs nothing.
+    /// What a catch handler does with the failure. A record counts where every path runs it: an arm of an <c>if</c> or a <c>switch</c>
+    /// counts for that path only, a loop may not run unless it goes over something read from the exception, and a lambda or a local
+    /// function that is only declared runs nothing.
     /// </summary>
     internal static class ExceptionPaths
     {
-        /// <summary>True when such a path exists. <paramref name="traces"/> is the trace test of one statement or condition.</summary>
-        public static bool Loses(ICatchClauseOperation clause, Func<IOperation, bool> traces)
+        /// <summary>
+        /// True when some path returns from the handler with the exception neither thrown, stored, returned, passed on nor recorded.
+        /// <paramref name="traces"/> is the trace test of one statement or condition.
+        /// </summary>
+        public static bool LosesByReturning(ICatchClauseOperation clause, Func<IOperation, bool> traces)
         {
             var walk = new Walk(clause, traces);
-            if (clause.Filter is { } filter && walk.Records(filter))
+            return !(clause.Filter is { } filter && walk.Records(filter)) && walk.Sequence(clause.Handler.Operations).Returns;
+        }
+
+        /// <summary>
+        /// The one fall-through form that loses it for sure: <c>try { .. } catch (X) { Count = 0; } return null;</c>. The handler does
+        /// nothing but write, without running other code, the statement straight after the <c>try</c> returns without reading what was
+        /// written, and no <c>finally</c> runs after that return.
+        /// </summary>
+        public static bool LosesByFallingThrough(ICatchClauseOperation clause, Func<IOperation, bool> traces)
+        {
+            if (clause.Parent is not ITryOperation { Finally: null, Parent: IBlockOperation block } attempt
+                || block.Operations.SkipWhile(other => !ReferenceEquals(other, attempt)).ElementAtOrDefault(index: 1) is not IReturnOperation { Kind: OperationKind.Return } after
+                || HasFinallyAround(block))
             {
                 return false;
             }
 
-            var (falls, leaves) = walk.Sequence(clause.Handler.Operations);
-            return falls || leaves;
+            var walk = new Walk(clause, traces);
+            if ((clause.Filter is { } filter && walk.Records(filter)) || !walk.Sequence(clause.Handler.Operations).Falls)
+            {
+                return false;
+            }
+
+            var written = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var statement in clause.Handler.Operations)
+            {
+                if (statement is not IExpressionStatementOperation { Operation: var write }
+                    || TargetOf(write) is not { } target
+                    || write.DescendantsAndSelf().Skip(count: 1).Any(node => RunsOtherCode(node) && !IsStorage(node)))
+                {
+                    return false;
+                }
+
+                written.Add(target);
+            }
+
+            return written.Count > 0
+                && (after.ReturnedValue is not { } value
+                    || !value.DescendantsAndSelf().Any(node => RunsOtherCode(node) || (SymbolOf(node) is { } read && written.Contains(read))));
         }
 
-        // Falls: a path without a record goes on past the statement. Leaves: one goes out of the handler from inside it.
+        private static bool HasFinallyAround(IOperation node)
+        {
+            for (var up = node.Parent; up is not null; up = up.Parent)
+            {
+                if (up is ITryOperation { Finally: not null })
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // What a statement writes, when writing it runs no code of its own.
+        private static ISymbol? TargetOf(IOperation write)
+        {
+            var target = write switch
+            {
+                ISimpleAssignmentOperation assignment => assignment.Target,
+                ICompoundAssignmentOperation { OperatorMethod: null } compound => compound.Target,
+                IIncrementOrDecrementOperation { OperatorMethod: null } step => step.Target,
+                _ => null,
+            };
+            return target is not null && (target is not IPropertyReferenceOperation || IsStorage(target)) ? SymbolOf(target) : null;
+        }
+
+        private static ISymbol? SymbolOf(IOperation node) => node switch
+        {
+            ILocalReferenceOperation local => local.Local,
+            IParameterReferenceOperation parameter => parameter.Parameter,
+            IFieldReferenceOperation field => field.Field,
+            IPropertyReferenceOperation property => property.Property,
+            _ => null,
+        };
+
+        // An auto property of this source, not overridable: reading or writing it is reading or writing a field.
+        private static bool IsStorage(IOperation node) =>
+            node is IPropertyReferenceOperation { Property: { IsVirtual: false, IsOverride: false, IsAbstract: false } property }
+            && property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+
+        private static bool RunsOtherCode(IOperation node) =>
+            node is IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation or IAwaitOperation;
+
+        // Falls: a path without a record goes on past the statement. Returns: one returns from inside it.
         private sealed class Walk
         {
             private readonly ICatchClauseOperation _clause;
+
+            // The clause's locals, and the variables of the loops over what was read from them.
+            private readonly List<ILocalSymbol> _carried;
             private readonly Func<IOperation, bool> _traces;
 
             public Walk(ICatchClauseOperation clause, Func<IOperation, bool> traces)
             {
                 _clause = clause;
+                _carried = clause.Locals.ToList();
                 _traces = traces;
             }
 
-            public (bool Falls, bool Leaves) Sequence(IEnumerable<IOperation> statements)
+            public (bool Falls, bool Returns) Sequence(IEnumerable<IOperation> statements)
             {
-                var (falls, leaves) = (true, false);
+                var (falls, returns) = (true, false);
                 foreach (var statement in statements)
                 {
                     if (!falls)
@@ -50,18 +132,18 @@ namespace UnnecessaryGuardGuard.Guards
 
                     var next = Statement(statement);
                     falls = next.Falls;
-                    leaves |= next.Leaves;
+                    returns |= next.Returns;
                 }
 
-                return (falls, leaves);
+                return (falls, returns);
             }
 
             public bool Records(IOperation operation) =>
                 _traces(operation)
                 || operation.DescendantsAndSelf().Any(node =>
-                    node is ILocalReferenceOperation read && _clause.Locals.Contains(read.Local, SymbolEqualityComparer.Default) && IsHandedOn(read));
+                    node is ILocalReferenceOperation read && _carried.Contains(read.Local, SymbolEqualityComparer.Default) && IsHandedOn(read));
 
-            private (bool Falls, bool Leaves) Statement(IOperation statement)
+            private (bool Falls, bool Returns) Statement(IOperation statement)
             {
                 switch (statement)
                 {
@@ -75,8 +157,8 @@ namespace UnnecessaryGuardGuard.Guards
                             }
 
                             var first = Statement(choice.WhenTrue);
-                            var second = choice.WhenFalse is { } otherwise ? Statement(otherwise) : (Falls: true, Leaves: false);
-                            return (first.Falls || second.Falls, first.Leaves || second.Leaves);
+                            var second = choice.WhenFalse is { } otherwise ? Statement(otherwise) : (Falls: true, Returns: false);
+                            return (first.Falls || second.Falls, first.Returns || second.Returns);
                         }
 
                     case ISwitchOperation dispatch:
@@ -88,34 +170,69 @@ namespace UnnecessaryGuardGuard.Guards
 
                             var sections = dispatch.Cases.Select(section => Sequence(section.Body)).ToList();
                             var total = dispatch.Cases.Any(section => section.Clauses.Any(label => label is IDefaultCaseClauseOperation));
-                            return (!total || sections.Any(section => section.Falls), sections.Any(section => section.Leaves));
+                            return (!total || sections.Any(section => section.Falls), sections.Any(section => section.Returns));
                         }
 
                     case ILoopOperation loop:
-                        return (true, Statement(loop.Body).Leaves);
+                        return Loop(loop);
+                    case ILabeledOperation { Operation: { } labelled }:
+                        return Statement(labelled);
                     case IUsingOperation scope:
-                        return Statement(scope.Body);
+                        return Records(scope.Resources) ? (false, false) : Statement(scope.Body);
                     case ILockOperation held:
-                        return Statement(held.Body);
+                        return Records(held.LockedValue) ? (false, false) : Statement(held.Body);
                     case ITryOperation attempt:
                         {
                             var parts = attempt.Catches.Select(handler => Statement(handler.Handler)).Append(Statement(attempt.Body)).ToList();
-                            var last = attempt.Finally is { } final ? Statement(final) : (Falls: true, Leaves: false);
+                            var last = attempt.Finally is { } final ? Statement(final) : (Falls: true, Returns: false);
                             return last.Falls
-                                ? (parts.Any(part => part.Falls), last.Leaves || parts.Any(part => part.Leaves))
-                                : (false, last.Leaves);
+                                ? (parts.Any(part => part.Falls), last.Returns || parts.Any(part => part.Returns))
+                                : (false, last.Returns);
                         }
 
                     case IReturnOperation { Kind: OperationKind.Return }:
                         return (false, !Records(statement));
                     case IThrowOperation or IExpressionStatementOperation { Operation: IThrowOperation }:
                         return (false, false);
-                    // A break or continue of a loop or switch inside the handler stays in it.
+                    // A break or continue of a loop or switch inside the handler stays in it; one of a loop around it returns nothing.
                     case IBranchOperation jump:
-                        return StaysInside(jump) ? (true, false) : (false, true);
+                        return (StaysInside(jump), false);
                     default:
                         return (!Records(statement), false);
                 }
+            }
+
+            private (bool Falls, bool Returns) Loop(ILoopOperation loop)
+            {
+                var over = loop switch
+                {
+                    IForEachLoopOperation each => each.Collection,
+                    IWhileLoopOperation during => during.Condition,
+                    IForLoopOperation counted => counted.Condition,
+                    _ => null,
+                };
+
+                // `foreach (var inner in Report(e))` records it before the loop starts.
+                if (over is not null && Records(over))
+                {
+                    return (false, false);
+                }
+
+                // `for (var x = e; x != null; x = x.InnerException)` goes over it too.
+                var sources = loop is IForLoopOperation from ? from.Before.Append(over) : new[] { over };
+                var overException = sources.Any(source => source is not null
+                    && source.DescendantsAndSelf().Any(node => node is ILocalReferenceOperation read && _carried.Contains(read.Local, SymbolEqualityComparer.Default)));
+                var carried = _carried.Count;
+                if (overException)
+                {
+                    _carried.AddRange(loop.Locals);
+                }
+
+                var body = Statement(loop.Body);
+                _carried.RemoveRange(carried, _carried.Count - carried);
+
+                // A `do` runs its body once at least; a loop over what the exception holds records each thing there is.
+                return (body.Falls || !(overException || loop is IWhileLoopOperation { ConditionIsTop: false }), body.Returns);
             }
 
             private bool StaysInside(IBranchOperation jump)
@@ -174,6 +291,9 @@ namespace UnnecessaryGuardGuard.Guards
                         case ISimpleAssignmentOperation assignment:
                             return assignment.Target is not IDiscardOperation;
                         case IConditionalOperation choice when ReferenceEquals(choice.Condition, current):
+                        case IForEachLoopOperation each when ReferenceEquals(each.Collection, current):
+                        case ILockOperation held when ReferenceEquals(held.LockedValue, current):
+                        case IUsingOperation scope when ReferenceEquals(scope.Resources, current):
                         case ISwitchOperation or IIsPatternOperation:
                         case IBinaryOperation { Type.SpecialType: SpecialType.System_Boolean }:
                         case IExpressionStatementOperation:

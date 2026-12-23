@@ -14,7 +14,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     public sealed class CatchReturnTests
     {
         private const string Members = "public static object? Last; public static int Count; "
-            + "static void Keep(Exception x) { Last = x; } static bool Log(Exception x) { Console.Error.WriteLine(x); return true; } ";
+            + "static void Keep(Exception x) { Last = x; } static bool Log(Exception x) { Console.Error.WriteLine(x); return true; } "
+            + "static IDisposable Scope(Exception x) { Last = x; return new System.IO.MemoryStream(); } ";
 
         private const string OutHead = "bool M(string s, out string? r)";
 
@@ -48,6 +49,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData(Head, Tried, "", "{ if (s.Length > 0) { Last = e; } return null; }")]
         [InlineData(Head, Tried, "", "{ if (s.Length > 0) { Log(e); } return null; }")]
         [InlineData(Head, Tried, "", "{ System.Action rethrow = () => throw e; return null; }")]
+        // A lambda's return is not the handler's: this one falls through to a return that reads nothing it wrote.
+        [InlineData(Head, Tried, "", "{ Count = 0; } return null;")]
+        [InlineData(Head, Tried, " when (s.Length > 0)", "{ Count = 0; } return null;")]
         public async Task ACatchThatLosesTheExceptionIsAWarningAsync(string signature, string tried, string filter, string handler) =>
             Assert.True(await WarnedAsync(signature, tried, filter, handler).ConfigureAwait(true));
 
@@ -64,13 +68,25 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("", "{ if (s.Length > 0) { Log(e); return null; } Log(e); return null; }")]
         [InlineData(" when (Log(e))", "{ return null; }")]
         [InlineData(" when (Log(e))", "{ Count = 0; return null; }")]
+        [InlineData("", "{ do { Log(e); } while (s.Length > Count); return null; }")]
+        [InlineData("", "{ foreach (var inner in e.Data.Keys) { Keep(new Exception(inner.ToString())); } return null; }")]
+        [InlineData("", "{ using (Scope(e)) { } return null; }")]
+        [InlineData("", "{ lock (Scope(e)) { } return null; }")]
+        // What the handler writes is read by the return, or the return is not the next statement: not the narrow form.
+        [InlineData("", "{ Count = 0; } return Count > 0 ? s : null;")]
+        [InlineData("", "{ Count = 0; } Count++; return null;")]
+        [InlineData("", "{ Count = 0; Count.ToString(); } return null;")]
         public async Task ACatchThatRecordsTheExceptionIsNoWarningAsync(string filter, string handler) =>
             Assert.False(await WarnedAsync(Head, Tried, filter, handler).ConfigureAwait(true));
 
-        private static async Task<bool> WarnedAsync(string signature, string tried, string filter, string handler)
+        [Fact]
+        public async Task ALoopOverWhatTheExceptionHoldsRecordsItAsync() =>
+            Assert.False(await WarnedAsync(Head, Tried, "", "{ foreach (var inner in e.InnerExceptions) { Log(inner); } return null; }", "AggregateException").ConfigureAwait(true));
+
+        private static async Task<bool> WarnedAsync(string signature, string tried, string filter, string handler, string caught = "FormatException")
         {
             string source = "#nullable enable\nusing System;\npublic static class C { " + Members + "public static " + signature + " { try { " + tried
-                + " } catch (FormatException e)" + filter + " " + handler + " } }";
+                + " } catch (" + caught + " e)" + filter + " " + handler + " } }";
             var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
             return diagnostics.Any(d => d.Id.StartsWith("UGG31", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
         }

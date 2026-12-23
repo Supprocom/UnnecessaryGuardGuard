@@ -421,11 +421,10 @@ namespace UnnecessaryGuardGuard.Guards
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
             // A clamp with neither a range phrase nor a one-sided bound has no words for a Warning: it stays an Info whatever the proof of loss says, so no
             // input reaches WarningText with a clamp it cannot word.
-            // A catch some path of which loses the exception is a proven loss, whatever the handler does on the others.
+            // A catch that loses the exception by returning, or by falling into a return that reads nothing it wrote, is a proven loss.
             var losesException = applied.Reported
                 && operation is ICatchClauseOperation caught
-                && caught.Handler.DescendantsAndSelf().Any(node => node is IReturnOperation { Kind: OperationKind.Return })
-                && ExceptionPaths.Loses(caught, part => TraceRule.IsTrace(SiteColumnRules.TraceOf(_model.Compilation, GuardKind.Swallow, ImmutableArray.Create(part), returnType: null, branchIsValue: false)));
+                && (ExceptionPaths.LosesByReturning(caught, IsRecording) || ExceptionPaths.LosesByFallingThrough(caught, IsRecording));
             var unprovenMaybe = applied.Reported
                 && (columns.TraceUnproven is not null
                     || (!losesException
@@ -2531,6 +2530,9 @@ namespace UnnecessaryGuardGuard.Guards
                     SiteColumnRules.Of(_model.Compilation, "known", exit.Kind, FilterAndHandler(clause), _returnType, FindReturn(clause.Handler)?.ReturnedValue));
             }
         }
+
+        private bool IsRecording(IOperation part) =>
+            TraceRule.IsTrace(SiteColumnRules.TraceOf(_model.Compilation, GuardKind.Swallow, ImmutableArray.Create(part), returnType: null, branchIsValue: false));
 
         // A `when` filter runs before the handler does: what it logs is recorded as much as what the handler logs.
         private static ImmutableArray<IOperation> FilterAndHandler(ICatchClauseOperation clause) =>
