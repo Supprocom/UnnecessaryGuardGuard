@@ -45,9 +45,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             method.IsAbstract || method.IsVirtual
             || (method.IsOverride && !method.IsSealed && !method.ContainingType.IsSealed && !method.ContainingType.IsValueType);
 
-        // A write through a generated setter is a write of its backing field, which the reference itself shows.
+        // A write through a generated setter is a write of its backing field, which the reference itself shows. A partial property's
+        // accessor stands without a body where it is declared and may have one where it is implemented.
         private static bool IsGeneratedAccessor(IMethodSymbol method) =>
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet
+            && method.AssociatedSymbol is IPropertySymbol { PartialImplementationPart: null, PartialDefinitionPart: null }
             && method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or ParameterSyntax;
 
         private bool ConstructionNeverWrites(IMethodSymbol constructor, IFieldSymbol field, HashSet<IMethodSymbol> visited)
@@ -149,7 +151,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             bool safe = WellKnown.HasSourceLocation(target)
                 ? MethodNeverWritesPrivateField(target, field, visited)
                 : DotNetAssemblies.ShipsWithSdk(_compilation, target)
-                    && (target.MethodKind == MethodKind.Constructor || IsInertSdkCall(call));
+                    && (target.MethodKind == MethodKind.Constructor
+                        // `base(...)`: the receiver is the object being made, the arguments are what the SDK's constructor can run.
+                        ? call.Arguments.All(argument => IsInertSdkType(argument.Value.Type))
+                        : IsInertSdkCall(call));
             return safe && HiddenNeverWrites(call, field, visited);
         }
 
@@ -171,8 +176,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (property.DeclaringSyntaxReferences.IsEmpty)
             {
-                // A setter of the SDK can reach ours only through what it is set on.
-                return !written || reference.Instance is null || IsInertSdkType(reference.Instance.Type);
+                // A setter of the SDK can reach ours through what it is set on and through the value it is given.
+                return !written
+                    || ((reference.Instance is null || IsInertSdkType(reference.Instance.Type))
+                        && (property.SetMethod is null || IsInertSdkType(property.Type)));
             }
 
             if (written && SymbolEqualityComparer.Default.Equals(TrackedValue.WrittenFieldOf(property)?.OriginalDefinition, field.OriginalDefinition))

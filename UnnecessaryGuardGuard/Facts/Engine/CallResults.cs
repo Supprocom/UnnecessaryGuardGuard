@@ -108,7 +108,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 IPropertyReferenceOperation property when ReferenceEquals(property.Instance, use) =>
                     WellKnown.IsMeasure(property.Property, use.Type, WellKnown.CompilationOf(property))
-                    || (property.Property.IsIndexer && WellKnown.IsDeclaredInMetadata(property.Property.ContainingType)),
+                    || (property.Property.IsIndexer && WellKnown.IsDeclaredInMetadata(property.Property.ContainingType) && !WriteTargets.IsTarget(property)),
                 IArgumentOperation { Parameter: { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol { IsStatic: true } callee } next } =>
                     KeepsLength(callee.OriginalDefinition, next.OriginalDefinition, visited),
                 _ => false,

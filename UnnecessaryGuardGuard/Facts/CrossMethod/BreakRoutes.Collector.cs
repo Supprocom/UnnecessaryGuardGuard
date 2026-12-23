@@ -16,6 +16,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static readonly string[] DeserializerNamespaces =
         {
             "System.Text.Json",
+            "System.Net.Http.Json",
             "System.Runtime.Serialization",
             "System.Xml.Serialization",
         };
