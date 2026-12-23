@@ -555,7 +555,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 _ => null,
             };
 
-        private static IReadOnlyList<IMethodSymbol>? TypeInitializerOf(INamedTypeSymbol type, Compilation compilation) =>
+        private static IMethodSymbol[]? TypeInitializerOf(INamedTypeSymbol type, Compilation compilation) =>
             InitializerCodeCache
                 .GetValue(compilation, static _ => new System.Collections.Concurrent.ConcurrentDictionary<INamedTypeSymbol, IMethodSymbol[]?>(SymbolEqualityComparer.Default))
                 .GetOrAdd(type, held => InitializerCodeOf(held, compilation, new HashSet<ISymbol>(SymbolEqualityComparer.Default)));
