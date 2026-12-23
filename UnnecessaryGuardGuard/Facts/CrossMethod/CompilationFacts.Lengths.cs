@@ -66,7 +66,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (property.DeclaringSyntaxReferences.IsEmpty)
             {
                 // A write by position leaves the count as it was; another setter of the SDK may set it.
-                return keeps
+                return written
                     ? property.IsIndexer && !FactTransfer.MayAddAnEntry(property)
                     : !FactCalls.IsKillingAsWritten(reference, _compilation);
             }
