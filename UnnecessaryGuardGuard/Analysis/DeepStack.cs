@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -80,12 +79,19 @@ namespace UnnecessaryGuardGuard.Analysis
             }
         }
 
-        // The deepest nesting of any tree, and on top of it the longest list of children: some walks go on from one statement of a
-        // list to the next. Measured with a stack of its own, not by recursion.
         private static StrongBox<int> Measure(Compilation compilation)
         {
+            var depth = DepthOf(compilation);
+
+            // A stack size is an int. Past it (about 2 GB, a tree millions of levels deep) the conversion throws, and the build fails
+            // with that error: the code is never walked on too small a stack and never left out.
+            return new StrongBox<int>(depth <= ShallowLevels ? 0 : checked((int)((long)depth * BytesPerLevel)));
+        }
+
+        /// <summary>The deepest nesting of any tree of <paramref name="compilation"/>, measured with a stack of its own, not by recursion.</summary>
+        internal static int DepthOf(Compilation compilation)
+        {
             var deepest = 0;
-            var longest = 0;
             var pending = new Stack<(SyntaxNode Node, int Depth)>();
             foreach (var tree in compilation.SyntaxTrees)
             {
@@ -94,19 +100,14 @@ namespace UnnecessaryGuardGuard.Analysis
                 {
                     var (node, depth) = pending.Pop();
                     deepest = Math.Max(deepest, depth);
-                    var children = 0;
                     foreach (var child in node.ChildNodes())
                     {
-                        children++;
                         pending.Push((child, depth + 1));
                     }
-
-                    longest = Math.Max(longest, children);
                 }
             }
 
-            var levels = (long)deepest + longest;
-            return new StrongBox<int>(levels <= ShallowLevels ? 0 : (int)Math.Min(levels * BytesPerLevel, int.MaxValue));
+            return deepest;
         }
     }
 }
