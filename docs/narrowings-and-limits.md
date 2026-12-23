@@ -34,20 +34,19 @@ unnecessary guard, and is an error by default.
 
 ## Limits
 
-**Limits are always configuration.** A literal limit is reported until it comes from configuration or is written as its source
-(`items.Length`, `int.MaxValue`, `sizeof(T)`), even when the code throws, logs or records what happens when the limit
-is reached. A limit is a number that bounds or decides something: a comparison, a loop bound, a clamp, a cap, a size, a
+A literal limit is reported until it comes from configuration, is written as its source (`items.Length`,
+`int.MaxValue`, `sizeof(T)`), or the code throws, logs or prints when the limit is reached. A limit is a number that bounds or decides something: a comparison, a loop bound, a clamp, a cap, a size, a
 step or a default. A number that only takes part in a calculation, such as a unit conversion or a hash constant, is not
 a limit. A literal 0 at the start of a range (`i > 0`, `count > 0`) is not a limit either; a 0 that picks something,
 such as a device number, is. A check on a configuration value when it is loaded stays, and a literal bound in it is
-reported like any other. That covers:
+treated like any other. That covers:
 - a timeout;
 - a retry count;
 - a maximum count;
 - a page size;
 - a cut length.
 
-The trace rule above is for narrowings only. Limit findings are warnings by default.
+Limit findings are warnings by default.
 
 A value comes from configuration when it is a property of a configuration type. A type is one when it is loaded through
 any of these:

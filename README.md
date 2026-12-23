@@ -60,7 +60,7 @@ foreach (var order in openOrders.Take(50))
 ```
 
 ```
-UGG7001 Warning line 22: This Take bound is the literal 50. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.
+UGG7001 Warning line 22: This Take bound is the literal 50, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.
 ```
 
 The 51st open order is never cancelled, and the code doesn't say why it stops at 50. The fix reads the number from
@@ -92,8 +92,8 @@ A missing rate becomes no fee, and nothing records it. UGG reports:
 UGG3103 Warning line 10: [silent narrowing] When this check fails, the constant 0m takes the tested value's place and nothing records it. Make the failure visible: throw; or log it; or count it or store the reason, and print, log or throw on that. Only if this branch really can't do any of these, explain it with '// UGG override: UGG3103' and Why:.
 ```
 
-UGG also reports the `0m` itself (UGG7001), because the value is written into the code. The fix below removes both
-findings.
+UGG also reports the `0m` itself (UGG7001), because the value is written into the code and nothing says when it's used. The
+fix below removes both findings.
 
 The fix makes the case visible:
 
@@ -132,11 +132,12 @@ if you aren't sure.**
 | UGG2001-UGG2003 | A guard in the wrong place: inside a loop it doesn't depend on, repeated on every path from one point, or outside the boundary that creates the value | Error |
 | UGG3102 | A reject that leaves no trace: a guard or `switch` arm that returns `false`, or a guard, arm or `catch` that returns `null` where the result may be null (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Information |
 | UGG3103-UGG3106, UGG3002 | A replace, clamp, skip, swallow or drop that leaves no trace (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
-| UGG3003, UGG3004 | An override missing a line its ID requires; an override that is no longer needed | Error |
+| UGG3003 | An override missing a line its ID requires | Error |
+| UGG3004 | An override that is no longer needed | Warning |
 | UGG4001-UGG4003 | Dynamic dispatch; an untyped value read outside a boundary; type checking switched off (`#nullable disable`, `!`) | Error |
 | UGG5001-UGG5003 | A value that may be null is dereferenced, or written into a non-null declaration; a non-null member is unset when a constructor exits | Error |
 | UGG6001-UGG6003 | A value not proven to meet a `[Finite]`, `[InRange]`, `[NotEmpty]` or `[PropagatesNonFinite]` contract | Error |
-| UGG7001-UGG7005 | A limit written as a literal instead of read from configuration (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
+| UGG7001-UGG7005 | A limit written as a literal, with nothing recorded when it's reached (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
 | UGG9002, UGG9004, UGG9005 | Analyzers switched off or UGG's build inputs missing; a test project referenced by production code, or a test project that is packable | Error |
 | UGG9007 | A `ugg_limit_*` setting that isn't a whole number of 0 or more, or that is below UGG's own default where a lower value would hide findings | Error |
 | UGG0001 | One summary line per project | Information |
@@ -181,7 +182,7 @@ Don't raise the UGGO diagnostics, which mark each override, to errors: every ove
 
 ## Documentation
 
-- [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md): which narrowings are reported and why, and why every limit is configuration.
+- [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md): which narrowings and limits are reported, and why.
 - [Boundaries, overrides and severity](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/boundaries-and-overrides.md): where untyped input is read, how to explain a finding, and how severity is chosen.
 - [The ugg command](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/the-ugg-command.md): `ugg report`.
 
