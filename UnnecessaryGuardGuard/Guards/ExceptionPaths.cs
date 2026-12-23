@@ -278,7 +278,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             // Where a value read from the exception ends: a test or a discard keeps nothing; anything else stores, returns, throws or
-            // passes it on.
+            // passes it on. A stored answer to a test is no record either: for the answer "no" nothing is left.
             private bool IsKept(IOperation read)
             {
                 var current = read;
@@ -290,11 +290,15 @@ namespace UnnecessaryGuardGuard.Guards
                             return true;
                         case ISimpleAssignmentOperation assignment:
                             return assignment.Target is not IDiscardOperation;
+                        case ICompoundAssignmentOperation or ICoalesceAssignmentOperation:
+                            return true;
+                        case ITupleOperation tuple when Deconstructed(tuple) is { } targets:
+                            return targets.Elements[tuple.Elements.IndexOf(current)] is not IDiscardOperation;
                         case IConditionalOperation choice when ReferenceEquals(choice.Condition, current):
                         case IForEachLoopOperation each when ReferenceEquals(each.Collection, current):
                         case ILockOperation held when ReferenceEquals(held.LockedValue, current):
                         case IUsingOperation scope when ReferenceEquals(scope.Resources, current):
-                        case ISwitchOperation or IIsPatternOperation:
+                        case ISwitchOperation or IIsPatternOperation or IIsTypeOperation:
                         case IBinaryOperation { Type.SpecialType: SpecialType.System_Boolean }:
                         case IExpressionStatementOperation:
                             return false;
@@ -304,6 +308,24 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 return true;
+            }
+
+            // The targets a tuple of values is written into, element by element; null where the tuple is no deconstruction's value.
+            private static ITupleOperation? Deconstructed(ITupleOperation values)
+            {
+                IOperation whole = values;
+                while (whole.Parent is IConversionOperation conversion)
+                {
+                    whole = conversion;
+                }
+
+                if (whole.Parent is not IDeconstructionAssignmentOperation assignment || !ReferenceEquals(assignment.Value, whole))
+                {
+                    return null;
+                }
+
+                var target = assignment.Target is IDeclarationExpressionOperation declaration ? declaration.Expression : assignment.Target;
+                return target as ITupleOperation;
             }
         }
     }
