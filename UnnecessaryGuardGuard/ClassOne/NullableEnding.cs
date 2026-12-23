@@ -73,8 +73,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 var declared = SourceOfTheMark(model, model.GetSymbolInfo(operand).Symbol);
-                var droppable = declared is not null && CanDropTheMark(declared, state, argumentsChecked);
-                return (operand.ToString(), droppable ? declared!.Name : null);
+                return (operand.ToString(), declared is not null && CanDropTheMark(declared, state, argumentsChecked) ? declared.Name : null);
             }
 
             return null;
@@ -160,7 +159,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             _ => null,
         };
 
-        // [NotNull] says it however the call returns; [NotNullWhen] only for the result it names.
+        /// <summary>
+        /// <c>[NotNull]</c> says it however the call returns; <c>[NotNullWhen]</c> only for the result it names.
+        /// </summary>
+        // UGG override: UGG3103
+        // Why: false is the answer for every other attribute: it promises nothing about null.
         private static bool Promises(IParameterSymbol? parameter, bool? result) =>
             parameter is not null && parameter.GetAttributes().Any(attribute => attribute.AttributeClass?.ToDisplayString() switch
             {
@@ -323,7 +326,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             if (parameter.RefKind != RefKind.None
                 || parameter.ContainingSymbol is not IMethodSymbol method
-                || (parameter.HasExplicitDefaultValue && parameter.ExplicitDefaultValue is null)
+                || parameter is { HasExplicitDefaultValue: true, ExplicitDefaultValue: null }
                 || state.Facts.AnalyzedCallersOf(method) is not { } sites)
             {
                 return false;

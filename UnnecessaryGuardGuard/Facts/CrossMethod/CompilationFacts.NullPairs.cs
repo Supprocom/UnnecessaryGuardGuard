@@ -196,7 +196,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
-            return writes.Keys.GroupBy(statement => (BlockSyntax)statement.Parent!).All(block => ArePairs(block.Key, writes, pointer));
+            return writes.Keys.GroupBy(statement => (BlockSyntax)(statement.Parent ?? throw new System.Diagnostics.UnreachableException("A statement kept here stands in a block."))).All(block => ArePairs(block.Key, writes, pointer));
         }
 
         private bool IsFilledUnseen(IFieldSymbol field)
@@ -236,7 +236,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 : name;
             while (used.Parent is ParenthesizedExpressionSyntax || used.Parent.IsKind(SyntaxKind.SuppressNullableWarningExpression))
             {
-                used = (ExpressionSyntax)used.Parent!;
+                used = (ExpressionSyntax)(used.Parent ?? throw new System.Diagnostics.UnreachableException("The loop condition has just read the parent."));
             }
 
             return used.Parent is RefExpressionSyntax or MakeRefExpressionSyntax

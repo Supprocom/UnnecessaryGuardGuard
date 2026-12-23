@@ -48,8 +48,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             && root.DescendantsAndSelf().OfType<ICompoundAssignmentOperation>().FirstOrDefault(written => written.Syntax == update.Syntax) is { } original
             && new Reader(root, facts, state).IsZero(original.Value);
 
-        // UGG override: UGG7001
-        // Why: the source of the 128 is System.Runtime.Intrinsics.Vector128<T>, whose width in bits is in its name; netstandard2.0 has no such type to ask.
         private const int VectorBits = 128;
 
         private static bool IsInteger(ITypeSymbol? type) =>

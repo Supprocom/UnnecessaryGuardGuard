@@ -65,7 +65,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             if (_solving)
             {
-                _ = _solveFacts!.Add(symbol);
+                _ = (_solveFacts ?? throw new System.Diagnostics.UnreachableException("A solve starts with its fact set.")).Add(symbol);
                 return;
             }
 
@@ -126,7 +126,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             ConcurrentDictionary<TSymbol, byte> target = LazyInitializer.EnsureInitialized(
                 ref map,
-                () => new ConcurrentDictionary<TSymbol, byte>(comparer))!;
+                () => new ConcurrentDictionary<TSymbol, byte>(comparer)) ?? throw new System.Diagnostics.UnreachableException("The factory never returns null.");
             if (!target.ContainsKey(symbol))
             {
                 _ = target.TryAdd(symbol, 0);

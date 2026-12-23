@@ -158,6 +158,29 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static string DisplayOf(IPropertySymbol property) => property.ToDisplayString();
 
+        // A constant of an enum type names a kind: the order of its numbers is no limit, so comparing values of the enum type with
+        // one is no bound. Cast to a number it is a number like any other (the .NET API's own are cleared as named constants).
+        private static bool ComparesWithAKind(IOperation? constant)
+        {
+            if (constant?.Type?.TypeKind != TypeKind.Enum)
+            {
+                return false;
+            }
+
+            var written = constant;
+            while (written.Parent is IParenthesizedOperation or IConversionOperation { IsImplicit: true })
+            {
+                written = written.Parent;
+            }
+
+            return written.Parent is IRelationalPatternOperation or IConstantPatternOperation
+                or IBinaryOperation
+                {
+                    OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.LessThan
+                        or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual
+                };
+        }
+
         private static string Where(Location location)
         {
             var span = location.GetLineSpan();
@@ -465,8 +488,9 @@ namespace UnnecessaryGuardGuard.Limits
                     || _state.IsInsideClassOnePart(site.At)
                     || (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal)))
                     || (_identityUse.IsIdentityOnlyConstant(site.Origin))
+                    || ComparesWithAKind(site.Origin)
                     || (string.Equals(site.Position, "choice", StringComparison.Ordinal) && site.ContainingType is { } choiceOwner && _resolver.IsConfigurationType(choiceOwner))
-                    || (site.InitializedMember is { } member && site.Origin?.ConstantValue.Value is bool initial && laterWrites[member].Any(written => written != initial)))
+                    || (site is { InitializedMember: { } member, Origin: { } first } && (ConstantReads.IsTrue(first) || ConstantReads.IsFalse(first)) && laterWrites[member].Any(written => written != ConstantReads.IsTrue(first))))
                 {
                     // Class 1 already reported this guard or condition part as useless, a .NET API defines the value, the value is a named
                     // constant used only for identity, or it is the first state of a member the code later gives another one.

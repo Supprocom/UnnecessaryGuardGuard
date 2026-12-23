@@ -19,6 +19,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>True when the loop's condition is false after the rest of the pass, whenever the guard's condition is true.</summary>
         public static bool Holds(MethodFacts facts, GuardScope scope, IConditionalOperation guard, ILoopOperation loop, FactState start)
         {
+            // UGG override: UGG3105
+            // Why: false is this proof's own answer: it applies to a while loop whose body holds the guard.
             if (loop is not IWhileLoopOperation { Condition: { } condition, Body: IBlockOperation body }
                 || scope.List != body
                 || scope.Site.FiresWhenConditionFalse

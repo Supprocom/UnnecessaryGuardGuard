@@ -255,7 +255,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             return function is { IsOverride: true, Name: nameof(object.Equals) }
-                && root!.ContainingType.SpecialType == SpecialType.System_Object
+                && root is { ContainingType.SpecialType: SpecialType.System_Object }
                 && Guards.ValidityTests.StripConversions(value) is IParameterReferenceOperation argument
                 && SymbolEqualityComparer.Default.Equals(argument.Parameter.ContainingSymbol, function);
         }

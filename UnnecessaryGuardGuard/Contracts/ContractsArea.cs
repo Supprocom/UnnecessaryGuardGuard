@@ -34,6 +34,8 @@ namespace UnnecessaryGuardGuard.Contracts
         /// <inheritdoc />
         public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
         {
+            // UGG override: UGG3105
+            // Why: a compilation without contracts or without bodies has nothing to check.
             if (!state.HasContractAttributes || _blocks.IsEmpty)
             {
                 return;
