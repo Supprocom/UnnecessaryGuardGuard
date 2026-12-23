@@ -46,7 +46,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             bool keeps = node switch
             {
-                IAwaitOperation or IEventReferenceOperation => false,
+                // While a method waits, or lets another thread's writes be seen, that thread can add. The calls that do either, those
+                // of Monitor, Interlocked and Volatile among them, are not on the list of calls that only read.
+                IAwaitOperation or ILockOperation or IEventReferenceOperation => false,
+                IFieldReferenceOperation { Field.IsVolatile: true } => false,
                 IInvocationOperation call => WellKnown.HasSourceLocation(call.TargetMethod.OriginalDefinition)
                     ? NeverChangesALength(call.TargetMethod, visited)
                     : !FactCalls.IsKillingAsWritten(call, _compilation),
