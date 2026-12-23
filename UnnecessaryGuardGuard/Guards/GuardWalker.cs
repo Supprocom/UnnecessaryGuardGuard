@@ -1943,7 +1943,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsLoggingStatement(IOperation statement) =>
             statement is IExpressionStatementOperation { Operation: IInvocationOperation invocation }
             && invocation.SemanticModel?.Compilation is { } compilation
-            && SiteColumnRules.IsLogging(compilation, invocation, 0);
+            && SiteColumnRules.IsLogging(compilation, invocation);
 
         private static System.Collections.Generic.IEnumerable<IPatternOperation> SwitchPatterns(ISwitchOperation switchStatement) =>
             switchStatement.Cases.SelectMany(section => section.Clauses).OfType<IPatternCaseClauseOperation>().Select(clause => clause.Pattern);
@@ -4397,7 +4397,7 @@ namespace UnnecessaryGuardGuard.Guards
                     || call.Arguments.Any(a => TypeMentions(a.Value.Type, diagnosticType))))
             || (cfgType is not null && SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType?.OriginalDefinition, cfgType))
             || SiteColumnRules.IsDiagnosticReport(_model.Compilation, call)
-            || SiteColumnRules.IsLogging(_model.Compilation, call, 0)
+            || SiteColumnRules.IsLogging(_model.Compilation, call)
             || (isDrop
                 && !call.TargetMethod.IsStatic
                 && call.Instance is IInstanceReferenceOperation

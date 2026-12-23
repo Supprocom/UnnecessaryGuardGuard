@@ -215,7 +215,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var node in operation.DescendantsAndSelf())
             {
-                if (node is IInvocationOperation call && nullState != Null.NotNull && (SiteColumnRules.IsThrowing(compilation, call) || (logCounts && SiteColumnRules.IsLogging(compilation, call, 0))))
+                if (node is IInvocationOperation call && nullState != Null.NotNull && (SiteColumnRules.IsThrowing(compilation, call) || (logCounts && SiteColumnRules.IsLogging(compilation, call))))
                 {
                     recorded = true;
                 }

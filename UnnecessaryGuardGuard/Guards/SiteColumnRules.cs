@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -23,8 +24,8 @@ namespace UnnecessaryGuardGuard.Guards
             return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null, Chain: ChainFor(compilation, trace, kind, branch, returnType, branchIsValue: false));
         }
 
-        private static string ChainFor(Compilation compilation, string trace, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue) =>
-            string.Equals(trace, "logs", StringComparison.Ordinal) ? ChainOf(compilation, kind, branch, returnType, branchIsValue) : string.Empty;
+        private static ChainLink? ChainFor(Compilation compilation, string trace, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue) =>
+            string.Equals(trace, "logs", StringComparison.Ordinal) ? ChainOf(compilation, kind, branch, returnType, branchIsValue) : null;
 
         /// <summary>The columns of an expression arm whose value is <paramref name="value"/>.</summary>
         public static SiteColumns OfExpression(Compilation compilation, string failing, GuardKind kind, IOperation value, ITypeSymbol? returnType)
@@ -119,7 +120,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                if (current is IThrowOperation || (current is IInvocationOperation call && (((IsKnownLoggingApi(compilation, call) || hasOwnText) && IsLogging(compilation, call, 0)) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
+                if (current is IThrowOperation || (current is IInvocationOperation call && (((IsKnownLoggingApi(compilation, call) || hasOwnText) && IsLogging(compilation, call)) || IsDiagnosticReport(compilation, call) || IsThrowing(compilation, call))))
                 {
                     return true;
                 }
@@ -401,7 +402,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return ("throws", null);
             }
 
-            if (calls.Any(call => IsLogging(compilation, call, 0)))
+            if (calls.Any(call => IsLogging(compilation, call)))
             {
                 return ("logs", null);
             }
@@ -616,93 +617,105 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            return FollowedOnce(ThrowingMemo, compilation, call.TargetMethod, false, () =>
-                CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody)
-                && helperBody is { } helperOp
-                && EndPointUnreachable(compilation, call.TargetMethod, helperOp)
-                && Nodes(helperOp).Any(inner => !ReferenceEquals(inner, helperOp) && IsThrowing(compilation, inner)));
+            return CallWalks.Of(compilation).Throws.Yes(call.TargetMethod.OriginalDefinition);
         }
 
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> ThrowingMemo = new();
+        // What a method that throws on every path holds: a throw of its own, or a call to a method that does.
+        private static (bool Own, IReadOnlyList<IMethodSymbol> Callees) ReadThrowing(Compilation compilation, IMethodSymbol method)
+        {
+            var callees = new List<IMethodSymbol>();
+            if (!CanInspectHelperBody(compilation, method, out var helperBody)
+                || helperBody is not { } helperOp
+                || !EndPointUnreachable(compilation, method, helperOp))
+            {
+                return (false, callees);
+            }
 
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> SomePathsMemo = new();
+            var own = false;
+            foreach (var inner in Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp)))
+            {
+                if (inner is IThrowOperation || (inner is IInvocationOperation helper && ThrowsByItself(compilation, helper)))
+                {
+                    own = true;
+                }
+                else if (inner is IInvocationOperation call)
+                {
+                    callees.Add(call.TargetMethod.OriginalDefinition);
+                }
+            }
 
-        private enum OuterDescriptorState : byte
+            return (own, callees);
+        }
+
+        private static bool ThrowsByItself(Compilation compilation, IInvocationOperation call) =>
+            GuardWalker.IsThrowHelper(compilation, call) || GuardWalker.IsDoesNotReturn(compilation, call);
+
+        // A method that can return and has no return statement, with a throw, or a call to such a method, in it.
+        private static (bool Own, IReadOnlyList<IMethodSymbol> Callees) ReadThrowingOnSomePaths(Compilation compilation, IMethodSymbol method)
+        {
+            var callees = new List<IMethodSymbol>();
+            if (!CanInspectHelperBody(compilation, method, out var helperBody)
+                || helperBody is not { } helperOp
+                || EndPointUnreachable(compilation, method, helperOp)
+                || Nodes(helperOp).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return))
+            {
+                return (false, callees);
+            }
+
+            var own = false;
+            foreach (var inner in Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp)))
+            {
+                if (inner is IThrowOperation || IsThrowing(compilation, inner))
+                {
+                    own = true;
+                }
+                else if (inner is IInvocationOperation call && !ThrowsByItself(compilation, call))
+                {
+                    callees.Add(call.TargetMethod.OriginalDefinition);
+                }
+            }
+
+            return (own, callees);
+        }
+
+        // The walks over what a method's calls reach, each solved once per compilation.
+        internal sealed class CallWalks
+        {
+            private static readonly ConditionalWeakTable<Compilation, CallWalks> Tables = new();
+
+            private long _steps;
+
+            private CallWalks(Compilation compilation)
+            {
+                Throws = new CallReach<IMethodSymbol>(SymbolEqualityComparer.Default, method => ReadThrowing(compilation, method), Step);
+                SomePaths = new CallReach<IMethodSymbol>(SymbolEqualityComparer.Default, method => ReadThrowingOnSomePaths(compilation, method), Step);
+                Reports = new CallReach<(IMethodSymbol Method, OuterDescriptorState OuterKind)>(ReportStateKeyComparer.Instance, key => ReadReporting(compilation, key.Method, key.OuterKind), Step);
+            }
+
+            public CallReach<IMethodSymbol> Throws { get; }
+
+            public CallReach<IMethodSymbol> SomePaths { get; }
+
+            internal CallReach<(IMethodSymbol Method, OuterDescriptorState OuterKind)> Reports { get; }
+
+            /// <summary>The work of all three so far: methods read and calls seen.</summary>
+            internal long Steps => Interlocked.Read(ref _steps);
+
+            public static CallWalks Of(Compilation compilation) => Tables.GetValue(compilation, static key => new CallWalks(key));
+
+            private void Step() => Interlocked.Increment(ref _steps);
+        }
+
+        internal enum OuterDescriptorState : byte
         {
             None = 0,
             NonHidden = 1,
             Hidden = 2,
         }
 
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<(IMethodSymbol Method, OuterDescriptorState OuterKind), bool>> ReportsStateMemo = new();
-
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, IOperation?>> HelperBodyMemo = new();
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> EndPointUnreachableMemo = new();
-
-        private sealed class HelperWalkState
-        {
-            public readonly HashSet<IMethodSymbol> InProgress = new(SymbolEqualityComparer.Default);
-            public readonly HashSet<IMethodSymbol> Explored = new(SymbolEqualityComparer.Default);
-            public bool CycleCut;
-        }
-
-        [ThreadStatic]
-        private static HelperWalkState? _throwingWalk;
-
-        [ThreadStatic]
-        private static HelperWalkState? _somePathsWalk;
-
-        // A helper chain is followed to its end, each helper once per top-level search on the same table (a call back into one
-        // already explored on this search answers cycleValue in O(V + E)). Each table owns its own walk state so nested IsThrowing
-        // queries inside ReadHelperChain never mark helpers as explored in SomePathsMemo.
-        private static bool FollowedOnce(ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> table, Compilation compilation, IMethodSymbol method, bool cycleValue, Func<bool> read)
-        {
-            var key = method.OriginalDefinition;
-            var memo = table.GetValue(compilation, static _ => new ConcurrentDictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default));
-            if (memo.TryGetValue(key, out var known))
-            {
-                return known;
-            }
-
-            HelperWalkState walk = ReferenceEquals(table, ThrowingMemo)
-                ? (_throwingWalk ??= new HelperWalkState())
-                : (_somePathsWalk ??= new HelperWalkState());
-            var isRoot = walk.InProgress.Count == 0;
-            if (isRoot)
-            {
-                walk.Explored.Clear();
-            }
-
-            if (!walk.InProgress.Add(key) || !walk.Explored.Add(key))
-            {
-                walk.CycleCut = true;
-                return cycleValue;
-            }
-
-            var outerCut = walk.CycleCut;
-            walk.CycleCut = false;
-            try
-            {
-                var verdict = read();
-                if (verdict || !walk.CycleCut)
-                {
-                    memo[key] = verdict;
-                }
-
-                return verdict;
-            }
-            finally
-            {
-                walk.InProgress.Remove(key);
-                if (isRoot)
-                {
-                    walk.Explored.Clear();
-                }
-
-                walk.CycleCut |= outerCut;
-            }
-        }
 
         /// <summary>
         /// The helper a call reaches whose body throws on some paths only: it has a throw, no return statement, and its end point can
@@ -719,13 +732,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return null;
             }
 
-            var someThrow = FollowedOnce(SomePathsMemo, compilation, call.TargetMethod, false, () =>
-                CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody)
-                && helperBody is { } helperOp
-                && !EndPointUnreachable(compilation, call.TargetMethod, helperOp)
-                && !Nodes(helperOp).OfType<IReturnOperation>().Any(ret => ret.Kind == OperationKind.Return)
-                && Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp))
-                    .Any(inner => inner is IThrowOperation || IsThrowing(compilation, inner) || ReadHelperChain(compilation, inner) is not null));
+            var someThrow = CallWalks.Of(compilation).SomePaths.Yes(call.TargetMethod.OriginalDefinition);
             return someThrow ? new HelperRead(call.TargetMethod) : null;
         }
 
@@ -881,15 +888,6 @@ namespace UnnecessaryGuardGuard.Guards
                 unchecked((SymbolEqualityComparer.Default.GetHashCode(obj.Method) * 397) ^ (int)obj.OuterKind);
         }
 
-        [ThreadStatic]
-        private static HashSet<(IMethodSymbol Method, OuterDescriptorState OuterKind)>? _reportsInProgress;
-
-        [ThreadStatic]
-        private static HashSet<(IMethodSymbol Method, OuterDescriptorState OuterKind)>? _reportsExplored;
-
-        [ThreadStatic]
-        private static bool _reportCycleCut;
-
         internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, IOperation? outerDescriptor = null)
         {
             if (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostic") is null)
@@ -920,58 +918,33 @@ namespace UnnecessaryGuardGuard.Guards
                 return !IsHiddenDiagnosticReport(compilation, call, outerKind);
             }
 
-            var forwardedKind = outerKind != OuterDescriptorState.None ? outerKind : OuterDescriptorKind(compilation, FindDescriptorArgument(compilation, call));
-            return FollowedReportOnce(compilation, call.TargetMethod, forwardedKind, () =>
-                CanInspectHelperBody(compilation, call.TargetMethod, out var helperBody)
-                && helperBody is { } helperOp
-                && Nodes(helperOp).OfType<IInvocationOperation>().Any(inner => IsDiagnosticReportCore(compilation, inner, forwardedKind)));
+            return CallWalks.Of(compilation).Reports.Yes((call.TargetMethod.OriginalDefinition, ForwardedKind(compilation, call, outerKind)));
         }
 
-        private static bool FollowedReportOnce(Compilation compilation, IMethodSymbol method, OuterDescriptorState outerKind, Func<bool> read)
+        private static OuterDescriptorState ForwardedKind(Compilation compilation, IInvocationOperation call, OuterDescriptorState outerKind) =>
+            outerKind != OuterDescriptorState.None ? outerKind : OuterDescriptorKind(compilation, FindDescriptorArgument(compilation, call));
+
+        // What a method that reports holds: a Roslyn report that isn't hidden, or a call to a method that reports.
+        private static (bool Own, IReadOnlyList<(IMethodSymbol Method, OuterDescriptorState OuterKind)> Callees) ReadReporting(Compilation compilation, IMethodSymbol method, OuterDescriptorState outerKind)
         {
-            var key = (method.OriginalDefinition, outerKind);
-            var memo = ReportsStateMemo.GetValue(compilation, static _ => new ConcurrentDictionary<(IMethodSymbol Method, OuterDescriptorState OuterKind), bool>(ReportStateKeyComparer.Instance));
-            if (memo.TryGetValue(key, out var known))
+            var callees = new List<(IMethodSymbol Method, OuterDescriptorState OuterKind)>();
+            var own = false;
+            if (CanInspectHelperBody(compilation, method, out var helperBody) && helperBody is { } helperOp)
             {
-                return known;
-            }
-
-            var inProgress = _reportsInProgress ??= new HashSet<(IMethodSymbol Method, OuterDescriptorState OuterKind)>(ReportStateKeyComparer.Instance);
-            var isRoot = inProgress.Count == 0;
-            var explored = _reportsExplored ??= new HashSet<(IMethodSymbol Method, OuterDescriptorState OuterKind)>(ReportStateKeyComparer.Instance);
-            if (isRoot)
-            {
-                explored.Clear();
-            }
-
-            if (!inProgress.Add(key) || !explored.Add(key))
-            {
-                _reportCycleCut = true;
-                return false;
-            }
-
-            var outerCut = _reportCycleCut;
-            _reportCycleCut = false;
-            try
-            {
-                var verdict = read();
-                if (verdict || !_reportCycleCut)
+                foreach (var inner in Nodes(helperOp).OfType<IInvocationOperation>())
                 {
-                    memo[key] = verdict;
+                    if (IsRoslynReport(compilation, inner.TargetMethod))
+                    {
+                        own |= !IsHiddenDiagnosticReport(compilation, inner, outerKind);
+                    }
+                    else
+                    {
+                        callees.Add((inner.TargetMethod.OriginalDefinition, ForwardedKind(compilation, inner, outerKind)));
+                    }
                 }
-
-                return verdict;
             }
-            finally
-            {
-                inProgress.Remove(key);
-                if (isRoot)
-                {
-                    explored.Clear();
-                }
 
-                _reportCycleCut |= outerCut;
-            }
+            return (own, callees);
         }
 
         // ReportDiagnostic of one of Roslyn's analysis contexts, each a referenced type compared as a symbol.
@@ -1190,15 +1163,14 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A call is logging by what it does. A known logging API: Microsoft.Extensions.Logging, System.Console (also through Console.Out
         // and Console.Error), a [LoggerMessage] method. A callee whose source UGG has counts only when it reaches such a call on every
-        // path from its entry (its control flow graph); on some paths only, the call is an unproven trace. Followed to the cross-method
-        // depth. A call below Information level, or [Conditional], is not.
-        internal static bool IsLogging(Compilation compilation, IInvocationOperation call, int depth) =>
-            FollowCall(compilation, call, depth).Level == CallSink.Every;
+        // path from its entry (its control flow graph); on some paths only, the call is an unproven trace. Followed to the end of every
+        // chain (LogReach). A call below Information level, or [Conditional], is not.
+        internal static bool IsLogging(Compilation compilation, IInvocationOperation call) =>
+            FollowCall(compilation, call).Level == CallSink.Every;
 
         /// <summary>How far <paramref name="call"/> reaches a logging sink, and the chain to it.</summary>
-        internal static CallSinkResult FollowCall(Compilation compilation, IInvocationOperation call, int depth)
+        internal static CallSinkResult FollowCall(Compilation compilation, IInvocationOperation call)
         {
-            var method = call.TargetMethod;
             if (IsCompiledOut(compilation, call))
             {
                 return CallSinkResult.None;
@@ -1206,157 +1178,15 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (IsKnownLoggingApi(compilation, call))
             {
-                return IsBelowInformation(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, PlaceOf(call.Syntax.GetLocation()), 0);
+                return IsBelowInformation(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, new ChainLink(PlaceOf(call.Syntax.GetLocation()), null));
             }
 
-            if (!CanInspectHelperBody(compilation, method, out var helperOp) || helperOp is not { } inspected)
-            {
-                return CallSinkResult.None;
-            }
-
-            if (depth >= Analysis.AnalysisLimits.Current.CrossMethodDepth)
-            {
-                _incompleteFollow = true;
-                return CallSinkResult.None;
-            }
-
-            return FollowInspected(compilation, method, inspected, depth);
+            return CanInspectHelperBody(compilation, call.TargetMethod, out _)
+                ? LogReach.Of(compilation).Answer(call.TargetMethod)
+                : CallSinkResult.None;
         }
 
-        // What a callee reaches does not depend on who calls it, so it is worked out once. A result that was cut short (the depth cap, or a
-        // call back into a callee being followed) is not kept: it would depend on where the walk started.
-        private static CallSinkResult FollowInspected(Compilation compilation, IMethodSymbol method, IOperation helperOp, int depth)
-        {
-            var key = method.OriginalDefinition;
-            var memo = FollowMemo.GetValue(compilation, _ => new ConcurrentDictionary<IMethodSymbol, CallSinkResult>(SymbolEqualityComparer.Default));
-            if (memo.TryGetValue(key, out var cached))
-            {
-                // A kept result is the same as a fresh walk only where the depth leaves room for the levels it went down.
-                if (depth + cached.Height > Analysis.AnalysisLimits.Current.CrossMethodDepth)
-                {
-                    _incompleteFollow = true;
-                    return CallSinkResult.None;
-                }
-
-                return cached;
-            }
-
-            if (!FollowsInProgress.Add(key))
-            {
-                _incompleteFollow = true;
-                return CallSinkResult.None;
-            }
-
-            var outerIncomplete = _incompleteFollow;
-            _incompleteFollow = false;
-            CallSinkResult result;
-            try
-            {
-                result = FollowBody(compilation, method, helperOp, depth);
-            }
-            finally
-            {
-                FollowsInProgress.Remove(key);
-            }
-
-            if (!_incompleteFollow)
-            {
-                memo[key] = result;
-            }
-
-            _incompleteFollow |= outerIncomplete;
-            return result;
-        }
-
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, CallSinkResult>> FollowMemo = new();
-
-        [ThreadStatic]
-        private static HashSet<IMethodSymbol>? _followsInProgress;
-
-        [ThreadStatic]
-        private static bool _incompleteFollow;
-
-        private static HashSet<IMethodSymbol> FollowsInProgress => _followsInProgress ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-
-        private static CallSinkResult FollowBody(Compilation compilation, IMethodSymbol method, IOperation helperOp, int depth)
-        {
-            var graph = GraphOf(helperOp);
-            var calls = graph is null
-                ? Nodes(helperOp).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)null, Inner: inner))
-                : graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue is { } value ? new[] { value } : Array.Empty<IOperation>())
-                    .SelectMany(operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Select(inner => (Block: (BasicBlock?)block, Inner: inner)));
-            var sinkBlocks = new HashSet<BasicBlock>();
-            var chain = string.Empty;
-            var any = false;
-            var deepest = 0;
-            foreach (var (block, inner) in calls)
-            {
-                var found = FollowCall(compilation, inner, depth + 1);
-                deepest = Math.Max(deepest, found.Height);
-                if (found.Level == CallSink.None)
-                {
-                    continue;
-                }
-
-                any = true;
-                chain = chain.Length == 0 ? found.Chain : chain;
-                if (found.Level == CallSink.Every && block is not null)
-                {
-                    sinkBlocks.Add(block);
-                }
-            }
-
-            if (!any)
-            {
-                return new CallSinkResult(CallSink.None, string.Empty, deepest + 1);
-            }
-
-            var named = PlaceOf(method.Locations.FirstOrDefault(location => location.IsInSource)) + " > " + chain;
-            return graph is not null && sinkBlocks.Count > 0 && !ExitAvoidingBlocks(graph, sinkBlocks)
-                ? new CallSinkResult(CallSink.Every, named, deepest + 1)
-                : new CallSinkResult(CallSink.Some, named, deepest + 1);
-        }
-
-        private static ControlFlowGraph? GraphOf(IOperation body) =>
-            body switch
-            {
-                IMethodBodyOperation method => ControlFlowGraph.Create(method),
-                IBlockOperation block => ControlFlowGraph.Create(block),
-                _ => null,
-            };
-
-        // True when the exit can be reached from the entry without passing through one of the blocks (a throw ends a path).
-        private static bool ExitAvoidingBlocks(ControlFlowGraph graph, HashSet<BasicBlock> blocked)
-        {
-            var seen = new HashSet<BasicBlock>();
-            var pending = new Stack<BasicBlock>();
-            pending.Push(graph.Blocks[0]);
-            while (pending.Count > 0)
-            {
-                var block = pending.Pop();
-                if (blocked.Contains(block) || !seen.Add(block))
-                {
-                    continue;
-                }
-
-                if (block.Kind == BasicBlockKind.Exit)
-                {
-                    return true;
-                }
-
-                foreach (var next in new[] { block.FallThroughSuccessor?.Destination, block.ConditionalSuccessor?.Destination })
-                {
-                    if (next is not null)
-                    {
-                        pending.Push(next);
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        private static string PlaceOf(Location? location)
+        internal static string PlaceOf(Location? location)
         {
             if (location is null)
             {
@@ -1368,11 +1198,11 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         /// <summary>The chain of the first call in the branch that reaches a sink on every path, for the listing.</summary>
-        private static string ChainOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue) =>
+        private static ChainLink? ChainOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue) =>
             TraceNodes(compilation, kind, branch, returnType, branchIsValue)
                 .OfType<IInvocationOperation>()
-                .Select(call => FollowCall(compilation, call, 0))
-                .FirstOrDefault(found => found.Level == CallSink.Every).Chain ?? string.Empty;
+                .Select(call => FollowCall(compilation, call))
+                .FirstOrDefault(found => found.Level == CallSink.Every).Chain;
 
         /// <summary>
         /// True when the method is <c>[Conditional]</c> on symbols none of which is defined where the call stands (the tree's own symbols, as the
@@ -1440,7 +1270,7 @@ namespace UnnecessaryGuardGuard.Guards
         internal static LoudSinkOutcome? UnprovenLoggingOutcome(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
-            var followed = FollowCall(compilation, call, 0);
+            var followed = FollowCall(compilation, call);
             if (followed.Level == CallSink.Some)
             {
                 return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.SomePaths, method, UnprovenKind.Call);
@@ -1509,7 +1339,7 @@ namespace UnnecessaryGuardGuard.Guards
 
 
         // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
-        private static bool IsBelowInformation(Compilation compilation, IInvocationOperation call) =>
+        internal static bool IsBelowInformation(Compilation compilation, IInvocationOperation call) =>
             (Facts.Engine.WellKnown.IsType(call.TargetMethod.ContainingType, compilation, "Microsoft.Extensions.Logging.LoggerExtensions") && call.TargetMethod.Name is "LogTrace" or "LogDebug")
             || call.Arguments.Any(argument => IsLevelBelowInformation(compilation, argument.Value.Type, argument.Value.ConstantValue.Value))
             || call.TargetMethod.GetAttributes()
