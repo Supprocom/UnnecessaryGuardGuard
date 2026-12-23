@@ -142,22 +142,7 @@ namespace UnnecessaryGuardGuard.Guards
             var round = new List<Member>(members.Values);
             foreach (var member in round)
             {
-                for (var site = 0; site < member.Summary.Calls.Count; site++)
-                {
-                    var call = member.Summary.Calls[site];
-                    if (call.Callee is not { } callee)
-                    {
-                        member.Set(site, call.Sink, call.Place);
-                    }
-                    else if (_answers.TryGetValue(callee, out var answered))
-                    {
-                        member.Set(site, answered.Level, answered.Chain);
-                    }
-                    else
-                    {
-                        members[callee].Callers.Add((member, site));
-                    }
-                }
+                Seed(member, members);
             }
 
             var raised = new List<(Member Member, CallSink Level)>();
@@ -179,7 +164,7 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     if (member.Level == CallSink.None)
                     {
-                        member.Chain = member.Summary.Place + " > " + member.FirstChain();
+                        member.Chain = new ChainLink(member.Summary.Place, member.FirstChain());
                     }
 
                     member.Level = level;
@@ -204,6 +189,28 @@ namespace UnnecessaryGuardGuard.Guards
             foreach (var member in members.Values)
             {
                 _answers[member.Method] = member.Level == CallSink.None ? CallSinkResult.None : new CallSinkResult(member.Level, member.Chain);
+            }
+        }
+
+        // What a member's calls reach before the first round: the logging APIs and the methods already answered. A call inside the group
+        // waits for the method it calls.
+        private void Seed(Member member, Dictionary<IMethodSymbol, Member> members)
+        {
+            for (var site = 0; site < member.Summary.Calls.Count; site++)
+            {
+                var call = member.Summary.Calls[site];
+                if (call.Callee is not { } callee)
+                {
+                    member.Set(site, call.Sink, call.Chain);
+                }
+                else if (_answers.TryGetValue(callee, out var answered))
+                {
+                    member.Set(site, answered.Level, answered.Chain);
+                }
+                else
+                {
+                    members[callee].Callers.Add((member, site));
+                }
             }
         }
 
@@ -289,12 +296,12 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     if (!SiteColumnRules.IsBelowInformation(_compilation, inner))
                     {
-                        calls.Add(new Call(block, null, CallSink.Every, SiteColumnRules.PlaceOf(inner.Syntax.GetLocation())));
+                        calls.Add(new Call(block, null, CallSink.Every, new ChainLink(SiteColumnRules.PlaceOf(inner.Syntax.GetLocation()), null)));
                     }
                 }
                 else if (SiteColumnRules.CanInspectHelperBody(_compilation, inner.TargetMethod, out _))
                 {
-                    calls.Add(new Call(block, inner.TargetMethod.OriginalDefinition, CallSink.None, string.Empty));
+                    calls.Add(new Call(block, inner.TargetMethod.OriginalDefinition, CallSink.None, null));
                 }
             }
 
@@ -304,8 +311,8 @@ namespace UnnecessaryGuardGuard.Guards
             return new Summary(SiteColumnRules.PlaceOf(method.Locations.FirstOrDefault(location => location.IsInSource)), successors, exit, calls);
         }
 
-        /// <summary>One call: a logging API (<c>Callee</c> null, with its place), or a method whose body UGG can read.</summary>
-        private sealed record Call(int Block, IMethodSymbol? Callee, CallSink Sink, string Place);
+        /// <summary>One call: a logging API (<c>Callee</c> null, with its chain of one place), or a method whose body UGG can read.</summary>
+        private sealed record Call(int Block, IMethodSymbol? Callee, CallSink Sink, ChainLink? Chain);
 
         private sealed record Summary(string Place, int[][]? Successors, int Exit, IReadOnlyList<Call> Calls);
 
@@ -336,7 +343,7 @@ namespace UnnecessaryGuardGuard.Guards
         private sealed class Member
         {
             private int _first = int.MaxValue;
-            private string _firstChain = string.Empty;
+            private ChainLink? _firstChain;
 
             public Member(IMethodSymbol method, Summary summary)
             {
@@ -358,12 +365,12 @@ namespace UnnecessaryGuardGuard.Guards
 
             public CallSink Level { get; set; }
 
-            public string Chain { get; set; } = string.Empty;
+            public ChainLink? Chain { get; set; }
 
             // The first call in the order of the blocks that is above None, and its chain.
-            public string FirstChain() => _firstChain;
+            public ChainLink? FirstChain() => _firstChain;
 
-            public void Set(int site, CallSink level, string chain)
+            public void Set(int site, CallSink level, ChainLink? chain)
             {
                 if (level == CallSink.None)
                 {

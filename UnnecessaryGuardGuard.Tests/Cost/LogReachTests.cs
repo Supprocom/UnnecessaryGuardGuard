@@ -102,7 +102,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             thread.Start();
             thread.Join();
             Assert.Equal(CallSink.Every, found.Level);
-            Assert.Equal(helpers + 1, found.Chain.Split(" > ").Length);
+            Assert.Equal(helpers + 1, found.Chain!.ToString().Split(" > ").Length);
         }
 
         // The answer and its chain don't depend on which method of a group is asked first.
@@ -124,8 +124,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             var found = asked.ToDictionary(call => call.TargetMethod.Name, call => SiteColumnRules.FollowCall(compilation, call), StringComparer.Ordinal);
             Assert.Equal(CallSink.Some, found["A"].Level);
             Assert.Equal(CallSink.Every, found["B"].Level);
-            Assert.Equal(3, found["A"].Chain.Split(" > ").Length);
-            Assert.Equal(2, found["B"].Chain.Split(" > ").Length);
+            Assert.Equal(3, found["A"].Chain!.ToString().Split(" > ").Length);
+            Assert.Equal(2, found["B"].Chain!.ToString().Split(" > ").Length);
         }
     }
 }

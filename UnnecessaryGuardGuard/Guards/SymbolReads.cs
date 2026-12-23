@@ -288,7 +288,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             if (SiteColumnRules.IsThrowing(compilation, call)
-                || SiteColumnRules.IsLogging(compilation, call, depth)
+                || SiteColumnRules.IsLogging(compilation, call)
                 || SiteColumnRules.IsDiagnosticReport(compilation, call))
             {
                 return LoudSinkOutcome.ProvenLoud;
