@@ -304,6 +304,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             namespace CanonicalCase_1966
             {
                 public sealed record Verdict(int Code, string Text);
+                public sealed record Stats(int Length, int Words);
 
                 public static class Answers
                 {
@@ -320,6 +321,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                         return new Verdict(0, "ok");
                     }
+
+                public static Stats Measure(string text)
+                {
+                    ArgumentNullException.ThrowIfNull(text);
+                    if (text.Length == 0)
+                    {
+                        return new Stats(0, 0);   // <- MUST-NOT-FIRE here
+                    }
+                    return new Stats(text.Length, CountWords(text));
+                }
+
+                private static int CountWords(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
                     // END_CITED
                 }
             }
@@ -333,7 +346,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.NoClass3,
                 Source1966);
 
-        // CC-1967: PR-M6 written as an if and an else that assign.
+        // CC-1967: PR-M6 written as an if and an else that assign, and the same with a count nobody prints (a count nobody prints is no record).
         private const string Source1967 =
             """"
             using System;
@@ -362,6 +375,24 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         }
                         learner.Offer(1UL, stored);
                     }
+
+                private static int missing;
+
+                public static void Counted(string path, Learner learner)
+                {
+                    ArgumentNullException.ThrowIfNull(learner);
+                    byte[] stored;
+                    if (File.Exists(path))
+                    {
+                        stored = File.ReadAllBytes(path);
+                    }
+                    else
+                    {
+                        missing++;
+                        stored = [];   // <- MUST-FIRE here
+                    }
+                    learner.Offer(1UL, stored);
+                }
                     // END_CITED
                 }
             }
