@@ -699,7 +699,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool IsInertSdkCall(IInvocationOperation call) =>
             call.TargetMethod.MethodKind != MethodKind.DelegateInvoke
             && (call.Instance is null || IsInertSdkType(call.Instance.Type))
-            && call.Arguments.All(argument => IsInertSdkType(argument.Value.Type));
+            && call.Arguments.All(IsInertArgument);
+
+        // The value as it is written: passing an int[] as an IEnumerable<int> hands over the array, not whatever implements the interface.
+        private bool IsInertArgument(IArgumentOperation argument) => IsInertSdkType(FactContext.Unwrap(argument.Value).Type);
 
         private bool IsInertSdkType(ITypeSymbol? type)
         {
