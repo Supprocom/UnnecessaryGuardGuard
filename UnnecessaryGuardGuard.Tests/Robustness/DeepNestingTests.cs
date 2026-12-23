@@ -52,12 +52,55 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
 
         private static readonly string[] ExpectedIds = { "UGG1001", "UGG4002", "UGG7001" };
 
+        // The deepest tree that still runs on the caller's own thread.
+        private const int ShallowDepth = 200;
+        private const string LimitPrefix = "at the limit: ";
+
+        private const string LimitHead = "class D { public D X = null!; public int V; } "
+            + "class C { C N() => this; static int F(int x) => x; static int R(System.Func<int> f) => f(); "
+            + "static void M(int a, object o, string s, System.Collections.Generic.List<int> items) { ";
+
+        // One entry per shape of code: the method's statements with the shape nested n times around an innermost expression, which
+        // is a cast of the untyped parameter in as many parentheses as the depth still needs.
+        private static readonly Dictionary<string, Func<int, int, string>> Shapes = new(StringComparer.Ordinal)
+        {
+            ["sum chain"] = (n, pad) => "var b = " + Number(pad) + Times(" + a", n) + ";",
+            ["string chain"] = (n, pad) => "var b = " + Text(pad) + Join(string.Empty, n, i => " + s + \"part " + i + "\"") + ";",
+            ["and chain"] = (n, pad) => "if (" + Number(pad) + " != 0" + Join(string.Empty, n, i => " && a != " + i) + ") return;",
+            ["or chain"] = (n, pad) => "if (" + Number(pad) + " == 0" + Join(string.Empty, n, i => " || a == " + i) + ") return;",
+            ["coalesce chain"] = (n, pad) => "var b = " + Text(pad) + Times(" ?? s", n) + ";",
+            ["call chain"] = (n, pad) => "var b = " + Wrap("(C)o", pad + 1) + Times(".N()", n) + ";",
+            ["statement list"] = (n, pad) => Join(" ", n, i => "if (a == " + i + ") { return; }") + " var b = " + Number(pad) + ";",
+            ["else-if chain"] = (n, pad) => Join(" else ", n + 1, i => "if (a == " + i + ") { return; }") + " else { var b = " + Number(pad) + "; }",
+            ["nested lambdas"] = (n, pad) => "var b = " + Times("R(() => { return ", n) + Number(pad) + Times("; })", n) + ";",
+            ["nested blocks and ifs"] = (n, pad) => Times("{ if (a > 1) { ", n) + "var b = " + Number(pad) + ";" + Times(" } }", n),
+            ["nested loops"] = (n, pad) => Times("while (a > 1) { do { ", n) + "var b = " + Number(pad) + ";" + Times(" } while (a > 2); }", n),
+            ["nested arguments"] = (n, pad) => "var b = " + Times("F(", n) + Number(pad) + Times(")", n) + ";",
+            ["nested parentheses"] = (n, pad) => "var b = " + Wrap("(int)o", pad + n) + ";",
+            ["conditional chain"] = (n, pad) => "var b = " + Join(string.Empty, n, i => "a == " + i + " ? 1 : ") + Number(pad) + ";",
+            ["nested switch expressions"] = (n, pad) => "var b = " + Times("a switch { 0 => ", n) + Number(pad) + Times(", _ => 1 }", n) + ";",
+            ["nested initializers"] = (n, pad) => "var b = " + Times("new D { X = ", n) + "new D { V = " + Number(pad) + " }" + Times(" }", n) + ";",
+        };
+
+        public static TheoryData<string> LimitCases() => new(Shapes.Keys.ToArray());
+
         [Theory]
         [MemberData(nameof(Cases))]
         public async Task TheAnalyzerFindsTheSameOnTheStackOfAWindowsThreadAsync(string name)
         {
             var small = await RunChildAsync(name, WindowsStack).ConfigureAwait(true);
             var big = await RunChildAsync(name, BigStack).ConfigureAwait(true);
+            Assert.NotEmpty(big);
+            Assert.NotEmpty(small);
+            Assert.Equal(big, small);
+        }
+
+        [Theory]
+        [MemberData(nameof(LimitCases))]
+        public async Task TheDeepestCodeThatKeepsItsThreadGivesTheSameFindingsAsync(string shape)
+        {
+            var small = await RunChildAsync(LimitPrefix + shape, WindowsStack).ConfigureAwait(true);
+            var big = await RunChildAsync(LimitPrefix + shape, BigStack).ConfigureAwait(true);
             Assert.NotEmpty(big);
             Assert.NotEmpty(small);
             Assert.Equal(big, small);
@@ -103,7 +146,15 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
             }
 
             var options = HarnessOptions.Default;
-            var compilation = AnalyzerHarness.Compile(options, Sources[name]);
+            var atLimit = name.StartsWith(LimitPrefix, StringComparison.Ordinal);
+            var source = atLimit ? AtShallowDepth(options, Shapes[name.Substring(LimitPrefix.Length)]) : Sources[name];
+            var compilation = AnalyzerHarness.Compile(options, source);
+            if (atLimit)
+            {
+                Assert.Equal(ShallowDepth, DeepStack.DepthOf(compilation));
+                Assert.Equal(0, DeepStack.SizeFor(compilation));
+            }
+
             Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
             var diagnostics = await AnalyzerHarness.RunOnAsync(compilation, options, new UggAnalyzer()).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Id.StartsWith("AD", StringComparison.Ordinal));
@@ -134,6 +185,29 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
                 });
             });
         }
+
+        // The source of a shape nested as often as fits, padded to exactly the depth.
+        private static string AtShallowDepth(HarnessOptions options, Func<int, int, string> shape)
+        {
+            string Source(int times, int pad) => LimitHead + shape(times, pad) + " " + Tail + " } }";
+            int Depth(int times) => DeepStack.DepthOf(AnalyzerHarness.Compile(options, Source(times, 0)));
+
+            var count = 1;
+            while (Depth(count + 1) <= ShallowDepth)
+            {
+                count++;
+            }
+
+            return Source(count, ShallowDepth - Depth(count));
+        }
+
+        private static string Wrap(string expression, int parentheses) => new string('(', parentheses) + expression + new string(')', parentheses);
+
+        private static string Number(int pad) => Wrap("(int)o", pad);
+
+        private static string Text(int pad) => Wrap("(string)o", pad);
+
+        private static string Times(string text, int count) => string.Concat(Enumerable.Repeat(text, count));
 
         private static string Join(string separator, int count, Func<int, string> term) =>
             string.Join(separator, Enumerable.Range(0, count).Select(term));
