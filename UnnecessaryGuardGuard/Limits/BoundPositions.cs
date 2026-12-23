@@ -360,7 +360,8 @@ namespace UnnecessaryGuardGuard.Limits
                     Add(found, argument.Value, "timeout");
                 }
                 else if (creation.Constructor is { } constructor && compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, constructor)
-                    && argument.Parameter is { Type.SpecialType: SpecialType.System_Int32, Name: "capacity" or "initialCapacity" or "bufferSize" })
+                    && argument.Parameter is { Type.SpecialType: SpecialType.System_Int32 } size
+                    && SdkSizes.Members.Contains(constructor.OriginalDefinition.GetDocumentationCommentId() + "#" + size.Name))
                 {
                     Add(found, argument.Value, "new " + creation.Type?.Name);
                 }
