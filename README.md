@@ -18,14 +18,14 @@ Add the analyzer to each project:
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Supprocom.UnnecessaryGuardGuard" Version="0.1.1" PrivateAssets="all" />
+  <PackageReference Include="Supprocom.UnnecessaryGuardGuard" Version="0.1.2" PrivateAssets="all" />
 </ItemGroup>
 ```
 
 Install the `ugg` command, used for reports:
 
 ```bash
-dotnet tool install --global Supprocom.UnnecessaryGuardGuard.Tool --version 0.1.1
+dotnet tool install --global Supprocom.UnnecessaryGuardGuard.Tool --version 0.1.2
 ```
 
 `ugg report My.slnx --inject` also checks projects that don't use the package, except test projects. It doesn't change your project files, and no setting hides a finding.

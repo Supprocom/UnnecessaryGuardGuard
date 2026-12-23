@@ -251,7 +251,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return Unnamed("an argument of " + argument.Parent.Syntax.ToString().Split('(')[0] + " with no parameter (dynamic, params or arglist)", argument.Syntax);
                 }
 
-                if (SiteColumnRules.IsLogging(_compilation, call, depth) && PrintEnd(call) is { } printed)
+                if (SiteColumnRules.IsLogging(_compilation, call) && PrintEnd(call) is { } printed)
                 {
                     return printed;
                 }

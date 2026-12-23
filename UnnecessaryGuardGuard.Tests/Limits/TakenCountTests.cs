@@ -88,7 +88,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         {
             var open = source.IndexOf('(', source.IndexOf(".Take", StringComparison.Ordinal));
             var taken = open >= 0 && start > open && start < source.IndexOf(')', open);
-            return (taken ? "take " : string.Empty) + source.Substring(start, length);
+            return string.Concat(taken ? "take " : string.Empty, source.AsSpan(start, length));
         }
     }
 }

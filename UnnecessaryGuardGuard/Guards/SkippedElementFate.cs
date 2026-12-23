@@ -115,7 +115,7 @@ namespace UnnecessaryGuardGuard.Guards
                 IExpressionStatementOperation { Operation: IInvocationOperation call } =>
                     ((call.Instance is not null && StateWrites.Referenced(call.Instance).Any(element.Contains))
                         || call.Arguments.Any(argument => StateWrites.Referenced(argument.Value).Any(element.Contains)))
-                    && !SiteColumnRules.IsLogging(compilation, call, 0)
+                    && !SiteColumnRules.IsLogging(compilation, call)
                     && !SiteColumnRules.IsDiagnosticReport(compilation, call)
                     && !SiteColumnRules.IsThrowing(compilation, call),
                 _ => false,
@@ -230,7 +230,7 @@ namespace UnnecessaryGuardGuard.Guards
                 var reads = node switch
                 {
                     IConditionalOperation other when ThrowsOrTraces(compilation, other.WhenTrue) || (other.WhenFalse is not null && ThrowsOrTraces(compilation, other.WhenFalse)) => StateWrites.Referenced(other.Condition),
-                    IInvocationOperation call when SiteColumnRules.IsLogging(compilation, call, 0) || SiteColumnRules.IsDiagnosticReport(compilation, call) || SiteColumnRules.IsThrowing(compilation, call) => call.Arguments.SelectMany(argument => StateWrites.Referenced(argument.Value)),
+                    IInvocationOperation call when SiteColumnRules.IsLogging(compilation, call) || SiteColumnRules.IsDiagnosticReport(compilation, call) || SiteColumnRules.IsThrowing(compilation, call) => call.Arguments.SelectMany(argument => StateWrites.Referenced(argument.Value)),
                     IThrowOperation thrown => StateWrites.Referenced(thrown),
                     _ => Enumerable.Empty<ISymbol>(),
                 };

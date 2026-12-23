@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
+using UnnecessaryGuardGuard.Tests.Harness;
 
 namespace UnnecessaryGuardGuard.Tests.RebuildLane
 {
@@ -54,8 +55,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 await File.WriteAllTextAsync(Path.Combine(root, "Gen", "ThingGenerator.cs"), GeneratorSource, cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "App", "App.csproj"), AppProject, cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "App", "App.cs"), AppSource, cancellation).ConfigureAwait(true);
-                var restore = await ProcessRunner.RunAsync("dotnet", new[] { "restore", Path.Combine(root, "Two.slnx") }, TextWriter.Null, cancellation).ConfigureAwait(true);
-                Assert.Equal(0, restore);
+                await ChildDotnet.RestoreAsync(Path.Combine(root, "Two.slnx"), cancellation).ConfigureAwait(true);
 
                 using var output = new StringWriter(CultureInfo.InvariantCulture);
                 using var error = new StringWriter(CultureInfo.InvariantCulture);
@@ -70,6 +70,10 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 }
                 catch (IOException)
                 {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // Windows keeps the built generator's DLL while this process has it loaded; it stays in the temp folder.
                 }
             }
         }
@@ -99,7 +103,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         {
             const string Marker = "CS0246 ";
             var start = error.IndexOf(Marker, StringComparison.Ordinal) + Marker.Length;
-            var end = error.IndexOf("/A/A.cs", start, StringComparison.Ordinal);
+            var end = error.IndexOf(Path.DirectorySeparatorChar + Path.Combine("A", "A.cs"), start, StringComparison.Ordinal);
             return error.Substring(start, end - start);
         }
 

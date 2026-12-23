@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
+using UnnecessaryGuardGuard.Tests.Harness;
 
 namespace UnnecessaryGuardGuard.Tests.RebuildLane
 {
@@ -59,8 +60,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             {
                 await File.WriteAllTextAsync(Path.Combine(root, "One.csproj"), ProjectXml(), cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "G.cs"), Source, cancellation).ConfigureAwait(true);
-                var restore = await ProcessRunner.RunAsync("dotnet", new[] { "restore", Path.Combine(root, "One.csproj") }, TextWriter.Null, cancellation).ConfigureAwait(true);
-                Assert.Equal(0, restore);
+                await ChildDotnet.RestoreAsync(Path.Combine(root, "One.csproj"), cancellation).ConfigureAwait(true);
 
                 using var output = new StringWriter(CultureInfo.InvariantCulture);
                 using var error = new StringWriter(CultureInfo.InvariantCulture);

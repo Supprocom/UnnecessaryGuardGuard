@@ -6,19 +6,6 @@ using System.Text.RegularExpressions;
 
 namespace UnnecessaryGuardGuard.Cli
 {
-    /// <summary>What the workspace shows of one project: whether UGG is among its analyzers, and whether it is a test project.</summary>
-    internal sealed record ProjectUse(bool HasAnalyzer, bool IsTestProject);
-
-    /// <summary>Why UGG did not check a project.</summary>
-    internal enum UncheckedReason
-    {
-        NotReferenced,
-        AnalyzersOff,
-        AssetsNotImported,
-        NothingReported,
-        TestProject,
-    }
-
     /// <summary>The projects of a report that UGG did not check, and whether it checked any.</summary>
     internal sealed record UncheckedProjects(IReadOnlyList<(string Project, UncheckedReason Reason)> Projects, bool AnyChecked)
     {
@@ -49,7 +36,7 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 var own = results[name].ToList();
                 bool skipped = own.Any(IsTestSkip);
-                if (own.Any(finding => !IsTestSkip(finding) && finding.Id != DiagnosticIds.ToolInputsMissing))
+                if (own.Any(finding => !IsTestSkip(finding) && !string.Equals(finding.Id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal)))
                 {
                     continue;
                 }
@@ -76,6 +63,6 @@ namespace UnnecessaryGuardGuard.Cli
         };
 
         private static bool IsTestSkip(ReportFinding finding) =>
-            finding.Id == DiagnosticIds.Summary && string.Equals(finding.Message, UggAnalyzer.SkippedTestProject, StringComparison.Ordinal);
+            string.Equals(finding.Id, DiagnosticIds.Summary, StringComparison.Ordinal) && string.Equals(finding.Message, UggAnalyzer.SkippedTestProject, StringComparison.Ordinal);
     }
 }

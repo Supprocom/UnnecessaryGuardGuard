@@ -317,41 +317,47 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // The virtual members a constructor or a method it calls on the object names; true when it hands the object to code nobody sees.
         private bool CallsOut(IMethodSymbol body, HashSet<ISymbol> slots, HashSet<ISymbol> walked)
         {
-            foreach (SyntaxReference reference in body.DeclaringSyntaxReferences)
+            // The bodies still to read, so that a long chain of calls takes no stack.
+            var pending = new Stack<IMethodSymbol>();
+            pending.Push(body);
+            while (pending.Count > 0)
             {
-                SyntaxNode declaration = reference.GetSyntax();
-                SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);
-                foreach (SyntaxNode node in declaration.DescendantNodes())
+                foreach (SyntaxReference reference in pending.Pop().DeclaringSyntaxReferences)
                 {
-                    if (node is ThisExpressionSyntax self && self.Parent is not MemberAccessExpressionSyntax)
+                    SyntaxNode declaration = reference.GetSyntax();
+                    SemanticModel model = CompilationModels.Of(_compilation, declaration.SyntaxTree);
+                    foreach (SyntaxNode node in declaration.DescendantNodes())
                     {
-                        return true;
-                    }
-
-                    if (node is not SimpleNameSyntax name || CalledOnTheObject(model, name) is not { } called)
-                    {
-                        continue;
-                    }
-
-                    if (called.IsVirtual || called.IsAbstract || called.IsOverride)
-                    {
-                        slots.Add(called);
-                    }
-                    else if (called.DeclaringSyntaxReferences.IsEmpty)
-                    {
-                        if (called.ContainingType.SpecialType != SpecialType.System_Object)
+                        if (node is ThisExpressionSyntax self && self.Parent is not MemberAccessExpressionSyntax)
                         {
                             return true;
                         }
-                    }
-                    else if (walked.Add(called))
-                    {
-                        IEnumerable<IMethodSymbol> bodies = called is IPropertySymbol property
-                            ? new[] { property.GetMethod, property.SetMethod }.OfType<IMethodSymbol>()
-                            : new[] { (IMethodSymbol)called };
-                        if (bodies.Any(next => CallsOut(next, slots, walked)))
+
+                        if (node is not SimpleNameSyntax name || CalledOnTheObject(model, name) is not { } called)
                         {
-                            return true;
+                            continue;
+                        }
+
+                        if (called.IsVirtual || called.IsAbstract || called.IsOverride)
+                        {
+                            slots.Add(called);
+                        }
+                        else if (called.DeclaringSyntaxReferences.IsEmpty)
+                        {
+                            if (called.ContainingType.SpecialType != SpecialType.System_Object)
+                            {
+                                return true;
+                            }
+                        }
+                        else if (walked.Add(called))
+                        {
+                            IEnumerable<IMethodSymbol> bodies = called is IPropertySymbol property
+                                ? new[] { property.GetMethod, property.SetMethod }.OfType<IMethodSymbol>()
+                                : new[] { (IMethodSymbol)called };
+                            foreach (IMethodSymbol next in bodies)
+                            {
+                                pending.Push(next);
+                            }
                         }
                     }
                 }
