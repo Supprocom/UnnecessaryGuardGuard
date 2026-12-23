@@ -9,7 +9,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// <summary>
     /// Whether an assembly ships with the .NET SDK (owner, 20 Dec 2026: "If it ships with the SDK, it is .NET"): an assembly of the shared
     /// frameworks Microsoft.NETCore.App, Microsoft.AspNetCore.App and Microsoft.WindowsDesktop.App (implementation or reference pack), or one of
-    /// the SDK's own components, Roslyn and MSBuild. The answer comes from where the compilation resolved the reference from, never from the
+    /// the SDK's own components, Roslyn and MSBuild; and the reference assemblies of .NET Standard (the NETStandard.Library package or
+    /// reference pack). The answer comes from where the compilation resolved the reference from, never from the
     /// assembly's or a type's name. A NuGet-only package, an in-memory reference and the analysed code itself are not .NET.
     /// </summary>
     internal static class DotNetAssemblies
@@ -19,7 +20,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static readonly ConcurrentDictionary<string, bool> ByNetCorePath = new(StringComparer.Ordinal);
 
-        private static readonly string[] Frameworks = { NetCoreApp, "Microsoft.AspNetCore.App", "Microsoft.WindowsDesktop.App" };
+        private static readonly string[] Frameworks = { NetCoreApp, "Microsoft.AspNetCore.App", "Microsoft.WindowsDesktop.App", "NETStandard.Library" };
 
         // The answer depends on the reference's path alone, and the question is asked at every member access of a proof.
         private static readonly ConditionalWeakTable<PortableExecutableReference, StrongBox<bool>> ByReference = new();
@@ -68,8 +69,28 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsDirectoryOf(string directory, string framework) =>
             string.Equals(directory, framework, StringComparison.Ordinal) || string.Equals(directory, framework + ".Ref", StringComparison.Ordinal);
 
+        // packages/netstandard.library/<version>/build/netstandard<n>/ref: where a netstandard2.0 build resolves .NET itself from.
+        private static bool IsNetStandardPackage(string path)
+        {
+            var references = Path.GetDirectoryName(Path.GetFullPath(path));
+            var framework = Path.GetDirectoryName(references);
+            var build = Path.GetDirectoryName(framework);
+            var package = Path.GetDirectoryName(Path.GetDirectoryName(build));
+            return IsNamed(references, "ref")
+                && Path.GetFileName(framework) is { } target && target.StartsWith("netstandard", StringComparison.Ordinal)
+                && IsNamed(build, "build")
+                && IsNamed(package, "netstandard.library");
+        }
+
+        private static bool IsNamed(string? directory, string name) => string.Equals(Path.GetFileName(directory), name, StringComparison.Ordinal);
+
         private static bool IsSdkPath(string path)
         {
+            if (IsNetStandardPackage(path))
+            {
+                return true;
+            }
+
             string[] parts = PartsOf(path);
             // UGG override: UGG7001
             // Why: position arithmetic: a directory of the path counts only when a part follows it (the version folder or the file), so the loop stops one before the last part; the 1 is the count of those following parts.
