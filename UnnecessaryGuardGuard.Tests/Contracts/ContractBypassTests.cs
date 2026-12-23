@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
@@ -14,7 +15,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         private static async Task<bool> FoundAsync(string members, string id)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(Wrap(members)).ConfigureAwait(true);
-            return diagnostics.Any(d => d.Id == id);
+            return diagnostics.Any(d => string.Equals(d.Id, id, StringComparison.Ordinal));
         }
 
         // What is written through the reference is checked by nothing, and the reader's test is what stops it.

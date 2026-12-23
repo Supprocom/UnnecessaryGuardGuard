@@ -216,7 +216,8 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
                 reference,
                 "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup>"
                 + "<Target Name=\"UnnecessaryGuardGuardGetTestProjectState\" Returns=\"@(UnnecessaryGuardGuardTestProjectState)\"><ItemGroup>"
-                + "<UnnecessaryGuardGuardTestProjectState Include=\"$(MSBuildProjectFullPath)\" IsTestProject=\"$(IsTestProject)\" /></ItemGroup></Target></Project>").ConfigureAwait(true);
+                + "<UnnecessaryGuardGuardTestProjectState Include=\"$(MSBuildProjectFullPath)\" IsTestProject=\"$(IsTestProject)\" /></ItemGroup></Target></Project>",
+                TestContext.Current.CancellationToken).ConfigureAwait(true);
             var cause = id switch
             {
                 "UGG9002" => "<PropertyGroup><RunAnalyzers>false</RunAnalyzers></PropertyGroup>",

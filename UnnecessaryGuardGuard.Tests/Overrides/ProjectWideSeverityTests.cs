@@ -11,7 +11,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
-namespace UnnecessaryGuardGuard.Tests.Overrides
+namespace UnnecessaryGuardGuard.Tests.OverrideComments
 {
     /// <summary>
     /// A finding on the whole project has no file: the strictest of what .editorconfig says for the project's files counts.
@@ -93,7 +93,7 @@ namespace UnnecessaryGuardGuard.Tests.Overrides
                 .GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(true);
 
             AnalyzerHarness.FailOnAnalyzerCrash(diagnostics);
-            return diagnostics.Where(d => d.Id == id && d.Location == Location.None).Select(static d => (DiagnosticSeverity?)d.Severity).ToList();
+            return diagnostics.Where(d => string.Equals(d.Id, id, StringComparison.Ordinal) && d.Location == Location.None).Select(static d => (DiagnosticSeverity?)d.Severity).ToList();
         }
 
         private sealed class PerTree : SyntaxTreeOptionsProvider
@@ -109,7 +109,7 @@ namespace UnnecessaryGuardGuard.Tests.Overrides
             }
 
             public override GeneratedKind IsGenerated(SyntaxTree tree, CancellationToken cancellationToken) =>
-                _files[tree].AnalyzerOptions.TryGetValue("generated_code", out var value) && value == "true"
+                _files[tree].AnalyzerOptions.TryGetValue("generated_code", out var value) && string.Equals(value, "true", StringComparison.Ordinal)
                     ? GeneratedKind.MarkedGenerated
                     : GeneratedKind.Unknown;
 

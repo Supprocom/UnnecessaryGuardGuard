@@ -35,7 +35,7 @@ namespace UnnecessaryGuardGuard.Tests.CompilerWarnings
             var without = source.Replace(arm, string.Empty, StringComparison.Ordinal);
 
             Assert.DoesNotContain(CompilerIds(source), found => string.Equals(found, id, StringComparison.Ordinal));
-            Assert.Contains(id, CompilerIds(without));
+            Assert.Contains(id, CompilerIds(without), StringComparer.Ordinal);
             Assert.False(await CallsItUnnecessaryAsync(source, arm).ConfigureAwait(true));
         }
 
