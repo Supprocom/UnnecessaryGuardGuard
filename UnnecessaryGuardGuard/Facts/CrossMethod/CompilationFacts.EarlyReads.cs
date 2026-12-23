@@ -114,6 +114,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 Run(found, finalizer, isStatic: false);
             }
 
+            Drain(found, owner);
+
             // Initializers run ahead of every constructor, the base ones included: only the finalizer can find the member unset.
             if (writes.Count == 0)
             {
@@ -139,6 +141,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     || type.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree)))
                 {
                     RunOverridesOfLibraries(found, owner);
+                    Drain(found, owner);
                     continue;
                 }
 
@@ -204,8 +207,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private void WalkEarly(EarlyReaders found, INamedTypeSymbol owner, SyntaxNode region, int end, bool isStatic)
         {
             ReadRegion(found, owner, region, end, isStatic);
+            Drain(found, owner);
+        }
 
-            // What the region runs, and what that runs in turn, from a stack of its own: a long chain of calls takes no thread stack.
+        // Reads what has been run, and what that runs in turn, from a stack of its own: a long chain of calls takes no thread stack.
+        private void Drain(EarlyReaders found, INamedTypeSymbol owner)
+        {
             while (found.Pending.Count > 0)
             {
                 (ISymbol called, bool calledStatically) = found.Pending.Pop();
