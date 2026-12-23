@@ -621,7 +621,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return state;
         }
 
-        private FactState KillNonLocalsPreservingFields(FactState state, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee)
+        private static FactState KillNonLocalsPreservingFields(FactState state, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee)
         {
             FactState killed = state
                 .TaintFieldArrays()
