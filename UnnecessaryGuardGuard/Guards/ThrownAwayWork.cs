@@ -11,12 +11,6 @@ using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
-    /// <summary>One exit that throws away all its method's work.</summary>
-    /// <param name="Exit">The return statement.</param>
-    /// <param name="Narrowings">The check the exit hangs on, up to the end of its branch: no narrowing is reported there beside UGG8001.</param>
-    /// <param name="Collection">The collection whose elements differ.</param>
-    internal sealed record ThrownAwayExit(SyntaxNode Exit, TextSpan Narrowings, IParameterSymbol Collection);
-
     /// <summary>
     /// UGG8001, a main path that throws away all its work. All of this is proven, or nothing is reported: (1) the method goes through a
     /// collection it was given; (2) the exit is taken when elements of it differ; (3) no path to the exit has an effect, and the method
@@ -212,15 +206,15 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static IConditionalOperation? EnclosingCheck(IOperation write, Loop loop)
         {
-            for (IOperation child = write; child.Parent is { } parent && !ReferenceEquals(child, loop.Operation); child = parent)
+            IOperation child = write;
+            while (child.Parent is not (null or IConditionalOperation) && !ReferenceEquals(child, loop.Operation))
             {
-                if (parent is IConditionalOperation check)
-                {
-                    return ReferenceEquals(check.WhenTrue, child) ? check : null;
-                }
+                child = child.Parent;
             }
 
-            return null;
+            return !ReferenceEquals(child, loop.Operation) && child.Parent is IConditionalOperation check && ReferenceEquals(check.WhenTrue, child)
+                ? check
+                : null;
         }
 
         // Point 2: a parameter or a field that says whether elements are compared at all lets differing collections through,
@@ -539,7 +533,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static IEnumerable<TextSpan> SpansOf(BasicBlock block) =>
             (block.BranchValue is { } branch ? block.Operations.Append(branch) : block.Operations)
                 .Select(operation => operation.Syntax)
-                .Where(syntax => syntax is not StatementSyntax or ExpressionStatementSyntax or LocalDeclarationStatementSyntax or ReturnStatementSyntax)
+                .Where(syntax => syntax is (not StatementSyntax) or ExpressionStatementSyntax or LocalDeclarationStatementSyntax or ReturnStatementSyntax)
                 .Select(syntax => syntax.Span);
 
         private bool IsPartOfALogOrARewrite(IOperation node, IParameterSymbol collection)
