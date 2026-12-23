@@ -200,12 +200,12 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static IOperation? ResolveStaticDefaultInitializer(Compilation compilation, IOperation operation)
         {
-            if (StaticDefaultSymbolOf(operation) is not { } symbol || symbol.DeclaringSyntaxReferences.IsEmpty)
+            if (StaticDefaultSymbolOf(operation) is not { } symbol || symbol.DeclarationsIn(compilation).IsEmpty)
             {
                 return null;
             }
 
-            var declSyntax = symbol.DeclaringSyntaxReferences[0].GetSyntax();
+            var declSyntax = symbol.DeclarationsIn(compilation)[0].GetSyntax();
             if (!compilation.ContainsSyntaxTree(declSyntax.SyntaxTree))
             {
                 return null;
@@ -794,12 +794,12 @@ namespace UnnecessaryGuardGuard.Guards
                 return "declared in another assembly (" + definition.ContainingAssembly?.Name + ")";
             }
 
-            if (definition.DeclaringSyntaxReferences.IsEmpty)
+            if (definition.DeclarationsIn(compilation).IsEmpty)
             {
                 return "no declaring syntax (implicit)";
             }
 
-            var syntax = definition.DeclaringSyntaxReferences[0].GetSyntax();
+            var syntax = definition.DeclarationsIn(compilation)[0].GetSyntax();
             if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
             {
                 return "declaring syntax tree is not in this compilation";
@@ -816,7 +816,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || (definition.IsOverride && !definition.IsSealed)
                 || definition.ContainingType?.TypeKind == TypeKind.Interface
                 || !SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, compilation.Assembly)
-                || definition.DeclaringSyntaxReferences.IsEmpty)
+                || definition.DeclarationsIn(compilation).IsEmpty)
             {
                 bodyOperation = null;
                 return false;
@@ -825,7 +825,7 @@ namespace UnnecessaryGuardGuard.Guards
             var memo = HelperBodyMemo.GetValue(compilation, static _ => new ConcurrentDictionary<IMethodSymbol, IOperation?>(SymbolEqualityComparer.Default));
             bodyOperation = memo.GetOrAdd(definition, def =>
             {
-                var syntax = def.DeclaringSyntaxReferences[0].GetSyntax();
+                var syntax = def.DeclarationsIn(compilation)[0].GetSyntax();
                 return compilation.ContainsSyntaxTree(syntax.SyntaxTree)
                     ? UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, syntax.SyntaxTree).GetOperation(syntax)
                     : null;
@@ -1033,12 +1033,12 @@ namespace UnnecessaryGuardGuard.Guards
                 ILocalReferenceOperation local => local.Local,
                 _ => null,
             };
-            if (symbol is null || symbol.DeclaringSyntaxReferences.IsEmpty)
+            if (symbol is null || symbol.DeclarationsIn(compilation).IsEmpty)
             {
                 return null;
             }
 
-            var declSyntax = symbol.DeclaringSyntaxReferences[0].GetSyntax();
+            var declSyntax = symbol.DeclarationsIn(compilation)[0].GetSyntax();
             if (!compilation.ContainsSyntaxTree(declSyntax.SyntaxTree))
             {
                 return null;
@@ -1317,13 +1317,16 @@ namespace UnnecessaryGuardGuard.Guards
                 : new CallSinkResult(CallSink.Some, named, deepest + 1);
         }
 
-        private static ControlFlowGraph? GraphOf(IOperation body) =>
-            body switch
+        private static ControlFlowGraph? GraphOf(IOperation body)
+        {
+            UnnecessaryGuardGuard.Facts.Engine.WellKnown.NoteFlowGraph(body);
+            return body switch
             {
                 IMethodBodyOperation method => ControlFlowGraph.Create(method),
                 IBlockOperation block => ControlFlowGraph.Create(block),
                 _ => null,
             };
+        }
 
         // True when the exit can be reached from the entry without passing through one of the blocks (a throw ends a path).
         private static bool ExitAvoidingBlocks(ControlFlowGraph graph, HashSet<BasicBlock> blocked)
@@ -1457,7 +1460,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             // A call into a library that does not ship with the SDK, whose body UGG can't read (metadata, not followable), may log: the Info "consider"
             // (owner, 14 Dec 21:52:51Z: a maybe is an Info). A .NET API that ships with the SDK and is no logging API is known not to log: the Warning stays.
-            if (method.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty
+            if (method.OriginalDefinition.DeclarationsIn(compilation).IsEmpty
                 && !SymbolEqualityComparer.Default.Equals(method.ContainingAssembly, compilation.Assembly)
                 && !DotNetAssemblies.ShipsWithSdk(compilation, method))
             {

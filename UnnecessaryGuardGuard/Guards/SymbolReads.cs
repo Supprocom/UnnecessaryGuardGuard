@@ -613,11 +613,11 @@ namespace UnnecessaryGuardGuard.Guards
             ImmutableArray<SyntaxReference> decls;
             if (definition is ILocalSymbol or IParameterSymbol)
             {
-                decls = definition.ContainingSymbol?.DeclaringSyntaxReferences ?? ImmutableArray<SyntaxReference>.Empty;
+                decls = definition.ContainingSymbol?.DeclarationsIn(compilation) ?? ImmutableArray<SyntaxReference>.Empty;
             }
             else if (definition.DeclaredAccessibility == Accessibility.Private && definition.ContainingType is { } owner)
             {
-                decls = owner.DeclaringSyntaxReferences;
+                decls = owner.DeclarationsIn(compilation);
             }
             else
             {

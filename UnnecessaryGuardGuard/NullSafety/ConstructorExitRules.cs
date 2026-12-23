@@ -36,8 +36,13 @@ namespace UnnecessaryGuardGuard.NullSafety
 
             var members = TrackedMembers.Of(type);
             if (members.Members.IsEmpty
-                || context.SemanticModel.GetOperation(declaration, context.CancellationToken) is not IConstructorBodyOperation body
-                || ControlFlowGraph.Create(body, context.CancellationToken) is not { } graph)
+                || context.SemanticModel.GetOperation(declaration, context.CancellationToken) is not IConstructorBodyOperation body)
+            {
+                return;
+            }
+
+            UnnecessaryGuardGuard.Facts.Engine.WellKnown.NoteFlowGraph(body);
+            if (ControlFlowGraph.Create(body, context.CancellationToken) is not { } graph)
             {
                 return;
             }

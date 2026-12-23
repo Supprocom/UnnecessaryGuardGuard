@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
@@ -24,7 +25,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || FactContext.Unwrap(instance) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } context }
                 || context.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } function
                 || root?.SemanticModel is not { } model
-                || function.DeclaringSyntaxReferences.FirstOrDefault() is not { } reference
+                || function.DeclarationsIn(model.Compilation).FirstOrDefault() is not { } reference
                 || reference.SyntaxTree != model.SyntaxTree
                 || model.GetOperation(reference.GetSyntax()) is not IAnonymousFunctionOperation lambda
                 || RegistrationOf(lambda) is not { } registration

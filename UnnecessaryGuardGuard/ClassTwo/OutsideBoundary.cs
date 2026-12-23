@@ -82,7 +82,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     continue;
                 }
 
-                foreach (var type in MadeTypes(creation))
+                foreach (var type in MadeTypes(creation, state.Compilation))
                 {
                     if (boundary is not null)
                     {
@@ -152,23 +152,23 @@ namespace UnnecessaryGuardGuard.ClassTwo
             || (type is INamedTypeSymbol named && named.InstanceConstructors.Any(c => c.Parameters.IsEmpty && c.DeclaredAccessibility != Accessibility.Private));
 
         // The types a creation makes: the type; for a loader also the types its properties and type arguments reach.
-        private static HashSet<ITypeSymbol> MadeTypes(CreationSite creation)
+        private static HashSet<ITypeSymbol> MadeTypes(CreationSite creation, Compilation compilation)
         {
             var found = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
             if (creation.Type is { } type)
             {
-                Collect(type.OriginalDefinition, creation.IsLoader, found);
+                Collect(type.OriginalDefinition, creation.IsLoader, found, compilation);
             }
 
             return found;
         }
 
-        private static void Collect(ITypeSymbol type, bool deep, HashSet<ITypeSymbol> found)
+        private static void Collect(ITypeSymbol type, bool deep, HashSet<ITypeSymbol> found, Compilation compilation)
         {
             switch (type)
             {
                 case IArrayTypeSymbol array when deep:
-                    Collect(array.ElementType, deep, found);
+                    Collect(array.ElementType, deep, found, compilation);
                     break;
                 case INamedTypeSymbol named:
                     if (!found.Add(named.OriginalDefinition) || !deep)
@@ -178,14 +178,14 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
                     foreach (var argument in named.TypeArguments)
                     {
-                        Collect(argument.OriginalDefinition, deep, found);
+                        Collect(argument.OriginalDefinition, deep, found, compilation);
                     }
 
-                    for (var current = named; current is not null && current.Locations.Any(l => l.IsInSource); current = current.BaseType)
+                    for (var current = named; current is not null && !current.DeclarationsIn(compilation).IsEmpty; current = current.BaseType)
                     {
                         foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
                         {
-                            Collect(property.Type.OriginalDefinition, deep, found);
+                            Collect(property.Type.OriginalDefinition, deep, found, compilation);
                         }
                     }
 

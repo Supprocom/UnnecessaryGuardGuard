@@ -72,7 +72,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private static bool IsImmutableField(IFieldSymbol field) => IsSimpleType(field.Type) && (field.IsConst || field.IsReadOnly);
 
-        private static bool IsImmutableProperty(IPropertyReferenceOperation reference)
+        private bool IsImmutableProperty(IPropertyReferenceOperation reference)
         {
             var property = reference.Property;
             if (!property.Parameters.IsEmpty)
@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     && (property.ContainingType.SpecialType == SpecialType.System_String || reference.Instance?.Type is IArrayTypeSymbol);
             }
 
-            return IsSimpleType(property.Type) && property.SetMethod is null && TrackedValue.BackingFieldOf(property) is not null;
+            return IsSimpleType(property.Type) && property.SetMethod is null && TrackedValue.BackingFieldOf(property, _compilation) is not null;
         }
 
         private static bool IsLocalTarget(IOperation target)
@@ -108,7 +108,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool IsPureOperator(IMethodSymbol? method) =>
             method is null || FactCalls.IsOperationTable(method) || (IsInCompilation(method) && IsPure(method));
 
-        private static bool IsInCompilation(IMethodSymbol method) => WellKnown.HasSourceLocation(method);
+        private bool IsInCompilation(IMethodSymbol method) => WellKnown.HasSourceLocation(method, _compilation);
 
         private bool IsPureCall(IInvocationOperation invocation)
         {

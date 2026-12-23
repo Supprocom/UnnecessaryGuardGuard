@@ -812,7 +812,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     when !propRef.Property.IsIndexer
                         && propRef.Instance is { } propInstance
                         && propInstance is not IInstanceReferenceOperation
-                        && (FactCalls.IsLibraryProperty(propRef.Property, stateProvider().Facts?.Context.Compilation ?? WellKnown.CompilationOf(propRef)) || FactCalls.IsPlainAutoProperty(propRef.Property)):
+                        && (FactCalls.IsLibraryProperty(propRef.Property, stateProvider().Facts?.Context.Compilation ?? WellKnown.CompilationOf(propRef)) || FactCalls.IsPlainAutoProperty(propRef.Property, WellKnown.CompilationOf(propRef))):
                     return !InstanceIsKnownNonNull(propInstance, stateProvider);
                 default:
                     return StatementSafety.CanThrow(node);

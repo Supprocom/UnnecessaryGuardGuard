@@ -126,14 +126,17 @@ namespace UnnecessaryGuardGuard.Guards
             return reached;
         }
 
-        private static ControlFlowGraph? GraphOf(IOperation root) =>
-            root switch
+        private static ControlFlowGraph? GraphOf(IOperation root)
+        {
+            UnnecessaryGuardGuard.Facts.Engine.WellKnown.NoteFlowGraph(root);
+            return root switch
             {
                 IMethodBodyOperation method => ControlFlowGraph.Create(method),
                 IBlockOperation block => ControlFlowGraph.Create(block),
                 IConstructorBodyOperation constructor => ControlFlowGraph.Create(constructor),
                 _ => null,
             };
+        }
 
         // The parameter or local the left operand starts from, through "?." and parentheses.
         private static ISymbol? RootVariable(IOperation value)

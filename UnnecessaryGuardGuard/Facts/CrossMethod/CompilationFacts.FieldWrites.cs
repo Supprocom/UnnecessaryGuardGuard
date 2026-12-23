@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -27,7 +28,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            if (method.MethodKind == MethodKind.Constructor && !method.ContainingType.DeclaringSyntaxReferences.IsEmpty)
+            if (method.MethodKind == MethodKind.Constructor && !method.ContainingType.DeclarationsIn(_compilation).IsEmpty)
             {
                 return !visited.Add(method) || ConstructionNeverWrites(method, field, visited);
             }
@@ -47,15 +48,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         // A write through a generated setter is a write of its backing field, which the reference itself shows. A partial property's
         // accessor stands without a body where it is declared and may have one where it is implemented.
-        private static bool IsGeneratedAccessor(IMethodSymbol method) =>
+        private bool IsGeneratedAccessor(IMethodSymbol method) =>
             method.MethodKind is MethodKind.PropertyGet or MethodKind.PropertySet
             && method.AssociatedSymbol is IPropertySymbol { PartialImplementationPart: null, PartialDefinitionPart: null }
-            && method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or ParameterSyntax;
+            && method.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax() is AccessorDeclarationSyntax { Body: null, ExpressionBody: null } or ParameterSyntax;
 
         private bool ConstructionNeverWrites(IMethodSymbol constructor, IFieldSymbol field, HashSet<IMethodSymbol> visited)
         {
             INamedTypeSymbol type = constructor.ContainingType;
-            SyntaxNode? declaration = constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
+            SyntaxNode? declaration = constructor.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax();
             ConstructorInitializerSyntax? chained = (declaration as ConstructorDeclarationSyntax)?.Initializer;
             if (declaration is ConstructorDeclarationSyntax
                 && (_bodies.BodyOf(constructor)?.Root is not { } body || !NeverWritten(body, field, visited)))
@@ -77,7 +78,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             foreach (ISymbol member in type.GetMembers().Where(static member => !member.IsStatic))
             {
-                foreach (SyntaxReference reference in member.DeclaringSyntaxReferences)
+                foreach (SyntaxReference reference in member.DeclarationsIn(_compilation))
                 {
                     SyntaxNode declared = reference.GetSyntax();
                     EqualsValueClauseSyntax? initializer = (declared as VariableDeclaratorSyntax)?.Initializer ?? (declared as PropertyDeclarationSyntax)?.Initializer;
@@ -95,7 +96,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            if (based.DeclaringSyntaxReferences.IsEmpty)
+            if (based.DeclarationsIn(_compilation).IsEmpty)
             {
                 return DotNetAssemblies.ShipsWithSdk(_compilation, based);
             }
@@ -115,7 +116,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     IAwaitOperation or IEventReferenceOperation => false,
                     IInvocationOperation call => CallNeverWrites(call, field, visited),
                     IObjectCreationOperation creation => creation.Constructor is not { } constructor
-                        || (constructor.ContainingType.DeclaringSyntaxReferences.IsEmpty
+                        || (constructor.ContainingType.DeclarationsIn(_compilation).IsEmpty
                             ? DotNetAssemblies.ShipsWithSdk(_compilation, constructor.ContainingType) && creation.Arguments.All(IsInertArgument)
                             : MethodNeverWritesPrivateField(constructor, field, visited))
                             && HiddenNeverWrites(creation, field, visited),
@@ -144,7 +145,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool CallNeverWrites(IInvocationOperation call, IFieldSymbol field, HashSet<IMethodSymbol> visited)
         {
             IMethodSymbol target = call.TargetMethod.OriginalDefinition;
-            bool safe = WellKnown.HasSourceLocation(target)
+            bool safe = WellKnown.HasSourceLocation(target, _compilation)
                 ? MethodNeverWritesPrivateField(target, field, visited)
                 : DotNetAssemblies.ShipsWithSdk(_compilation, target)
                     && (target.MethodKind == MethodKind.Constructor
@@ -157,7 +158,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // Each method that runs with no call written; a setter of the SDK is judged with its property.
         private bool HiddenNeverWrites(IOperation operation, IFieldSymbol field, HashSet<IMethodSymbol> visited) =>
             FactCalls.HiddenCalleesOf(operation, _compilation) is { } callees
-            && callees.All(callee => (callee.MethodKind == MethodKind.PropertySet && callee.DeclaringSyntaxReferences.IsEmpty)
+            && callees.All(callee => (callee.MethodKind == MethodKind.PropertySet && callee.DeclarationsIn(_compilation).IsEmpty)
                 || MethodNeverWritesPrivateField(callee, field, visited));
 
         private bool PropertyNeverWrites(IPropertyReferenceOperation reference, IFieldSymbol field, HashSet<IMethodSymbol> visited)
@@ -170,7 +171,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            if (property.DeclaringSyntaxReferences.IsEmpty)
+            if (property.DeclarationsIn(_compilation).IsEmpty)
             {
                 // A setter of the SDK can reach ours through what it is set on and through the value it is given.
                 return !written
@@ -178,7 +179,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         && (property.SetMethod is null || IsInertSdkType(property.Type)));
             }
 
-            if (written && SymbolEqualityComparer.Default.Equals(TrackedValue.WrittenFieldOf(property)?.OriginalDefinition, field.OriginalDefinition))
+            if (written && SymbolEqualityComparer.Default.Equals(TrackedValue.WrittenFieldOf(property, _compilation)?.OriginalDefinition, field.OriginalDefinition))
             {
                 return false;
             }

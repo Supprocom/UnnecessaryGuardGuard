@@ -504,7 +504,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return FactContext.IsSpanIndexer(property)
                         || (property.Arguments.IsEmpty
                             && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property))
-                                || FactCalls.IsPlainAutoProperty(property.Property)));
+                                || FactCalls.IsPlainAutoProperty(property.Property, WellKnown.CompilationOf(property))));
                 case IArrayCreationOperation arrayCreate:
                     return arrayCreate.DimensionSizes.Length == sizeof(byte);
                 case IObjectCreationOperation objectCreate:
@@ -526,7 +526,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             || WellKnown.IsLibraryType(invocation.TargetMethod.ContainingType, "System.MemoryExtensions", "System.BitConverter", "System.Numerics.BitOperations", "System.Runtime.Intrinsics.Vector128")
             || ExitModels.CanBeQuietModelledCallShape(invocation)
             || ((invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
-                && !invocation.TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty);
+                && !invocation.TargetMethod.OriginalDefinition.DeclarationsIn(WellKnown.CompilationOf(invocation)).IsEmpty);
 
         private static bool BlockIsQuiet(MethodFacts facts, MethodFacts.ForwardBlock reached, Exit exit, TextSpan? writable)
         {
@@ -670,7 +670,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IPropertyReferenceOperation property:
                     return (FactContext.IsSpanIndexer(property) && StatementSafety.SpanIndexIsInRange(property, facts, state))
                         || (property.Arguments.IsEmpty
-                            && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property)) || FactCalls.IsPlainAutoProperty(property.Property))
+                            && (FactCalls.IsLibraryProperty(property.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(property)) || FactCalls.IsPlainAutoProperty(property.Property, WellKnown.CompilationOf(property)))
                             && ReceiverIsNotNull(property.Instance, facts, state));
                 case IArrayElementReferenceOperation element:
                     return StatementSafety.IndexIsInRange(element, facts, state);

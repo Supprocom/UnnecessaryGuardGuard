@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Analysis;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -140,7 +141,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || !IsNull(whenFalse)
                 || tryGet.Instance is not IPropertyReferenceOperation { Instance: IParameterReferenceOperation receiver } mapReference
                 || !SymbolEqualityComparer.Default.Equals(receiver.Parameter, element)
-                || !IsGetOnlyAutoProperty(mapReference.Property)
+                || !IsGetOnlyAutoProperty(mapReference.Property, WellKnown.CompilationOf(mapReference))
                 || mapReference.Property.Type is not INamedTypeSymbol { TypeArguments.Length: 2 } dictionary)
             {
                 return false;
@@ -300,7 +301,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         || (CallIsProven(call.TargetMethod, symbolFacts, compilation) && NoReachingOperand(call, reached, root)),
                     IMethodReferenceOperation reference => CallIsProven(reference.Method, symbolFacts, compilation),
                     IObjectCreationOperation creation => creation.Constructor is null || FactCalls.IsOperationTable(creation.Constructor)
-                        || (WellKnown.HasSourceLocation(creation.Constructor) ? symbolFacts.IsPure(creation.Constructor) : CallIsProven(creation.Constructor, symbolFacts, compilation) && creation.Arguments.All(argument => !Reaches(argument.Value.Type, reached))),
+                        || (WellKnown.HasSourceLocation(creation.Constructor, compilation.Required()) ? symbolFacts.IsPure(creation.Constructor) : CallIsProven(creation.Constructor, symbolFacts, compilation) && creation.Arguments.All(argument => !Reaches(argument.Value.Type, reached))),
                     _ => !FactCalls.IsKillingCall(node, compilation),
                 };
                 if (!proven)
@@ -324,7 +325,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return true;
             }
 
-            return WellKnown.HasSourceLocation(method)
+            return WellKnown.HasSourceLocation(method, compilation.Required())
                 ? symbolFacts.IsPure(method.OriginalDefinition)
                 : compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, method);
         }
@@ -333,7 +334,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // call of the program's own pure method needs no such check (it writes nothing).
         private static bool NoReachingOperand(IInvocationOperation call, ITypeSymbol[] reached, IOperation root)
         {
-            if (FactCalls.IsOperationTable(call.TargetMethod) || WellKnown.HasSourceLocation(call.TargetMethod))
+            if (FactCalls.IsOperationTable(call.TargetMethod) || WellKnown.HasSourceLocation(call.TargetMethod, WellKnown.CompilationOf(call)))
             {
                 return true;
             }
@@ -488,10 +489,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static bool IsNull(IOperation operation) =>
             Strip(operation) is { ConstantValue: { HasValue: true, Value: null } } or IDefaultValueOperation;
 
-        private static bool IsGetOnlyAutoProperty(IPropertySymbol property) =>
+        private static bool IsGetOnlyAutoProperty(IPropertySymbol property, Compilation compilation) =>
             property is { IsStatic: false, IsIndexer: false, IsVirtual: false, IsAbstract: false, IsOverride: false, SetMethod: null }
             && property.ExplicitInterfaceImplementations.IsEmpty
-            && TrackedValue.HandsOutItsField(property);
+            && TrackedValue.HandsOutItsField(property, compilation);
 
         // The calls of a dictionary that change nothing; every other call of a dictionary is taken to change it.
         private static readonly string[] ReadOnlyDictionaryApis =

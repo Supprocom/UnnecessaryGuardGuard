@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -31,7 +32,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // callers outside may write it, nothing is known.
         private ValueFact PropertyFact(Request request, IPropertySymbol property)
         {
-            var backing = TrackedValue.BackingFieldOf(property);
+            var backing = TrackedValue.BackingFieldOf(property, _compilation);
             if (backing is null)
             {
                 return property is { IsIndexer: false, IsAbstract: false, IsVirtual: false, IsOverride: false, SetMethod: { IsInitOnly: false } }
@@ -52,9 +53,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         // An accessor with a body computes what it returns, `field` or not: only a property with none is its storage.
-        private static bool IsAutoProperty(IPropertySymbol property) =>
+        private bool IsAutoProperty(IPropertySymbol property) =>
             property is { IsPartialDefinition: false, PartialDefinitionPart: null }
-            && property.DeclaringSyntaxReferences.All(static reference =>
+            && property.DeclarationsIn(_compilation).All(static reference =>
                 reference.GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null, AccessorList: { } list }
                 && list.Accessors.All(static accessor => accessor.Body is null && accessor.ExpressionBody is null));
 
@@ -70,7 +71,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 || !storage.GetAttributes().IsEmpty
                 || IsAttributeType(type)
                 || storage.IsFixedSizeBuffer
-                || !member.DeclaringSyntaxReferences.Any(static r => r.GetSyntax() is VariableDeclaratorSyntax or PropertyDeclarationSyntax)
+                || !member.DeclarationsIn(_compilation).Any(static r => r.GetSyntax() is VariableDeclaratorSyntax or PropertyDeclarationSyntax)
                 // A method of a mutable struct held in a field changes it without setting the field.
                 || member is IFieldSymbol { Type: { IsValueType: true, IsReadOnly: false, SpecialType: SpecialType.None, TypeKind: not TypeKind.Enum } }
                 || Index.IsSet(member)
@@ -121,7 +122,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private ValueFact JoinOverConstructors(Request request, IFieldSymbol field)
         {
             var type = field.ContainingType;
-            if (type is not { TypeKind: TypeKind.Class, IsRecord: false } || !type.DeclaringSyntaxReferences.Any(r => _compilation.ContainsSyntaxTree(r.SyntaxTree)))
+            if (type is not { TypeKind: TypeKind.Class, IsRecord: false } || !type.DeclarationsIn(_compilation).Any(r => _compilation.ContainsSyntaxTree(r.SyntaxTree)))
             {
                 return ValueFact.Top;
             }
@@ -162,9 +163,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private ConstructorExit ComputeExit(Request request, IMethodSymbol constructor)
         {
-            if (constructor.DeclaringSyntaxReferences.IsEmpty)
+            if (constructor.DeclarationsIn(_compilation).IsEmpty)
             {
-                return constructor.IsImplicitlyDeclared ? ConstructorExit.Initial : ConstructorExit.Unknown;
+                return constructor.IsImplicitlyDeclared && constructor.IsDeclaredIn(_compilation) ? ConstructorExit.Initial : ConstructorExit.Unknown;
             }
 
             var body = _bodies.BodyOf(constructor);
@@ -202,7 +203,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private ValueFact InitialValue(IFieldSymbol field)
         {
             var declared = FactTypes.TopOf(field.Type);
-            foreach (var reference in field.AssociatedSymbol?.DeclaringSyntaxReferences ?? field.DeclaringSyntaxReferences)
+            foreach (var reference in field.AssociatedSymbol?.DeclarationsIn(_compilation) ?? field.DeclarationsIn(_compilation))
             {
                 var syntax = reference.GetSyntax();
                 var initializer = syntax switch

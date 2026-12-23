@@ -57,7 +57,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private bool ComputeIsOnlyComparedWithConstants(ISymbol definition)
         {
-            foreach (var reference in definition.DeclaringSyntaxReferences)
+            foreach (var reference in definition.DeclarationsIn(_compilation))
             {
                 // A pattern variable, an out variable, a foreach variable or a parameter gets its value from somewhere else: not proven.
                 if (reference.GetSyntax() is not VariableDeclaratorSyntax)

@@ -350,7 +350,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            if (definition.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: { } initSyntax }
+            if (definition.DeclarationsIn(compilation).FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: { } initSyntax }
                 || !compilation.ContainsSyntaxTree(initSyntax.SyntaxTree))
             {
                 return false;
@@ -375,7 +375,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            if (definition.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not PropertyDeclarationSyntax propSyntax)
+            if (definition.DeclarationsIn(compilation).FirstOrDefault()?.GetSyntax() is not PropertyDeclarationSyntax propSyntax)
             {
                 return false;
             }

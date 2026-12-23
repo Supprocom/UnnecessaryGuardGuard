@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Limits
 {
@@ -302,9 +303,9 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // Where to look for the uses of a local or parameter: inside its declaring member.
-        private static IEnumerable<SyntaxNode> LocalScopesOf(ISymbol symbol)
+        private IEnumerable<SyntaxNode> LocalScopesOf(ISymbol symbol)
         {
-            foreach (var reference in symbol.DeclaringSyntaxReferences)
+            foreach (var reference in symbol.DeclarationsIn(_compilation))
             {
                 var member = reference.GetSyntax().AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault();
                 if (member is not null)
@@ -572,7 +573,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return default;
             }
 
-            if (method.DeclaringSyntaxReferences.IsEmpty)
+            if (method.DeclarationsIn(_compilation).IsEmpty)
             {
                 if (IsApi(method, BoundingApis))
                 {

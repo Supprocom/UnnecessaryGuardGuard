@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.ClassOne
 {
@@ -243,15 +244,15 @@ namespace UnnecessaryGuardGuard.ClassOne
                 // Only a counter is known to be a new list with no other name: any other local may be the counted list itself.
                 IInvocationOperation invocation => invocation.Parent is { } parent && GrownBy(parent) is { } grown && counters.Contains(grown),
                 IObjectCreationOperation creation => KeepsToItself(facts, creation),
-                IPropertyReferenceOperation read => FactCalls.IsLibraryProperty(read.Property, facts.Context.Compilation) || FactCalls.IsPlainAutoProperty(read.Property),
+                IPropertyReferenceOperation read => FactCalls.IsLibraryProperty(read.Property, facts.Context.Compilation) || FactCalls.IsPlainAutoProperty(read.Property, WellKnown.CompilationOf(read)),
                 // `"" + value` and a positional pattern call ToString and Deconstruct with no invocation to show it.
                 IBinaryOperation { Type.SpecialType: SpecialType.System_String } joined => IsReadAsText(joined.LeftOperand) && IsReadAsText(joined.RightOperand),
-                IRecursivePatternOperation { DeconstructSymbol: { } deconstruct } => !WellKnown.HasSourceLocation(deconstruct),
-                IBinaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
-                IUnaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
-                IConversionOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
-                ICompoundAssignmentOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
-                IIncrementOrDecrementOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method),
+                IRecursivePatternOperation { DeconstructSymbol: { } deconstruct } => !WellKnown.HasSourceLocation(deconstruct, WellKnown.CompilationOf(statement)),
+                IBinaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(statement)),
+                IUnaryOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(statement)),
+                IConversionOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(statement)),
+                ICompoundAssignmentOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(statement)),
+                IIncrementOrDecrementOperation { OperatorMethod: { } method } => !WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(statement)),
                 IAwaitOperation or IDynamicInvocationOperation or IForEachLoopOperation or IUsingOperation or IUsingDeclarationOperation
                     or IInterpolatedStringOperation or ISpreadOperation or IDeconstructionAssignmentOperation or IEventAssignmentOperation or IWithOperation => false,
                 _ => true,
@@ -278,7 +279,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 ILocalReferenceOperation { Local: { RefKind: not RefKind.None } local } => SymbolEqualityComparer.Default.Equals(local.Type, parameter.Type),
                 IPropertyReferenceOperation { Instance: ILocalReferenceOperation list } when counters.Contains(list.Local) => false,
                 IPropertyReferenceOperation { Property: { ReturnsByRef: false, ReturnsByRefReadonly: false } property } =>
-                    !WellKnown.HasSourceLocation(property)
+                    !WellKnown.HasSourceLocation(property, WellKnown.CompilationOf(target))
                     && !FrameworkApi.IsAny(property, "System.Collections.Generic.List<T>.this[int]", "System.Collections.Generic.IList<T>.this[int]"),
                 _ => false,
             };
@@ -289,9 +290,10 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             // UGG override: UGG7001
             // Why: the 1 is the language: a constructor is declared in one place, and that declaration is the body read here.
-            if (creation is not { Initializer: null, Constructor: { ContainingType.IsValueType: true, DeclaringSyntaxReferences: [var declaration] } constructor }
+            if (creation is not { Initializer: null, Constructor: { ContainingType.IsValueType: true } constructor }
+                || constructor.DeclarationsIn(WellKnown.CompilationOf(creation)) is not [var declaration]
                 || constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !parameter.Type.IsValueType)
-                || constructor.ContainingType.DeclaringSyntaxReferences.Any(type => HasMemberInitializer(type.GetSyntax())))
+                || constructor.ContainingType.DeclarationsIn(WellKnown.CompilationOf(creation)).Any(type => HasMemberInitializer(type.GetSyntax())))
             {
                 return false;
             }
@@ -323,7 +325,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             target switch
             {
                 IFieldReferenceOperation { Instance: IInstanceReferenceOperation } => true,
-                IPropertyReferenceOperation { Instance: IInstanceReferenceOperation } write => FactCalls.IsPlainAutoProperty(write.Property),
+                IPropertyReferenceOperation { Instance: IInstanceReferenceOperation } write => FactCalls.IsPlainAutoProperty(write.Property, WellKnown.CompilationOf(write)),
                 _ => false,
             };
 

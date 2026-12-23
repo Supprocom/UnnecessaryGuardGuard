@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -14,12 +15,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly ConcurrentDictionary<IFieldSymbol, Tracked<ImmutableArray<IFieldSymbol>>> _zeroWhenZero = new(SymbolEqualityComparer.Default);
 
         /// <summary>What the field's declaration alone must show before anything else is read: an integer field of a readonly struct.</summary>
-        internal static bool MayHaveZeroPartner(IFieldSymbol field) =>
+        internal static bool MayHaveZeroPartner(IFieldSymbol field, Compilation compilation) =>
             !field.IsStatic
             && field.IsReadOnly
             && (IsInteger(field.Type) || field.Type.SpecialType is SpecialType.System_IntPtr or SpecialType.System_UIntPtr)
             && field.ContainingType is { TypeKind: TypeKind.Struct, IsReadOnly: true }
-            && !field.DeclaringSyntaxReferences.IsEmpty;
+            && !field.DeclarationsIn(compilation).IsEmpty;
 
         /// <summary>
         /// The integer fields that are 0 whenever <paramref name="field"/> is 0, in every value of the readonly struct: each constructor only
@@ -43,7 +44,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 ? field.ContainingType.GetMembers()
                     .OfType<IFieldSymbol>()
                     .Where(other => !SymbolEqualityComparer.Default.Equals(other, field)
-                        && MayHaveZeroPartner(other)
+                        && MayHaveZeroPartner(other, _compilation)
                         && IsFilledOnlyByConstructors(other)
                         && field.ContainingType.InstanceConstructors
                             .Where(static constructor => !constructor.IsImplicitlyDeclared)
@@ -57,7 +58,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             && !Routes.Uninvited.ContainsKey(field.ContainingType.OriginalDefinition)
             && Routes.EdgesOf(field).Count == 0
             && !HasUnresolvedRouteTo(field)
-            && field.ContainingType.DeclaringSyntaxReferences.All(static reference => reference.GetSyntax() is StructDeclarationSyntax declaration
+            && field.ContainingType.DeclarationsIn(_compilation).All(static reference => reference.GetSyntax() is StructDeclarationSyntax declaration
                 && !declaration.Members
                     .OfType<FieldDeclarationSyntax>()
                     .Any(static member => member.Declaration.Variables.Any(static variable => variable.Initializer is not null)));
@@ -75,7 +76,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // The parameter the constructor copies into the field, in a body that does nothing but copy parameters into fields, each once.
         private IParameterSymbol? ParameterCopiedInto(IMethodSymbol constructor, IFieldSymbol field)
         {
-            if (constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax { Initializer: null, Body: { } body } declaration)
+            if (constructor.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax { Initializer: null, Body: { } body } declaration)
             {
                 return null;
             }

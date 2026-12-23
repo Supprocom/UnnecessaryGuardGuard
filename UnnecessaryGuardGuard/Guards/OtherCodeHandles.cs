@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -227,7 +228,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static ImmutableArray<(IMethodSymbol Method, bool Reached, ImmutableArray<ISymbol> Kinds)> ComputeHandledKindsByType(Compilation compilation, INamedTypeSymbol type)
         {
             var builder = ImmutableArray.CreateBuilder<(IMethodSymbol Method, bool Reached, ImmutableArray<ISymbol> Kinds)>();
-            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            foreach (var syntaxReference in type.DeclarationsIn(compilation))
             {
                 var declaration = syntaxReference.GetSyntax();
                 if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))
@@ -409,7 +410,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            foreach (var syntaxReference in type.DeclarationsIn(compilation))
             {
                 var decl = syntaxReference.GetSyntax();
                 if (!compilation.ContainsSyntaxTree(decl.SyntaxTree))
@@ -485,7 +486,7 @@ namespace UnnecessaryGuardGuard.Guards
                 case IInvocationOperation call when positive
                     && call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean
                     && !UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(compilation, call.TargetMethod)
-                    && !call.TargetMethod.DeclaringSyntaxReferences.IsEmpty:
+                    && !call.TargetMethod.DeclarationsIn(compilation).IsEmpty:
                     kinds.Add(call.TargetMethod.OriginalDefinition);
                     break;
                 case IIsTypeOperation isType when positive:
@@ -525,7 +526,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            foreach (var syntaxReference in type.DeclarationsIn(compilation))
             {
                 var declaration = syntaxReference.GetSyntax();
                 if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))
@@ -730,7 +731,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            var declared = symbol.DeclaringSyntaxReferences.FirstOrDefault()?.Span ?? default;
+            var declared = symbol.DeclarationsIn(UnnecessaryGuardGuard.Facts.Engine.WellKnown.CompilationOf(write.Node)).FirstOrDefault()?.Span ?? default;
             return loops.Any(loop => StateWrites.IsInside(write.Node, loop) && !loop.Syntax.Span.Contains(declared));
         }
 

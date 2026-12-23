@@ -3,6 +3,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -178,7 +179,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static System.Collections.Immutable.ImmutableArray<(IMethodSymbol Method, HashSet<ISymbol> CollectionRefs)> ComputeTypeForEachLoops(Compilation compilation, INamedTypeSymbol type)
         {
             var builder = System.Collections.Immutable.ImmutableArray.CreateBuilder<(IMethodSymbol Method, HashSet<ISymbol> CollectionRefs)>();
-            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            foreach (var syntaxReference in type.DeclarationsIn(compilation))
             {
                 var declaration = syntaxReference.GetSyntax();
                 if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))

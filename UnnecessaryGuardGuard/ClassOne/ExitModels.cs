@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.ClassOne
 {
@@ -100,7 +101,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax? syntax = null;
-            foreach (SyntaxReference declaration in method.DeclaringSyntaxReferences)
+            foreach (SyntaxReference declaration in method.DeclarationsIn(Facts.Engine.WellKnown.CompilationOf(invocation)))
             {
                 if (declaration.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax candidate
                     && (candidate.Body is not null || candidate.ExpressionBody is not null))

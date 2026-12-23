@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            if (original.IsImplicitlyDeclared)
+            if (original.IsImplicitlyDeclared && original.IsDeclaredIn(_compilation))
             {
                 return true;
             }
@@ -113,11 +113,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _ => null,
             };
 
-        private static bool IsOwnConstructorTarget(IOperation target) =>
+        private bool IsOwnConstructorTarget(IOperation target) =>
             target is ILocalReferenceOperation or IDiscardOperation
             || (target is IFieldReferenceOperation { Field.IsStatic: false, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } })
             || (target is IPropertyReferenceOperation { Property: { IsStatic: false } prop, Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } }
-                && FactCalls.IsPlainAutoProperty(prop));
+                && FactCalls.IsPlainAutoProperty(prop, _compilation));
 
         internal List<IOperation> BodiesOfType(INamedTypeSymbol type)
         {
@@ -149,7 +149,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         internal ValueFact ReceiverScopedPrivateFieldFact(IMethodSymbol readerMethod, IFieldSymbol field)
         {
             if (CurrentRequest is not null
-                || !WellKnown.HasSourceLocation(field)
+                || !WellKnown.HasSourceLocation(field, _compilation)
                 || field.IsStatic || field.IsConst || field.IsVolatile || field.IsReadOnly
                 || field.DeclaredAccessibility != Accessibility.Private
                 || FactTypes.FamilyOf(field.Type) != FactFamily.Integer
@@ -868,7 +868,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 IFieldSymbol? candidate = op switch
                 {
                     IFieldReferenceOperation { Field: { IsStatic: false } f } => f.OriginalDefinition,
-                    IPropertyReferenceOperation { Property: { IsStatic: false } p } => TrackedValue.BackingFieldOf(p)?.OriginalDefinition,
+                    IPropertyReferenceOperation { Property: { IsStatic: false } p } => TrackedValue.BackingFieldOf(p, _compilation)?.OriginalDefinition,
                     _ => null,
                 };
                 if (candidate is not null
@@ -1011,7 +1011,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var builder = ImmutableArray.CreateBuilder<(IPropertySymbol, ValueFact)>();
             foreach (IPropertySymbol prop in ownerType.GetMembers().OfType<IPropertySymbol>())
             {
-                if (TrackedValue.BackingFieldOf(prop) is { } backing)
+                if (TrackedValue.BackingFieldOf(prop, _compilation) is { } backing)
                 {
                     ValueFact narrowed = exit.Get(TrackedValue.ForField(backing));
                     if (!narrowed.SameAs(FactTypes.TopOf(backing.Type)))
@@ -1065,8 +1065,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 || !AreSetOnlyByTheOneConstructor(closedType, constrainedProp, queriedProp)
                 || !HasNoUnknownCallers(closedType.InstanceConstructors[0])
                 || Routes.Uninvited.ContainsKey(closedType.OriginalDefinition)
-                || TrackedValue.BackingFieldOf(constrainedProp) is not { } constrainedBacking
-                || TrackedValue.BackingFieldOf(queriedProp) is not { } queriedBacking)
+                || TrackedValue.BackingFieldOf(constrainedProp, _compilation) is not { } constrainedBacking
+                || TrackedValue.BackingFieldOf(queriedProp, _compilation) is not { } queriedBacking)
             {
                 return ValueFact.Top;
             }
@@ -1167,12 +1167,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
-        private static IParameterSymbol? FindAssignedCtorParameter(IOperation ctorBody, IFieldSymbol backingField)
+        private IParameterSymbol? FindAssignedCtorParameter(IOperation ctorBody, IFieldSymbol backingField)
         {
             foreach (ISimpleAssignmentOperation assign in ctorBody.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>())
             {
                 bool matchesTarget = (assign.Target is IFieldReferenceOperation f && SymbolEqualityComparer.Default.Equals(f.Field, backingField))
-                    || (assign.Target is IPropertyReferenceOperation propRef && SymbolEqualityComparer.Default.Equals(TrackedValue.BackingFieldOf(propRef.Property), backingField));
+                    || (assign.Target is IPropertyReferenceOperation propRef && SymbolEqualityComparer.Default.Equals(TrackedValue.BackingFieldOf(propRef.Property, _compilation), backingField));
                 if (matchesTarget && FactContext.Unwrap(assign.Value) is IParameterReferenceOperation p)
                 {
                     return p.Parameter;

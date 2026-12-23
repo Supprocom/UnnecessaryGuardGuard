@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
@@ -44,7 +45,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private bool _solving;
 
         /// <summary>Builds the context of one method body.</summary>
-        public FactContext(IMethodSymbol method, ISymbolFacts symbolFacts, HashSet<ISymbol> untracked, Compilation? compilation = null)
+        public FactContext(IMethodSymbol method, ISymbolFacts symbolFacts, HashSet<ISymbol> untracked, Compilation compilation)
         {
             Compilation = compilation;
             Method = method;
@@ -129,7 +130,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>The compilation of the body, to resolve the .NET APIs by symbol; null when the body has no semantic model.</summary>
-        public Compilation? Compilation { get; }
+        public Compilation Compilation { get; }
 
         /// <summary>The operation tree of the body the graph was made from, with the parents the graph's own operations lack.</summary>
         public IOperation? Root { get; init; }
@@ -512,7 +513,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol?.OriginalDefinition, Method.OriginalDefinition)
             && !IsIterator;
 
-        private bool IsIterator => _isIterator ??= Method.DeclaringSyntaxReferences.Any(static reference => Yields(reference.GetSyntax()));
+        private bool IsIterator => _isIterator ??= Method.DeclarationsIn(Compilation).Any(static reference => Yields(reference.GetSyntax()));
 
         private bool? _isIterator;
 
@@ -599,12 +600,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             bool thisOrStatic = property.IsStatic
                 ? reference.Instance is null
                 : IsThisInstance(reference.Instance);
-            if (!thisOrStatic || !property.Parameters.IsEmpty || !WellKnown.HasSourceLocation(property))
+            if (!thisOrStatic || !property.Parameters.IsEmpty || !WellKnown.HasSourceLocation(property, Compilation))
             {
                 return null;
             }
 
-            IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
+            IFieldSymbol? backing = TrackedValue.BackingFieldOf(property, Compilation);
             return backing is null || _untracked.Contains(backing) ? null : InternFieldKey(backing);
         }
 
@@ -620,7 +621,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            if (property.DeclaringSyntaxReferences.IsEmpty)
+            if (property.DeclarationsIn(Compilation).IsEmpty)
             {
                 return property.SetMethod is null
                     && FactCalls.IsReadOnlyRoslynMetadataOwner(property.ContainingType)
@@ -629,7 +630,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         : null;
             }
 
-            IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
+            IFieldSymbol? backing = TrackedValue.BackingFieldOf(property, Compilation);
             if (backing is null || _untracked.Contains(backing))
             {
                 return null;

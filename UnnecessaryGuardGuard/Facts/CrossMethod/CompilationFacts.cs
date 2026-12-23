@@ -188,7 +188,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method)
         {
             IMethodSymbol original = method.OriginalDefinition;
-            if (original.DeclaringSyntaxReferences.IsEmpty)
+            if (original.DeclarationsIn(_compilation).IsEmpty)
             {
                 return null;
             }

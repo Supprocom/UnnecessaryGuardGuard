@@ -509,7 +509,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             // The operand first: most comparisons read no such field, and their constants are of every type.
             if (FactContext.Unwrap(operand) is not IFieldReferenceOperation { Field: var field } reference
-                || !CrossMethod.CompilationFacts.MayHaveZeroPartner(field)
+                || !CrossMethod.CompilationFacts.MayHaveZeroPartner(field, _context.Compilation)
                 || FactContext.Unwrap(zero).ConstantValue is not { HasValue: true, Value: var compared }
                 || Analysis.ConstantReads.IntegerOfConstant(compared) != 0
                 || _context.CompilationFacts is not { } facts
@@ -685,7 +685,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             bool plainReceiver = invocation.Instance is null
                 || invocation.Instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
             if (!plainReceiver || method.ReturnType.SpecialType != SpecialType.System_Boolean || invocation.Arguments.IsEmpty
-                || !WellKnown.HasSourceLocation(method) || !_context.SymbolFacts.IsPure(method))
+                || !WellKnown.HasSourceLocation(method, _context.Compilation) || !_context.SymbolFacts.IsPure(method))
             {
                 return null;
             }
@@ -821,7 +821,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (returnedExpr is not IBinaryOperation { OperatorMethod: null } cmp
                 || !FactRelations.IsComparison(cmp.OperatorKind)
                 || FactContext.Unwrap(cmp.LeftOperand) is not IPropertyReferenceOperation { Instance: IInstanceReferenceOperation, Property: var testedProp }
-                || TrackedValue.BackingFieldOf(testedProp) is null
+                || TrackedValue.BackingFieldOf(testedProp, _context.Compilation) is null
                 || !cmp.RightOperand.ConstantValue.HasValue)
             {
                 return state;
@@ -841,7 +841,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SolveReceipt.NoteUncacheable();
             foreach (IPropertySymbol sibling in closedOwner.GetMembers().OfType<IPropertySymbol>())
             {
-                if (!SymbolEqualityComparer.Default.Equals(sibling, testedProp) && TrackedValue.BackingFieldOf(sibling) is not null)
+                if (!SymbolEqualityComparer.Default.Equals(sibling, testedProp) && TrackedValue.BackingFieldOf(sibling, _context.Compilation) is not null)
                 {
                     ValueFact derivedSibling = _context.AsRead(sibling, compFacts.ConditionalPropertyFactOf(closedOwner, testedProp, narrowedProp, sibling));
                     if (!derivedSibling.SameAs(ValueFact.Top))

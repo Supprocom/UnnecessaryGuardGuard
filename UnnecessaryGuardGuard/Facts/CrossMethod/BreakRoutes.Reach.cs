@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
@@ -57,7 +58,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             private bool IsInSource(ISymbol symbol) =>
-                symbol.DeclaringSyntaxReferences.Any(reference => _compilation.ContainsSyntaxTree(reference.SyntaxTree));
+                !symbol.DeclarationsIn(_compilation).IsEmpty;
 
             /// <summary>The Types a reflection call works on: a list, one scope that is not resolved, or no knowledge at all.</summary>
             private sealed class TypeReach
@@ -541,7 +542,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private void VisitUnknownLibrary(IOperation call, IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments, string ns)
             {
                 if (call is not IInvocationOperation
-                    || target.Locations.Any(location => location.IsInSource)
+                    || !target.DeclarationsIn(_compilation).IsEmpty
                     || (ShipsWithSdk(target)
                         && (string.Equals(ns, "System", StringComparison.Ordinal)
                             || ns.StartsWith("System.", StringComparison.Ordinal)

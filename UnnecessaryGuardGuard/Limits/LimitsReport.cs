@@ -427,11 +427,11 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // The constants declared in this compilation of a bound that is an expression of only constants and .NET values, or null.
-        private static List<IFieldSymbol>? NamedConstantExpression(IOperation? origin)
+        private List<IFieldSymbol>? NamedConstantExpression(IOperation? origin)
         {
             var fields = new List<IFieldSymbol>();
             return origin is not null && ValidityTests.StripConversions(origin) is IBinaryOperation && CollectNamedLeaves(origin, fields)
-                ? fields.Where(field => !field.DeclaringSyntaxReferences.IsEmpty).ToList()
+                ? fields.Where(field => !field.DeclarationsIn(_state.Compilation).IsEmpty).ToList()
                 : null;
         }
 
@@ -557,8 +557,8 @@ namespace UnnecessaryGuardGuard.Limits
                         return true;
                     }
 
-                    if (!def.DeclaringSyntaxReferences.IsEmpty
-                        && def.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } initValue }
+                    if (!def.DeclarationsIn(_state.Compilation).IsEmpty
+                        && def.DeclarationsIn(_state.Compilation)[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } initValue }
                         && _state.IsAnalyzed(initValue.SyntaxTree))
                     {
                         visited ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -825,7 +825,7 @@ namespace UnnecessaryGuardGuard.Limits
                 .OrderBy(site => site.Parameter.ToDisplayString(), StringComparer.Ordinal)
                 .ThenBy(site => string.Equals(site.Position, "default", StringComparison.Ordinal) ? 1 : 0))
             {
-                var syntax = site.Parameter.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as ParameterSyntax;
+                var syntax = site.Parameter.DeclarationsIn(_state.Compilation).FirstOrDefault()?.GetSyntax() as ParameterSyntax;
                 if (syntax?.Default?.Value is { } value && _state.IsAnalyzed(value.SyntaxTree))
                 {
                     var defaultOp = _state.GetSemanticModel(value.SyntaxTree).GetOperation(value);

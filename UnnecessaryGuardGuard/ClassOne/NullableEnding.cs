@@ -265,7 +265,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             // UGG override: UGG7001
             // Why: the 1 is the one place the question mark stands: each source parameter, local, field or method symbol asked about here has one declaration to edit.
-            if (declared.DeclaringSyntaxReferences is not [var reference])
+            if (declared.DeclarationsIn(state.Compilation) is not [var reference])
             {
                 return false;
             }
@@ -361,7 +361,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         private static bool TypeAssignmentsAreNotNull(IFieldSymbol field, UggCompilationState state) =>
-            field.ContainingType.DeclaringSyntaxReferences.All(part => AssignmentsAreNotNull(part.GetSyntax(), field, state));
+            field.ContainingType.DeclarationsIn(state.Compilation).All(part => AssignmentsAreNotNull(part.GetSyntax(), field, state));
 
         // Every assignment to the symbol below the node gives a non-null value, and nothing writes it by reference.
         private static bool AssignmentsAreNotNull(SyntaxNode scope, ISymbol symbol, UggCompilationState state)

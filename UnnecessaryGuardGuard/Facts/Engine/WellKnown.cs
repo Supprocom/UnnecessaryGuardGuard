@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
@@ -107,10 +108,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return false;
         }
 
+        /// <summary>
+        /// True when the symbol has source, in this compilation or in a referenced project: it is not the framework's own,
+        /// whatever its name says.
+        /// </summary>
+        public static bool IsWrittenInSource(ISymbol symbol) =>
+            !symbol.DeclaringSyntaxReferences.IsEmpty || ReferenceEquals(LocationStateCache.GetValue(symbol, ClassifyLocationState), StateInSource);
+
+        /// <summary>True when the symbol has no source in any compilation: it comes from a binary.</summary>
+        private static bool IsFromABinary(ISymbol symbol) => !symbol.Locations.IsEmpty && !IsWrittenInSource(symbol);
+
         /// <summary>True when any declaration of the symbol lies in source code of the compilation.</summary>
-        public static bool HasSourceLocation(ISymbol? symbol)
+        public static bool HasSourceLocation(ISymbol? symbol, Compilation compilation)
         {
-            if (symbol is null)
+            if (symbol is null || !symbol.IsDeclaredIn(compilation))
             {
                 return false;
             }
@@ -124,15 +135,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         /// <summary>True when the symbol is declared in a referenced assembly only, never in the analysed code.</summary>
-        public static bool IsDeclaredInMetadata(ISymbol? symbol)
-        {
-            if (symbol is null || !symbol.DeclaringSyntaxReferences.IsEmpty)
-            {
-                return false;
-            }
-
-            return ReferenceEquals(LocationStateCache.GetValue(symbol, ClassifyLocationState), StateMetadata);
-        }
+        public static bool IsDeclaredInMetadata(ISymbol? symbol, Compilation compilation) =>
+            symbol is not null && !symbol.Locations.IsEmpty && !HasSourceLocation(symbol, compilation);
 
         private static object ClassifyLocationState(ISymbol target)
         {
@@ -193,14 +197,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>Single-name overload avoiding params array allocation.</summary>
         public static bool IsLibraryType(ITypeSymbol? type, string metadataName) =>
             type?.OriginalDefinition is { ContainingAssembly: { } assembly } definition
-            && IsDeclaredInMetadata(definition)
+            && IsFromABinary(definition)
             && ResolveAssemblyType(assembly, metadataName) is { } known
             && SymbolEqualityComparer.Default.Equals(definition, known);
 
         /// <summary>Two-name overload avoiding params array allocation.</summary>
         public static bool IsLibraryType(ITypeSymbol? type, string firstName, string secondName) =>
             type?.OriginalDefinition is { ContainingAssembly: { } assembly } definition
-            && IsDeclaredInMetadata(definition)
+            && IsFromABinary(definition)
             && ((ResolveAssemblyType(assembly, firstName) is { } first && SymbolEqualityComparer.Default.Equals(definition, first))
                 || (ResolveAssemblyType(assembly, secondName) is { } second && SymbolEqualityComparer.Default.Equals(definition, second)));
 
@@ -210,7 +214,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public static bool IsLibraryType(ITypeSymbol? type, params string[] metadataNames)
         {
-            if (type?.OriginalDefinition is not { ContainingAssembly: { } assembly } definition || !IsDeclaredInMetadata(definition))
+            if (type?.OriginalDefinition is not { ContainingAssembly: { } assembly } definition || !IsFromABinary(definition))
             {
                 return false;
             }
@@ -239,7 +243,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// </summary>
         public static bool IsMeasure(IPropertySymbol property, ITypeSymbol? instanceType, Compilation? compilation, bool countToo = true)
         {
-            if (property.IsIndexer || HasSourceLocation(property))
+            if (property.IsIndexer || IsWrittenInSource(property))
             {
                 return false;
             }
@@ -285,10 +289,47 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public static bool IsEmptiness(IPropertySymbol property, Compilation? compilation) =>
             !property.IsIndexer
             && string.Equals(property.Name, "IsEmpty", StringComparison.Ordinal)
-            && !HasSourceLocation(property)
+            && !IsWrittenInSource(property)
             && IsType(property.ContainingType, compilation, EmptinessTypes);
 
-        /// <summary>The compilation an operation belongs to, or null for a detached operation.</summary>
-        public static Compilation? CompilationOf(IOperation operation) => operation.SemanticModel?.Compilation;
+        /// <summary>
+        /// The compilation an operation belongs to. An operation of a flow graph carries no model, so the compilation is the one
+        /// noted for its tree when the graph was made.
+        /// </summary>
+        public static Compilation CompilationOf(IOperation operation) =>
+            operation.SemanticModel?.Compilation ?? CompilationOfFlowTree(operation.Syntax.SyntaxTree);
+
+        /// <summary>Notes the compilation of the tree a flow graph is made from; called wherever a graph is made.</summary>
+        public static void NoteFlowGraph(IOperation root)
+        {
+            if (root.SemanticModel?.Compilation is not { } compilation
+                || (FlowTrees.TryGetValue(root.Syntax.SyntaxTree, out var noted) && ReferenceEquals(noted, compilation)))
+            {
+                return;
+            }
+
+            lock (FlowTrees)
+            {
+                FlowTrees.Remove(root.Syntax.SyntaxTree);
+                FlowTrees.Add(root.Syntax.SyntaxTree, compilation);
+            }
+        }
+
+        private static Compilation CompilationOfFlowTree(SyntaxTree tree)
+        {
+            if (FlowTrees.TryGetValue(tree, out var compilation))
+            {
+                return compilation;
+            }
+
+            lock (FlowTrees)
+            {
+                return FlowTrees.TryGetValue(tree, out compilation)
+                    ? compilation
+                    : throw new System.Diagnostics.UnreachableException("A flow graph is noted when it is made.");
+            }
+        }
+
+        private static readonly ConditionalWeakTable<SyntaxTree, Compilation> FlowTrees = new ConditionalWeakTable<SyntaxTree, Compilation>();
     }
 }

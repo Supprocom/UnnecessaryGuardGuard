@@ -87,15 +87,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ISymbol key = symbol.OriginalDefinition;
             return key switch
             {
-                IMethodSymbol method => method.DeclaringSyntaxReferences.IsEmpty && HasNoActiveContract(method),
+                IMethodSymbol method => method.DeclarationsIn(_compilation).IsEmpty && HasNoActiveContract(method),
                 IPropertySymbol property => HasNoActiveContract(property)
                     && HasNoRouteFacts(property)
                     && !MayBeNeverSet(property)
                     && (!property.Parameters.IsEmpty
                         || property.IsIndexer
-                        || property.DeclaringSyntaxReferences.IsEmpty
+                        || property.DeclarationsIn(_compilation).IsEmpty
                         || property.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: false }
-                        || TrackedValue.BackingFieldOf(property) is null),
+                        || TrackedValue.BackingFieldOf(property, _compilation) is null),
                 IFieldSymbol { AssociatedSymbol: IPropertySymbol assocProp } assocField =>
                     HasNoActiveContract(assocField) && HasNoRouteFacts(assocField) && IsProvablyTopSymbolFact(assocProp),
                 IFieldSymbol field => HasNoActiveContract(field)
@@ -103,7 +103,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     && !MayBeNeverSet(field)
                     && (!field.IsReadOnly
                         || field.IsConst
-                        || field.DeclaringSyntaxReferences.IsEmpty
+                        || field.DeclarationsIn(_compilation).IsEmpty
                         || field.ContainingType is not { TypeKind: TypeKind.Class, IsRecord: false }),
                 _ => false,
             };
@@ -111,7 +111,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         // A settable field or auto-property of a source class that no code sets has a fact too (NeverSetFact), so it is not Top unasked.
         private bool MayBeNeverSet(ISymbol member) =>
-            !member.DeclaringSyntaxReferences.IsEmpty
+            !member.DeclarationsIn(_compilation).IsEmpty
             && member.ContainingType is { TypeKind: TypeKind.Class }
             && member is IFieldSymbol { IsReadOnly: false, IsConst: false }
                 or IPropertySymbol { SetMethod.IsInitOnly: false, IsIndexer: false, IsAbstract: false, IsVirtual: false, IsOverride: false }
@@ -121,7 +121,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             !ContractVisible(symbol) || Contract.Of(symbol) is null;
 
         private bool HasNoRouteFacts(ISymbol key) =>
-            key.DeclaringSyntaxReferences.IsEmpty
+            key.DeclarationsIn(_compilation).IsEmpty
             || (_index.IsValueCreated && Routes.UnresolvedSitesOf(key).Count == 0 && Routes.EdgesOf(key).Count == 0);
 
         private bool IsReturnFactAlreadyComplete(IMethodSymbol def) =>
@@ -628,13 +628,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             outerDials?.AddEngineHits(attemptDials.RefinementDepth, attemptDials.NonConvergence);
             if (request.DepthHit)
             {
-                DialHits.Note(DialKind.CrossMethodDepth, (key is IParameterSymbol depthParameter ? depthParameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                DialHits.Note(DialKind.CrossMethodDepth, (key is IParameterSymbol depthParameter ? depthParameter.ContainingSymbol : key).DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax());
                 Interlocked.Increment(ref _depthRequests);
             }
 
             if (request.BudgetHit)
             {
-                DialHits.Note(DialKind.CrossMethodBudget, (key is IParameterSymbol parameter ? parameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                DialHits.Note(DialKind.CrossMethodBudget, (key is IParameterSymbol parameter ? parameter.ContainingSymbol : key).DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax());
                 Interlocked.Increment(ref _exhaustedRequests);
             }
         }

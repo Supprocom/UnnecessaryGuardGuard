@@ -62,7 +62,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 || !string.Equals(walk.TargetMethod.Name, nameof(OperationWalker.Visit), StringComparison.Ordinal)
                 || !WellKnown.IsLibraryType(walk.TargetMethod.ContainingType, Walker, Visitor)
                 || walk.Arguments is not [var walked]
-                || !IsPlainWalker(type))
+                || !IsPlainWalker(type, WellKnown.CompilationOf(creation)))
             {
                 return false;
             }
@@ -100,13 +100,13 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         // A sealed class of this code directly on the library walker, whose making runs its constructor and nothing else.
-        private static bool IsPlainWalker(INamedTypeSymbol type) =>
+        private static bool IsPlainWalker(INamedTypeSymbol type, Compilation compilation) =>
             type.IsSealed
             && WellKnown.IsLibraryType(type.BaseType, Walker)
             && type.StaticConstructors.IsEmpty
-            && type.GetMembers().All(static member => member switch
+            && type.GetMembers().All(member => member switch
             {
-                IFieldSymbol field => !field.IsStatic && field.IsReadOnly && field.DeclaringSyntaxReferences
+                IFieldSymbol field => !field.IsStatic && field.IsReadOnly && field.DeclarationsIn(compilation)
                     .All(static reference => reference.GetSyntax() is VariableDeclaratorSyntax { Initializer: null }),
                 IMethodSymbol or INamedTypeSymbol => true,
                 _ => false,
@@ -265,7 +265,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IFieldReferenceOperation { Instance: IInstanceReferenceOperation } own:
                     return _fields.TryGetValue(own.Field, out Known kept) ? kept : Known.Unknown;
                 case IFieldReferenceOperation { Instance: null, Field: var shared }:
-                    return !WellKnown.HasSourceLocation(shared) && shared.Type.IsReferenceType && shared.NullableAnnotation == NullableAnnotation.NotAnnotated
+                    return !WellKnown.HasSourceLocation(shared, WellKnown.CompilationOf(operation)) && shared.Type.IsReferenceType && shared.NullableAnnotation == NullableAnnotation.NotAnnotated
                         ? Known.NotNull
                         : Known.Unknown;
                 case IFieldReferenceOperation other:
@@ -309,7 +309,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             IPropertySymbol property = reference.Property;
             if (!reference.Arguments.IsEmpty
-                || WellKnown.HasSourceLocation(property)
+                || WellKnown.HasSourceLocation(property, WellKnown.CompilationOf(reference))
                 || !IsObjectModel(property)
                 || (reference.Instance is { } instance && !IsThere(Value(instance, values))))
             {
@@ -471,7 +471,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     : null;
             }
 
-            return WellKnown.HasSourceLocation(method) ? Own(call, values) : Library(call, values);
+            return WellKnown.HasSourceLocation(method, WellKnown.CompilationOf(call)) ? Own(call, values) : Library(call, values);
         }
 
         private Known? Own(IInvocationOperation call, Dictionary<ISymbol, Known> values)

@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using UnnecessaryGuardGuard.Analysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -107,27 +108,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// The backing field a get-only or init-only property's value is: null when an accessor does more than hand the field out
         /// or store into it.
         /// </summary>
-        public static IFieldSymbol? BackingFieldOf(IPropertySymbol property)
+        public static IFieldSymbol? BackingFieldOf(IPropertySymbol property, Compilation compilation)
         {
             if (property.GetMethod is null || (property.SetMethod is { IsInitOnly: false }) || property.IsAbstract || property.IsVirtual || property.IsOverride)
             {
                 return null;
             }
 
-            Held held = HeldBy(property);
+            Held held = HeldBy(property, compilation);
             return held.HandsOut && held.Stores ? held.Field : null;
         }
 
         /// <summary>The backing field a write of the property may write, whatever its accessors do with it.</summary>
-        public static IFieldSymbol? WrittenFieldOf(IPropertySymbol property) => HeldBy(property).Field;
+        public static IFieldSymbol? WrittenFieldOf(IPropertySymbol property, Compilation compilation) => HeldBy(property, compilation).Field;
 
         /// <summary>True when the getter only returns the backing field.</summary>
-        public static bool HandsOutItsField(IPropertySymbol property) => HeldBy(property.OriginalDefinition).HandsOut;
+        public static bool HandsOutItsField(IPropertySymbol property, Compilation compilation) => HeldBy(property.OriginalDefinition, compilation).HandsOut;
 
         /// <summary>True when a write through the setter, if there is one, stores the value in the backing field and does nothing else.</summary>
-        public static bool StoresInItsField(IPropertySymbol property) => HeldBy(property.OriginalDefinition).Stores;
+        public static bool StoresInItsField(IPropertySymbol property, Compilation compilation) => HeldBy(property.OriginalDefinition, compilation).Stores;
 
-        private static Held HeldBy(IPropertySymbol property) => BackingFields.GetValue(property, static p => Read(p));
+        private static Held HeldBy(IPropertySymbol property, Compilation compilation) =>
+            property.IsDeclaredIn(compilation) ? BackingFields.GetValue(property, static p => Read(p)) : Unread;
+
+        private static readonly Held Unread = new(null, handsOut: false, stores: false);
 
         private static Held Read(IPropertySymbol property)
         {

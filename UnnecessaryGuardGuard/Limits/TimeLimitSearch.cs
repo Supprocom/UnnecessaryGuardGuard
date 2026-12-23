@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Limits
 {
@@ -422,10 +423,10 @@ namespace UnnecessaryGuardGuard.Limits
             };
 
         // The member that holds every use of a local or parameter; a setter's `value` is declared by its property.
-        private static SyntaxNode? ScopeOf(ISymbol symbol)
+        private SyntaxNode? ScopeOf(ISymbol symbol)
         {
             var declared = symbol is IParameterSymbol { IsImplicitlyDeclared: true, ContainingSymbol: IMethodSymbol { AssociatedSymbol: { } property } } ? property : symbol;
-            var member = declared.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax().AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+            var member = declared.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax().AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault();
 
             // Each top-level statement is a member of its own; their locals are the file's.
             return member is GlobalStatementSyntax ? member.Parent : member;
@@ -457,7 +458,7 @@ namespace UnnecessaryGuardGuard.Limits
                         .Where(property => SameDeclaration(property, parameter));
                     return implemented.Concat(declared);
                 case IPropertySymbol property:
-                    var written = property.SetMethod is { Parameters: [.., var value] } setter && !setter.DeclaringSyntaxReferences.IsEmpty
+                    var written = property.SetMethod is { Parameters: [.., var value] } setter && !setter.DeclarationsIn(_compilation).IsEmpty
                         ? new ISymbol[] { value }
                         : Array.Empty<ISymbol>();
                     return written.Concat(BasesOf(property)).Concat(ImplementationsOf(property));
@@ -466,8 +467,8 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private static bool SameDeclaration(ISymbol first, ISymbol second) =>
-            first.DeclaringSyntaxReferences.Any(one => second.DeclaringSyntaxReferences.Any(other => one.SyntaxTree == other.SyntaxTree && one.Span == other.Span));
+        private bool SameDeclaration(ISymbol first, ISymbol second) =>
+            first.DeclarationsIn(_compilation).Any(one => second.DeclarationsIn(_compilation).Any(other => one.SyntaxTree == other.SyntaxTree && one.Span == other.Span));
 
         private IEnumerable<ISymbol> ImplementationsOf(ISymbol member)
         {
@@ -564,7 +565,7 @@ namespace UnnecessaryGuardGuard.Limits
                     .Select(argument => argument.Value);
             }
 
-            var declared = symbol.DeclaringSyntaxReferences.SelectMany(reference => DeclaredValues(reference.GetSyntax()));
+            var declared = symbol.DeclarationsIn(_compilation).SelectMany(reference => DeclaredValues(reference.GetSyntax()));
             var assigned = symbol is IMethodSymbol
                 ? Enumerable.Empty<IOperation>()
                 : UsesOf(symbol).Select(use => use.Parent)

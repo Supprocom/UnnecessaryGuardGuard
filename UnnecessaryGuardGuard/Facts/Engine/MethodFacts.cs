@@ -445,7 +445,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static FactContext CreateSolveContext(IMethodSymbol method, IOperation root, BodyShape shape, RecordedSymbolFacts recordedFacts)
         {
-            var context = new FactContext(method, recordedFacts, shape.Untracked, root.SemanticModel?.Compilation)
+            var context = new FactContext(method, recordedFacts, shape.Untracked, WellKnown.CompilationOf(root))
             {
                 Root = root,
                 WriteOnceTernaries = shape.WriteOnceTernaries,
@@ -894,6 +894,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static ControlFlowGraph? CreateGraph(IOperation root)
         {
+            WellKnown.NoteFlowGraph(root);
             switch (root)
             {
                 case IMethodBodyOperation method:

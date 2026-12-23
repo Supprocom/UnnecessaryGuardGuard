@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -50,7 +51,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 // of Monitor, Interlocked and Volatile among them, are not on the list of calls that only read.
                 IAwaitOperation or ILockOperation or IEventReferenceOperation => false,
                 IFieldReferenceOperation { Field.IsVolatile: true } => false,
-                IInvocationOperation call => WellKnown.HasSourceLocation(call.TargetMethod.OriginalDefinition)
+                IInvocationOperation call => WellKnown.HasSourceLocation(call.TargetMethod.OriginalDefinition, _compilation)
                     ? NeverChangesALength(call.TargetMethod, visited)
                     : !FactCalls.IsKillingAsWritten(call, _compilation),
                 IObjectCreationOperation creation => !FactCalls.IsKillingAsWritten(creation, _compilation),
@@ -66,7 +67,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             IPropertySymbol property = reference.Property.OriginalDefinition;
             bool written = WriteTargets.IsTarget(reference);
-            if (property.DeclaringSyntaxReferences.IsEmpty)
+            if (property.DeclarationsIn(_compilation).IsEmpty)
             {
                 // A write by position leaves the count as it was; another setter of the SDK may set it.
                 return written

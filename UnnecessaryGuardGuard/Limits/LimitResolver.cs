@@ -272,7 +272,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            foreach (var syntaxRef in helper.DeclaringSyntaxReferences)
+            foreach (var syntaxRef in helper.DeclarationsIn(_state.Compilation))
             {
                 var syntax = syntaxRef.GetSyntax();
                 if (!_state.IsAnalyzed(syntax.SyntaxTree))

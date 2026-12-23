@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Contracts
             }
 
             var method = callee.OriginalDefinition;
-            foreach (var declarationReference in method.DeclaringSyntaxReferences)
+            foreach (var declarationReference in method.DeclarationsIn(state.Compilation))
             {
                 if (declarationReference.GetSyntax() is not BaseMethodDeclarationSyntax { Body: { } body } declaration)
                 {

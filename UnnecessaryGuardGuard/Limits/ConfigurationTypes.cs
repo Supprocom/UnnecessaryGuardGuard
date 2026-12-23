@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Analysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -76,7 +77,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
                 else if (loader.Type is not null)
                 {
-                    Visit(loader.Type, result);
+                    Visit(loader.Type, result, compilation);
                 }
             }
 
@@ -95,7 +96,7 @@ namespace UnnecessaryGuardGuard.Limits
                         }
                         else
                         {
-                            Visit(call.TypeArguments[i], result);
+                            Visit(call.TypeArguments[i], result, compilation);
                         }
                     }
                 }
@@ -221,24 +222,24 @@ namespace UnnecessaryGuardGuard.Limits
             return null;
         }
 
-        private static void Visit(ITypeSymbol type, HashSet<INamedTypeSymbol> result)
+        private static void Visit(ITypeSymbol type, HashSet<INamedTypeSymbol> result, Compilation compilation)
         {
             switch (type)
             {
                 case IArrayTypeSymbol array:
-                    Visit(array.ElementType, result);
+                    Visit(array.ElementType, result, compilation);
                     break;
-                case INamedTypeSymbol named when IsDeclaredHere(named) && named.TypeKind is TypeKind.Class or TypeKind.Struct:
+                case INamedTypeSymbol named when IsDeclaredHere(named, compilation) && named.TypeKind is TypeKind.Class or TypeKind.Struct:
                     if (result.Add(named.OriginalDefinition))
                     {
-                        VisitProperties(named, result);
+                        VisitProperties(named, result, compilation);
                     }
 
                     break;
                 case INamedTypeSymbol named:
                     foreach (var argument in named.TypeArguments)
                     {
-                        Visit(argument, result);
+                        Visit(argument, result, compilation);
                     }
 
                     break;
@@ -247,18 +248,18 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private static void VisitProperties(INamedTypeSymbol type, HashSet<INamedTypeSymbol> result)
+        private static void VisitProperties(INamedTypeSymbol type, HashSet<INamedTypeSymbol> result, Compilation compilation)
         {
             for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
             {
                 foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
                 {
-                    Visit(property.Type, result);
+                    Visit(property.Type, result, compilation);
                 }
             }
         }
 
-        private static bool IsDeclaredHere(INamedTypeSymbol type) => type.Locations.Any(location => location.IsInSource);
+        private static bool IsDeclaredHere(INamedTypeSymbol type, Compilation compilation) => type.IsDeclaredIn(compilation);
 
         private static void VisitMarked(INamespaceSymbol ns, HashSet<INamedTypeSymbol> result, Compilation compilation)
         {
@@ -279,7 +280,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if (type.GetAttributes().Any(attribute => WellKnown.IsType(attribute.AttributeClass, compilation, MarkerAttributeName)))
             {
-                Visit(type, result);
+                Visit(type, result, compilation);
             }
 
             foreach (var nested in type.GetTypeMembers())

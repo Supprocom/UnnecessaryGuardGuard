@@ -501,7 +501,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 foreach (IFieldSymbol field in SourceTypes.SelectMany(type => type.GetMembers().OfType<IFieldSymbol>()))
                 {
-                    if (field.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax { Initializer: not null }))
+                    if (field.DeclarationsIn(_compilation).Any(reference => reference.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax { Initializer: not null }))
                     {
                         _writtenAnywhere.Add(field.OriginalDefinition);
                     }

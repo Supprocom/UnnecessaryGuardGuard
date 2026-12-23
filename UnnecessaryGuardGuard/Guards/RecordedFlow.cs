@@ -181,7 +181,7 @@ namespace UnnecessaryGuardGuard.Guards
             private Flow Stopped(IMethodSymbol method, SyntaxNode at)
             {
                 var line = at.GetLocation().GetLineSpan();
-                var why = method.DeclaringSyntaxReferences.IsEmpty && !method.IsImplicitlyDeclared ? "no source"
+                var why = method.DeclarationsIn(_compilation).IsEmpty && !method.IsImplicitlyDeclared ? "no source"
                     : !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingAssembly, _compilation.Assembly) ? "no source: declared in another assembly (" + method.ContainingAssembly?.Name + "), which this compilation sees as metadata"
                     : method.IsAbstract || method.IsVirtual || method.ContainingType?.TypeKind == TypeKind.Interface ? "interface or virtual, implementations are not followed"
                     : "its body can't be inspected: " + (SiteColumnRules.WhyNotInspectable(_compilation, method) ?? "unknown");
@@ -233,7 +233,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (argument.Parent is IPropertyReferenceOperation indexer)
                 {
-                    return new Flow(FlowEnd.Unfollowable, "stopped at the indexer " + indexer.Property.ContainingType?.Name + ".this[] (" + (indexer.Property.DeclaringSyntaxReferences.IsEmpty ? "no source" : "source indexer, not followed") + ") at " + Where(argument.Syntax), ThroughCall: true);
+                    return new Flow(FlowEnd.Unfollowable, "stopped at the indexer " + indexer.Property.ContainingType?.Name + ".this[] (" + (indexer.Property.DeclarationsIn(_compilation).IsEmpty ? "no source" : "source indexer, not followed") + ") at " + Where(argument.Syntax), ThroughCall: true);
                 }
 
                 return Unnamed("an argument of a " + ConsumerKind(argument) + " that is not followed", argument.Syntax);
@@ -482,11 +482,11 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             // The block a local lives in, or the body of the method a parameter belongs to; null for a member, whose reads are all in other methods.
-            private static SyntaxNode? ScopeOf(ISymbol symbol) =>
+            private SyntaxNode? ScopeOf(ISymbol symbol) =>
                 symbol switch
                 {
                     ILocalSymbol local when !local.DeclaringSyntaxReferences.IsEmpty => local.DeclaringSyntaxReferences[0].GetSyntax().FirstAncestorOrSelf<BlockSyntax>(),
-                    IParameterSymbol parameter when !parameter.DeclaringSyntaxReferences.IsEmpty => parameter.DeclaringSyntaxReferences[0].GetSyntax().FirstAncestorOrSelf<BaseMethodDeclarationSyntax>() is { } method
+                    IParameterSymbol parameter when !parameter.DeclarationsIn(_compilation).IsEmpty => parameter.DeclarationsIn(_compilation)[0].GetSyntax().FirstAncestorOrSelf<BaseMethodDeclarationSyntax>() is { } method
                         ? (SyntaxNode?)method.Body ?? method.ExpressionBody
                         : null,
                     _ => null,

@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -201,7 +202,7 @@ namespace UnnecessaryGuardGuard.Guards
         // The method of the parameter has source, and none of it is in this compilation (a project reference loaded as source).
         private static bool IsDeclaredInAnotherCompilation(Compilation compilation, IParameterSymbol parameter)
         {
-            var references = parameter.ContainingSymbol.DeclaringSyntaxReferences;
+            var references = parameter.ContainingSymbol.DeclarationsIn(compilation);
             return !references.IsEmpty && !references.Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree));
         }
 
@@ -209,7 +210,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static void CollectStored(Compilation compilation, IParameterSymbol parameter, HashSet<IParameterSymbol> visited, IOperation? returnedTo, Stores into)
         {
             if (parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType.IsRecord: true } constructor
-                && parameter.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax().Parent?.Parent is RecordDeclarationSyntax))
+                && parameter.DeclarationsIn(compilation).Any(reference => reference.GetSyntax().Parent?.Parent is RecordDeclarationSyntax))
             {
                 into.Members.AddRange(constructor.ContainingType.GetMembers(parameter.Name).OfType<IPropertySymbol>());
             }
@@ -338,7 +339,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static IEnumerable<IOperation> ScanRoots(Compilation compilation, IParameterSymbol parameter) =>
-            parameter.ContainingSymbol.DeclaringSyntaxReferences
+            parameter.ContainingSymbol.DeclarationsIn(compilation)
             .Where(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree))
             .SelectMany(reference =>
             {

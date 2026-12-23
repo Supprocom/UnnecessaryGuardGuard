@@ -9,6 +9,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Typing;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -53,12 +54,12 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static bool HasInitializerInSource(Compilation compilation, IFieldSymbol field) =>
-            field.DeclaringSyntaxReferences.Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree)
+            field.DeclarationsIn(compilation).Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree)
                 && reference.GetSyntax() is VariableDeclaratorSyntax { Initializer: not null });
 
         private static bool IsAutoPropertyWithInitializer(Compilation compilation, IPropertySymbol property) =>
             property.SetMethod is null
-            && property.DeclaringSyntaxReferences.Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree)
+            && property.DeclarationsIn(compilation).Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree)
                 && reference.GetSyntax() is PropertyDeclarationSyntax { Initializer: not null, AccessorList: { } accessors }
                 && accessors.Accessors.All(accessor => accessor.Body is null && accessor.ExpressionBody is null));
 
