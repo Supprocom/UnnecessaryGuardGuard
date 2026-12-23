@@ -43,7 +43,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("object M(string s)", "return int.Parse(s);", " when (s.Length > 0)", "{ return new object(); }")]
         // A discard records nothing.
         [InlineData(Head, Tried, "", "{ _ = e; return null; }")]
-        public async Task ACatchThatReturnsWithoutTheExceptionIsAWarningAsync(string signature, string tried, string filter, string handler) =>
+        // Some path loses it, however the others end.
+        [InlineData(Head, Tried, "", "{ if (s.Length > 0) { throw; } return null; }")]
+        [InlineData(Head, Tried, "", "{ if (s.Length > 0) { Last = e; } return null; }")]
+        [InlineData(Head, Tried, "", "{ if (s.Length > 0) { Log(e); } return null; }")]
+        [InlineData(Head, Tried, "", "{ System.Action rethrow = () => throw e; return null; }")]
+        public async Task ACatchThatLosesTheExceptionIsAWarningAsync(string signature, string tried, string filter, string handler) =>
             Assert.True(await WarnedAsync(signature, tried, filter, handler).ConfigureAwait(true));
 
         [Theory]
@@ -54,7 +59,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("", "{ Console.Error.WriteLine(\"bad\"); Count = 0; return null; }")]
         [InlineData("", "{ Count = 0; Console.Error.WriteLine(\"bad\"); return null; }")]
         [InlineData("", "{ Count = 0; throw; }")]
-        [InlineData("", "{ if (s.Length > 0) { throw; } return null; }")]
+        [InlineData("", "{ if (s.Length > 0) { throw; } Log(e); return null; }")]
+        [InlineData("", "{ if (s.Length > 0) { Last = e; } else { Log(e); } return null; }")]
+        [InlineData("", "{ if (s.Length > 0) { Log(e); return null; } Log(e); return null; }")]
         [InlineData(" when (Log(e))", "{ return null; }")]
         [InlineData(" when (Log(e))", "{ Count = 0; return null; }")]
         public async Task ACatchThatRecordsTheExceptionIsNoWarningAsync(string filter, string handler) =>

@@ -421,14 +421,20 @@ namespace UnnecessaryGuardGuard.Guards
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
             // A clamp with neither a range phrase nor a one-sided bound has no words for a Warning: it stays an Info whatever the proof of loss says, so no
             // input reaches WarningText with a clamp it cannot word.
+            // A catch some path of which loses the exception is a proven loss, whatever the handler does on the others.
+            var losesException = applied.Reported
+                && operation is ICatchClauseOperation caught
+                && caught.Handler.DescendantsAndSelf().Any(node => node is IReturnOperation { Kind: OperationKind.Return })
+                && ExceptionPaths.Loses(caught, part => TraceRule.IsTrace(SiteColumnRules.TraceOf(_model.Compilation, GuardKind.Swallow, ImmutableArray.Create(part), returnType: null, branchIsValue: false)));
             var unprovenMaybe = applied.Reported
                 && (columns.TraceUnproven is not null
-                    || !IsCheckedLoss(kind, operation, firesWhenConditionFalse)
-                    || (kind == GuardKind.Clamp && columns.Phrase is null && columns.OneSided is null)
-                    || (kind == GuardKind.Replace && columns.Phrase is null && !(operation is ICatchClauseOperation silentReturn && ProvenLoss.ReturnsWithoutTheException(silentReturn))));
+                    || (!losesException
+                        && (!IsCheckedLoss(kind, operation, firesWhenConditionFalse)
+                            || (kind == GuardKind.Clamp && columns.Phrase is null && columns.OneSided is null)
+                            || (kind == GuardKind.Replace && columns.Phrase is null))));
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
-                applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
+                applied with { CapReached = capReached && applied.Reported, LosesException = losesException, UnprovenMaybe = unprovenMaybe, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
         }
 
@@ -3212,7 +3218,6 @@ namespace UnnecessaryGuardGuard.Guards
             || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: IfStatementSyntax } flagCond && FlagReplacementOf(flagCond) is not null && !ContainingTypeHasPairwiseInequalityRefusal())
             || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: ConditionalExpressionSyntax } lookupTernary && ConditionHasDictionaryLookup(lookupTernary.Condition) && LookupFallbackArm(lookupTernary, ValidityTests.StripConversions(lookupTernary.WhenTrue), ValidityTests.StripConversions(lookupTernary.WhenFalse), out _) is { } lookupFallback && !ConstantReads.IsZero(lookupFallback) && !IsStaticEmptyCollectionFallback(lookupFallback))
             || (kind == GuardKind.Replace && operation is ICatchClauseOperation catchReplace && IsConstructedFallbackCatchReplace(catchReplace))
-            || (kind is GuardKind.Reject or GuardKind.Replace or GuardKind.Swallow && operation is ICatchClauseOperation lost && ProvenLoss.ReturnsWithoutTheException(lost))
             || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: IfStatementSyntax } replaceIf && IsProvenIfReplace(replaceIf, firesWhenConditionFalse))
             || (kind == GuardKind.Swallow && operation is ICatchClauseOperation clause && (ProvenLoss.HandlerOnlyLeaves(clause) || IsUntracedStoredReasonCatchSwallow(clause) || IsReachableParameterOverflowSwallow(clause)))
             || (kind == GuardKind.Clamp && operation is IInvocationOperation clampCall && (ProvenLoss.IsDataClampAgainstLiteral(clampCall) || ProvenLoss.IsClampInsideAcceptedRange(clampCall, _body) || ProvenLoss.IsUnconstrainedParameterClamp(clampCall, _body, _containing is IMethodSymbol m && !CallerProcessing.IsReachableOnlyFromTheAnalysedCode(_model.Compilation, m)) || ProvenLoss.IsPositiveFloorOnQuotient(clampCall) || ProvenLoss.IsUnboundedLengthClamp(clampCall, _model.Compilation)))
