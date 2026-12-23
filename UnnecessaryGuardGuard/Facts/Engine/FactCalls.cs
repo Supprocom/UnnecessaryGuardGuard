@@ -598,7 +598,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 .OfType<EqualsValueClauseSyntax>();
             foreach (EqualsValueClauseSyntax initializer in initializers)
             {
-                if (Analysis.CompilationModels.Of(compilation, initializer.SyntaxTree).GetOperation(initializer.Value) is not { } value)
+                // An initializer of a referenced project's type can't be read here.
+                if (!compilation.ContainsSyntaxTree(initializer.SyntaxTree)
+                    || Analysis.CompilationModels.Of(compilation, initializer.SyntaxTree).GetOperation(initializer.Value) is not { } value)
                 {
                     return null;
                 }

@@ -80,6 +80,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
+            // A referenced project's constructor can't be read here: nothing shows what it copies.
+            if (!_compilation.ContainsSyntaxTree(declaration.SyntaxTree))
+            {
+                return null;
+            }
+
             SemanticModel model = _bodies.ModelOf(declaration.SyntaxTree);
             Footprint.Current?.Read(declaration.SyntaxTree, declaration.Span, removed: null);
             IParameterSymbol? copied = null;
