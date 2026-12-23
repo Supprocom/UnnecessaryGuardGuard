@@ -151,6 +151,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         // System.IO.Path.GetDirectoryName cuts at least the last segment off its argument, and returns null when there is none to cut.
+
         // UGG override: UGG7001
         // Why: the 1 is the .NET signature: Path.GetDirectoryName takes one path.
         private static bool IsShorterOrNull(IOperation value, ILocalSymbol walked) =>

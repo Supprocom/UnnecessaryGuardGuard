@@ -168,6 +168,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             // `Vector128.Equals` over integer lanes: each lane of the result is all ones or all zeros.
+
             // UGG override: UGG7001
             // Why: the 2 is the .NET signature: Vector128.Equals takes a left and a right vector.
             private static bool IsLaneComparison(IOperation value) =>
@@ -204,6 +205,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             // The mask's local is declared in the vector's own block or below, so it was made from the vector's present value.
+
             // UGG override: UGG7001
             // Why: the 1 is the language: a local is declared exactly once.
             private static bool IsInScopeOfTheVector(IVariableDeclaratorOperation mask, ILocalSymbol vector) =>
@@ -256,6 +258,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             // The lanes of a Vector128<T>: its bits divided by the bits of the lane type; null for another type or lane.
+
             // UGG override: UGG7001
             // Why: the 1 is the single type argument of Vector128<T>, from which the lane count follows.
             private static int? Lanes(ITypeSymbol? type) =>
