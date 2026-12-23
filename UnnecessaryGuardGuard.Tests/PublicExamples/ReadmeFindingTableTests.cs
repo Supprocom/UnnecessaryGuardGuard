@@ -68,9 +68,28 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [InlineData("public static bool M(object? o) { if (o == null) return false; return true; }")]
         [InlineData("public static string? M(object? o) { if (o == null) return null; return \"a\"; }")]
         [InlineData("public static string? M(int i) => i switch { int.MaxValue => \"a\", _ => null };")]
-        [InlineData("public static string? M(string s) { try { return int.Parse(s).ToString(); } catch (System.FormatException) { return null; } }")]
         public async Task ARejectIsReportedByDefaultAsInformationAsync(string member) =>
             Assert.Contains(await FoundInAsync(member).ConfigureAwait(true), d => string.Equals(d.Id, "UGG3102", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info);
+
+        // A fixed value in the exception's place records nothing of it, whatever the value and whether or not the catch is filtered.
+        [Theory]
+        [InlineData("string? M(string s)", "int.Parse(s).ToString()", "", "null", "UGG3102")]
+        [InlineData("bool M(string s)", "int.Parse(s) > 0", "", "true", "UGG3103")]
+        [InlineData("int M(string s)", "int.Parse(s)", " when (s.Length > 0)", "0", "UGG3103")]
+        [InlineData("int[] M(string s)", "new[] { int.Parse(s) }", "", "[]", "UGG3103")]
+        public async Task ACatchThatReturnsAFixedValueIsReportedAsAWarningAsync(string signature, string tried, string filter, string value, string id) =>
+            Assert.Contains(
+                await FoundInAsync("public static " + signature + " { try { return " + tried + "; } catch (System.FormatException)" + filter + " { return " + value + "; } }").ConfigureAwait(true),
+                d => string.Equals(d.Id, id, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
+
+        // One detail away: the exception is kept or passed on, so the catch records it.
+        [Theory]
+        [InlineData("{ Last = e; return null; }")]
+        [InlineData("{ return e.Message; }")]
+        public async Task ACatchThatKeepsTheExceptionIsNoWarningAsync(string handler) =>
+            Assert.DoesNotContain(
+                await FoundInAsync("public static object? Last; public static string? M(string s) { try { return int.Parse(s).ToString(); } catch (System.FormatException e) " + handler + " }").ConfigureAwait(true),
+                d => d.Id.StartsWith("UGG31", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
 
         [Fact]
         public async Task ACatchThatReturnsFalseIsReportedByDefaultAsASwallowWarningAsync() =>

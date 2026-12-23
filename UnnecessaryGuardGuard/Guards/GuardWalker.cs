@@ -425,7 +425,7 @@ namespace UnnecessaryGuardGuard.Guards
                 && (columns.TraceUnproven is not null
                     || !IsCheckedLoss(kind, operation, firesWhenConditionFalse)
                     || (kind == GuardKind.Clamp && columns.Phrase is null && columns.OneSided is null)
-                    || (kind == GuardKind.Replace && columns.Phrase is null));
+                    || (kind == GuardKind.Replace && columns.Phrase is null && !(operation is ICatchClauseOperation fixedReturn && ProvenLoss.ReturnsAFixedValue(fixedReturn))));
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, UnprovenMaybe = unprovenMaybe, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
@@ -3208,6 +3208,7 @@ namespace UnnecessaryGuardGuard.Guards
             || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: IfStatementSyntax } flagCond && FlagReplacementOf(flagCond) is not null && !ContainingTypeHasPairwiseInequalityRefusal())
             || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: ConditionalExpressionSyntax } lookupTernary && ConditionHasDictionaryLookup(lookupTernary.Condition) && LookupFallbackArm(lookupTernary, ValidityTests.StripConversions(lookupTernary.WhenTrue), ValidityTests.StripConversions(lookupTernary.WhenFalse), out _) is { } lookupFallback && !ConstantReads.IsZero(lookupFallback) && !IsStaticEmptyCollectionFallback(lookupFallback))
             || (kind == GuardKind.Replace && operation is ICatchClauseOperation catchReplace && IsConstructedFallbackCatchReplace(catchReplace))
+            || (kind is GuardKind.Reject or GuardKind.Replace && operation is ICatchClauseOperation lost && ProvenLoss.ReturnsAFixedValue(lost))
             || (kind == GuardKind.Replace && operation is IConditionalOperation { Syntax: IfStatementSyntax } replaceIf && IsProvenIfReplace(replaceIf, firesWhenConditionFalse))
             || (kind == GuardKind.Swallow && operation is ICatchClauseOperation clause && (ProvenLoss.HandlerOnlyLeaves(clause) || IsUntracedStoredReasonCatchSwallow(clause) || IsReachableParameterOverflowSwallow(clause)))
             || (kind == GuardKind.Clamp && operation is IInvocationOperation clampCall && (ProvenLoss.IsDataClampAgainstLiteral(clampCall) || ProvenLoss.IsClampInsideAcceptedRange(clampCall, _body) || ProvenLoss.IsUnconstrainedParameterClamp(clampCall, _body, _containing is IMethodSymbol m && !CallerProcessing.IsReachableOnlyFromTheAnalysedCode(_model.Compilation, m)) || ProvenLoss.IsPositiveFloorOnQuotient(clampCall) || ProvenLoss.IsUnboundedLengthClamp(clampCall, _model.Compilation)))

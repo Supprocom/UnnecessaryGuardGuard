@@ -20,6 +20,15 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         internal static bool HandlerOnlyLeaves(ICatchClauseOperation clause) => OnlyLeaves(clause.Handler);
 
+        /// <summary>
+        /// A catch whose whole handler returns a value the code fixes (null, a constant, a default or an empty collection): the caller
+        /// gets that value whatever was thrown, and the exception reaches nothing.
+        /// </summary>
+        internal static bool ReturnsAFixedValue(ICatchClauseOperation clause) =>
+            clause.Handler.Operations is [IReturnOperation { ReturnedValue: { } returned }]
+            && (!string.Equals(SiteColumnRules.Classify(returned), "computed", System.StringComparison.Ordinal)
+                || ValidityTests.StripConversions(returned) is IArrayCreationOperation { DimensionSizes: [{ ConstantValue: { HasValue: true, Value: 0 } }] });
+
         internal static bool OnlyLeaves(IOperation? branch)
         {
             switch (branch)

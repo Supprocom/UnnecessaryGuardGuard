@@ -328,6 +328,17 @@ namespace UnnecessaryGuardGuard.Guards
                     InfoText(NounOf(guard.Node, guard.Kind), id, MethodNameOf(guard.ContainingSymbol), guard.Columns.TraceUnproven));
             }
 
+            // A catch that returns a fixed value loses the exception as one that falls through does: a warning, in the swallow's words,
+            // whatever the kind's own default severity is.
+            if (guard.Operation is ICatchClauseOperation lost && ProvenLoss.ReturnsAFixedValue(lost))
+            {
+                return Diagnostic.Create(
+                    UggDescriptors.For(id, DiagnosticSeverity.Warning),
+                    guard.Location,
+                    properties.ToImmutable(),
+                    WarningText(GuardKind.Swallow, switchForm: false, phrase: null, id) ?? throw new System.Diagnostics.UnreachableException("A swallow has a Warning."));
+            }
+
             return Diagnostic.Create(
                 DescriptorOf(id),
                 guard.Location,
