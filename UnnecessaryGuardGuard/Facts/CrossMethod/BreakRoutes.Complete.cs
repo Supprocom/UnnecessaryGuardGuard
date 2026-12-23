@@ -170,25 +170,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         }
                     }
 
-                    foreach (IMethodSymbol method in type.GetMembers().OfType<IMethodSymbol>())
-                    {
-                        if (method is not { IsImplicitlyDeclared: false, MethodKind: MethodKind.Ordinary or MethodKind.Constructor or MethodKind.ExplicitInterfaceImplementation }
-                            || index.SitesOf(method).Count != 0)
-                        {
-                            continue;
-                        }
-
-                        var passed = new List<INamedTypeSymbol>();
-                        foreach (IParameterSymbol parameter in method.Parameters)
-                        {
-                            DeepTypes(parameter.Type, passed);
-                        }
-
-                        foreach (INamedTypeSymbol handed in passed)
-                        {
-                            _ = index.Hand(handed);
-                        }
-                    }
+                    HandWhatUncalledMethodsTake(type, index);
                 }
 
                 index.HandCastTypeArguments();
@@ -214,6 +196,30 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         {
                             pending.Enqueue(next);
                         }
+                    }
+                }
+            }
+
+            // The parameters of a method or constructor the program never calls are passed by whoever does call it.
+            private void HandWhatUncalledMethodsTake(INamedTypeSymbol type, CallIndex index)
+            {
+                foreach (IMethodSymbol method in type.GetMembers().OfType<IMethodSymbol>())
+                {
+                    if (method is not { IsImplicitlyDeclared: false, MethodKind: MethodKind.Ordinary or MethodKind.Constructor or MethodKind.ExplicitInterfaceImplementation }
+                        || index.SitesOf(method).Count != 0)
+                    {
+                        continue;
+                    }
+
+                    var passed = new List<INamedTypeSymbol>();
+                    foreach (IParameterSymbol parameter in method.Parameters)
+                    {
+                        DeepTypes(parameter.Type, passed);
+                    }
+
+                    foreach (INamedTypeSymbol handed in passed)
+                    {
+                        _ = index.Hand(handed);
                     }
                 }
             }
