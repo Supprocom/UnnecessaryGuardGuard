@@ -55,6 +55,8 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
         {
             var small = await RunChildAsync(name, WindowsStack).ConfigureAwait(true);
             var big = await RunChildAsync(name, BigStack).ConfigureAwait(true);
+            Assert.NotEmpty(big);
+            Assert.NotEmpty(small);
             Assert.Equal(big, small);
         }
 
