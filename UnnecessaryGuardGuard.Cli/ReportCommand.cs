@@ -320,7 +320,7 @@ namespace UnnecessaryGuardGuard.Cli
                 BuildLogParser.AnalyzerTimes(buildLog, AnalyzerAssemblyName),
                 BuildLogParser.CoreCompileMilliseconds(buildLog),
                 Labelled(dialHits, labels),
-                workspaceResult?.AnalyzedProjects.Select(project => labels.GetValueOrDefault(project, project)).ToHashSet(StringComparer.Ordinal),
+                workspaceResult?.AnalyzedProjects.Select(project => labels[project]).ToHashSet(StringComparer.Ordinal),
                 Labelled(limits, labels),
                 notChecked);
             foreach (var line in lines)

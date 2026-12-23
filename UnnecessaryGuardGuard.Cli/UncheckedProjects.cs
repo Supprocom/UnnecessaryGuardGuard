@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Cli
         public UncheckedProjects Labelled(IReadOnlyDictionary<string, string> labels) => this with
         {
             Projects = Projects
-                .Select(pair => (Project: labels.GetValueOrDefault(pair.Project, pair.Project), pair.Reason))
+                .Select(pair => (Project: labels[pair.Project], pair.Reason))
                 .OrderBy(pair => pair.Project, StringComparer.Ordinal)
                 .ToList(),
         };
