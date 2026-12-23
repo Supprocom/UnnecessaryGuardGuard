@@ -13,7 +13,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
     /// </summary>
     public sealed class CatchReturnTests
     {
-        private const string Members = "public static object? Last; public static int Count; "
+        private const string Members = "public static object? Last; public static int Count; public static bool Failed; "
             + "static void Keep(Exception x) { Last = x; } static bool Log(Exception x) { Console.Error.WriteLine(x); return true; } "
             + "static IDisposable Scope(Exception x) { Last = x; return new System.IO.MemoryStream(); } ";
 
@@ -52,6 +52,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         // A lambda's return is not the handler's: this one falls through to a return that reads nothing it wrote.
         [InlineData(Head, Tried, "", "{ Count = 0; } return null;")]
         [InlineData(Head, Tried, " when (s.Length > 0)", "{ Count = 0; } return null;")]
+        // What is discarded, or only asked, is not stored: on the answer "no" nothing is left of the exception.
+        [InlineData(Head, Tried, "", "{ (_, Count) = (e.Message, 0); return null; }")]
+        [InlineData(Head, Tried, "", "{ Failed |= e.InnerException is ArgumentException; return null; }")]
+        [InlineData(Head, Tried, "", "{ Failed = e.InnerException is ArgumentException; return null; }")]
         public async Task ACatchThatLosesTheExceptionIsAWarningAsync(string signature, string tried, string filter, string handler) =>
             Assert.True(await WarnedAsync(signature, tried, filter, handler).ConfigureAwait(true));
 
@@ -76,6 +80,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("", "{ Count = 0; } return Count > 0 ? s : null;")]
         [InlineData("", "{ Count = 0; } Count++; return null;")]
         [InlineData("", "{ Count = 0; Count.ToString(); } return null;")]
+        // Stored by a write that is no plain assignment.
+        [InlineData("", "{ Last += e.Message; return null; }")]
+        [InlineData("", "{ Last ??= e.Message; return null; }")]
+        [InlineData("", "{ Count += e.Message.Length; return null; }")]
+        [InlineData("", "{ (Last, Count) = (e.Message, 0); return null; }")]
+        [InlineData("", "{ Last += e.Message; } return null;")]
         public async Task ACatchThatRecordsTheExceptionIsNoWarningAsync(string filter, string handler) =>
             Assert.False(await WarnedAsync(Head, Tried, filter, handler).ConfigureAwait(true));
 
