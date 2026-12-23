@@ -28,6 +28,8 @@ namespace UnnecessaryGuardGuard.Limits
     /// </summary>
     internal static class SizeofBound
     {
+        private const int BitsPerByte = 8;
+
         public static bool IsSize(IOperation node) =>
             node is ISizeOfOperation
             || (node is IInvocationOperation call && Literals.IsSizeOfCall(call.TargetMethod, call.SemanticModel?.Compilation));
@@ -46,15 +48,55 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => IsSize(value),
             };
 
+        /// <summary>A string's length written from a constant string: a number of characters.</summary>
+        public static bool IsTextLength(IOperation? value) =>
+            ValidityTests.StripConversions(value) is IPropertyReferenceOperation
+            {
+                Property: { Name: "Length", ContainingType.SpecialType: SpecialType.System_String },
+                Instance.ConstantValue.HasValue: true,
+            };
+
+        /// <summary>The enum when the value is one of its members cast to a number, else null.</summary>
+        public static ITypeSymbol? CastEnum(IOperation? value)
+        {
+            var current = value;
+            while (current is IParenthesizedOperation parenthesized)
+            {
+                current = parenthesized.Operand;
+            }
+
+            return current is IConversionOperation { ConstantValue.HasValue: true, Type.TypeKind: not TypeKind.Enum } conversion
+                && conversion.Operand.Type is { TypeKind: TypeKind.Enum } written
+                    ? written
+                    : null;
+        }
+
         public static SizeofVerdict Of(IOperation value, Compilation compilation) =>
-            new Reading(compilation).Use(value);
+            new Reading(compilation, CastEnum(value) is { } written ? Unit.Members : IsTextLength(value) ? Unit.Characters : Unit.Bytes, CastEnum(value))
+                .Use(value);
+
+        // What the written number is a number of.
+        private enum Unit
+        {
+            Bytes,
+            Characters,
+            Members,
+        }
 
         private sealed class Reading
         {
             private readonly Compilation _compilation;
             private readonly HashSet<ISymbol> _followed = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
 
-            public Reading(Compilation compilation) => _compilation = compilation;
+            private readonly Unit _unit;
+            private readonly ITypeSymbol? _enum;
+
+            public Reading(Compilation compilation, Unit unit, ITypeSymbol? written)
+            {
+                _compilation = compilation;
+                _unit = unit;
+                _enum = written;
+            }
 
             public SizeofVerdict Use(IOperation value)
             {
@@ -68,8 +110,17 @@ namespace UnnecessaryGuardGuard.Limits
                     current = parent;
                 }
 
-                return At(current, scaled);
+                var verdict = At(current, scaled);
+
+                // A size times eight is a bit width: its source, unless what it bounds is shown to count something else.
+                bool bits = _unit == Unit.Bytes
+                    && current.DescendantsAndSelf().OfType<IBinaryOperation>().Any(product =>
+                        product.OperatorKind == BinaryOperatorKind.Multiply
+                        && (IsEight(product.LeftOperand) || IsEight(product.RightOperand)));
+                return bits && verdict == SizeofVerdict.Unshown ? SizeofVerdict.Connected : verdict;
             }
+
+            private static bool IsEight(IOperation operand) => operand.ConstantValue is { HasValue: true, Value: BitsPerByte };
 
             private static bool IsScaling(IOperation operation) =>
                 operation is IBinaryOperation
@@ -113,6 +164,9 @@ namespace UnnecessaryGuardGuard.Limits
                         return Unscaled(Measure(test.Value), scaled);
                     case IArgumentOperation argument:
                         return Unscaled(Passed(argument, scaled), scaled);
+                    // One slot for each member of the enum.
+                    case IArrayCreationOperation when _unit == Unit.Members:
+                        return SizeofVerdict.Unshown;
                     case IArrayCreationOperation { Type: IArrayTypeSymbol array }:
                         return Unscaled(OfElement(array.ElementType), scaled);
                     case IArrayElementReferenceOperation element:
@@ -132,8 +186,9 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
 
-            private static SizeofVerdict OfElement(ITypeSymbol element) =>
-                element.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Boolean
+            private SizeofVerdict OfElement(ITypeSymbol element) =>
+                _unit == Unit.Bytes && element.SpecialType is SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Boolean
+                    || _unit == Unit.Characters && element.SpecialType == SpecialType.System_Char
                     ? SizeofVerdict.Connected
                     : element is ITypeParameterSymbol ? SizeofVerdict.Unshown : SizeofVerdict.Other;
 
@@ -143,6 +198,16 @@ namespace UnnecessaryGuardGuard.Limits
                 if (type is null)
                 {
                     return SizeofVerdict.Unshown;
+                }
+
+                if (type.SpecialType == SpecialType.System_String)
+                {
+                    return _unit == Unit.Characters ? SizeofVerdict.Connected : SizeofVerdict.Other;
+                }
+
+                if (_unit == Unit.Characters && WellKnown.IsType(type, _compilation, "System.Text.StringBuilder"))
+                {
+                    return SizeofVerdict.Connected;
                 }
 
                 if (type is IArrayTypeSymbol array)
@@ -197,7 +262,14 @@ namespace UnnecessaryGuardGuard.Limits
                 }
 
                 var receiver = instance ?? (method.IsExtensionMethod ? others.FirstOrDefault() : null);
-                if (method.Name is "Slice" or "AsSpan" or "AsMemory" or "Substring")
+                if (_unit == Unit.Bytes
+                    && WellKnown.IsType(method.ContainingType, _compilation, "System.Runtime.InteropServices.Marshal", "System.Runtime.InteropServices.NativeMemory")
+                    && method.Name.StartsWith("Alloc", StringComparison.Ordinal))
+                {
+                    return SizeofVerdict.Connected;
+                }
+
+                if (method.Name is "Slice" or "AsSpan" or "AsMemory" or "Substring" or "Remove")
                 {
                     return OfSequence(receiver?.Type);
                 }
@@ -221,7 +293,13 @@ namespace UnnecessaryGuardGuard.Limits
                     return SizeofVerdict.Unshown;
                 }
 
-                if (operand.DescendantsAndSelf().Any(IsSize))
+                if (_unit == Unit.Bytes && operand.DescendantsAndSelf().Any(IsSize))
+                {
+                    return SizeofVerdict.Connected;
+                }
+
+                // The same enum as a number on the other side: a position among its members.
+                if (_enum is not null && value is IConversionOperation cast && SymbolEqualityComparer.Default.Equals(cast.Operand.Type, _enum))
                 {
                     return SizeofVerdict.Connected;
                 }
@@ -231,7 +309,7 @@ namespace UnnecessaryGuardGuard.Limits
                     case IParenthesizedOperation parenthesized:
                         return Measure(parenthesized.Operand);
                     case IPropertyReferenceOperation { Instance: { } instance, Property.Name: "Length" or "LongLength" or "Count" or "Position" }:
-                        return instance.Type?.SpecialType == SpecialType.System_String ? SizeofVerdict.Other : OfSequence(instance.Type);
+                        return OfSequence(instance.Type);
                     case IInvocationOperation { TargetMethod: { Name: "Count" or "LongCount" } method, Arguments: { Length: > 0 } arguments }
                         when WellKnown.IsType(method.ContainingType, _compilation, "System.Linq.Enumerable", "System.Linq.Queryable"):
                         return OfSequence(ValidityTests.StripConversions(arguments[0].Value)?.Type);
@@ -270,6 +348,7 @@ namespace UnnecessaryGuardGuard.Limits
 
                 bool stepped = false;
                 bool otherwiseUsed = false;
+                bool positions = false;
                 SizeofVerdict? assigned = null;
                 foreach (var reference in References(symbol))
                 {
@@ -289,8 +368,25 @@ namespace UnnecessaryGuardGuard.Limits
                             || (IsScaling(binary) && binary.Parent is IBinaryOperation outer && IsBitOperation(outer.OperatorKind)):
                         case IArrayElementReferenceOperation element when OfSequence(element.ArrayReference.Type) == SizeofVerdict.Connected:
                         case IPropertyReferenceOperation { Property.IsIndexer: true } indexer when OfSequence(indexer.Instance?.Type) == SizeofVerdict.Connected:
+                        case ICompoundAssignmentOperation step when step.Value.DescendantsAndSelf().Any(IsSize):
                             _followed.Remove(symbol);
                             return SizeofVerdict.Connected;
+                        case IArrayElementReferenceOperation position when OfSequence(position.ArrayReference.Type) == SizeofVerdict.Other:
+                        case IPropertyReferenceOperation { Property.IsIndexer: true } at when OfSequence(at.Instance?.Type) == SizeofVerdict.Other
+                            && SymbolEqualityComparer.Default.Equals(ElementOf(at.Instance?.Type), at.Type):
+                            positions = true;
+                            break;
+                        case IReturnOperation:
+                            break;
+                        case IArgumentOperation { Parameter: { } given } argument when !SymbolEqualityComparer.Default.Equals(given.OriginalDefinition, symbol):
+                            if (Passed(argument, false) == SizeofVerdict.Connected)
+                            {
+                                _followed.Remove(symbol);
+                                return SizeofVerdict.Connected;
+                            }
+
+                            otherwiseUsed = true;
+                            break;
                         case IBinaryOperation comparison when IsComparison(comparison.OperatorKind):
                         case IRelationalPatternOperation or IIsPatternOperation:
                             break;
@@ -324,8 +420,13 @@ namespace UnnecessaryGuardGuard.Limits
                 }
 
                 _followed.Remove(symbol);
-                return assigned ?? (stepped && !otherwiseUsed ? SizeofVerdict.Other : SizeofVerdict.Unshown);
+                return assigned ?? (positions || (stepped && !otherwiseUsed) ? SizeofVerdict.Other : SizeofVerdict.Unshown);
             }
+
+            private static ITypeSymbol? ElementOf(ITypeSymbol? type) =>
+                type?.AllInterfaces.Concat(new[] { type }.OfType<INamedTypeSymbol>())
+                    .FirstOrDefault(candidate => candidate.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
+                    ?.TypeArguments[0];
 
             // Every use of a constant, local or parameter holding the size: one that counts something else decides.
             private SizeofVerdict Uses(ISymbol symbol)

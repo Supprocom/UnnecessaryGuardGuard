@@ -65,6 +65,13 @@ namespace UnnecessaryGuardGuard.Limits
                 return Provenance.Unknown;
             }
 
+            if (value is not null && (SizeofBound.CastEnum(value) is not null || SizeofBound.IsTextLength(value)))
+            {
+                return Literals.ContainsNamedSource(value, _compilation)
+                    ? Provenance.Unknown
+                    : Provenance.Literal(value, ImmutableArray<IFieldSymbol>.Empty);
+            }
+
             if (Literals.ContainsNamedSource(operation, _compilation))
             {
                 return Provenance.Unknown;

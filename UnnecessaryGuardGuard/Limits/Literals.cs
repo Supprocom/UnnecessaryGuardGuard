@@ -202,6 +202,12 @@ namespace UnnecessaryGuardGuard.Limits
             Func<SyntaxTree, SemanticModel>? modelProvider = null,
             bool dotNetNamedClears = true)
         {
+            // A member of an enum as a number, or the length of a written string, is a source only where the bound counts that.
+            if (compilation is not null && operation is not null && (SizeofBound.CastEnum(operation) is not null || SizeofBound.IsTextLength(operation)))
+            {
+                return SizeofBound.Of(operation, compilation) == SizeofVerdict.Connected;
+            }
+
             if (!ContainsNamedSource(operation, compilation, modelProvider, visitedSymbols: null, dotNetNamedClears, sizes: true))
             {
                 return false;
@@ -322,7 +328,13 @@ namespace UnnecessaryGuardGuard.Limits
                 node = initial;
             }
 
-            return ValidityTests.StripConversions(Analysis.CompilationModels.Of(compilation, tree).GetOperation(node)) is { } bound
+            var written = Analysis.CompilationModels.Of(compilation, tree).GetOperation(node);
+            if (written is not null && (SizeofBound.CastEnum(written) is not null || SizeofBound.IsTextLength(written)))
+            {
+                return SizeofBound.Of(written, compilation) == SizeofVerdict.Unshown;
+            }
+
+            return ValidityTests.StripConversions(written) is { } bound
                 && SizeofBound.IsFixed(bound)
                 && ContainsNamedSource(bound, compilation, null, visitedSymbols: null, dotNetNamedClears: true, sizes: true)
                 && !ContainsNamedSource(bound, compilation, null, visitedSymbols: null, dotNetNamedClears: true, sizes: false)
