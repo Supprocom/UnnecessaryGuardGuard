@@ -22,15 +22,17 @@ namespace UnnecessaryGuardGuard.Tests.Typing
 
         private const string Written = "/src/File0.cs";
 
-        // What the rest rests on: the compiler's analysis, which UGG5001 reads, is off in such a file.
+        // What the rest rests on: the compiler's analysis, which UGG5002 and UGG5003 read, is off in such a file.
         [Theory]
-        [InlineData(false, 1)]
-        [InlineData(true, 0)]
-        public async Task TheSettingTurnsTheCompilersAnalysisOffAsync(bool generated, int expected)
+        [InlineData("public static class C { public static string M(string? s) { string t = s; return t; } }", "UGG5002", false, 2)]
+        [InlineData("public static class C { public static string M(string? s) { string t = s; return t; } }", "UGG5002", true, 0)]
+        [InlineData("public sealed class C { private string _name; public C() { } }", "UGG5003", false, 1)]
+        [InlineData("public sealed class C { private string _name; public C() { } }", "UGG5003", true, 0)]
+        public async Task TheSettingTurnsTheCompilersAnalysisOffAsync(string source, string id, bool generated, int expected)
         {
-            var diagnostics = await RunAsync(Dereference, Written, generated).ConfigureAwait(true);
+            var diagnostics = await RunAsync(source, Written, generated).ConfigureAwait(true);
 
-            Assert.Equal(expected, diagnostics.Count(d => d.Id == "UGG5001"));
+            Assert.Equal(expected, diagnostics.Count(d => d.Id == id));
         }
 
         [Fact]
