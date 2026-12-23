@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public async Task ALogOfADefaultIsReadFromHasValueAsync(string test, bool fires)
         {
             var all = await LimitsTestSupport.RunAsync("public int M(int? cap) { if (" + test + ") { Console.WriteLine(\"cap\"); } return cap ?? 25; }").ConfigureAwait(true);
-            Assert.Equal(fires, all.Any(d => d.Id == "UGG3103"));
+            Assert.Equal(fires, all.Any(d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal)));
         }
 
         private static async Task<string[]> LimitsAsync(string members)
@@ -189,6 +189,26 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public object M() { return new CancellationTokenSource(TimeSpan.FromSeconds(5)); }")]
         [InlineData("public void M(SemaphoreSlim gate) { gate.Wait(TimeSpan.FromSeconds(5)); }")]
         public async Task ATimeLimitNothingThrowsOrRecordsIsStillAFinding(string members)
+        {
+            Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        // A zero that may name a kind or a state says when the limit beside it applies: the traced exit covers it anywhere.
+        [InlineData("public void M(int value, int n) { if (value != 0 && n > 6) throw new ArgumentException(\"high\"); }")]
+        [InlineData("public void M(int value, int n) { if (n > 6 || value == 0) throw new ArgumentException(\"high\"); }")]
+        // A logged return is a traced exit too; without the rule the zero on the left of && is still an Info.
+        [InlineData("public void M(int value, bool flag) { if (value != 0 && flag) { Console.WriteLine(\"skipped\"); return; } }")]
+        public async Task AZeroThatNamesAStateInATracedConditionIsNoFinding(string members)
+        {
+            Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        // A real bound with something asked after it, and a zero whose condition records nothing.
+        [InlineData("public void M(int count, bool flag) { if (count == 100 && flag) throw new ArgumentException(\"full\"); }")]
+        [InlineData("public void M(int value, int n) { if (value != 0 && n > 6) { return; } }")]
+        public async Task ABoundAskedAboutAgainOrASilentExitIsStillAFindingAsync(string members)
         {
             Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
         }

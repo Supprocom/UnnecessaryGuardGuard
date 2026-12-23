@@ -2875,6 +2875,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static GenItem? value1;
                     public static int value2;
                     public static int value3;
+                    public static void Set(int value) => value2 = value;
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
@@ -3038,6 +3039,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static int value1;
                     public static GenItem value2;
                     public static int value3;
+                    public static void Set(int value) => value3 = value;
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {

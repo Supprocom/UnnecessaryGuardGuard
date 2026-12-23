@@ -10,6 +10,9 @@ namespace UnnecessaryGuardGuard.Cli
     /// <summary>Turns what the analyzer saw in one compilation into the rows of <c>ugg report --sites</c>. Works in memory.</summary>
     internal static class SiteRows
     {
+        /// <summary>The rule column of a site that is only counted.</summary>
+        public const string CountedRule = "counted";
+
         /// <summary>
         /// The rows of every narrowing site among <paramref name="narrowings"/> (reported, overridden, traced, traced by its own
         /// meaning, assertions and dispatching arms) and of the counted sites, with paths relative to <paramref name="root"/>.
@@ -52,12 +55,12 @@ namespace UnnecessaryGuardGuard.Cli
                     MemberOf(model.GetEnclosingSymbol(site.Node.SpanStart)),
                     StableHash.OfCondition(site.Node.ToString()),
                     0,
-                    "counted, not reported in 0.1.0",
+                    "counted, not reported",
                     SyntaxSnippet.Of(site.Diverting),
                     site.Columns.Failing,
                     site.Columns.Trace,
                     site.Columns.Value,
-                    "counted"));
+                    CountedRule));
             }
 
             return Numbered(rows);
