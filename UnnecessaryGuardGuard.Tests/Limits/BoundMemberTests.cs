@@ -60,7 +60,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("cts.CancelAfter(#B#);", "TimeSpan.FromSeconds(120)", "o.Wait")]
         [InlineData("cts.CancelAfter(#B#);", "5000", "o.Max")]
         [InlineData("var r = new CancellationTokenSource(#B#);", "5000", "o.Max")]
-        [InlineData("var r = t.WaitAsync(#B#);", "TimeSpan.FromSeconds(30)", "o.Wait")]
+        [InlineData("var r = t.Wait(#B#);", "TimeSpan.FromSeconds(30)", "o.Wait")]
         [InlineData("p.WaitForExit(#B#);", "5000", "o.Max")]
         [InlineData("Net.Fetch(#B#);", "TimeSpan.FromSeconds(30)", "o.Wait")]
         [InlineData("var r = Task.WhenAny(t, Task.Delay(#B#));", "5000", "o.Max")]
