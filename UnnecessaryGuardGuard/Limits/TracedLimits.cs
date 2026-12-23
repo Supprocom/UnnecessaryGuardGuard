@@ -207,8 +207,10 @@ namespace UnnecessaryGuardGuard.Limits
         {
             var kind = pattern is IRelationalPatternOperation relational ? relational.OperatorKind : BinaryOperatorKind.Equals;
             var current = pattern;
-            while (current.Parent is IPatternOperation outer)
+            // A property's pattern is part of the pattern around it.
+            while (current.Parent is IPatternOperation or IPropertySubpatternOperation)
             {
+                var outer = current.Parent;
                 if (outer is INegatedPatternOperation)
                 {
                     kind = Negated(kind);
@@ -229,38 +231,56 @@ namespace UnnecessaryGuardGuard.Limits
         // The condition a test is part of, and the branch the limit's side of it takes. `kind` reads "value kind limit" when the test is true.
         private LimitReach Decided(IOperation test, BinaryOperatorKind kind, IOperation compared)
         {
-            var current = test;
-            while (true)
-            {
-                if (current.Parent is IConversionOperation or IParenthesizedOperation or IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }
-                    or IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.And or BinaryOperatorKind.Or })
-                {
-                    if (current.Parent is IUnaryOperation)
-                    {
-                        kind = Negated(kind);
-                    }
-
-                    current = current.Parent;
-                }
-                else if (QuantifierOver(current) is { } asked)
-                {
-                    current = asked;
-                }
-                else
-                {
-                    break;
-                }
-            }
-
+            var (current, asked, sufficient, necessary) = ConditionOf(test, kind);
             return current.Parent switch
             {
                 IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) =>
-                    Sided(conditional, kind, compared) ? LimitReach.Traced : ChoosesAComputation(conditional) ? LimitReach.NoMoment : LimitReach.Silent,
+                    Sided(conditional, asked, compared, sufficient, necessary) ? LimitReach.Traced : ChoosesAComputation(conditional) ? LimitReach.NoMoment : LimitReach.Silent,
                 IWhileLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached(ReferenceEquals(test, current) && EndsTraced(loop)),
                 IForLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached(ReferenceEquals(test, current) && EndsTraced(loop)),
                 ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Guard, current) => Reached(Traces(ImmutableArray.Create(arm.Value))),
                 _ => LimitReach.Silent,
             };
+        }
+
+        // Climbs from a test to the condition it is part of. "Sufficient": the limit's side makes the condition true. "Necessary": a true
+        // condition means the limit's side. What is asked before the test says when it is asked at all and changes neither; what is asked
+        // after it can still let the limit pass, so a test on the left of && is not sufficient and one on the left of || is not necessary.
+        private static (IOperation Condition, BinaryOperatorKind Kind, bool Sufficient, bool Necessary) ConditionOf(IOperation test, BinaryOperatorKind kind)
+        {
+            var current = test;
+            var (sufficient, necessary) = (true, true);
+            while (true)
+            {
+                if (QuantifierOver(current) is { } asked)
+                {
+                    current = asked;
+                    continue;
+                }
+
+                switch (current.Parent)
+                {
+                    case IConversionOperation or IParenthesizedOperation:
+                        break;
+                    case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }:
+                        kind = Negated(kind);
+                        (sufficient, necessary) = (necessary, sufficient);
+                        break;
+                    case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And } both:
+                        sufficient &= !ReferenceEquals(both.LeftOperand, current);
+                        break;
+                    case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or } either:
+                        necessary &= !ReferenceEquals(either.LeftOperand, current);
+                        break;
+                    // An arm of a `?:` that is itself the condition.
+                    case IConditionalOperation { Type.SpecialType: SpecialType.System_Boolean } choice when !ReferenceEquals(choice.Condition, current):
+                        break;
+                    default:
+                        return (current, kind, sufficient, necessary);
+                }
+
+                current = current.Parent;
+            }
         }
 
         // The call that asks whether some or every item passes the predicate whose result `test` is: its answer is the test's.
@@ -299,10 +319,10 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // `kind` reads "compared kind limit" when the condition's test is true.
-        private bool Sided(IConditionalOperation conditional, BinaryOperatorKind kind, IOperation compared)
+        private bool Sided(IConditionalOperation conditional, BinaryOperatorKind kind, IOperation compared, bool sufficient, bool necessary)
         {
-            var whenTrue = TracesBranch(conditional, conditionIs: true);
-            var whenFalse = TracesBranch(conditional, conditionIs: false);
+            var whenTrue = sufficient && TracesBranch(conditional, conditionIs: true);
+            var whenFalse = necessary && TracesBranch(conditional, conditionIs: false);
             var below = kind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual;
             var above = kind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual;
 
