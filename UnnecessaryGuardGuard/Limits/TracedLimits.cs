@@ -46,7 +46,8 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static ISymbol? ConstantDeclaredAt(SyntaxNode node, SemanticModel model)
         {
-            var declarator = node.AncestorsAndSelf().OfType<VariableDeclaratorSyntax>().FirstOrDefault();
+            // The finding of a constant stands on its name, which is the declarator itself; a literal further in is its own use.
+            var declarator = node as VariableDeclaratorSyntax;
             var symbol = declarator is null ? null : model.GetDeclaredSymbol(declarator);
             return symbol is IFieldSymbol { IsConst: true } or IFieldSymbol { IsStatic: true, IsReadOnly: true } or ILocalSymbol { IsConst: true }
                 ? symbol
@@ -114,6 +115,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             return current.Parent switch
             {
+                IAssignmentOperation write when ReferenceEquals(write.Target, current) => LimitReach.NotABound,
                 IBinaryOperation comparison when IsComparison(comparison.OperatorKind) => Compared(comparison, current),
                 IRelationalPatternOperation or IConstantPatternOperation or INegatedPatternOperation or IBinaryPatternOperation => Matched(current.Parent),
                 ISingleValueCaseClauseOperation or IRelationalCaseClauseOperation =>
@@ -123,10 +125,43 @@ namespace UnnecessaryGuardGuard.Limits
                     Reached(RecordedNullPath.Holds(Compilation, coalesce)),
                 IRangeOperation range => Cut(range),
                 IInterpolationOperation or INameOfOperation => LimitReach.NotABound,
-                IReturnOperation or ISimpleAssignmentOperation or IVariableInitializerOperation =>
-                    InTracedBranch(current) is { } traced ? Reached(traced) : LimitReach.NoMoment,
+                ISimpleAssignmentOperation { Target: IPropertyReferenceOperation written } => OfBoundUses(written.Property),
+                ISimpleAssignmentOperation assignment => Held(current, assignment.Target),
+                IParameterInitializerOperation { Parameter: { } parameter } => OfBoundUses(parameter),
+                ISymbolInitializerOperation initializer => Initialized(current, initializer),
+                IReturnOperation => InTracedBranch(current) is { } traced ? Reached(traced) : LimitReach.NoMoment,
                 _ => LimitReach.NoMoment,
             };
+        }
+
+        // A value put into a variable or member: a default taken in a traced branch, and otherwise what its uses there do with it.
+        private LimitReach Held(IOperation value, IOperation target) =>
+            InTracedBranch(value) is { } traced ? Reached(traced)
+            : target switch
+            {
+                ILocalReferenceOperation local => OfBoundUses(local.Local),
+                IMemberReferenceOperation member => OfBoundUses(member.Member),
+                IParameterReferenceOperation parameter => OfBoundUses(parameter.Parameter),
+                _ => LimitReach.NoMoment,
+            };
+
+        private LimitReach Initialized(IOperation value, ISymbolInitializerOperation initializer)
+        {
+            ISymbol? symbol = initializer switch
+            {
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => declarator.Symbol,
+                IFieldInitializerOperation field => field.InitializedFields.FirstOrDefault(),
+                IPropertyInitializerOperation property => property.InitializedProperties.FirstOrDefault(),
+                _ => null,
+            };
+            return InTracedBranch(value) is { } traced ? Reached(traced) : symbol is null ? LimitReach.NoMoment : OfBoundUses(symbol);
+        }
+
+        // What the bound uses of a parameter, variable or member do with the value it holds; with none it has no moment.
+        private LimitReach OfBoundUses(ISymbol symbol)
+        {
+            var reach = OfAllUses(symbol);
+            return reach == LimitReach.NotABound ? LimitReach.NoMoment : reach;
         }
 
         // Conversions, parentheses and arithmetic hand the same limit on.
@@ -141,8 +176,9 @@ namespace UnnecessaryGuardGuard.Limits
 
         private LimitReach Compared(IBinaryOperation comparison, IOperation limit)
         {
-            var kind = ReferenceEquals(comparison.RightOperand, limit) ? comparison.OperatorKind : Turned(comparison.OperatorKind);
-            return Decided(comparison, kind);
+            var limitOnTheRight = ReferenceEquals(comparison.RightOperand, limit);
+            var kind = limitOnTheRight ? comparison.OperatorKind : Turned(comparison.OperatorKind);
+            return Decided(comparison, kind, limitOnTheRight ? comparison.LeftOperand : comparison.RightOperand);
         }
 
         private LimitReach Matched(IOperation pattern)
@@ -161,7 +197,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             return current.Parent switch
             {
-                IIsPatternOperation test => Decided(test, kind),
+                IIsPatternOperation test => Decided(test, kind, test.Value),
                 ISwitchExpressionArmOperation arm => Reached(Traces(ImmutableArray.Create(arm.Value))),
                 IPatternCaseClauseOperation { Parent: ISwitchCaseOperation section } => Reached(Traces(section.Body)),
                 _ => LimitReach.Silent,
@@ -169,7 +205,7 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // The condition a test is part of, and the branch the limit's side of it takes. `kind` reads "value kind limit" when the test is true.
-        private LimitReach Decided(IOperation test, BinaryOperatorKind kind)
+        private LimitReach Decided(IOperation test, BinaryOperatorKind kind, IOperation compared)
         {
             var current = test;
             while (current.Parent is IConversionOperation or IParenthesizedOperation or IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }
@@ -185,16 +221,44 @@ namespace UnnecessaryGuardGuard.Limits
 
             return current.Parent switch
             {
-                IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) => Reached(Sided(conditional, kind)),
+                IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) => Reached(Sided(conditional, kind, compared)),
+                IWhileLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached(ReferenceEquals(test, current) && EndsTraced(loop)),
+                IForLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached(ReferenceEquals(test, current) && EndsTraced(loop)),
                 ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Guard, current) => Reached(Traces(ImmutableArray.Create(arm.Value))),
                 _ => LimitReach.Silent,
             };
         }
 
-        private bool Sided(IConditionalOperation conditional, BinaryOperatorKind kind)
+        // The loop ends only by its bound, and the statement after it throws, logs or prints.
+        private bool EndsTraced(ILoopOperation loop) =>
+            !loop.Body.DescendantsAndSelf().OfType<IBranchOperation>().Any(jump => jump.BranchKind != BranchKind.Continue)
+            && TracedExit.NextStatementTraces(Compilation, loop);
+
+        // `kind` reads "compared kind limit" when the condition's test is true.
+        private bool Sided(IConditionalOperation conditional, BinaryOperatorKind kind, IOperation compared)
         {
             var whenTrue = TracesBranch(conditional, conditionIs: true);
             var whenFalse = TracesBranch(conditional, conditionIs: false);
+            var below = kind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual;
+            var above = kind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual;
+
+            // A value the code steps reaches the limit on the side it steps towards, whatever the other side does.
+            var (up, down) = Steps(compared);
+            if (up || down)
+            {
+                var reachedWhenTrue = kind == BinaryOperatorKind.Equals || (up && above) || (down && below);
+                var reachedWhenFalse = kind == BinaryOperatorKind.NotEquals || (up && below) || (down && above);
+                return (reachedWhenTrue || reachedWhenFalse)
+                    && (!reachedWhenTrue || whenTrue)
+                    && (!reachedWhenFalse || whenFalse);
+            }
+
+            // Under a bound, a branch that only records it (and may put the value right) leaves nothing else to depend on the number.
+            if (below && conditional.WhenFalse is null && OnlyRecords(conditional.WhenTrue, compared))
+            {
+                return whenTrue;
+            }
+
             var trueDiverts = Diverts(conditional.WhenTrue);
             var falseDiverts = conditional.WhenFalse is { } other && Diverts(other);
             if (trueDiverts != falseDiverts)
@@ -210,14 +274,57 @@ namespace UnnecessaryGuardGuard.Limits
             };
         }
 
-        // A branch that leaves and hands out no computed work: what a guard does with the value it turns away.
-        private static bool Diverts(IOperation branch)
+        // Whether the member the value belongs to counts it up or down.
+        private static (bool Up, bool Down) Steps(IOperation compared)
         {
-            var last = branch is IBlockOperation { Operations.IsEmpty: false } block ? block.Operations[^1] : branch;
-            return ThrowExits.EndsInThrow(branch)
-                || last is IBranchOperation
-                || (last is IReturnOperation returned && (returned.ReturnedValue is not { } value || value.ConstantValue.HasValue));
+            var value = ValidityTests.StripConversions(compared) ?? compared;
+            if (value is IIncrementOrDecrementOperation stepped)
+            {
+                return (stepped.Kind == OperationKind.Increment, stepped.Kind == OperationKind.Decrement);
+            }
+
+            if (value is not (ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation or IPropertyReferenceOperation))
+            {
+                return (false, false);
+            }
+
+            var nodes = RootOf(compared).DescendantsAndSelf().ToList();
+            bool Counted(OperationKind step, BinaryOperatorKind compound) => nodes.Any(node =>
+                (node is IIncrementOrDecrementOperation one && one.Kind == step && IsSame(one.Target, value))
+                || (node is ICompoundAssignmentOperation by && by.OperatorKind == compound && IsSame(by.Target, value)));
+            return (Counted(OperationKind.Increment, BinaryOperatorKind.Add), Counted(OperationKind.Decrement, BinaryOperatorKind.Subtract));
         }
+
+        private static IOperation RootOf(IOperation operation)
+        {
+            var root = operation;
+            while (root.Parent is { } up)
+            {
+                root = up;
+            }
+
+            return root;
+        }
+
+        // Every statement is a log or a write of the compared value.
+        private bool OnlyRecords(IOperation branch, IOperation compared) =>
+            (branch is IBlockOperation block ? block.Operations : ImmutableArray.Create(branch)).All(statement =>
+                statement is IExpressionStatementOperation expression
+                && expression.Operation switch
+                {
+                    IInvocationOperation call => SiteColumnRules.IsLogging(Compilation, call, depth: 0),
+                    IAssignmentOperation write => IsSame(write.Target, compared),
+                    _ => false,
+                });
+
+        // A branch that leaves and hands out no computed work: what a guard does with the value it turns away.
+        private static bool Diverts(IOperation branch) =>
+            ThrowExits.EndsInThrow(branch)
+            || LastOf(branch) is IBranchOperation
+            || (LastOf(branch) is IReturnOperation returned && (returned.ReturnedValue is not { } value || value.ConstantValue.HasValue));
+
+        private static IOperation LastOf(IOperation branch) =>
+            branch is IBlockOperation { Operations.IsEmpty: false } block ? block.Operations[^1] : branch;
 
         // What runs when the condition has the given answer: its arm, or, where it has none and the other arm leaves, what follows.
         private bool TracesBranch(IConditionalOperation conditional, bool conditionIs)
@@ -228,7 +335,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             var statement = conditional.Parent is IExpressionStatementOperation expression ? expression : (IOperation)conditional;
-            return Diverts(conditional.WhenTrue)
+            return (ThrowExits.EndsInThrow(conditional.WhenTrue) || LastOf(conditional.WhenTrue) is IBranchOperation or IReturnOperation)
                 && statement.Parent is IBlockOperation block
                 && Traces(block.Operations.SkipWhile(other => !ReferenceEquals(other, statement)).Where(other => !ReferenceEquals(other, statement)).ToImmutableArray());
         }
@@ -269,21 +376,37 @@ namespace UnnecessaryGuardGuard.Limits
             return null;
         }
 
-        // A limit handed to a call: a check that throws, or a cap.
+        // A limit handed to a call: a check that throws, a cap, a clamp, or a parameter that holds it.
         private LimitReach Passed(IArgumentOperation argument)
         {
-            if (argument.Parent is IObjectCreationOperation { Type: { } created } && IsException(created))
+            var method = argument.Parent switch
             {
-                return LimitReach.NotABound;
-            }
-
-            if (argument.Parent is not IInvocationOperation call)
+                IInvocationOperation invoked => invoked.TargetMethod,
+                IObjectCreationOperation created => created.Constructor,
+                _ => null,
+            };
+            if (method is null)
             {
                 return LimitReach.NoMoment;
             }
 
-            var method = call.TargetMethod;
-            if (WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentOutOfRangeException"))
+            if (argument.Parent is IObjectCreationOperation && IsException(method.ContainingType))
+            {
+                return LimitReach.NotABound;
+            }
+
+            if (!method.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return argument.Parameter is { } held ? OfBoundUses(held.OriginalDefinition) : LimitReach.NoMoment;
+            }
+
+            return argument.Parent is IInvocationOperation call ? PassedToLibrary(call, argument) : LimitReach.NoMoment;
+        }
+
+        private LimitReach PassedToLibrary(IInvocationOperation call, IArgumentOperation argument)
+        {
+            var type = call.TargetMethod.ContainingType;
+            if (WellKnown.IsLibraryType(type, "System.ArgumentOutOfRangeException"))
             {
                 return LimitReach.Traced;
             }
@@ -293,7 +416,32 @@ namespace UnnecessaryGuardGuard.Limits
                 return Reached(Capped(call, source, argument.Value, above: true));
             }
 
+            if (WellKnown.IsLibraryType(type, "System.Math"))
+            {
+                return Clamped(call, argument);
+            }
+
+            // The default of a configuration read bounds what the read value bounds.
+            if (WellKnown.IsLibraryType(type, "Microsoft.Extensions.Configuration.ConfigurationBinder"))
+            {
+                return UseOf(call);
+            }
+
             return SiteColumnRules.IsLogging(Compilation, call, depth: 0) ? LimitReach.NotABound : LimitReach.NoMoment;
+        }
+
+        // Math.Min, Max and Clamp hold a value to the bound: traced by a check of that value on every path to the call.
+        private LimitReach Clamped(IInvocationOperation call, IArgumentOperation bound)
+        {
+            var clamp = ClampCalls.IsClamp(call);
+            var value = clamp
+                ? call.Arguments.FirstOrDefault(other => other.Parameter is { Name: "value" })
+                : call.Arguments.FirstOrDefault(other => !ReferenceEquals(other, bound) && !other.Value.ConstantValue.HasValue);
+            var above = clamp ? bound.Parameter is { Name: "max" } : string.Equals(call.TargetMethod.Name, nameof(Math.Min), StringComparison.Ordinal);
+            var clamping = clamp || call.TargetMethod.Name is nameof(Math.Min) or nameof(Math.Max);
+            return clamping && value is not null && !ReferenceEquals(value, bound)
+                ? Reached(Capped(call, value.Value, bound.Value, above))
+                : LimitReach.NoMoment;
         }
 
         private static bool IsException(ITypeSymbol type)
@@ -314,7 +462,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             var method = call.TargetMethod;
             var source = call.Instance ?? call.Arguments.FirstOrDefault(other => other.Parameter?.Ordinal == 0)?.Value;
-            var takes = IsLinq(method) && method.Name is "Take" or "TakeLast" or "SkipLast" or "Chunk" && !ReferenceEquals(argument.Value, source);
+            var takes = IsLinq(method) && method.Name is "Take" or "TakeLast" && !ReferenceEquals(argument.Value, source);
             var cuts = argument.Parameter is { Name: "length" }
                 && (method.ContainingType.SpecialType == SpecialType.System_String
                     || WellKnown.IsLibraryType(method.ContainingType, "System.MemoryExtensions", "System.Span`1", "System.ReadOnlySpan`1", "System.Memory`1", "System.ReadOnlyMemory`1"));
@@ -350,12 +498,21 @@ namespace UnnecessaryGuardGuard.Limits
         private bool Capped(IOperation cap, IOperation source, IOperation limit, bool above)
         {
             var sources = Behind(source).ToList();
+
+            // A lambda or local function runs at another time than the code around it: a check outside holds only for a value never changed.
+            var crossed = false;
             for (var current = cap; current.Parent is { } parent; current = parent)
             {
+                crossed |= current is IAnonymousFunctionOperation or ILocalFunctionOperation;
+                if (crossed && !NeverChanged(sources, cap))
+                {
+                    return false;
+                }
+
                 if (parent is IBlockOperation block)
                 {
-                    var earlier = block.Operations.TakeWhile(other => !ReferenceEquals(other, current)).OfType<IConditionalOperation>();
-                    if (earlier.Any(check => Covers(check, sources, limit, above) && Unchanged(sources, check, cap)))
+                    var earlier = block.Operations.TakeWhile(other => !ReferenceEquals(other, current));
+                    if (earlier.Any(check => Checks(check, sources, limit, above) && Unchanged(sources, check, cap)))
                     {
                         return true;
                     }
@@ -368,6 +525,38 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             return false;
+        }
+
+        private bool NeverChanged(List<IOperation> sources, IOperation cap) =>
+            sources.TrueForAll(source => ValidityTests.StripConversions(source) is not IMemberReferenceOperation)
+            && !RootOf(cap).DescendantsAndSelf().Any(node => sources.Any(source => Changes(node, source)));
+
+        // An earlier statement that records the size past the limit: a condition that does, or a throw helper for it.
+        private bool Checks(IOperation statement, List<IOperation> sources, IOperation limit, bool above) =>
+            statement is IConditionalOperation check
+                ? Covers(check, sources, limit, above)
+                : statement is IExpressionStatementOperation { Operation: IInvocationOperation call } && Throws(call, sources, limit, above);
+
+        private static bool Throws(IInvocationOperation call, List<IOperation> sources, IOperation limit, bool above)
+        {
+            if (!WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.ArgumentOutOfRangeException"))
+            {
+                return false;
+            }
+
+            BinaryOperatorKind? thrownWhen = call.TargetMethod.Name switch
+            {
+                "ThrowIfGreaterThan" => BinaryOperatorKind.GreaterThan,
+                "ThrowIfGreaterThanOrEqual" => BinaryOperatorKind.GreaterThanOrEqual,
+                "ThrowIfLessThan" => BinaryOperatorKind.LessThan,
+                "ThrowIfLessThanOrEqual" => BinaryOperatorKind.LessThanOrEqual,
+                _ => null,
+            };
+            var value = call.Arguments.FirstOrDefault(argument => argument.Parameter is { Name: "value" });
+            var other = call.Arguments.FirstOrDefault(argument => argument.Parameter is { Name: "other" });
+            return thrownWhen is { } kind && value is not null && other is not null
+                && sources.Exists(source => IsSizeOf(value.Value, source))
+                && PastLimit(kind, other.Value, limit, above) == true;
         }
 
         private bool Covers(IConditionalOperation check, List<IOperation> sources, IOperation limit, bool above) =>
@@ -386,11 +575,11 @@ namespace UnnecessaryGuardGuard.Limits
                     return Joined(Forced(or.LeftOperand, source, limit, above), Forced(or.RightOperand, source, limit, above), decides: true);
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And } and:
                     return Joined(Forced(and.LeftOperand, source, limit, above), Forced(and.RightOperand, source, limit, above), decides: false);
-                case IBinaryOperation comparison when IsSizeOf(comparison.LeftOperand, source, above):
+                case IBinaryOperation comparison when IsSizeOf(comparison.LeftOperand, source):
                     return PastLimit(comparison.OperatorKind, comparison.RightOperand, limit, above);
-                case IBinaryOperation comparison when IsSizeOf(comparison.RightOperand, source, above):
+                case IBinaryOperation comparison when IsSizeOf(comparison.RightOperand, source):
                     return PastLimit(Turned(comparison.OperatorKind), comparison.LeftOperand, limit, above);
-                case IIsPatternOperation test when IsSizeOf(test.Value, source, above):
+                case IIsPatternOperation test when IsSizeOf(test.Value, source):
                     return ForcedPattern(test.Pattern, limit, above);
                 default:
                     return null;
@@ -476,15 +665,17 @@ namespace UnnecessaryGuardGuard.Limits
             };
 
         // For a cap the operand is the source's count or length; for a value held to a bound it is the value itself.
-        private static bool IsSizeOf(IOperation operand, IOperation source, bool above)
+        private static bool IsSizeOf(IOperation operand, IOperation source)
         {
+            var compilation = operand.SemanticModel?.Compilation;
             var stripped = ValidityTests.StripConversions(operand);
             return stripped switch
             {
-                IPropertyReferenceOperation { Property.Name: "Count" or "Length" or "LongLength", Instance: { } counted } => IsSame(counted, source),
+                IPropertyReferenceOperation { Instance: { } counted } size
+                    when compilation is not null && IdentityUse.PropertyFact(size.Property, counted.Type, compilation) is not null => IsSame(counted, source),
                 IInvocationOperation call when IsLinq(call.TargetMethod) && call.TargetMethod.Name is "Count" or "LongCount" =>
                     call.Arguments.Length == call.TargetMethod.Parameters.Length && call.Arguments is [{ Value: var counted }] && IsSame(counted, source),
-                _ => above && stripped is not null && Literals.IsQuantityType(stripped.Type) && IsSame(stripped, source),
+                _ => stripped is not null && Literals.IsQuantityType(stripped.Type) && IsSame(stripped, source),
             };
         }
 
@@ -503,9 +694,11 @@ namespace UnnecessaryGuardGuard.Limits
             };
 
         // Nothing between the check and the cap writes a source, takes it by reference, or may change its length.
-        private bool Unchanged(List<IOperation> sources, IConditionalOperation check, IOperation cap)
+        private bool Unchanged(List<IOperation> sources, IOperation check, IOperation cap)
         {
-            var from = cap.Syntax.Ancestors().Contains(check.Syntax) ? check.Condition.Syntax.Span.End : check.Syntax.Span.End;
+            var from = check is IConditionalOperation around && cap.Syntax.Ancestors().Contains(check.Syntax)
+                ? around.Condition.Syntax.Span.End
+                : check.Syntax.Span.End;
             var to = cap.Syntax.SpanStart;
             var root = cap;
             while (root.Parent is { } up)

@@ -76,6 +76,59 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
         }
 
+        [Theory]
+        // A counter reaches its bound on the side it is counted towards.
+        [InlineData("public string M(Func<bool> run) { for (var tries = 0; ; tries++) { if (tries < 3) { Console.WriteLine(\"retrying\"); continue; } return null; } }")]
+        [InlineData("public void M(Action run) { var tries = 0; while (true) { tries++; if (tries < 3) { Console.WriteLine(\"trying\"); run(); } } }")]
+        // A property of one's own called Count is no size of the collection behind it.
+        [InlineData("sealed class Bag : System.Collections.Generic.List<int> { public new int Count => 0; } public void M() { var bag = new Bag(); if (bag.Count > 50) Console.WriteLine(1); foreach (var o in bag.Take(50)) { } }")]
+        // SkipLast drops a fixed number whatever the size: no cap.
+        [InlineData("public void M(List<int> list) { if (list.Count > 5) Console.WriteLine(1); foreach (var o in list.SkipLast(5)) { } }")]
+        // A lambda runs at another time than the check.
+        [InlineData("List<int> _list = new(); public Action M() { if (_list.Count > 50) Console.WriteLine(1); return () => _list.Take(50).ToList(); }")]
+        public async Task ALimitReachedUnrecordedIsStillAFinding(string members)
+        {
+            Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        [InlineData("public void M(Action run) { for (var tries = 0; ; tries++) { if (tries < 3) { Console.WriteLine(\"retrying\"); continue; } throw new InvalidOperationException(); } }")]
+        [InlineData("public void M(List<int> found) { if (found.Count < 5) { Console.WriteLine(\"too few\"); } }")]
+        [InlineData("public void M(int x) { if (x < 2) { Console.WriteLine(x); x = 2; } Console.ReadLine(); }")]
+        [InlineData("public void M(List<int> list) { ArgumentOutOfRangeException.ThrowIfGreaterThan(list.Count, 50); foreach (var o in list.Take(50)) { } }")]
+        [InlineData("public void M(List<int> list) { ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(list.Count, 51); foreach (var o in list.Take(50)) { } }")]
+        public async Task ARecordedBoundIsNoFinding(string members)
+        {
+            Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        // CLAMP: the value is checked on the clamp's side. LOOP: the loop ends by its bound only, and says so.
+        [InlineData("public int M(int x) { if (x > 50) { Console.WriteLine(x); } return Math.Min(x, 50); }")]
+        [InlineData("public int M(int x) { if (x < 2) { Console.WriteLine(x); } return Math.Max(x, 2); }")]
+        [InlineData("public int M(int x) { if (x < 2) throw new ArgumentException(\"low\"); if (x > 50) throw new ArgumentException(\"high\"); return Math.Clamp(x, 2, 50); }")]
+        [InlineData("public void M() { for (var attempt = 0; attempt < 50; attempt++) { } Console.WriteLine(\"gave up\"); }")]
+        // PASSED and UGG7002: every bound use of the parameter is traced.
+        [InlineData("static void Run(List<int> list, int max) { if (list.Count > max) Console.WriteLine(max); foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list, 50); }")]
+        [InlineData("static void Run(List<int> list, int max = 50) { if (list.Count > max) Console.WriteLine(max); foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list); }")]
+        public async Task ATracedClampLoopOrPassedLimitIsNoFinding(string members)
+        {
+            Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        [InlineData("public int M(int x) { return Math.Min(x, 50); }")]
+        [InlineData("public int M(int x) { if (x > 50) { Console.WriteLine(x); } return Math.Max(x, 2); }")]
+        [InlineData("public int M(int x) { if (x > 50) throw new ArgumentException(\"high\"); return Math.Clamp(x, 2, 50); }")]
+        [InlineData("public void M() { for (var attempt = 0; attempt < 50; attempt++) { } }")]
+        [InlineData("public void M(List<int> list) { for (var attempt = 0; attempt < 50; attempt++) { if (list.Count > attempt) { break; } } Console.WriteLine(\"done\"); }")]
+        [InlineData("static void Run(List<int> list, int max) { foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list, 50); }")]
+        [InlineData("static void Run(List<int> list, int max = 50) { foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list); }")]
+        public async Task AnUntracedClampLoopOrPassedLimitIsStillAFinding(string members)
+        {
+            Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
         [Fact]
         public async Task TheMessageSaysThatNothingRecordsTheLimit()
         {
