@@ -394,7 +394,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1590);
 
-        // CC-1591: Run adds to the list after making the iterator and before asking it, so without the check an empty list is read.
+        // CC-1591: Run clears the list after making the iterator and before asking it, so without the check element 0 of an empty list is read.
         private const string Source1591 =
             """"
             using System;

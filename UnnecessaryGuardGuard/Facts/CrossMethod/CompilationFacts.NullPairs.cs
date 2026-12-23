@@ -72,10 +72,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 .OfType<IParameterReferenceOperation>()
                 .Any(use => SymbolEqualityComparer.Default.Equals(use.Parameter, parameter) && IsWriteOrAlias(use.Syntax));
 
-        private static bool IsWriteOrAlias(SyntaxNode use)
+        internal static bool IsWriteOrAlias(SyntaxNode use)
         {
             SyntaxNode node = use;
             while (node.Parent is ParenthesizedExpressionSyntax or TupleExpressionSyntax
+                || (node.Parent is PostfixUnaryExpressionSyntax suppressed && suppressed.IsKind(SyntaxKind.SuppressNullableWarningExpression))
                 || (node.Parent is ArgumentSyntax && node.Parent.Parent is TupleExpressionSyntax)
                 || (node.Parent is MemberAccessExpressionSyntax access && access.Name == node)
                 || (node.Parent is MemberBindingExpressionSyntax binding && binding.Name == node))
@@ -91,7 +92,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     || prefix.IsKind(SyntaxKind.AddressOfExpression),
                 PostfixUnaryExpressionSyntax postfix => !postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression),
                 ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword),
-                RefExpressionSyntax => true,
+                RefExpressionSyntax or MakeRefExpressionSyntax => true,
                 _ => false,
             };
         }

@@ -90,6 +90,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 IMethodSymbol method => method.DeclaringSyntaxReferences.IsEmpty && HasNoActiveContract(method),
                 IPropertySymbol property => HasNoActiveContract(property)
                     && HasNoRouteFacts(property)
+                    && !MayBeNeverSet(property)
                     && (!property.Parameters.IsEmpty
                         || property.IsIndexer
                         || property.DeclaringSyntaxReferences.IsEmpty
@@ -99,6 +100,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     HasNoActiveContract(assocField) && HasNoRouteFacts(assocField) && IsProvablyTopSymbolFact(assocProp),
                 IFieldSymbol field => HasNoActiveContract(field)
                     && HasNoRouteFacts(field)
+                    && !MayBeNeverSet(field)
                     && (!field.IsReadOnly
                         || field.IsConst
                         || field.DeclaringSyntaxReferences.IsEmpty
@@ -106,6 +108,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _ => false,
             };
         }
+
+        // A settable field or auto-property of a source class that no code sets has a fact too (NeverSetFact), so it is not Top unasked.
+        private bool MayBeNeverSet(ISymbol member) =>
+            !member.DeclaringSyntaxReferences.IsEmpty
+            && member.ContainingType is { TypeKind: TypeKind.Class }
+            && member is IFieldSymbol { IsReadOnly: false, IsConst: false }
+                or IPropertySymbol { SetMethod.IsInitOnly: false, IsIndexer: false, IsAbstract: false, IsVirtual: false, IsOverride: false }
+            && !(_index.IsValueCreated && Index.IsSet(member));
 
         private bool HasNoActiveContract(ISymbol symbol) =>
             !ContractVisible(symbol) || Contract.Of(symbol) is null;

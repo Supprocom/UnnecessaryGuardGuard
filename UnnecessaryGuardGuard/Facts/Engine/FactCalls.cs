@@ -519,7 +519,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         // The static constructor runs at the first use of the type: a static field, property or method, or a creation, which also
-        // runs those of the base classes. None of it runs for a use inside the type.
+        // runs those of the base classes. None of it runs for a use inside a type with a static constructor.
         private static IReadOnlyList<IMethodSymbol>? TypeInitializersAt(IOperation operation, Compilation? compilation)
         {
             INamedTypeSymbol? used = TypeUsedBy(operation);
@@ -534,7 +534,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 type is not null && !type.DeclaringSyntaxReferences.IsEmpty;
                 type = operation is IObjectCreationOperation ? type.BaseType?.OriginalDefinition : null)
             {
-                if (!type.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() == within))
+                // Without a static constructor the initializers may wait for the first static field access, in the type or out of it.
+                if (!type.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() == within)
+                    || (operation is IFieldReferenceOperation && type.StaticConstructors.All(static made => made.IsImplicitlyDeclared)))
                 {
                     callees = Both(callees, TypeInitializerOf(type, compilation));
                 }
@@ -587,43 +589,77 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return null;
                 }
 
-                var pending = new Stack<IOperation>();
-                pending.Push(value);
-                while (pending.Count > 0)
+                if (!AddWhatRuns(value, compilation, visited, run))
                 {
-                    IOperation node = pending.Pop();
-
-                    // A lambda the initializer only makes doesn't run there.
-                    if (node is IAnonymousFunctionOperation)
-                    {
-                        continue;
-                    }
-
-                    foreach (IOperation child in node.ChildOperations)
-                    {
-                        pending.Push(child);
-                    }
-
-                    if (RunsAt(node, compilation) is not { } hidden)
-                    {
-                        return null;
-                    }
-
-                    run.AddRange(hidden);
-                    run.AddRange(WrittenCalleesOf(node));
-                    if (TypeUsedBy(node) is { DeclaringSyntaxReferences.IsEmpty: false } used)
-                    {
-                        if (InitializerCodeOf(used.OriginalDefinition, compilation, visited) is not { } nested)
-                        {
-                            return null;
-                        }
-
-                        run.AddRange(nested);
-                    }
+                    return null;
                 }
             }
 
             return run.ToArray();
+        }
+
+        // Adds what evaluating one initializer runs; false when that can't be named.
+        private static bool AddWhatRuns(IOperation value, Compilation compilation, HashSet<ISymbol> visited, List<IMethodSymbol> run)
+        {
+            var pending = new Stack<IOperation>();
+            pending.Push(value);
+            while (pending.Count > 0)
+            {
+                IOperation node = pending.Pop();
+
+                // A lambda the initializer only makes doesn't run there; one it hands on may.
+                if (node is IAnonymousFunctionOperation && IsOnlyMade(node, value))
+                {
+                    continue;
+                }
+
+                // A field written here is in no method of the list: what runs can't be named then.
+                if (WriteTargets.TargetsOf(node).Any(static target => target is IFieldReferenceOperation { Instance: not IInstanceReferenceOperation }))
+                {
+                    return false;
+                }
+
+                if (node is IMethodReferenceOperation { Method: { DeclaringSyntaxReferences.IsEmpty: false } handed } && !IsOnlyMade(node, value))
+                {
+                    run.Add(handed);
+                }
+
+                foreach (IOperation child in node.ChildOperations)
+                {
+                    pending.Push(child);
+                }
+
+                if (RunsAt(node, compilation) is not { } hidden)
+                {
+                    return false;
+                }
+
+                run.AddRange(hidden);
+                run.AddRange(WrittenCalleesOf(node));
+                if (TypeUsedBy(node) is { DeclaringSyntaxReferences.IsEmpty: false } used)
+                {
+                    if (InitializerCodeOf(used.OriginalDefinition, compilation, visited) is not { } nested)
+                    {
+                        return false;
+                    }
+
+                    run.AddRange(nested);
+                }
+            }
+
+            return true;
+        }
+
+        // True when the delegate is the initializer's value itself: kept, and handed to nothing that could run it there.
+        private static bool IsOnlyMade(IOperation made, IOperation value)
+        {
+            IOperation held = made;
+            while (!ReferenceEquals(held, value) && held.Parent is IDelegateCreationOperation or IConversionOperation)
+            {
+                held = held.Parent;
+            }
+
+            return ReferenceEquals(held, value);
         }
 
         // The methods of the program that a written call, creation or property use names.

@@ -95,6 +95,33 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             Assert.True(await ReportsAsync(
                 "private readonly int[] _items;\npublic C() { _items = new int[1]; }\npublic void M()\n{\nUse();\nif (_items.Length == 0) { return; }\nUse();\n}").ConfigureAwait(true));
 
+        // A check, a call of a method of the program, and the same check again, on a collection seen through an interface.
+        private static string Around(string helper) =>
+            "public static void M(System.Collections.Generic.IReadOnlyCollection<int> items)\n{\n"
+            + "if (items.Count == 0) { return; }\nHelper();\nif (items.Count == 0) { return; }\nUse();\n}\n" + helper;
+
+        [Theory]
+        // It adds through a second reference.
+        [InlineData("private static readonly System.Collections.Generic.List<int> Shared = new();\nprivate static void Helper() { Shared.Add(1); }")]
+        // Another thread can write while it waits for a lock, or where it lets that thread's writes be seen.
+        [InlineData("private static readonly object Gate = new();\nprivate static void Helper() { lock (Gate) { } }")]
+        [InlineData("private static readonly object Gate = new();\nprivate static void Helper() { System.Threading.Monitor.Enter(Gate); System.Threading.Monitor.Exit(Gate); }")]
+        [InlineData("private static void Helper() { System.Threading.Interlocked.MemoryBarrier(); }")]
+        [InlineData("private static int _seen;\nprivate static void Helper() { _ = System.Threading.Volatile.Read(ref _seen); }")]
+        [InlineData("private static volatile int _seen;\nprivate static void Helper() { _ = _seen; }")]
+        // It calls a delegate.
+        [InlineData("private static System.Action Then = static () => { };\nprivate static void Helper() { Then(); }")]
+        // It writes a key, which can add an entry.
+        [InlineData("private static readonly System.Collections.Generic.Dictionary<int, int> Map = new();\nprivate static void Helper() { Map[1] = 2; }")]
+        public async Task ACheckAfterACallThatCanChangeALengthIsNotCalledUnnecessaryAsync(string helper) =>
+            Assert.False(await ReportsAsync(Around(helper)).ConfigureAwait(true));
+
+        // It only fills an array of its own.
+        [Fact]
+        public async Task ACheckAfterACallThatCanChangeNoLengthIsReportedAsync() =>
+            Assert.True(await ReportsAsync(Around(
+                "private static void Helper() { var own = new int[2]; for (var i = 0; i < own.Length; i++) { own[i] = i; } }")).ConfigureAwait(true));
+
         // True when a finding that calls a check unnecessary is on the line of the last check that returns.
         private static async Task<bool> ReportsAsync(string members)
         {

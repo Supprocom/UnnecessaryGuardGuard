@@ -160,7 +160,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     };
                     foreach (EqualsValueClauseSyntax initializer in initializers.OfType<EqualsValueClauseSyntax>())
                     {
-                        // A static constructor runs after every initializer; across the parts of a partial type the order is not defined.
+                        // After the write: an initializer later in the same file, where no static constructor writes. Every other one, in any file, counts.
                         bool later = writes.Count == 0 && initialized && own.SyntaxTree == initializer.SyntaxTree && initializer.SpanStart >= own.SpanStart;
                         if (!later)
                         {

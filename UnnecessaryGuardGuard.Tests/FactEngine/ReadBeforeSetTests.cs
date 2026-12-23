@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
+using UnnecessaryGuardGuard.Tests.Typing;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.FactEngine
@@ -33,6 +34,14 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [InlineData("internal abstract class B { ~B() { _ = Read(); } internal abstract int Read(); }", "internal T() { WRITE }", "internal override int Read() { CHECK return 0; }", false)]
         // (e) a finalizer.
         [InlineData("", "internal T() { WRITE }", "~T() { _ = Read(); } internal int Read() { CHECK return 0; }", false)]
+        // A lambda or a local function written ahead of the write, and after it.
+        [InlineData("", "internal T() { System.Func<int> early = () => { CHECK return 0; }; WRITE _ = early(); }", "internal int Read() => 0;", false)]
+        [InlineData("", "internal T() { WRITE System.Func<int> late = () => { CHECK return 0; }; _ = late(); }", "internal int Read() => 0;", true)]
+        [InlineData("", "internal T() { _ = Early(); WRITE int Early() { CHECK return 0; } }", "internal int Read() => 0;", false)]
+        [InlineData("", "internal T() { WRITE _ = Late(); int Late() { CHECK return 0; } }", "internal int Read() => 0;", true)]
+        // An extension method is handed the object it is called on.
+        [InlineData("internal static class X { internal static void Go(this T t) => _ = t.Read(); }", "internal T() { this.Go(); WRITE }", "internal int Read() { CHECK return 0; }", false)]
+        [InlineData("internal static class X { internal static void Go(this T t) => _ = t.Read(); }", "internal T() { WRITE this.Go(); }", "internal int Read() { CHECK return 0; }", true)]
         public async Task OnlyAReaderThatCanRunEarlyKeepsItsCheck(string beside, string constructor, string reader, bool unneeded)
         {
             foreach ((string member, string write, string check) in Shapes)
@@ -63,6 +72,20 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                 var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
                 Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
             }
+        }
+
+        // A library's base constructor can call back what overrides something of the library, and nothing else of ours.
+        [Theory]
+        [InlineData("protected override int Hook()", false)]
+        [InlineData("internal int Read()", true)]
+        public async Task ALibraryBaseRunsOnlyTheOverridesEarly(string signature, bool unneeded)
+        {
+            const string Library = "namespace Lib { public abstract class Base { protected Base() { _ = Hook(); } protected virtual int Hook() => 0; } }";
+            var options = new HarnessOptions { ExtraReferences = new[] { InMemoryLibrary.Build("ThirdParty.Base", Library) } };
+            string source = "internal sealed class T : Lib.Base { private readonly string _value; internal T() { _value = \"a\"; } "
+                + signature + " { if (_value == null) { return 1; } return 0; } }";
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, source).ConfigureAwait(true);
+            Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
         }
 
         // (d) the static twins.

@@ -16,8 +16,35 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactContext _context;
         private FactAssumer? _assumer;
 
-        /// <summary>Builds an evaluator for one method.</summary>
-        public FactEvaluator(FactContext context) => _context = context;
+        // What each call applied so far returns, read with what it was passed before the call was applied.
+        private readonly System.Collections.Generic.Dictionary<IInvocationOperation, Interval> _callLengths = new();
+
+        /// <summary>Builds an evaluator for one method; with <paramref name="callResults"/> it reads what calls return from their bodies.</summary>
+        public FactEvaluator(FactContext context, CallResults? callResults = null)
+        {
+            _context = context;
+            CallResults = callResults;
+        }
+
+        internal CallResults? CallResults { get; }
+
+        /// <summary>Reads what the call returns in the state it runs in; the value of the call is then read with it.</summary>
+        internal void ReadCallResult(FactState state, IInvocationOperation invocation)
+        {
+            if (CallResults is null)
+            {
+                return;
+            }
+
+            if (!state.IsBottom && CallResults.LengthOf(this, state, invocation) is { } length)
+            {
+                _callLengths[invocation] = length;
+            }
+            else
+            {
+                _ = _callLengths.Remove(invocation);
+            }
+        }
 
         private FactAssumer Assumer => _assumer ?? throw new InvalidOperationException();
 
@@ -165,8 +192,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return state.Get(key);
             }
 
-            // A readonly field of another instance: what every constructor leaves in it.
-            return operation is IFieldReferenceOperation { Field.IsReadOnly: true } field
+            // A field of another instance: what every constructor leaves in a readonly one, or what one nothing sets started with.
+            return operation is IFieldReferenceOperation { Field.IsConst: false } field
                 ? FactTypes.TopOfExpression(operation.Type).Meet(_context.AsRead(field.Field, _context.SymbolFacts.FactOf(field.Field)))
                 : FactTypes.TopOfExpression(operation.Type);
         }
@@ -430,7 +457,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return sdkResult;
             }
 
-            ValueFact result = FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method));
+            ValueFact result = WithLengthRead(invocation, FactTypes.TopOfExpression(invocation.Type).Meet(_context.SymbolFacts.FactOf(method)));
             if (invocation.Instance is IInstanceReferenceOperation
                 && _context.CompilationFacts is { } compFacts
                 && compFacts.InstanceFieldBasedReturnFact(method, state) is { } instReturned)
@@ -446,6 +473,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 ? result.WithFloats(result.Floats.Intersect(FloatClass.NonFinite))
                 : result;
         }
+
+        // With the length read from the body of the method called (see ReadCallResult), when there is one.
+        private ValueFact WithLengthRead(IInvocationOperation invocation, ValueFact result) =>
+            _callLengths.TryGetValue(invocation, out Interval length) ? result.Meet(NotNullOf(invocation.Type).WithLength(length)) : result;
 
         private ValueFact? TryEvaluatePrivateStaticCallWithNarrowedArgs(FactState state, IInvocationOperation invocation)
         {

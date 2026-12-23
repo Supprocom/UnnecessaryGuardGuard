@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
@@ -14,7 +15,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     internal static class DotNetAssemblies
     {
         // The directories the SDK installs those assemblies in: shared/<framework>/<version>, packs/<framework>.Ref/<version>/ref/<tfm>, sdk/<version>/Roslyn and sdk/<version>.
-        private static readonly string[] Frameworks = { "Microsoft.NETCore.App", "Microsoft.AspNetCore.App", "Microsoft.WindowsDesktop.App" };
+        private const string NetCoreApp = "Microsoft.NETCore.App";
+
+        private static readonly ConcurrentDictionary<string, bool> ByNetCorePath = new(StringComparer.Ordinal);
+
+        private static readonly string[] Frameworks = { NetCoreApp, "Microsoft.AspNetCore.App", "Microsoft.WindowsDesktop.App" };
 
         // The answer depends on the reference's path alone, and the question is asked at every member access of a proof.
         private static readonly ConditionalWeakTable<PortableExecutableReference, StrongBox<bool>> ByReference = new();
@@ -34,9 +39,38 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>True when the symbol is declared in an assembly that ships with the SDK.</summary>
         public static bool ShipsWithSdk(Compilation compilation, ISymbol? symbol) => ShipsWithSdk(compilation, symbol?.ContainingAssembly);
 
+        /// <summary>
+        /// True when the assembly was resolved from the shared folder or the reference pack of Microsoft.NETCore.App itself. The other
+        /// frameworks the SDK ships, ASP.NET and Windows Desktop, make and fill the program's objects as any library does.
+        /// </summary>
+        public static bool IsNetCoreApp(Compilation compilation, IAssemblySymbol? assembly) =>
+            ShipsWithSdk(compilation, assembly)
+            && compilation.GetMetadataReference(assembly!) is PortableExecutableReference { FilePath: { } path }
+            && ByNetCorePath.GetOrAdd(path, static key => IsInNetCoreApp(key));
+
+        private static bool IsInNetCoreApp(string path)
+        {
+            string[] parts = PartsOf(path);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (IsDirectoryOf(parts[i], NetCoreApp) && (i == 0 || IsSharedOrPacks(parts[i - 1])))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static string[] PartsOf(string path) =>
+            Path.GetFullPath(path).Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+
+        private static bool IsDirectoryOf(string directory, string framework) =>
+            string.Equals(directory, framework, StringComparison.Ordinal) || string.Equals(directory, framework + ".Ref", StringComparison.Ordinal);
+
         private static bool IsSdkPath(string path)
         {
-            string[] parts = Path.GetFullPath(path).Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+            string[] parts = PartsOf(path);
             // UGG override: UGG7001
             // Why: position arithmetic: a directory of the path counts only when a part follows it (the version folder or the file), so the loop stops one before the last part; the 1 is the count of those following parts.
             for (int i = 0; i + 1 < parts.Length; i++)
@@ -63,7 +97,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             foreach (string framework in Frameworks)
             {
-                if (string.Equals(directory, framework, StringComparison.Ordinal) || string.Equals(directory, framework + ".Ref", StringComparison.Ordinal))
+                if (IsDirectoryOf(directory, framework))
                 {
                     return true;
                 }
