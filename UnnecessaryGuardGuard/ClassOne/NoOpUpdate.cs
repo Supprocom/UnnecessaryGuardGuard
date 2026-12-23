@@ -44,7 +44,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             type?.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
 
-        private readonly record struct Reader(IOperation Root, MethodFacts Facts, FactState State)
+        private sealed record Reader(IOperation Root, MethodFacts Facts, FactState State)
         {
             // True when every bit of the value is zero. Only constants, locals written once and operations on those are followed. A
             // local the update itself names holds what the state says now; a local met inside an initializer was read earlier, so it
