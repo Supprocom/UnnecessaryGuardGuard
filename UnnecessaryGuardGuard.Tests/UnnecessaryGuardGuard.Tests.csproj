@@ -26,12 +26,6 @@
     <PackageReference Include="xunit.v3" Version="[4.0.3]" />
     <PackageReference Include="xunit.runner.visualstudio" Version="[3.1.5]" PrivateAssets="all" />
   </ItemGroup>
-  <!-- Other analyzers' real rules, loaded by the tests of UGG's deference to them and never referenced. -->
-  <ItemGroup>
-    <PackageDownload Include="SonarAnalyzer.CSharp" Version="[10.38.0.16364]" />
-    <PackageDownload Include="StyleCop.Analyzers.Unstable" Version="[1.2.0.556]" />
-    <AssemblyMetadata Include="NuGetPackageRoot" Value="$(NuGetPackageRoot)" />
-  </ItemGroup>
   <!-- ExcludeAssets="analyzers" above is not honoured for this package's analyzers (they still reach the compiler), so remove them here. -->
   <Target Name="RemoveAnalyzerAuthoringRules" AfterTargets="ResolveLockFileAnalyzers">
     <ItemGroup>
