@@ -204,10 +204,10 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void EmitInfo(string id, Location location, string message, Location? replaces = null)
+        private void EmitInfo(string id, Location location, string message, Location? replaces = null, bool anyPlace = false)
         {
             // A limit that throws, logs or prints when it is reached is no finding, and the guard keeps its own verdict.
-            if (_traced.Of(location) == LimitReach.Traced)
+            if (_traced.Of(location, anyPlace) == LimitReach.Traced)
             {
                 return;
             }
@@ -329,7 +329,8 @@ namespace UnnecessaryGuardGuard.Limits
                     site.At,
                     string.Equals(site.Position, "?? fallback", StringComparison.Ordinal)
                         ? string.Format(CultureInfo.InvariantCulture, "This ?? fallback is {0}; consider whether it is a chosen default or a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields))
-                        : string.Format(CultureInfo.InvariantCulture, "This comparison is with {0}; consider whether it identifies a kind or a state (name it) or is a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields)));
+                        : string.Format(CultureInfo.InvariantCulture, "This comparison is with {0}; consider whether it identifies a kind or a state (name it) or is a limit (configuration).", Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields)),
+                    anyPlace: true);
                 return true;
             }
 

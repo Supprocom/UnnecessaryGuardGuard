@@ -37,7 +37,10 @@ namespace UnnecessaryGuardGuard.Limits
         private Compilation Compilation => _state.Compilation;
 
         /// <summary>The limit written at <paramref name="at"/>, or of every use of the constant declared there.</summary>
-        public LimitReach Of(Location at)
+        /// <param name="at">Where the limit is written.</param>
+        /// <param name="anyPlace">For a comparison that may name a kind or a state: it says when something applies and no moment
+        /// reaches it, so its condition's traced exit covers it wherever it stands in that condition.</param>
+        public LimitReach Of(Location at, bool anyPlace = false)
         {
             if (at.SourceTree is not { } tree || !_state.IsAnalyzed(tree))
             {
@@ -52,7 +55,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             var operation = node.AncestorsAndSelf().Select(candidate => model.GetOperation(candidate)).FirstOrDefault(found => found is not null);
-            return operation is null ? LimitReach.NoMoment : UseOf(operation);
+            return operation is null ? LimitReach.NoMoment : UseOf(operation, anyPlace);
         }
 
         private static ISymbol? ConstantDeclaredAt(SyntaxNode node, SemanticModel model)
@@ -121,7 +124,7 @@ namespace UnnecessaryGuardGuard.Limits
         private static LimitReach Reached(bool traced) => traced ? LimitReach.Traced : LimitReach.Silent;
 
         // What the code around a limit does with it.
-        private LimitReach UseOf(IOperation operation)
+        private LimitReach UseOf(IOperation operation, bool anyPlace = false)
         {
             if (operation is IInvocationOperation fallback && Literals.IsParameterlessGetValueOrDefault(fallback) && fallback.Instance is { } receiver)
             {
@@ -137,8 +140,8 @@ namespace UnnecessaryGuardGuard.Limits
             return current.Parent switch
             {
                 IAssignmentOperation write when ReferenceEquals(write.Target, current) => LimitReach.NotABound,
-                IBinaryOperation comparison when IsComparison(comparison.OperatorKind) => Compared(comparison, current),
-                IRelationalPatternOperation or IConstantPatternOperation or INegatedPatternOperation or IBinaryPatternOperation => Matched(current.Parent),
+                IBinaryOperation comparison when IsComparison(comparison.OperatorKind) => Compared(comparison, current, anyPlace),
+                IRelationalPatternOperation or IConstantPatternOperation or INegatedPatternOperation or IBinaryPatternOperation => Matched(current.Parent, anyPlace),
                 ISingleValueCaseClauseOperation or IRelationalCaseClauseOperation =>
                     Reached(current.Parent.Parent is ISwitchCaseOperation section && Traces(section.Body)),
                 IArgumentOperation argument => Passed(argument),
@@ -196,14 +199,14 @@ namespace UnnecessaryGuardGuard.Limits
             kind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual
                 or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual;
 
-        private LimitReach Compared(IBinaryOperation comparison, IOperation limit)
+        private LimitReach Compared(IBinaryOperation comparison, IOperation limit, bool anyPlace)
         {
             var limitOnTheRight = ReferenceEquals(comparison.RightOperand, limit);
             var kind = limitOnTheRight ? comparison.OperatorKind : Turned(comparison.OperatorKind);
-            return Decided(comparison, kind, limitOnTheRight ? comparison.LeftOperand : comparison.RightOperand);
+            return Decided(comparison, kind, limitOnTheRight ? comparison.LeftOperand : comparison.RightOperand, anyPlace);
         }
 
-        private LimitReach Matched(IOperation pattern)
+        private LimitReach Matched(IOperation pattern, bool anyPlace)
         {
             var kind = pattern is IRelationalPatternOperation relational ? relational.OperatorKind : BinaryOperatorKind.Equals;
             var current = pattern;
@@ -221,7 +224,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             return current.Parent switch
             {
-                IIsPatternOperation test => Decided(test, kind, test.Value),
+                IIsPatternOperation test => Decided(test, kind, test.Value, anyPlace),
                 ISwitchExpressionArmOperation arm => Reached(Traces(ImmutableArray.Create(arm.Value))),
                 IPatternCaseClauseOperation { Parent: ISwitchCaseOperation section } => Reached(Traces(section.Body)),
                 _ => LimitReach.Silent,
@@ -229,15 +232,16 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // The condition a test is part of, and the branch the limit's side of it takes. `kind` reads "value kind limit" when the test is true.
-        private LimitReach Decided(IOperation test, BinaryOperatorKind kind, IOperation compared)
+        private LimitReach Decided(IOperation test, BinaryOperatorKind kind, IOperation compared, bool anyPlace)
         {
             var (current, asked, sufficient, necessary) = ConditionOf(test, kind);
+            (sufficient, necessary) = (sufficient || anyPlace, necessary || anyPlace);
             return current.Parent switch
             {
                 IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) =>
                     Sided(conditional, asked, compared, sufficient, necessary) ? LimitReach.Traced : ChoosesAComputation(conditional) ? LimitReach.NoMoment : LimitReach.Silent,
-                IWhileLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached(ReferenceEquals(test, current) && EndsTraced(loop)),
-                IForLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached(ReferenceEquals(test, current) && EndsTraced(loop)),
+                IWhileLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached((anyPlace || ReferenceEquals(test, current)) && EndsTraced(loop)),
+                IForLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached((anyPlace || ReferenceEquals(test, current)) && EndsTraced(loop)),
                 ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Guard, current) => Reached(Traces(ImmutableArray.Create(arm.Value))),
                 _ => LimitReach.Silent,
             };
