@@ -600,11 +600,9 @@ namespace UnnecessaryGuardGuard.Limits
                 ? string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.", phrase, position)
                 : string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase, position);
 
-        // The same for a parameter's default.
-        private string DefaultMessage(Location at, string parameter, string position) =>
-            _traced.Of(at) == LimitReach.Silent
-                ? string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7002' and Why:.", parameter, position)
-                : string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7002' and Why:.", parameter, position);
+        // A parameter's default: the value itself is never reached at any moment.
+        private static string DefaultMessage(string parameter, string position) =>
+            string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7002' and Why:.", parameter, position);
 
         private string LiteralBoundMessage(LiteralBoundSite site, string phrase)
         {
@@ -884,7 +882,7 @@ namespace UnnecessaryGuardGuard.Limits
                         Emit(
                             UggDescriptors.LiteralParameterDefaultBound,
                             value.GetLocation(),
-                            DefaultMessage(value.GetLocation(), site.Parameter.Name, site.Position));
+                            DefaultMessage(site.Parameter.Name, site.Position));
                     }
                 }
             }

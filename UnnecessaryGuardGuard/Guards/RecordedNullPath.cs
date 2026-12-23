@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Guards
         public static bool Holds(Compilation compilation, ICoalesceOperation coalesce) => Holds(compilation, coalesce, coalesce.Value);
 
         /// <summary>The same for <c>x.GetValueOrDefault()</c> (<paramref name="node"/> is the call, <paramref name="value"/> is x): it is <c>x ?? 0</c>.</summary>
-        public static bool Holds(Compilation compilation, IOperation node, IOperation value)
+        public static bool Holds(Compilation compilation, IOperation node, IOperation value, bool onTheNullSide = false)
         {
             if (RootVariable(value) is not { } variable)
             {
@@ -44,11 +44,11 @@ namespace UnnecessaryGuardGuard.Guards
 
             var graph = Graphs.GetValue(root, GraphOf);
             return graph is not null
-                && Propagate(compilation, graph, variable, ResultLocal(node), (ValidityTests.StripConversions(value) ?? value).Syntax);
+                && Propagate(compilation, graph, variable, ResultLocal(node), (ValidityTests.StripConversions(value) ?? value).Syntax, onTheNullSide);
         }
 
         // Every path from the entry, with the null state of the variable and whether a record has run: false when one reaches a use unrecorded.
-        private static bool Propagate(Compilation compilation, ControlFlowGraph graph, ISymbol variable, ILocalSymbol? result, SyntaxNode leftSyntax)
+        private static bool Propagate(Compilation compilation, ControlFlowGraph graph, ISymbol variable, ILocalSymbol? result, SyntaxNode leftSyntax, bool onTheNullSide)
         {
             var states = new Dictionary<int, HashSet<(Null Null, bool Recorded)>>();
             var work = new Queue<int>();
@@ -56,6 +56,8 @@ namespace UnnecessaryGuardGuard.Guards
             work.Enqueue(graph.Blocks[0].Ordinal);
             var seenUse = false;
             var nullAtCoalesce = false;
+            // A log in a block that a path without a null also runs says nothing about the default being taken.
+            var either = onTheNullSide ? ReachedWithoutNull(graph, variable) : new HashSet<int>();
             // Bounded by the graph: a (block, null state, recorded) triple is queued only when it is new, and there are at most six of them per block.
             while (work.Count > 0)
             {
@@ -65,7 +67,7 @@ namespace UnnecessaryGuardGuard.Guards
                     var current = state;
                     foreach (var operation in block.Operations.Concat(block.BranchValue is { } branch ? new[] { branch } : System.Array.Empty<IOperation>()))
                     {
-                        var (afterNull, afterRecorded, atUse, fails, atCoalesce) = Step(compilation, operation, variable, result, leftSyntax, current);
+                        var (afterNull, afterRecorded, atUse, fails, atCoalesce) = Step(compilation, operation, variable, result, leftSyntax, current, !either.Contains(block.Ordinal));
                         seenUse |= atUse;
                         nullAtCoalesce |= atCoalesce;
                         if (fails)
@@ -95,6 +97,33 @@ namespace UnnecessaryGuardGuard.Guards
 
             // Only a coalesce whose default can be taken is judged: where every null path already ended before it, the fallback is dead code.
             return seenUse && nullAtCoalesce;
+        }
+
+        // The blocks that run while the variable is not known to be null.
+        private static HashSet<int> ReachedWithoutNull(ControlFlowGraph graph, ISymbol variable)
+        {
+            var reached = new HashSet<int>();
+            var seen = new HashSet<(int Block, Null Null)> { (graph.Blocks[0].Ordinal, Null.Maybe) };
+            var work = new Queue<(int Block, Null Null)>(seen);
+            // Bounded by the graph: each (block, null state) pair is queued once.
+            while (work.Count > 0)
+            {
+                var (ordinal, state) = work.Dequeue();
+                if (state != Null.Null)
+                {
+                    reached.Add(ordinal);
+                }
+
+                foreach (var (destination, edge) in Successors(graph.Blocks[ordinal], variable, state))
+                {
+                    if (seen.Add((destination.Ordinal, edge)))
+                    {
+                        work.Enqueue((destination.Ordinal, edge));
+                    }
+                }
+            }
+
+            return reached;
         }
 
         private static ControlFlowGraph? GraphOf(IOperation root) =>
@@ -156,7 +185,8 @@ namespace UnnecessaryGuardGuard.Guards
             ISymbol variable,
             ILocalSymbol? result,
             SyntaxNode leftSyntax,
-            (Null Null, bool Recorded) state)
+            (Null Null, bool Recorded) state,
+            bool logCounts)
         {
             var nullState = state.Null;
             var recorded = state.Recorded;
@@ -185,7 +215,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var node in operation.DescendantsAndSelf())
             {
-                if (node is IInvocationOperation call && nullState != Null.NotNull && (SiteColumnRules.IsLogging(compilation, call, 0) || SiteColumnRules.IsThrowing(compilation, call)))
+                if (node is IInvocationOperation call && nullState != Null.NotNull && (SiteColumnRules.IsThrowing(compilation, call) || (logCounts && SiteColumnRules.IsLogging(compilation, call, 0))))
                 {
                     recorded = true;
                 }

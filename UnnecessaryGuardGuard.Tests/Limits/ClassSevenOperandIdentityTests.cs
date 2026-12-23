@@ -88,7 +88,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     {
                         if (list.Count == Max)
                         {
-                            throw new InvalidOperationException("full");
+                            return;
                         }
 
                         list.Add(value);
@@ -296,7 +296,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     {
                         if (n > HeaderBytes + SHA256.HashSizeInBytes)
                         {
-                            throw new InvalidOperationException("frame");
+                            return;
                         }
                     }
                 }
@@ -367,7 +367,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     {
                         if (x > limit)
                         {
-                            throw new InvalidOperationException("limit");
+                            return;
                         }
                     }
                 }
@@ -386,11 +386,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 {
                     private int _state;
 
+                    public void Set(int state) => _state = state;
+
                     public void Check()
                     {
                         if (_state == 1)
                         {
-                            throw new InvalidOperationException("state");
+                            return;
                         }
                     }
                 }
@@ -403,11 +405,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     private const int Active = 1;
                     private int _state;
 
+                    public void Set(int state) => _state = state;
+
                     public void Check()
                     {
                         if (_state == Active)
                         {
-                            throw new InvalidOperationException("state");
+                            return;
                         }
                     }
                 }
@@ -542,7 +546,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     {
                         if (observed != 7)
                         {
-                            throw new System.InvalidOperationException("state");
+                            return;
                         }
                     }
                 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
@@ -124,7 +125,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if (operation is IInvocationOperation fallback && Literals.IsParameterlessGetValueOrDefault(fallback) && fallback.Instance is { } receiver)
             {
-                return Reached(RecordedNullPath.Holds(Compilation, fallback, receiver));
+                return Reached(RecordedNullPath.Holds(Compilation, fallback, receiver, onTheNullSide: true));
             }
 
             var current = operation;
@@ -142,7 +143,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Reached(current.Parent.Parent is ISwitchCaseOperation section && Traces(section.Body)),
                 IArgumentOperation argument => Passed(argument),
                 ICoalesceOperation coalesce when ReferenceEquals(coalesce.WhenNull, current) =>
-                    Reached(RecordedNullPath.Holds(Compilation, coalesce)),
+                    Reached(RecordedNullPath.Holds(Compilation, coalesce, coalesce.Value, onTheNullSide: true)),
                 IRangeOperation range => Cut(range),
                 IInterpolationOperation or INameOfOperation => LimitReach.NotABound,
                 ISimpleAssignmentOperation { Target: IPropertyReferenceOperation written } when ThrowingTimeouts.Is(written.Property) =>
@@ -229,26 +230,47 @@ namespace UnnecessaryGuardGuard.Limits
         private LimitReach Decided(IOperation test, BinaryOperatorKind kind, IOperation compared)
         {
             var current = test;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation or IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }
-                or IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.And or BinaryOperatorKind.Or })
+            while (true)
             {
-                if (current.Parent is IUnaryOperation)
+                if (current.Parent is IConversionOperation or IParenthesizedOperation or IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }
+                    or IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.And or BinaryOperatorKind.Or })
                 {
-                    kind = Negated(kind);
-                }
+                    if (current.Parent is IUnaryOperation)
+                    {
+                        kind = Negated(kind);
+                    }
 
-                current = current.Parent;
+                    current = current.Parent;
+                }
+                else if (QuantifierOver(current) is { } asked)
+                {
+                    current = asked;
+                }
+                else
+                {
+                    break;
+                }
             }
 
             return current.Parent switch
             {
-                IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) => Reached(Sided(conditional, kind, compared)),
+                IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) =>
+                    Sided(conditional, kind, compared) ? LimitReach.Traced : ChoosesAComputation(conditional) ? LimitReach.NoMoment : LimitReach.Silent,
                 IWhileLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached(ReferenceEquals(test, current) && EndsTraced(loop)),
                 IForLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached(ReferenceEquals(test, current) && EndsTraced(loop)),
                 ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Guard, current) => Reached(Traces(ImmutableArray.Create(arm.Value))),
                 _ => LimitReach.Silent,
             };
         }
+
+        // The call that asks whether some or every item passes the predicate whose result `test` is: its answer is the test's.
+        private static IInvocationOperation? QuantifierOver(IOperation test) =>
+            test.Parent is IReturnOperation { Parent: IBlockOperation { Parent: IAnonymousFunctionOperation { Parent: IDelegateCreationOperation { Parent: IArgumentOperation { Parent: IInvocationOperation call } } } } }
+            && ((call.TargetMethod.Name is "Any" or "All" && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Linq.Enumerable"))
+                || (call.TargetMethod.Name is "Exists" or "TrueForAll"
+                    && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Array", "System.Collections.Generic.List`1")))
+                ? call
+                : null;
 
         // The statement after the loop says that the bound was reached only when the loop can also leave before it and not come past that
         // statement: a return in the body, and no jump that lands on it. It then has to throw, log or print.
@@ -312,9 +334,27 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual or BinaryOperatorKind.Equals => whenTrue,
                 BinaryOperatorKind.NotEquals => whenFalse,
+                // With an arm for each answer, the one past "below" or "at most" is the false one.
+                BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual when conditional.WhenFalse is not null => whenFalse,
                 _ => whenTrue && whenFalse,
             };
         }
+
+        // Both answers hand out a computed result: the number picks which computation runs, and no moment reaches it.
+        private static bool ChoosesAComputation(IConditionalOperation conditional)
+        {
+            var otherwise = conditional.WhenFalse;
+            if (otherwise is null)
+            {
+                var statement = conditional.Parent is IExpressionStatementOperation expression ? expression : (IOperation)conditional;
+                otherwise = statement.Parent is IBlockOperation block ? block.Operations.LastOrDefault() : null;
+            }
+
+            return ReturnsAComputation(conditional.WhenTrue) && otherwise is not null && ReturnsAComputation(otherwise);
+        }
+
+        private static bool ReturnsAComputation(IOperation branch) =>
+            LastOf(branch) is IReturnOperation { ReturnedValue: { ConstantValue.HasValue: false } };
 
         // Whether the member the value belongs to counts it up or down.
         private static (bool Up, bool Down) Steps(IOperation compared)
@@ -373,7 +413,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if ((conditionIs ? conditional.WhenTrue : conditional.WhenFalse) is { } arm)
             {
-                return Traces(ImmutableArray.Create(arm));
+                return Traces(ImmutableArray.Create(conditionIs ? PastRepeats(conditional, arm) : arm));
             }
 
             var statement = conditional.Parent is IExpressionStatementOperation expression ? expression : (IOperation)conditional;
@@ -382,6 +422,23 @@ namespace UnnecessaryGuardGuard.Limits
                 && Traces(block.Operations.SkipWhile(other => !ReferenceEquals(other, statement)).Where(other => !ReferenceEquals(other, statement)).ToImmutableArray());
         }
 
+        // An arm that only asks the same question again runs what that inner test runs.
+        private static IOperation PastRepeats(IConditionalOperation outer, IOperation arm)
+        {
+            while ((arm is IBlockOperation { Operations.Length: 1 } block ? block.Operations[0] : arm) is IConditionalOperation { WhenFalse: null } inner
+                && AsksTheSame(outer.Condition, inner.Condition))
+            {
+                arm = inner.WhenTrue;
+            }
+
+            return arm;
+        }
+
+        // The same expression, with nothing in it that can answer differently the second time.
+        private static bool AsksTheSame(IOperation first, IOperation second) =>
+            SyntaxFactory.AreEquivalent(first.Syntax, second.Syntax)
+            && !first.DescendantsAndSelf().Any(node => node is IInvocationOperation or IAssignmentOperation or IIncrementOrDecrementOperation or IAwaitOperation);
+
         // Throws, logs, prints or counts: the trace column of a guard, with no untraced way out ahead of it.
         private bool Traces(ImmutableArray<IOperation> branch) =>
             !branch.IsEmpty
@@ -389,7 +446,50 @@ namespace UnnecessaryGuardGuard.Limits
             && !branch.SelectMany(root => root.DescendantsAndSelf()).OfType<IConditionalOperation>().Any(LeavesUntraced);
 
         private bool HasTrace(ImmutableArray<IOperation> branch) =>
-            TraceRule.IsTrace(SiteColumnRules.TraceOf(Compilation, GuardKind.Skip, branch, returnType: null, branchIsValue: false));
+            TraceRule.IsTrace(SiteColumnRules.TraceOf(Compilation, GuardKind.Skip, branch, returnType: null, branchIsValue: false))
+            || CountsOnEveryPath(branch);
+
+        // As for a log: every path through the statements counts. A lambda, and a loop that may not run, count nothing.
+        private bool CountsOnEveryPath(ImmutableArray<IOperation> statements)
+        {
+            foreach (var statement in statements)
+            {
+                if (Counts(statement))
+                {
+                    return true;
+                }
+
+                if (statement.DescendantsAndSelf().Any(node => node is IReturnOperation { Kind: OperationKind.Return } or IBranchOperation))
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        private bool Counts(IOperation statement) =>
+            statement switch
+            {
+                IExpressionStatementOperation expression => CountsIntoARecordedLocal(expression.Operation),
+                IBlockOperation block => CountsOnEveryPath(block.Operations),
+                IConditionalOperation { WhenFalse: { } otherwise } conditional => Counts(conditional.WhenTrue) && Counts(otherwise),
+                _ => CountsIntoARecordedLocal(statement),
+            };
+
+        // A local counter that is printed or logged later records each time it was counted.
+        private bool CountsIntoARecordedLocal(IOperation node)
+        {
+            var target = node switch
+            {
+                IIncrementOrDecrementOperation one => one.Target,
+                ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } by => by.Target,
+                _ => null,
+            };
+            return target is ILocalReferenceOperation local
+                && node.Syntax.FirstAncestorOrSelf<StatementSyntax>() is { } statement
+                && SymbolReads.EvaluateLoudSink(Compilation, local.Local, statement) == LoudSinkOutcome.ProvenLoud;
+        }
 
         private bool LeavesUntraced(IConditionalOperation inner) =>
             new[] { inner.WhenTrue, inner.WhenFalse }.Any(arm =>

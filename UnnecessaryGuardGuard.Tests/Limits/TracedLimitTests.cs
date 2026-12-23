@@ -48,6 +48,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("if (orders.Count > 50) Console.WriteLine(\"over\"); orders = others; foreach (var o in orders.Take(50)) { }")]
         [InlineData("if (orders.Count > 50) Console.WriteLine(\"over\"); orders.Add(1); foreach (var o in orders.Take(50)) { }")]
         [InlineData("Console.WriteLine(orders.Count); foreach (var o in orders.Take(50)) { }")]
+        // Counted on some paths only.
+        [InlineData("var skipped = 0; foreach (var o in orders) { if (o > 10) { if (flag) { skipped++; } continue; } } Console.WriteLine(skipped);")]
         // A log only when the limit is not reached.
         [InlineData("if (orders.Count < 50) { Console.WriteLine(\"room\"); orders.Add(1); }")]
         public async Task AnUntracedLimitIsStillAFinding(string statements)
