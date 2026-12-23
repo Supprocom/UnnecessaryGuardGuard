@@ -18,9 +18,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         // The directories the SDK installs those assemblies in: shared/<framework>/<version>, packs/<framework>.Ref/<version>/ref/<tfm>, sdk/<version>/Roslyn and sdk/<version>.
         private const string NetCoreApp = "Microsoft.NETCore.App";
 
+        private const string NetStandard = "NETStandard.Library";
+
         private static readonly ConcurrentDictionary<string, bool> ByNetCorePath = new(StringComparer.Ordinal);
 
-        private static readonly string[] Frameworks = { NetCoreApp, "Microsoft.AspNetCore.App", "Microsoft.WindowsDesktop.App", "NETStandard.Library" };
+        private static readonly string[] Frameworks = { NetCoreApp, "Microsoft.AspNetCore.App", "Microsoft.WindowsDesktop.App", NetStandard };
 
         // The answer depends on the reference's path alone, and the question is asked at every member access of a proof.
         private static readonly ConditionalWeakTable<PortableExecutableReference, StrongBox<bool>> ByReference = new();
@@ -49,12 +51,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && compilation.GetMetadataReference(assembly ?? throw new System.Diagnostics.UnreachableException("No assembly does not ship with the SDK.")) is PortableExecutableReference { FilePath: { } path }
             && ByNetCorePath.GetOrAdd(path, static key => IsInNetCoreApp(key));
 
+        // .NET Standard is the same library under the name its consumers compile against.
         private static bool IsInNetCoreApp(string path)
         {
+            if (IsNetStandardPackage(path))
+            {
+                return true;
+            }
+
             string[] parts = PartsOf(path);
             for (int i = 0; i < parts.Length; i++)
             {
-                if (IsDirectoryOf(parts[i], NetCoreApp) && (i == 0 || IsSharedOrPacks(parts[i - 1])))
+                if ((IsDirectoryOf(parts[i], NetCoreApp) || IsDirectoryOf(parts[i], NetStandard)) && (i == 0 || IsSharedOrPacks(parts[i - 1])))
                 {
                     return true;
                 }
