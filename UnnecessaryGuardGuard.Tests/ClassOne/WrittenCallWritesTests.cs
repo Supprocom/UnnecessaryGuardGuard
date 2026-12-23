@@ -59,6 +59,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         // A static SDK setter is given an object of ours.
         [InlineData("private sealed class Mine : System.Globalization.CultureInfo { internal Mine() : base(\"en-US\") { } } private void Do() { System.Globalization.CultureInfo.CurrentCulture = new Mine(); }", false)]
         [InlineData("private void Do() { System.Environment.ExitCode = 1; }", true)]
+        // A parallel query runs what it was built from.
+        [InlineData("private void Do() { foreach (var x in System.Linq.ParallelEnumerable.Range(0, 1)) { } }", false)]
+        [InlineData("private void Do() { foreach (var x in new System.Collections.Generic.List<int>()) { } }", true)]
         public async Task AFieldOutlivesACallOnlyWhereTheCallCannotWriteItAsync(string members, bool unneeded)
         {
             string source = "#nullable enable\ninternal sealed partial class C\n{\n    private string? _s;\n    " + members + "\n"
