@@ -70,7 +70,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             CompilationFacts core,
             RouteMode mode,
             IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? removedByTree,
-            ConcurrentDictionary<RouteMode, CompilationFacts>? sharedModeGroup = null)
+            ConcurrentDictionary<RouteMode, CompilationFacts>? sharedModeGroup = null,
+            bool ownAnswers = false)
         {
             _compilation = core._compilation;
             _isPackable = core._isPackable;
@@ -82,7 +83,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _mode = mode;
             _removedByTree = removedByTree is { Count: > 0 } ? removedByTree : null;
             ProofObserver = core.ProofObserver;
-            _across = core._across;
+            _across = ownAnswers ? new Answers() : core._across;
             _viewsByMode = sharedModeGroup ?? new ConcurrentDictionary<RouteMode, CompilationFacts>();
             _viewsByMode[mode] = this;
             ShareSlots();

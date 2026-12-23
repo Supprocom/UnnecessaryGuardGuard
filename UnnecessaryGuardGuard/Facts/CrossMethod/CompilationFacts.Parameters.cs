@@ -221,7 +221,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
-            return RunRequest(parameter, request =>
+            var scratchResult = RunRequest(parameter, request =>
             {
                 var sites = Index.SitesOf(method);
                 System.Collections.Generic.Dictionary<IOperation, System.Collections.Generic.List<IOperation>> askedByRoot = GroupParameterArgumentsByRoot(sites, parameter);
@@ -264,6 +264,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 return joined ?? ValueFact.Top;
             });
+            ScratchNote(parameter, member, "member", scratchResult, ScratchLastHit);
+            return scratchResult;
         }
 
         private ValueFact? ResolveCallerMemberFact(FactState state, TrackedValue instance, IPropertySymbol member)

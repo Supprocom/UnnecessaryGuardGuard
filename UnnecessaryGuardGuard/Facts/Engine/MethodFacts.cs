@@ -512,12 +512,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return new SolveBankKey(stepLimit, engineLimits, removedKey, seedsFields);
         }
 
+        internal static bool ScratchNoBank;
+
         private static MethodFacts? TryReuseFromSolveBank(
             BodyShape shape,
             SolveBankKey bankKey,
             ISymbolFacts symbolFacts,
             NeededBlocks needed)
         {
+            if (ScratchNoBank)
+            {
+                return null;
+            }
+
             if (!shape.SolveBank.TryGetValue(bankKey, out ImmutableArray<CachedSolve> entries) || entries.IsDefaultOrEmpty)
             {
                 return null;

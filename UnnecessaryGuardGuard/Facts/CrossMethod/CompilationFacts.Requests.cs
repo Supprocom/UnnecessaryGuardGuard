@@ -524,6 +524,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             outerDials?.AddEngineHits(requestDials.RefinementDepth, requestDials.NonConvergence);
             var answer = new TopFactEntry(result, cuts, closure, reads);
+            ScratchNote(key, null, "fact", result, ScratchLastHit);
             if (outerDials is not null)
             {
                 _across.TopFacts.Add(key, _mode, answer, reads);
@@ -570,6 +571,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             outerDials?.AddEngineHits(requestDials.RefinementDepth, requestDials.NonConvergence);
             var answer = new TopPureEntry(result, cuts, reads);
+            ScratchNote(key, null, "pure", result, ScratchLastHit);
             if (outerDials is not null)
             {
                 _across.TopPure.Add(key, _mode, answer, reads);
@@ -617,6 +619,40 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
+        [ThreadStatic]
+        internal static bool ScratchLastHit;
+
+        internal static System.Collections.Concurrent.ConcurrentQueue<ScratchTop>? Tops;
+
+        internal sealed record ScratchTop(CompilationFacts Facts, ISymbol Key, IPropertySymbol? Member, string Kind, object Result, bool Hit, SyntaxNode? At);
+
+        private void ScratchNote(ISymbol key, IPropertySymbol? member, string kind, object result, bool hit) =>
+            Tops?.Enqueue(new ScratchTop(this, key, member, kind, result, hit, (key is IParameterSymbol p ? p.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault(reference => _compilation.ContainsSyntaxTree(reference.SyntaxTree))?.GetSyntax()));
+
+        internal static (object Result, bool Hit) ScratchAlone(ScratchTop top)
+        {
+            var fresh = new CompilationFacts(top.Facts, top.Facts._mode, top.Facts._removedByTree, sharedModeGroup: null, ownAnswers: true);
+            var queue = new System.Collections.Concurrent.ConcurrentQueue<ScratchTop>();
+            Tops = queue;
+            using DialHits.Scope dials = new DialHits().Enter();
+            switch (top.Kind)
+            {
+                case "fact":
+                    _ = fresh.ComputeTopFact(top.Key);
+                    break;
+                case "pure":
+                    _ = fresh.ComputeTopPure(top.Key);
+                    break;
+                default:
+                    _ = fresh.ComputeMemberFact((IParameterSymbol)top.Key, top.Member!);
+                    break;
+            }
+
+            Tops = null;
+            ScratchTop mine = queue.Last(r => ReferenceEquals(r.Facts, fresh) && r.Kind == top.Kind && SymbolEqualityComparer.Default.Equals(r.Key, top.Key));
+            return (mine.Result, mine.Hit);
+        }
+
         private T RunExactRequestAttempt<T>(ISymbol key, Func<Request, T> body)
         {
             _ = TryRunRequestAttempt(key, body, allowUpperBoundReuse: false, out T exactResult);
@@ -626,6 +662,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private void CommitRequestOutcome(ISymbol key, Request request, DialHits? outerDials, DialHits attemptDials)
         {
             outerDials?.AddEngineHits(attemptDials.RefinementDepth, attemptDials.NonConvergence);
+            ScratchLastHit = request.DepthHit;
             if (request.DepthHit)
             {
                 DialHits.Note(DialKind.CrossMethodDepth, (key is IParameterSymbol depthParameter ? depthParameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault(reference => _compilation.ContainsSyntaxTree(reference.SyntaxTree))?.GetSyntax());
