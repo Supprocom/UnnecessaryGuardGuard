@@ -292,11 +292,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System.Globalization;
             namespace CanonicalCase_0359
             {
-                internal sealed class Name3 { }
+                internal sealed class Name3 { public string Text { get; set; } = ""; }
                 internal static class Holder
                 {
                     private static Exception Name1(string msg) => new FormatException(msg);
-                    private static string Name4(Name3 x, string k) => k;
+                    private static string Name4(Name3 x, string k) => x.Text;
             // BEGIN_CITED
             private static float Name2(Name3 value8)
             {
