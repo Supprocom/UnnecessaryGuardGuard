@@ -132,7 +132,8 @@ if you aren't sure.**
 | UGG2001-UGG2003 | A guard in the wrong place: inside a loop it doesn't depend on, repeated on every path from one point, or outside the boundary that creates the value | Error |
 | UGG3102 | A reject that leaves no trace: a guard or `switch` arm that returns `false`, or a guard, arm or `catch` that returns `null` where the result may be null (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Information |
 | UGG3103-UGG3106, UGG3002 | A replace, clamp, skip, swallow or drop that leaves no trace (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
-| UGG3003, UGG3004 | An override missing a line its ID requires; an override that is no longer needed | Error |
+| UGG3003 | An override missing a line its ID requires | Error |
+| UGG3004 | An override that is no longer needed | Warning |
 | UGG4001-UGG4003 | Dynamic dispatch; an untyped value read outside a boundary; type checking switched off (`#nullable disable`, `!`) | Error |
 | UGG5001-UGG5003 | A value that may be null is dereferenced, or written into a non-null declaration; a non-null member is unset when a constructor exits | Error |
 | UGG6001-UGG6003 | A value not proven to meet a `[Finite]`, `[InRange]`, `[NotEmpty]` or `[PropagatesNonFinite]` contract | Error |
