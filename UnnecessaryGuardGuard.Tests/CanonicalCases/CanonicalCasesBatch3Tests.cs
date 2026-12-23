@@ -1623,6 +1623,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     protected static object? Accept(params object?[] args) => null;
                     public static int value1;
                     public static int value2;
+                    public static void Set(int first, int second) => (value1, value2) = (first, second);
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
@@ -5000,6 +5001,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     protected static void Touch() { }
                     protected static object? Accept(params object?[] args) => null;
                     public static int Name2;
+                    public static void Set(int value) => Name2 = value;
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
