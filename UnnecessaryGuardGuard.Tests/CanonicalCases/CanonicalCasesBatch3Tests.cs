@@ -3486,6 +3486,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static int value1;
                     public static int value2;
                     public static int value3;
+                    public static void Set(int value) => value1 = value;
                 }
                 internal unsafe partial class CaseHolder : SharedContext
                 {
