@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -18,6 +19,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly HashSet<ISymbol> _foreignInitWrites = new(SymbolEqualityComparer.Default);
 
         private readonly List<CreationSite> _creations = new();
+        private readonly HashSet<ISymbol> _setMembers = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<INamedTypeSymbol> _handedToLibraries = new(SymbolEqualityComparer.Default);
+        private Compilation? _compilation;
 
         private BreakRoutes.Collector? _collector;
 
@@ -40,11 +44,125 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>True when an init-only property is written by an object initializer, a <c>with</c> or another type's code.</summary>
         public bool HasForeignInitWrite(IPropertySymbol property) => _foreignInitWrites.Contains(property.OriginalDefinition);
 
+        /// <summary>
+        /// True when some code of the compilation sets the field or property: assigns, increments, deconstructs into it, passes it by
+        /// ref or out, takes its address or a ref to it.
+        /// </summary>
+        public bool IsSet(ISymbol member) => _setMembers.Contains(member.OriginalDefinition);
+
+        /// <summary>
+        /// The source types whose objects leave the compilation's sight, where they can be filled by reflection and no route names it:
+        /// a method outside both the compilation and the SDK is given the type, or a value of it is converted to a type the
+        /// compilation doesn't declare.
+        /// </summary>
+        public IReadOnlyCollection<INamedTypeSymbol> HandedToLibraries => _handedToLibraries;
+
+        private void NoteHanded(IMethodSymbol target, ImmutableArray<IArgumentOperation> arguments)
+        {
+            if (_compilation is null
+                || SymbolEqualityComparer.Default.Equals(target.ContainingAssembly, _compilation.Assembly)
+                || Engine.DotNetAssemblies.ShipsWithSdk(_compilation, target.ContainingAssembly))
+            {
+                return;
+            }
+
+            foreach (ITypeSymbol typeArgument in target.TypeArguments)
+            {
+                NoteHanded(typeArgument);
+            }
+
+            foreach (ITypeSymbol typeArgument in target.ContainingType.TypeArguments)
+            {
+                NoteHanded(typeArgument);
+            }
+
+            foreach (IArgumentOperation argument in arguments)
+            {
+                IOperation? value = Guards.ValidityTests.StripConversions(argument.Value);
+                NoteHanded(value is ITypeOfOperation typeOf ? typeOf.TypeOperand : value?.Type);
+            }
+        }
+
+        private void NoteHanded(ITypeSymbol? type)
+        {
+            if (type is IArrayTypeSymbol array)
+            {
+                NoteHanded(array.ElementType);
+            }
+            else if (type is INamedTypeSymbol named)
+            {
+                if (IsDeclaredHere(named))
+                {
+                    _ = _handedToLibraries.Add(named.OriginalDefinition);
+                }
+
+                foreach (ITypeSymbol typeArgument in named.TypeArguments)
+                {
+                    NoteHanded(typeArgument);
+                }
+            }
+        }
+
+        private void NoteSet(IOperation operation)
+        {
+            ISymbol? member = operation switch
+            {
+                IFieldReferenceOperation field => field.Field,
+                IPropertyReferenceOperation property => property.Property,
+                _ => null,
+            };
+            // The operation shows a receiver passed by ref to an extension method, the syntax a reference or address taken.
+            if (member is not null
+                && (WriteTargets.IsTarget(operation) || IsRefExtensionReceiver(operation) || CompilationFacts.IsWriteOrAlias(operation.Syntax)))
+            {
+                _setMembers.Add(member.OriginalDefinition);
+            }
+        }
+
+        private bool IsDeclaredHere(ITypeSymbol type) =>
+            SymbolEqualityComparer.Default.Equals(type.OriginalDefinition.ContainingAssembly, _compilation?.Assembly);
+
+        // As `object`, a library's interface or its base class the value is out of sight from there on. A comparison, a
+        // concatenation, a `foreach` and the SDK calls that only read what they are given keep it nowhere.
+        private void NoteConverted(IConversionOperation conversion)
+        {
+            if (conversion.Operand.Type is not INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Interface } from
+                || !IsDeclaredHere(from)
+                || conversion.Type is not { } to
+                || IsDeclaredHere(to)
+                || conversion.Parent is IBinaryOperation or IForEachLoopOperation
+                || (conversion.Parent is IArgumentOperation { Parent: IInvocationOperation call } && FillsNothing(call.TargetMethod)))
+            {
+                return;
+            }
+
+            _ = _handedToLibraries.Add(from.OriginalDefinition);
+        }
+
+        private bool FillsNothing(IMethodSymbol method) =>
+            _compilation is not null
+            && Engine.DotNetAssemblies.ShipsWithSdk(_compilation, method.ContainingAssembly)
+            && (Engine.WellKnown.IsLibraryType(method.ContainingType, "System.Console")
+                || Engine.WellKnown.IsLibraryType(method.ContainingType, "System.String")
+                || Engine.WellKnown.IsLibraryType(method.ContainingType, "System.Object")
+                || Engine.WellKnown.IsLibraryType(method.ContainingType, "System.GC")
+                || Engine.WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentNullException"));
+
+        private static bool IsRefExtensionReceiver(IOperation operation) =>
+            operation.Parent switch
+            {
+                IInvocationOperation call => call.Instance == operation
+                    && call.TargetMethod.ContainingType is { IsExtension: true, ExtensionParameter.RefKind: RefKind.Ref },
+                IPropertyReferenceOperation read => read.Instance == operation
+                    && read.Property.ContainingType is { IsExtension: true, ExtensionParameter.RefKind: RefKind.Ref },
+                _ => false,
+            };
+
         public static CallIndex Build(Compilation compilation, BodySource bodies, bool isPackable = false)
         {
             var trees = System.Linq.Enumerable.ToList(compilation.SyntaxTrees);
             var boundTrees = Guards.ProgramIndex.InParallel(trees, tree => BindTreeDeclarations(bodies, tree));
-            var index = new CallIndex { _collector = new BreakRoutes.Collector(compilation, isPackable) };
+            var index = new CallIndex { _compilation = compilation, _collector = new BreakRoutes.Collector(compilation, isPackable) };
             for (int i = 0; i < boundTrees.Length; i++)
             {
                 List<(IOperation Operation, IMethodSymbol? Function)> items = boundTrees[i];
@@ -95,7 +213,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case ArrowExpressionClauseSyntax { Parent: (PropertyDeclarationSyntax or IndexerDeclarationSyntax) and { } owner } arrow:
                     AddArrowPropertyBody(bodies, tree, ref model, arrow, owner, bound);
                     break;
-                case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: FieldDeclarationSyntax fieldDecl } } }
+                case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Parent: BaseFieldDeclarationSyntax fieldDecl } } }
                     when !fieldDecl.Modifiers.Any(SyntaxKind.ConstKeyword):
                 case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax }:
                 case GlobalStatementSyntax:
@@ -169,6 +287,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
+            NoteSet(operation);
+            if (operation is IConversionOperation converted)
+            {
+                NoteConverted(converted);
+            }
+
             switch (operation)
             {
                 case IAnonymousFunctionOperation lambda:
@@ -181,6 +305,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     break;
                 case IInvocationOperation invocation:
                     AddSite(invocation.TargetMethod, new CallSite(invocation, invocation.Arguments, function, root));
+                    NoteHanded(invocation.TargetMethod, invocation.Arguments);
                     AddInvocationCreation(invocation, function);
 
                     break;
@@ -188,6 +313,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     if (creation.Constructor is { } constructor)
                     {
                         AddSite(constructor, new CallSite(creation, creation.Arguments, function, root));
+                        NoteHanded(constructor, creation.Arguments);
                     }
 
                     if (creation.Type is { } createdType)

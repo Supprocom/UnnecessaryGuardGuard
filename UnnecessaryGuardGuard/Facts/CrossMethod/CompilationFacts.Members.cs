@@ -18,7 +18,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return PropertyFact(request, property);
             }
 
-            return field.IsReadOnly && !field.IsConst ? JoinOverConstructors(request, field) : ValueFact.Top;
+            if (field.IsConst)
+            {
+                return ValueFact.Top;
+            }
+
+            return field.IsReadOnly ? JoinOverConstructors(request, field) : NeverSetFact(field, field);
         }
 
         // A get-only or init-only auto-property is its backing field. An init-only one can also be set by object
@@ -27,12 +32,92 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private ValueFact PropertyFact(Request request, IPropertySymbol property)
         {
             var backing = TrackedValue.BackingFieldOf(property);
-            if (backing is null || !property.Parameters.IsEmpty || property.IsIndexer || !IsWrittenOnlyByConstructors(property))
+            if (backing is null)
+            {
+                return property is { IsIndexer: false, IsAbstract: false, IsVirtual: false, IsOverride: false, SetMethod: { IsInitOnly: false } }
+                    && property.ContainingType.GetMembers().OfType<IFieldSymbol>()
+                        .FirstOrDefault(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)) is { } settable
+                    && IsAutoProperty(property)
+                    && !InterfaceImplementations.Includes(_compilation, property.SetMethod)
+                        ? NeverSetFact(property, settable)
+                        : ValueFact.Top;
+            }
+
+            if (!property.Parameters.IsEmpty || property.IsIndexer || !IsWrittenOnlyByConstructors(property))
             {
                 return ValueFact.Top;
             }
 
             return JoinOverConstructors(request, backing);
+        }
+
+        // An accessor with a body computes what it returns, `field` or not: only a property with none is its storage.
+        private static bool IsAutoProperty(IPropertySymbol property) =>
+            property is { IsPartialDefinition: false, PartialDefinitionPart: null }
+            && property.DeclaringSyntaxReferences.All(static reference =>
+                reference.GetSyntax() is PropertyDeclarationSyntax { ExpressionBody: null, AccessorList: { } list }
+                && list.Accessors.All(static accessor => accessor.Body is null && accessor.ExpressionBody is null));
+
+        // A field or auto-property of a class the compilation closes, that no code sets and no reflection or serialization route reaches,
+        // holds what its declaration gives it. Structs are left out: memory read as a struct fills their fields with anything.
+        private ValueFact NeverSetFact(ISymbol member, IFieldSymbol storage)
+        {
+            INamedTypeSymbol type = member.ContainingType;
+            if (type.TypeKind != TypeKind.Class
+                || IsOpenToOutside(member)
+                || !member.GetAttributes().IsEmpty
+                || !type.GetAttributes().IsEmpty
+                || !storage.GetAttributes().IsEmpty
+                || IsAttributeType(type)
+                || storage.IsFixedSizeBuffer
+                || !member.DeclaringSyntaxReferences.Any(static r => r.GetSyntax() is VariableDeclaratorSyntax or PropertyDeclarationSyntax)
+                // A method of a mutable struct held in a field changes it without setting the field.
+                || member is IFieldSymbol { Type: { IsValueType: true, IsReadOnly: false, SpecialType: SpecialType.None, TypeKind: not TypeKind.Enum } }
+                || Index.IsSet(member)
+                // An object of a derived type holds the member too: what fills the derived type, or is handed it, can fill it. What is
+                // handed a base type or an interface of the type may be handed an object of it.
+                || Routes.Uninvited.Keys.Any(uninvited => IsOrDerivesFrom(uninvited, type))
+                || Index.HandedToLibraries.Any(handed => IsOrDerivesFrom(handed, type)
+                    || IsOrDerivesFrom(type, handed)
+                    || type.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, handed)))
+                || Routes.EdgesOf(member).Count != 0
+                || Routes.EdgesOf(storage).Count != 0
+                || HasUnresolvedRouteTo(member)
+                || HasUnresolvedRouteTo(storage))
+            {
+                return ValueFact.Top;
+            }
+
+            ValueFact initial = InitialValue(storage);
+
+            // A static initializer that runs earlier reads the default, not what this member's own initializer gives it later.
+            return storage.IsStatic ? initial.Join(DefaultValue(storage.Type, FactTypes.TopOf(storage.Type))) : initial;
+        }
+
+        private static bool IsOrDerivesFrom(INamedTypeSymbol candidate, INamedTypeSymbol type)
+        {
+            for (INamedTypeSymbol? current = candidate; current is not null; current = current.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, type.OriginalDefinition))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsAttributeType(INamedTypeSymbol type)
+        {
+            for (INamedTypeSymbol? current = type; current is not null; current = current.BaseType)
+            {
+                if (WellKnown.IsLibraryType(current, "System.Attribute"))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool IsWrittenOnlyByConstructors(IPropertySymbol property)

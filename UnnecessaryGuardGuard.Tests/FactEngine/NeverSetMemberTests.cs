@@ -1,0 +1,108 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Tests.Harness;
+using UnnecessaryGuardGuard.Tests.Typing;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.FactEngine
+{
+    /// <summary>A field or auto-property nothing sets holds its default, so a check only another value could pass is dead; and the twins.</summary>
+    public sealed class NeverSetMemberTests
+    {
+        private static readonly string[] ErrorIds = { "UGG1001", "UGG1002", "UGG1003", "UGG1005", "UGG2001", "UGG2002", "UGG2003" };
+
+        private const string Property = "internal int Position { get; set; }";
+
+        private const string Field = "internal int Position;";
+
+        [Theory]
+        [InlineData("private", Property, "", true)]
+        [InlineData("internal", Property, "", true)]
+        [InlineData("private", Field, "", true)]
+        [InlineData("public", Property, "", false)]
+        [InlineData("public", Field, "", false)]
+        [InlineData("private", Property, "r.Position = 5;", false)]
+        [InlineData("private", Property, "r.Position++;", false)]
+        [InlineData("private", Property, "r.Position += 2;", false)]
+        [InlineData("private", Property, "(r.Position, _) = (5, 0);", false)]
+        [InlineData("private", Property, "r = new R { Position = 3 };", false)]
+        [InlineData("private", Field, "Set(out r.Position);", false)]
+        [InlineData("private", Field, "Bump(ref r.Position);", false)]
+        [InlineData("private", Field, "ref int alias = ref r.Position; alias = 5;", false)]
+        public async Task ANeverSetMemberIsZero(string accessibility, string member, string write, bool unneeded)
+        {
+            string source = "public static class P { " + accessibility + " sealed class R { " + member + " } "
+                + "private static void Set(out int v) => v = 5; private static void Bump(ref int v) => v++; "
+                + "public static int Read() { var r = new R(); " + write + " if (r.Position > 0) { return r.Position; } return -1; } }";
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
+        }
+
+        [Theory]
+        // An accessor with a body returns what it computes.
+        [InlineData("internal sealed class R { internal int Position { get => System.Environment.TickCount + field; set; } }", "")]
+        [InlineData("internal sealed class R { internal int Position { get => System.Environment.TickCount; set => field = value; } }", "")]
+        // A derived class gives an interface's setter to the property.
+        [InlineData(
+            "internal interface I { int Position { get; set; } } internal class R { public int Position { get; set; } } internal sealed class D : R, I { }",
+            "I i = new D(); i.Position = 5; R read = (R)i;")]
+        // A derived class is what gets deserialized, or activated by name.
+        [InlineData(
+            "internal class R { public int Position { get; set; } } internal sealed class D : R { }",
+            "R read = System.Text.Json.JsonSerializer.Deserialize<D>(\"{}\")!;")]
+        // A ref extension method writes its receiver with no ref at the call.
+        [InlineData(
+            "internal sealed class R { internal int Position; } internal static class X { internal static void Bump(this ref int v) => v++; }",
+            "r.Position.Bump();")]
+        [InlineData(
+            "internal sealed class R { internal int Position; } internal static class X { extension(ref int v) { internal void Bump() => v++; } }",
+            "r.Position.Bump();")]
+        [InlineData("internal sealed class R { internal int Position; }", "System.TypedReference t = __makeref(r.Position); __refvalue(t, int) = 5;")]
+        [InlineData("internal sealed class R { internal int Position; }", "dynamic d = r; d.Position = 5;")]
+        public async Task AMemberWrittenUnseenIsUnknown(string types, string write)
+        {
+            string source = types + " internal static class P { public static int Read() { var r = new R(); " + write
+                + " var seen = " + (write.Contains("read", StringComparison.Ordinal) ? "read" : "r") + "; if (seen.Position > 0) { return seen.Position; } return -1; } }";
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task AStaticMemberReadByAnEarlierInitializerIsNotItsOwnInitialValue()
+        {
+            const string Source = "internal static class P { private static readonly int First = Read(); private static int _limit = 5; "
+                + "private static int Read() { if (_limit == 0) { return 1; } return First; } public static int Get() => First; }";
+            var diagnostics = await AnalyzerHarness.RunAsync(Source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task AnEventInitializerWrites()
+        {
+            const string Source = "internal sealed class R { internal static int Position; } internal static class P { "
+                + "private static event System.Action Changed = () => R.Position = 5; "
+                + "public static int Read() { Changed(); if (R.Position > 0) { return R.Position; } return -1; } }";
+            var diagnostics = await AnalyzerHarness.RunAsync(Source).ConfigureAwait(true);
+            Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
+        [Theory]
+        [InlineData("Lib.Mapper.Fill(r);", false)]
+        [InlineData("r = Lib.Mapper.Make<R>();", false)]
+        [InlineData("Lib.Mapper.Fill(typeof(R));", false)]
+        [InlineData("Lib.Mapper.Fill(1);", true)]
+        [InlineData("object o = r; Lib.Mapper.Fill(o);", false)]
+        [InlineData("Lib.Mapper.Target = r;", false)]
+        [InlineData("System.Console.WriteLine((object)r);", true)]
+        public async Task ATypeGivenToALibraryCanBeFilledByIt(string call, bool unneeded)
+        {
+            const string Library = "namespace Lib { public static class Mapper { public static void Fill(object target) { } public static T Make<T>() where T : new() => new T(); public static object? Target { get; set; } } }";
+            var options = new HarnessOptions { ExtraReferences = new[] { InMemoryLibrary.Build("ThirdParty.Mapper", Library) } };
+            string source = "internal sealed class R { internal int Position { get; set; } } internal static class P { public static int Read() { var r = new R(); "
+                + call + " if (r.Position > 0) { return r.Position; } return -1; } }";
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, source).ConfigureAwait(true);
+            Assert.Equal(unneeded, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
+        }
+    }
+}
