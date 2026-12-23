@@ -1,4 +1,3 @@
-using System;
 using System.Text;
 using Microsoft.CodeAnalysis;
 
@@ -36,34 +35,6 @@ namespace UnnecessaryGuardGuard.Limits
                 if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(current, qualifiedName))
                 {
                     return true;
-                }
-            }
-
-            return false;
-        }
-
-        /// <summary>True when the identifier has <paramref name="word"/> as a word part, in any case (<c>millisecondsTimeout</c>, <c>TimeoutMs</c>, <c>CONNECT_TIMEOUT</c>).</summary>
-        public static bool HasWordPart(string identifier, string word)
-        {
-            var part = new StringBuilder();
-            for (var i = 0; i <= identifier.Length; i++)
-            {
-                var c = i < identifier.Length ? identifier[i] : '_';
-                var boundary = !char.IsLetterOrDigit(c)
-                    || (i > 0 && i < identifier.Length && char.IsUpper(c) && char.IsLower(identifier[i - 1]));
-                if (boundary)
-                {
-                    if (string.Equals(part.ToString(), word, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return true;
-                    }
-
-                    part.Clear();
-                }
-
-                if (char.IsLetterOrDigit(c) && i < identifier.Length)
-                {
-                    part.Append(c);
                 }
             }
 

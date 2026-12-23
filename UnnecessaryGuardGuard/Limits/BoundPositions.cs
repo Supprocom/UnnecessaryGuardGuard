@@ -116,11 +116,21 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsTimeSpanType(ITypeSymbol? type) =>
             IsOwner(type, "System.TimeSpan");
 
-        // A timeout is a TimeSpan by its type, or a parameter of a member of an assembly that ships with the SDK whose documentation calls it the timeout
-        // (the parameter's name is part of that member's public signature). A name on a type of the analysed code or of a package makes nothing a timeout.
+        // A timeout is a TimeSpan by its type, or a parameter or property of an SDK member that SdkTimeouts lists by documentation ID (and, for a
+        // parameter, its name within that member), because the member's documentation says it is one. A listed parameter counts only when
+        // its type can hold a duration.
         internal static bool IsTimeoutParameter(IParameterSymbol parameter, Compilation? compilation) =>
             IsTimeSpanType(parameter.Type)
-            || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, parameter.ContainingSymbol) && LimitNames.HasWordPart(parameter.Name, "timeout"));
+            || (compilation is not null && CanHoldADuration(parameter.Type) && DotNetAssemblies.ShipsWithSdk(compilation, parameter.ContainingSymbol)
+                && SdkTimeouts.Members.Contains(parameter.ContainingSymbol.OriginalDefinition.GetDocumentationCommentId() + "#" + parameter.Name));
+
+        private static bool CanHoldADuration(ITypeSymbol type)
+        {
+            var value = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type;
+            return IsTimeSpanType(value) || value.SpecialType is SpecialType.System_Int16 or SpecialType.System_Int32 or SpecialType.System_Int64
+                or SpecialType.System_UInt16 or SpecialType.System_UInt32 or SpecialType.System_UInt64
+                or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
+        }
 
         // A zero handed to the analysed code's own `TimeSpan?` parameter is a chosen limit where it reaches a wait, as into a `TimeSpan` one.
         private static bool IsTimeoutArgument(IArgumentOperation argument, Compilation? compilation) =>
@@ -135,7 +145,8 @@ namespace UnnecessaryGuardGuard.Limits
 
         internal static bool IsTimeoutProperty(IPropertySymbol property, Compilation? compilation) =>
             IsTimeSpanType(property.Type)
-            || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, property) && LimitNames.HasWordPart(property.Name, "timeout"));
+            || (compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, property)
+                && SdkTimeouts.Members.Contains(property.OriginalDefinition.GetDocumentationCommentId() ?? string.Empty));
 
         private static void OfInvocation(IInvocationOperation invocation, IOperation root, ValueFlow flow, List<BoundCandidate> found)
         {
@@ -360,7 +371,8 @@ namespace UnnecessaryGuardGuard.Limits
                     Add(found, argument.Value, "timeout");
                 }
                 else if (creation.Constructor is { } constructor && compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, constructor)
-                    && argument.Parameter is { Type.SpecialType: SpecialType.System_Int32, Name: "capacity" or "initialCapacity" or "bufferSize" })
+                    && argument.Parameter is { Type.SpecialType: SpecialType.System_Int32 } size
+                    && SdkSizes.Members.Contains(constructor.OriginalDefinition.GetDocumentationCommentId() + "#" + size.Name))
                 {
                     Add(found, argument.Value, "new " + creation.Type?.Name);
                 }
