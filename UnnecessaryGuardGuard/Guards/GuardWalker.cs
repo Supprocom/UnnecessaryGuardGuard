@@ -2177,6 +2177,12 @@ namespace UnnecessaryGuardGuard.Guards
                 section.Body is [IReturnOperation { ReturnedValue: { } returned }]
                 && ValidityTests.StripConversions(returned) is { ConstantValue: { HasValue: true, Value: bool } });
 
+        // Whether the default arm returns: the element it was given then does more than go unhandled.
+        private static bool LeavesByDefault(ISwitchCaseOperation? defaultSection, ISwitchOperation switchStatement) =>
+            defaultSection is not null
+            && BodyWithoutClosingBreak(defaultSection, switchStatement).LastOrDefault() is { } last
+            && ReturnOf(last) is not null;
+
         private static ImmutableArray<IOperation> BodyWithoutClosingBreak(ISwitchCaseOperation section, ISwitchOperation switchStatement)
         {
             var statements = section.Body;
@@ -2230,12 +2236,7 @@ namespace UnnecessaryGuardGuard.Guards
         // dispatch, and the loud forms (UnreachableException, SwitchExpressionException) are no guard.
         private void VisitSwitch(ISwitchOperation switchStatement, ImmutableArray<LoopContext> loops)
         {
-            if (switchStatement.Syntax is not SwitchStatementSyntax syntax)
-            {
-                return;
-            }
-
-            if (IsMembershipPredicate(switchStatement))
+            if (switchStatement.Syntax is not SwitchStatementSyntax syntax || IsMembershipPredicate(switchStatement))
             {
                 return;
             }
@@ -2284,10 +2285,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (exit.Kind == GuardKind.Skip && !isTypeSwitch && !loops.IsEmpty && ReadsLoopElement(switchStatement.Value, loops))
             {
-                var leaves = defaultSection is not null
-                    && BodyWithoutClosingBreak(defaultSection, switchStatement).LastOrDefault() is { } last
-                    && ReturnOf(last) is not null;
-                AddSwitchDrop(node, switchStatement, location, text, columns, leaves);
+                AddSwitchDrop(node, switchStatement, location, text, columns, LeavesByDefault(defaultSection, switchStatement));
                 return;
             }
 

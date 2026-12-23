@@ -54,6 +54,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     && asked.IsAtLeastAsTightAs(contract);
             }
 
+            return IsWrittenWithinBeforeAnyRead(member, field, contract);
+        }
+
+        // A member that holds what is written to it: the writes that come first meet the contract, and nothing reads ahead of them.
+        private bool IsWrittenWithinBeforeAnyRead(ISymbol member, IFieldSymbol field, Contract contract)
+        {
             INamedTypeSymbol owner = member.ContainingType;
             if (!member.IsStatic && (owner.TypeKind != TypeKind.Class || Routes.Uninvited.ContainsKey(owner.OriginalDefinition)))
             {
