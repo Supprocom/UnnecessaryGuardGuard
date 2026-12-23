@@ -2444,7 +2444,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // END_CITED
                             false) { }
             // BEGIN_CITED
-            if (value2 is < 0 or > 9007199254740992 || value3 is < 1 or > Name1 || (value4 ?? Name2) is < 1 or > Name3 || value5.Count > (value4 ?? Name2))   // <- MUST-NOT-FIRE here
+            if (value2 is < 0 or > 9007199254740992 || value3 is < 1 or > Name1 || (value4 ?? Name2) is < 1 or > Name3 || value5.Count > (value4 ?? Name2))
                 throw new InvalidDataException("…");
             Span<double> value6 = stackalloc double[Name6.Name1];
             // END_CITED

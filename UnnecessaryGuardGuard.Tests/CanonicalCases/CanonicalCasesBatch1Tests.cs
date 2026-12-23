@@ -5455,7 +5455,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
 
             private const ulong Name5 = 1UL << 52;
-            private const ulong Name6 = 4094UL;   // <- MUST-FIRE here (Corrected 2026-12-21, Overwatch e83504740: moved from const-only use to declaration)
+            private const ulong Name6 = 4094UL;   // <- MUST-NOT-FIRE here (Corrected 2026-12-21, Overwatch e83504740: moved from const-only use to declaration)
             public const ulong Name2 = Name6 * Name5;
             // END_CITED
                     public static ulong Name3(ulong x) => x;
@@ -5879,8 +5879,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0050Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0050",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                // Traced (owner, 23 Dec): Name6 only builds Name2, and `value1 > Name2` is thrown on.
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0050);
     }
 }

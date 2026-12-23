@@ -34,6 +34,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("if (orders.Count > 50) Console.Error.WriteLine(\"over\"); foreach (var o in orders.Take(50)) { }")]
         // CHECK: thrown, printed, and counted with the count printed after.
         [InlineData("if (orders.Count > 100) throw new ArgumentException(\"too many\");")]
+        [InlineData("if (flag && orders.Count > 100) throw new ArgumentException(\"too many\");")]
+        [InlineData("if (orders is { Count: > 100 }) throw new ArgumentException(\"too many\");")]
+        [InlineData("if (flag ? orders.Count > 100 : others.Count > 5) throw new ArgumentException(\"too many\");")]
         [InlineData("if (orders.Count > 100) { Console.WriteLine(\"too many\"); return; }")]
         [InlineData("var skipped = 0; foreach (var o in orders) { if (o > 10) { skipped++; continue; } } Console.WriteLine(skipped);")]
         // CAP: turned and pattern forms, a chain that never makes more items, the cap in the other arm.
@@ -58,6 +61,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("if (orders.Count > 50) Console.WriteLine(\"over\"); orders = others; foreach (var o in orders.Take(50)) { }")]
         [InlineData("if (orders.Count > 50) Console.WriteLine(\"over\"); orders.Add(1); foreach (var o in orders.Take(50)) { }")]
         [InlineData("Console.WriteLine(orders.Count); foreach (var o in orders.Take(50)) { }")]
+        // Something asked after the limit can let it pass with nothing recorded.
+        [InlineData("if (orders.Count > 100 && flag) throw new ArgumentException(\"too many\");")]
         // Counted on some paths only.
         [InlineData("var skipped = 0; foreach (var o in orders) { if (o > 10) { if (flag) { skipped++; } continue; } } Console.WriteLine(skipped);")]
         // A log only when the limit is not reached.
