@@ -486,11 +486,13 @@ namespace UnnecessaryGuardGuard.Limits
                     || _state.IsInsideClassOnePart(site.At)
                     || (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal)))
                     || (_identityUse.IsIdentityOnlyConstant(site.Origin))
+                    || (!site.IsRefusal && TakenCounts.TellsNoneOneSeveralApart(site.Origin))
                     || (string.Equals(site.Position, "choice", StringComparison.Ordinal) && site.ContainingType is { } choiceOwner && _resolver.IsConfigurationType(choiceOwner))
                     || (site.InitializedMember is { } member && site.Origin?.ConstantValue.Value is bool initial && laterWrites[member].Any(written => written != initial)))
                 {
                     // Class 1 already reported this guard or condition part as useless, a .NET API defines the value, the value is a named
-                    // constant used only for identity, or it is the first state of a member the code later gives another one.
+                    // constant used only for identity, it is the first state of a member the code later gives another one, or it only tells a
+                    // count of none, one and several apart.
                     continue;
                 }
 
