@@ -534,6 +534,25 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     function = local.Symbol;
                     root = local;
                     break;
+                default:
+                    break;
+            }
+
+            NoteCallsAndCreations(operation, function, root);
+            NoteUses(operation, function);
+
+            _collector?.Visit(operation, function, root);
+            foreach (var child in operation.ChildOperations)
+            {
+                Visit(child, function, root);
+            }
+        }
+
+        // The call sites and the values the operation makes.
+        private void NoteCallsAndCreations(IOperation operation, IMethodSymbol? function, IOperation? root)
+        {
+            switch (operation)
+            {
                 case IInvocationOperation invocation:
                     AddSite(invocation.TargetMethod, new CallSite(invocation, invocation.Arguments, function, root));
                     NoteHanded(invocation.TargetMethod, invocation.Arguments);
@@ -568,6 +587,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 case IArrayCreationOperation { Type: IArrayTypeSymbol arrayType }:
                     AddArrayCreation(arrayType, function);
                     break;
+                default:
+                    break;
+            }
+        }
+
+        // What the operation reads, subscribes to, takes as a method group or writes.
+        private void NoteUses(IOperation operation, IMethodSymbol? function)
+        {
+            switch (operation)
+            {
                 case IPropertyReferenceOperation property:
                     NoteReturned(property.Property, property.Type);
                     break;
@@ -591,12 +620,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     break;
                 default:
                     break;
-            }
-
-            _collector?.Visit(operation, function, root);
-            foreach (var child in operation.ChildOperations)
-            {
-                Visit(child, function, root);
             }
         }
 
