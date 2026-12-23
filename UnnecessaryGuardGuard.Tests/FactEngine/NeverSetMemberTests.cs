@@ -110,6 +110,9 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             + "fixed (int* at = &r.First) { at[1] = 5; } " + Check + " } }")]
         [InlineData("internal sealed class R { internal int First; internal int Position; } internal static class P { public static int Read() { var r = new R(); "
             + "System.Runtime.CompilerServices.Unsafe.Add(ref r.First, 1) = 5; " + Check + " } }")]
+        // The type arguments of the types around a nested generic one.
+        [InlineData(Settings + "internal static class Outer<T> { internal static class Inner { internal static T As() => (T)Lib.Host.Make(); } } "
+            + "internal static class P { public static int Read() { var made = Outer<R>.Inner.As(); var r = new R(); " + Check + " } }")]
         public async Task AMemberAFrameworkFillsIsUnknown(string source)
         {
             var options = new HarnessOptions { ExtraReferences = new[] { InMemoryLibrary.Build("ThirdParty.Host", Host) } };
@@ -123,6 +126,18 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             const string Source = Settings + "internal static class P { private static int Act(R r) { " + Check + " } public static int Read() => Act(new R()); }";
             var diagnostics = await AnalyzerHarness.RunAsync(Source).ConfigureAwait(true);
             Assert.Contains(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task AClassMarkupCanConstructIsUnknownWhereALoaderResolves(bool loader)
+        {
+            const string Loader = "namespace System.Windows.Markup { public static class XamlReader { } }";
+            var options = new HarnessOptions { ExtraReferences = loader ? new[] { InMemoryLibrary.Build("Markup.Loader", Loader) } : Array.Empty<Microsoft.CodeAnalysis.MetadataReference>() };
+            const string Source = Settings + "internal static class P { public static int Read() { var r = new R(); " + Check + " } }";
+            var diagnostics = await AnalyzerHarness.RunAsync(options, null, Source).ConfigureAwait(true);
+            Assert.Equal(!loader, diagnostics.Any(d => ErrorIds.Contains(d.Id, StringComparer.Ordinal)));
         }
 
         [Fact]
