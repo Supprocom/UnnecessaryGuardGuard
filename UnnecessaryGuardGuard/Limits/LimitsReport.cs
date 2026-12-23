@@ -159,16 +159,24 @@ namespace UnnecessaryGuardGuard.Limits
         private static string DisplayOf(IPropertySymbol property) => property.ToDisplayString();
 
         // A constant of an enum type names a kind: the order of its numbers is no limit, so comparing values of the enum type with
-        // one is no bound. Cast to a number it is a number like any other (the .NET API's own are cleared as named constants).
+        // one is no bound. Cast to a number, a member of an enum of the analyzed code is a number like any other; the number of
+        // a referenced assembly's member is defined there.
         private static bool ComparesWithAKind(IOperation? constant)
         {
-            if (constant?.Type?.TypeKind != TypeKind.Enum)
+            if (constant is null)
+            {
+                return false;
+            }
+
+            var referenced = ValidityTests.StripConversions(constant) is IFieldReferenceOperation { Field.ContainingType: { TypeKind: TypeKind.Enum } owner }
+                && owner.Locations.All(static location => location.IsInMetadata);
+            if (!referenced && constant.Type?.TypeKind != TypeKind.Enum)
             {
                 return false;
             }
 
             var written = constant;
-            while (written.Parent is IParenthesizedOperation or IConversionOperation { IsImplicit: true })
+            while (written.Parent is IParenthesizedOperation || (written.Parent is IConversionOperation conversion && (referenced || conversion.IsImplicit)))
             {
                 written = written.Parent;
             }
