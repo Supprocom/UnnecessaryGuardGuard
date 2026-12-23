@@ -180,11 +180,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """));
 
         [Fact]
-        public Task OneRefusalOfAConfiguredValueAgainstALiteralIsOnlyItsGuardAsync() => VerifyAsync("""
+        public Task OneRefusalOfAConfiguredValueAgainstALiteralThatThrowsIsNoLimitFindingAsync() => VerifyAsync("""
             public void Check(Settings o, IEnumerable<int> seq)
             {
                 var r = seq.Take(o.Max);
-                if (o.Max > {|UGG7001:8|}) throw new InvalidOperationException();
+                if (o.Max > 8) throw new InvalidOperationException();
             }
             """);
 
@@ -258,7 +258,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var diagnostics = await RunAsync(Method("var r = seq.Take(16);")).ConfigureAwait(true);
             var finding = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal));
             Assert.Equal(
-                "This Take bound is the literal 16. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
+                "This Take bound is the literal 16, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.",
                 finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         }
 
@@ -278,7 +278,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """);
 
         [Fact]
-        public Task TracedSkipOfFieldCountQuantityStillReportsUgg7001Async() => VerifyAsync("""
+        public Task TracedSkipOfFieldCountQuantityIsNoFindingAsync() => VerifyAsync("""
             private int _malformed;
 
             public void PrintMalformed() => System.Console.WriteLine(_malformed);
@@ -288,7 +288,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 foreach (var line in lines)
                 {
                     var fields = line.Split('\t');
-                    if (fields.Length != {|UGG7001:2|} || !int.TryParse(fields[0], out _))
+                    if (fields.Length != 2 || !int.TryParse(fields[0], out _))
                     {
                         _malformed++;
                         continue;
@@ -300,13 +300,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         // Spec 20.2 rule (a) (Owner ruling, 14 Dec 22:53:19Z): a literal bound in a check that throws is a Class 7 finding like any
         // other literal bound unless the value comes from configuration or the bound is 0 or written as its named source.
         [Fact]
-        public Task RefusalOfFieldCountQuantityReportsUgg7001UnderRuleAAsync() => VerifyAsync("""
+        public Task RefusalOfFieldCountQuantityThrowsAndIsNoFindingAsync() => VerifyAsync("""
             public void Parse(string[] lines)
             {
                 foreach (var line in lines)
                 {
                     var fields = line.Split('\t');
-                    if (fields.Length != {|UGG7001:2|} || !int.TryParse(fields[0], out _))
+                    if (fields.Length != 2 || !int.TryParse(fields[0], out _))
                     {
                         throw new InvalidDataException("expected two tab-separated fields");
                     }
@@ -315,11 +315,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """);
 
         [Fact]
-        public Task NamedSourcesAndLoadTimeConfigurationChecksStayExemptUnderRuleAAsync() => VerifyAsync("""
+        public Task BoundsInChecksThatThrowAreNoFindingAsync() => VerifyAsync("""
             public void ValidateSettings(Settings cfg)
             {
                 var min = cfg.Max;
-                if (min <= {|UGG7001:1|})
+                if (min <= 1)
                 {
                     throw new InvalidDataException("minimum must exceed 1");
                 }
@@ -327,7 +327,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void CheckNamedSources(List<int> items, TimeSpan elapsed)
             {
-                if (items.Count > int.MaxValue - {|UGG7001:1|})
+                if (items.Count > int.MaxValue - 1)
                 {
                     throw new InvalidDataException("overflow");
                 }
@@ -337,7 +337,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     throw new InvalidDataException("word bits");
                 }
 
-                if (elapsed > {|UGG7001:TimeSpan.FromSeconds(5)|})
+                if (elapsed > TimeSpan.FromSeconds(5))
                 {
                     throw new TimeoutException();
                 }
@@ -345,11 +345,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """);
 
         [Fact]
-        public Task RefusalsOfAConfiguredLimitPropertyAtMultipleSitesStillReportUgg7005Async() => VerifyAsync("""
+        public Task RefusalsThatThrowAtSeveralSitesAreNoFindingAsync() => VerifyAsync("""
             public void Use(Settings o, IEnumerable<int> seq)
             {
                 _ = seq.Take(o.Max);
-                {|UGG7005:if (o.Max != 2)|}
+                if (o.Max != 2)
                 {
                     throw new InvalidDataException("bad max");
                 }
@@ -357,7 +357,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void CheckAgain(Settings o)
             {
-                {|UGG7005:if (o.Max > 8)|}
+                if (o.Max > 8)
                 {
                     throw new InvalidDataException("too large");
                 }

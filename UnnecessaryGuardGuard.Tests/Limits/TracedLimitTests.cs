@@ -1,0 +1,178 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.Limits
+{
+    /// <summary>A limit that throws, logs or prints when it is reached is no finding (owner, 23 Dec); one that doesn't still is.</summary>
+    public sealed class TracedLimitTests
+    {
+        private const string Orders = "public void M(List<int> orders, List<int> others, bool flag)";
+
+        private static async Task<string[]> LimitsAsync(string members)
+        {
+            var all = await LimitsTestSupport.RunAsync(members).ConfigureAwait(true);
+            return all.Where(found => found.Id.StartsWith("UGG7", StringComparison.Ordinal)).Select(found => found.ToString()).ToArray();
+        }
+
+        private static string Body(string statements) => Orders + "\n{\n" + statements + "\n}";
+
+        [Theory]
+        // Red on 0.1.0.
+        [InlineData("if (orders.Count > 50) Console.Error.WriteLine(\"over\"); foreach (var o in orders.Take(50)) { }")]
+        // CHECK: thrown, printed, and counted with the count printed after.
+        [InlineData("if (orders.Count > 100) throw new ArgumentException(\"too many\");")]
+        [InlineData("if (orders.Count > 100) { Console.WriteLine(\"too many\"); return; }")]
+        [InlineData("var skipped = 0; foreach (var o in orders) { if (o > 10) { skipped++; continue; } } Console.WriteLine(skipped);")]
+        // CAP: turned and pattern forms, a chain that never makes more items, the cap in the other arm.
+        [InlineData("if (50 < orders.Count) Console.WriteLine(\"over\"); foreach (var o in orders.Take(50)) { }")]
+        [InlineData("if (orders.Count is > 50) Console.WriteLine(\"over\"); foreach (var o in orders.Where(x => flag).Take(50)) { }")]
+        [InlineData("if (!(orders.Count <= 50)) Console.WriteLine(\"over\"); var first = orders.Take(50).ToList();")]
+        [InlineData("if (orders.Count <= 50) { var all = orders.Take(50).ToList(); } else { Console.WriteLine(\"over\"); }")]
+        public async Task ATracedLimitIsNoFinding(string statements)
+        {
+            Assert.Empty(await LimitsAsync(Body(statements)).ConfigureAwait(true));
+        }
+
+        [Theory]
+        // CHECK: silent.
+        [InlineData("if (orders.Count > 100) { return; }")]
+        // CAP: no trace, another collection, a higher bound, only some paths, the source changed, a log either way.
+        [InlineData("foreach (var o in orders.Take(50)) { }")]
+        [InlineData("if (others.Count > 50) Console.WriteLine(\"over\"); foreach (var o in orders.Take(50)) { }")]
+        [InlineData("if (orders.Count > 100) Console.WriteLine(\"over\"); foreach (var o in orders.Take(50)) { }")]
+        [InlineData("if (orders.Count > 50) { if (flag) { Console.WriteLine(\"over\"); } } foreach (var o in orders.Take(50)) { }")]
+        [InlineData("if (flag) { if (orders.Count > 50) { Console.WriteLine(\"over\"); } } foreach (var o in orders.Take(50)) { }")]
+        [InlineData("if (orders.Count > 50) Console.WriteLine(\"over\"); orders = others; foreach (var o in orders.Take(50)) { }")]
+        [InlineData("if (orders.Count > 50) Console.WriteLine(\"over\"); orders.Add(1); foreach (var o in orders.Take(50)) { }")]
+        [InlineData("Console.WriteLine(orders.Count); foreach (var o in orders.Take(50)) { }")]
+        // A log only when the limit is not reached.
+        [InlineData("if (orders.Count < 50) { Console.WriteLine(\"room\"); orders.Add(1); }")]
+        public async Task AnUntracedLimitIsStillAFinding(string statements)
+        {
+            Assert.NotEmpty(await LimitsAsync(Body(statements)).ConfigureAwait(true));
+        }
+
+        [Theory]
+        // The constant's two uses, a refusal, and a default that is recorded.
+        [InlineData("const int MaxPerRun = 50; public void M(List<int> orders) { if (orders.Count > MaxPerRun) Console.Error.WriteLine(\"over\"); foreach (var o in orders.Take(MaxPerRun)) { } }")]
+        [InlineData("public void M(string text) { if (text.Length > 100) throw new ArgumentException(\"long\"); }")]
+        [InlineData("public decimal M(decimal? rate) { if (rate is null) { Console.WriteLine(\"no rate\"); return 0m; } return rate.Value; }")]
+        [InlineData("public decimal M(decimal? rate) { if (rate is null) { Console.WriteLine(\"no rate\"); } return rate ?? 0m; }")]
+        [InlineData("public int M(int? cap) { if (cap is null) { Console.WriteLine(\"no cap\"); } return cap ?? 25; }")]
+        // A constant that only builds a traced one, or is also used where it bounds nothing.
+        [InlineData("const int Total = 100; const int Parts = 5; const int Share = Total / Parts; public void M(List<int> orders) { if (orders.Count > Share) throw new ArgumentException(\"many\"); }")]
+        [InlineData("const int MaxPerRun = 50; public int M(List<int> orders) { if (orders.Count > MaxPerRun) throw new ArgumentException(\"many\"); return orders.Count * MaxPerRun; }")]
+        public async Task ATracedConstantOrDefaultIsNoFinding(string members)
+        {
+            Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        // DECLARED: one of the two uses is silent. DEFAULT: nothing records that the default is taken.
+        [InlineData("const int MaxPerRun = 50; public void M(List<int> orders, List<int> others) { if (orders.Count > MaxPerRun) Console.Error.WriteLine(\"over\"); foreach (var o in others.Take(MaxPerRun)) { } }")]
+        [InlineData("public int M(int? cap) { Console.WriteLine(\"reading\"); return cap ?? 25; }")]
+        // A sleep's own limit is recorded nowhere: alone, and beside a use that throws.
+        [InlineData("const int Max = 50; public void M() { Thread.Sleep(Max); }")]
+        [InlineData("const int Max = 50; public void M(List<int> orders) { if (orders.Count > Max) throw new ArgumentException(\"many\"); Thread.Sleep(Max); }")]
+        public async Task AConstantOrDefaultWithASilentUseIsStillAFinding(string members)
+        {
+            Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        // A counter reaches its bound on the side it is counted towards.
+        [InlineData("public string M(Func<bool> run) { for (var tries = 0; ; tries++) { if (tries < 3) { Console.WriteLine(\"retrying\"); continue; } return null; } }")]
+        [InlineData("public void M(Action run) { var tries = 0; while (true) { tries++; if (tries < 3) { Console.WriteLine(\"trying\"); run(); } } }")]
+        // A property of one's own called Count is no size of the collection behind it.
+        [InlineData("sealed class Bag : System.Collections.Generic.List<int> { public new int Count => 0; } public void M() { var bag = new Bag(); if (bag.Count > 50) Console.WriteLine(1); foreach (var o in bag.Take(50)) { } }")]
+        // SkipLast drops a fixed number whatever the size: no cap.
+        [InlineData("public void M(List<int> list) { if (list.Count > 5) Console.WriteLine(1); foreach (var o in list.SkipLast(5)) { } }")]
+        // A lambda runs at another time than the check.
+        [InlineData("List<int> _list = new(); public Action M() { if (_list.Count > 50) Console.WriteLine(1); return () => _list.Take(50).ToList(); }")]
+        public async Task ALimitReachedUnrecordedIsStillAFinding(string members)
+        {
+            Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        [InlineData("public void M(Action run) { for (var tries = 0; ; tries++) { if (tries < 3) { Console.WriteLine(\"retrying\"); continue; } throw new InvalidOperationException(); } }")]
+        [InlineData("public void M(List<int> found) { if (found.Count < 5) { Console.WriteLine(\"too few\"); } }")]
+        [InlineData("public void M(int x) { if (x < 2) { Console.WriteLine(x); x = 2; } Console.ReadLine(); }")]
+        [InlineData("public void M(List<int> list) { ArgumentOutOfRangeException.ThrowIfGreaterThan(list.Count, 50); foreach (var o in list.Take(50)) { } }")]
+        [InlineData("public void M(List<int> list) { ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(list.Count, 51); foreach (var o in list.Take(50)) { } }")]
+        public async Task ARecordedBoundIsNoFinding(string members)
+        {
+            Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        // CLAMP: the value is checked on the clamp's side. LOOP: the loop ends by its bound only, and says so.
+        [InlineData("public int M(int x) { if (x > 50) { Console.WriteLine(x); } return Math.Min(x, 50); }")]
+        [InlineData("public int M(int x) { if (x < 2) { Console.WriteLine(x); } return Math.Max(x, 2); }")]
+        [InlineData("public int M(int x) { if (x < 2) throw new ArgumentException(\"low\"); if (x > 50) throw new ArgumentException(\"high\"); return Math.Clamp(x, 2, 50); }")]
+        [InlineData("public void M(Func<bool> run) { for (var attempt = 0; attempt < 50; attempt++) { if (run()) { return; } } throw new InvalidOperationException(); }")]
+        // PASSED and UGG7002: every bound use of the parameter is traced.
+        [InlineData("static void Run(List<int> list, int max) { if (list.Count > max) Console.WriteLine(max); foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list, 50); }")]
+        [InlineData("static void Run(List<int> list, int max = 50) { if (list.Count > max) Console.WriteLine(max); foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list); }")]
+        public async Task ATracedClampLoopOrPassedLimitIsNoFinding(string members)
+        {
+            Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        [InlineData("public int M(int x) { return Math.Min(x, 50); }")]
+        [InlineData("public int M(int x) { if (x > 50) { Console.WriteLine(x); } return Math.Max(x, 2); }")]
+        [InlineData("public int M(int x) { if (x > 50) throw new ArgumentException(\"high\"); return Math.Clamp(x, 2, 50); }")]
+        [InlineData("public void M() { for (var attempt = 0; attempt < 50; attempt++) { } }")]
+        // A loop with no way out but its bound: what follows it runs every time and says nothing.
+        [InlineData("public void M(Action<int> fetch) { for (var page = 0; page < 10; page++) { fetch(page); } Console.WriteLine(\"Fetched.\"); }")]
+        [InlineData("public void M(List<int> list) { for (var attempt = 0; attempt < 50; attempt++) { if (list.Count > attempt) { break; } } Console.WriteLine(\"done\"); }")]
+        [InlineData("static void Run(List<int> list, int max) { foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list, 50); }")]
+        [InlineData("static void Run(List<int> list, int max = 50) { foreach (var x in list.Take(max)) { } } public void M(List<int> list) { Run(list); }")]
+        public async Task AnUntracedClampLoopOrPassedLimitIsStillAFinding(string members)
+        {
+            Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        // A default written into a property in a branch that records it.
+        [InlineData("sealed class Options { public int Max { get; set; } } public void M(object x) { var options = new Options(); if (x is null) { Console.WriteLine(\"no value\"); options.Max = 50; } if (options.Max > 0) { Console.WriteLine(options.Max); } }")]
+        // A time limit that ends in an exception is thrown: WaitAsync, HttpClient.Timeout, the match time of a Regex.
+        [InlineData("public async Task M(Task t) { await t.WaitAsync(TimeSpan.FromSeconds(5)); }")]
+        [InlineData("public async Task<int> M(Task<int> t) { return await t.WaitAsync(TimeSpan.FromSeconds(5)); }")]
+        [InlineData("static readonly TimeSpan Limit = TimeSpan.FromSeconds(5); public Task M(Task t) { return t.WaitAsync(Limit); }")]
+        [InlineData("public void M(System.Net.Http.HttpClient client) { client.Timeout = TimeSpan.FromSeconds(5); }")]
+        [InlineData("public object M() { return new System.Text.RegularExpressions.Regex(\"a\", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5)); }")]
+        [InlineData("public bool M(string s) { return System.Text.RegularExpressions.Regex.IsMatch(s, \"a\", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5)); }")]
+        [InlineData("public partial class P { [System.Text.RegularExpressions.GeneratedRegex(\"a\", System.Text.RegularExpressions.RegexOptions.None, 500)] public static partial System.Text.RegularExpressions.Regex Pattern(); public static partial System.Text.RegularExpressions.Regex Pattern() => null!; }")]
+        // A wait that answers false, with the false recorded.
+        [InlineData("public void M(SemaphoreSlim gate) { if (!gate.Wait(TimeSpan.FromSeconds(5))) { Console.WriteLine(\"busy\"); } }")]
+        public async Task ADefaultOrTimeLimitThatIsThrownOrRecordedIsNoFinding(string members)
+        {
+            Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Theory]
+        [InlineData("public void M(CancellationTokenSource source) { source.CancelAfter(TimeSpan.FromSeconds(5)); }")]
+        [InlineData("public object M() { return new CancellationTokenSource(TimeSpan.FromSeconds(5)); }")]
+        [InlineData("public void M(SemaphoreSlim gate) { gate.Wait(TimeSpan.FromSeconds(5)); }")]
+        public async Task ATimeLimitNothingThrowsOrRecordsIsStillAFinding(string members)
+        {
+            Assert.NotEmpty(await LimitsAsync(members).ConfigureAwait(true));
+        }
+
+        [Fact]
+        public async Task TheMessageSaysThatNothingRecordsTheLimit()
+        {
+            var found = await LimitsTestSupport.RunAsync(Body("foreach (var o in orders.Take(50)) { }")).ConfigureAwait(true);
+
+            var limit = Assert.Single(found, one => string.Equals(one.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal));
+            Assert.Equal(
+                "This Take bound is the literal 50, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.",
+                limit.GetMessage(CultureInfo.InvariantCulture));
+        }
+    }
+}

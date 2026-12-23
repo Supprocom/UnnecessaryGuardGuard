@@ -47,7 +47,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         public async Task TheSecondPropertyIsKnownOnlyOfAClassAsync(string kind, string run, bool reported)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(Source(kind, run))).ConfigureAwait(true);
-            Assert.Equal(reported, diagnostics.Any(d => ErrorIds.Contains(d.Id) && LineOf(d).Contains(Check, System.StringComparison.Ordinal)));
+            Assert.Equal(reported, diagnostics.Any(d => ErrorIds.Contains(d.Id, System.StringComparer.Ordinal) && LineOf(d).Contains(Check, System.StringComparison.Ordinal)));
         }
 
         // The constructor hands the object on ahead of the second write: what the first says of the second holds only after it.
@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         {
             var source = Source("sealed class", "Use(Make(new Src { Level = 1 }))", body);
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap(source)).ConfigureAwait(true);
-            Assert.Equal(reported, diagnostics.Any(d => ErrorIds.Contains(d.Id) && LineOf(d).Contains(Check, System.StringComparison.Ordinal)));
+            Assert.Equal(reported, diagnostics.Any(d => ErrorIds.Contains(d.Id, System.StringComparer.Ordinal) && LineOf(d).Contains(Check, System.StringComparison.Ordinal)));
         }
 
         private static string LineOf(Diagnostic diagnostic) =>

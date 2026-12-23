@@ -182,9 +182,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 isPackable: true,
                 referencedProjectSource: PluginContract);
 
-        // CC-1755: a caller of the library can pass any percent to Set, so neither check is unnecessary. The rules also say
-        // UGG7001, a Warning, on the 100 (a literal bound of a refusal is a limit, to be configured or written as its source); 0 is none.
-        // So the expectation forbids Class 1 and 2 only.
+        // CC-1755: a caller of the library can pass any percent to Set, so neither check is unnecessary. The 100 is a limit that
+        // throws when it's reached, so it gets no finding (owner, 23 Dec); the expectation forbids Class 1 and 2.
         private const string Source1755 =
             """"
             using System;
@@ -468,7 +467,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Source1764,
                 isPackable: true);
 
-        // CC-1765: 101 items are enough to answer whether there are more than 100; the 100 is a limit, also without the Take.
+        // CC-1765: 101 items are enough to answer whether there are more than 100; the 100 throws when it's reached, so it gets
+        // no finding (owner, 23 Dec).
         private const string Source1765 =
             """"
             using System;
@@ -482,7 +482,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static void Check(IEnumerable<string> items)
                     {
                         if (items.Take(101)   // <- MUST-NOT-FIRE here
-                            .Count() > 100)   // <- MUST-FIRE here
+                            .Count() > 100)   // <- MUST-NOT-FIRE here
                         {
                             throw new ArgumentException("too many", nameof(items));
                         }
@@ -496,8 +496,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1765Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1765",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source1765,
                 isPackable: true);
     }

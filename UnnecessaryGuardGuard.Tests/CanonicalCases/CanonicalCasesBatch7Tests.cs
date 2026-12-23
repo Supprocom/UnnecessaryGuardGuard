@@ -869,7 +869,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             private Entry Fallback(int group)
             {
-                for (var tries = 0; tries < 4096; tries++)   // <- MUST-FIRE here
+                for (var tries = 0; tries < 4096; tries++)   // <- MUST-NOT-FIRE here
                 {
                     if (DrawUniform(group) is { } entry)
                         return entry;
@@ -2019,8 +2019,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0323Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0323",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0323);
 
         [Fact(DisplayName = "CC-0324")]

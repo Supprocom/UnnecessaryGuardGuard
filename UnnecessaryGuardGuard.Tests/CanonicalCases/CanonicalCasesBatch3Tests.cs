@@ -538,7 +538,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static void CheckBlockThreads(int t) { if (t > Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
-            public const int Name1 = 128;   // <- MUST-FIRE here
+            public const int Name1 = 128;   // <- MUST-NOT-FIRE here
             // END_CITED
                 }
                 internal unsafe partial class CaseHolder : SharedContext
@@ -849,7 +849,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
-                    if (value1 < 0 || value1 > 20)   // <- MUST-FIRE here
+                    if (value1 < 0 || value1 > 20)   // <- MUST-NOT-FIRE here
             // END_CITED
                         { throw new InvalidDataException("…"); }
                         return null;
@@ -902,7 +902,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         int value4 = 0;
             // BEGIN_CITED
-            if (!value1(value2->value3, &value4) || value4 > 4096)   // <- MUST-FIRE here
+            if (!value1(value2->value3, &value4) || value4 > 4096)   // <- MUST-NOT-FIRE here
             // END_CITED
                         { throw new InvalidDataException("…"); }
                     }
@@ -1305,7 +1305,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name5
                 {
             // BEGIN_CITED
-            internal const int Name1 = 64;   // <- MUST-FIRE here
+            internal const int Name1 = 64;   // <- MUST-NOT-FIRE here
             // END_CITED
             // BEGIN_CITED
             internal const int Name2 = 4;
@@ -1645,7 +1645,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-                if (value1 < value2 || value2 != 1)   // <- MUST-FIRE here
+                if (value1 < value2 || value2 != 1)   // <- MUST-NOT-FIRE here
             // END_CITED
                         { throw new InvalidDataException("…"); }
                         return null;
@@ -1982,7 +1982,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Name5.Any(value => !double.IsFinite(value) || value <= -1 || value >= 1) ||
                 Name5.Zip(Name5.Skip(1), (left, right) => right <= left).Any(value => value) ||
                 Name6 < 1 ||
-                !double.IsFinite(Name2) || Name2 < 0 || Name2 >= 1 ||   // <- MUST-FIRE here
+                !double.IsFinite(Name2) || Name2 < 0 || Name2 >= 1 ||   // <- MUST-NOT-FIRE here
                 !double.IsFinite(Name3) || Name3 < 0 || Name3 > 1 ||
                 !double.IsFinite(Name4) || Name4 < 0 || Name3 + Name4 > 1)
             {
@@ -2798,7 +2798,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static void Check(double[]? value1)
                     {
             // BEGIN_CITED
-            if (value1 is { Length: > 256 } ||   // <- MUST-FIRE here
+            if (value1 is { Length: > 256 } ||   // <- MUST-NOT-FIRE here
                 value1 is not null &&
                 (value1.Any(value => !double.IsFinite(value)) ||
                  value1.Select(BitConverter.DoubleToInt64Bits)
@@ -2830,7 +2830,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal static void Run(Elem[] value1)
                     {
             // BEGIN_CITED
-            if (value1.Length == 0 || value1.Any(value => value.Name1 is < 1 or > 3))   // <- MUST-FIRE here
+            if (value1.Length == 0 || value1.Any(value => value.Name1 is < 1 or > 3))   // <- MUST-NOT-FIRE here
                 throw new InvalidDataException("…");
             // END_CITED
                         { throw new InvalidDataException("…"); }
@@ -3188,7 +3188,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             internal const ulong Name1 =
                 Name2.Name3;
             internal const int Name4 =
-                Name5.Name6 + 1;   // <- MUST-FIRE here
+                Name5.Name6 + 1;   // <- MUST-NOT-FIRE here
             internal const int Name7 =
             // END_CITED
             1;
@@ -3197,7 +3197,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
             // BEGIN_CITED
 
-            internal const ulong Name3 = 100_000_000UL;   // <- MUST-FIRE here
+            internal const ulong Name3 = 100_000_000UL;   // <- MUST-NOT-FIRE here
             // END_CITED
                 }
                 internal unsafe partial class CaseHolder : SharedContext
@@ -3319,14 +3319,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static void Check(int value2, List<int> value3, int[] value4)
                     {
             // BEGIN_CITED
-            global::System.ArgumentOutOfRangeException.ThrowIfLessThan<int>(value2, 2, nameof(value2));   // <- MUST-FIRE here
+            global::System.ArgumentOutOfRangeException.ThrowIfLessThan<int>(value2, 2, nameof(value2));   // <- MUST-NOT-FIRE here
             // END_CITED
             // BEGIN_CITED
-            if (value3.Count < 2)   // <- MUST-FIRE here
+            if (value3.Count < 2)   // <- MUST-NOT-FIRE here
                 throw new ArgumentException("…");
             // END_CITED
             // BEGIN_CITED
-                if (value4.Length < 2)   // <- MUST-FIRE here
+                if (value4.Length < 2)   // <- MUST-NOT-FIRE here
                     throw new ArgumentException("…");
             // END_CITED
                     }
@@ -4141,7 +4141,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
-            if (!double.IsFinite(value1) || value1 < 0 || value1 > 255 ||   // <- MUST-FIRE here
+            if (!double.IsFinite(value1) || value1 < 0 || value1 > 255 ||   // <- MUST-NOT-FIRE here
                 value1 != Math.Truncate(value1))
                 throw new InvalidDataException("…");
             // END_CITED
@@ -4269,7 +4269,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public object? RunPart0(ulong swU, int swI, string swS)
                     {
             // BEGIN_CITED
-            if (value1.Count == 128)   // <- MUST-FIRE here
+            if (value1.Count == 128)   // <- MUST-NOT-FIRE here
                 throw new InvalidDataException("…");
             // END_CITED
                         return null;
@@ -4712,7 +4712,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Holder
                 {
             // BEGIN_CITED
-            internal const double Name1 = 32.0;   // <- MUST-FIRE here
+            internal const double Name1 = 32.0;   // <- MUST-NOT-FIRE here
             internal const double Name2 = 1_048_576.0;
             // END_CITED
                     internal static void Run(double value1)
@@ -4872,7 +4872,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     private static void CheckAvailableBytes(long b) { if (b < Name1) throw new InvalidOperationException(); }
             // BEGIN_CITED
-            internal const long Name1 = 5L << 30;   // <- MUST-FIRE here
+            internal const long Name1 = 5L << 30;   // <- MUST-NOT-FIRE here
             // END_CITED
             // BEGIN_CITED
 
@@ -5014,7 +5014,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-                if (Name2 is <= 0 or > 100_000_000)   // <- MUST-FIRE here
+                if (Name2 is <= 0 or > 100_000_000)   // <- MUST-NOT-FIRE here
                     throw new InvalidDataException("…");
             // END_CITED
                         return null;
@@ -5043,8 +5043,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0103Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0103",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0103);
 
         [Fact(DisplayName = "CC-0104")]
@@ -5059,16 +5059,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0105Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0105",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0105);
 
         [Fact(DisplayName = "CC-0106")]
         public Task CC0106Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0106",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0106);
 
         [Fact(DisplayName = "CC-0107")]
@@ -5117,8 +5117,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0112",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0112);
 
         [Fact(DisplayName = "CC-0113")]
@@ -5157,8 +5157,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0117Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0117",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0117);
 
         [Fact(DisplayName = "CC-0118")]
@@ -5230,16 +5230,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0126Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0126",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0126);
 
         [Fact(DisplayName = "CC-0127")]
         public Task CC0127Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0127",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0127);
 
         [Fact(DisplayName = "CC-0128")]
@@ -5271,8 +5271,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0131Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0131",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0131);
 
         [Fact(DisplayName = "CC-0132")]
@@ -5305,8 +5305,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0135Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0135",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0135);
 
         [Fact(DisplayName = "CC-0136")]
@@ -5362,16 +5362,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0142Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0142",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0142);
 
         [Fact(DisplayName = "CC-0143")]
         public Task CC0143Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0143",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0143);
 
         [Fact(DisplayName = "CC-0144")]
@@ -5403,8 +5403,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0147",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0147);
 
         [Fact(DisplayName = "CC-0148")]
@@ -5419,8 +5419,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0149Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0149",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0149);
 
         [Fact(DisplayName = "CC-0150")]

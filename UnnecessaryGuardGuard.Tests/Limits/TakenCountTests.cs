@@ -57,13 +57,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Theory]
-        [InlineData("if (items.Take(101).Count() > 100) { throw new ArgumentException(nameof(items)); }", "100")]
-        [InlineData("if (items.Count() > 100) { throw new ArgumentException(nameof(items)); }", "100")]
-        [InlineData("if (items.Take(2).Count() > 1) { throw new ArgumentException(nameof(items)); }", "1")]
-        [InlineData("if (items.Count() > 1) { throw new ArgumentException(nameof(items)); }", "1")]
+        [InlineData("if (items.Take(101).Count() > 100) { throw new ArgumentException(nameof(items)); }", "")]
+        [InlineData("if (items.Count() > 100) { throw new ArgumentException(nameof(items)); }", "")]
+        [InlineData("if (items.Take(2).Count() > 1) { throw new ArgumentException(nameof(items)); }", "")]
+        [InlineData("if (items.Count() > 1) { throw new ArgumentException(nameof(items)); }", "")]
+        [InlineData("const int max = 100; if (items.Take(max + 1).Count() > max) { throw new ArgumentException(nameof(items)); }", "")]
         [InlineData("var count = items.Take(2).Count(); Console.WriteLine(count > 1);", "1")]
         [InlineData("var few = items.Take(2).ToList(); Console.WriteLine(few.Count > 1);", "1")]
-        [InlineData("var few = items.Take(2).ToList(); if (few.Count > 1) { Console.WriteLine(few[0]); }", "take 2,1")]
+        [InlineData("var few = items.Take(2).ToList(); if (few.Count > 1) { Console.WriteLine(few[0]); }", "take 2")]
         public async Task ARefusalAndAStoredCountAreJudgedAlikeAsync(string body, string reported)
         {
             var found = await LimitsOfAsync("public static void Ask(IEnumerable<string> items) { " + body + " }").ConfigureAwait(true);

@@ -264,6 +264,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             foreach (var candidate in BoundPositions.Of(operation, root, flow))
             {
+                _store.BoundValues.Add(candidate.Value.Syntax);
                 Bound(candidate, flow);
             }
         }

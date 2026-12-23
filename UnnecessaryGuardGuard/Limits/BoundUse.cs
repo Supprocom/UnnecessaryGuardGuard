@@ -104,6 +104,14 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>Whether some use of the constant bounds or decides something.</summary>
         public BoundKind Of(ISymbol constant) => Answer(constant).Kind;
 
+        /// <summary>Whether this one use of a value bounds or decides something.</summary>
+        public bool Bounds(IdentifierNameSyntax use, SemanticModel model)
+        {
+            var cuts = 0;
+            var visits = new[] { Seen.New(), Seen.New(), Seen.New() };
+            return Classify(use, model, new Walk(Reach.Direct, Carried: false, visits), ref cuts).Kind == BoundKind.Bound;
+        }
+
         private BoundAnswer Answer(ISymbol constant)
         {
             var root = constant.OriginalDefinition;

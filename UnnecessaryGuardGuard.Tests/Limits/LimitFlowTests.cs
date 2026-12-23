@@ -126,7 +126,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             """);
 
         [Fact]
-        public Task SettingsCopiedIntoAnOptionsObjectAndPassedAsParametersAreFourRefusalsOfOneLimitAsync() => VerifyAsync(Settings + """
+        public Task SettingsCopiedIntoAnOptionsObjectAndRefusedByThrowingAreNoFindingAsync() => VerifyAsync(Settings + """
             public void Wire(IDeserializer d, IEnumerable<int> seq)
             {
                 var settings = d.Deserialize<SearchSettings>("");
@@ -140,22 +140,22 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             private void Build(int maximum)
             {
-                {|UGG7005:if (maximum is < 1 or > 6)|} throw new InvalidOperationException();
+                if (maximum is < 1 or > 6) throw new InvalidOperationException();
             }
 
             private void Policy(int maximum)
             {
-                {|UGG7005:if (maximum is < 1 or > 6)|} throw new InvalidOperationException();
+                if (maximum is < 1 or > 6) throw new InvalidOperationException();
             }
 
             private void Kernel(int maximum)
             {
-                {|UGG7005:if (maximum > 8)|} throw new InvalidOperationException();
+                if (maximum > 8) throw new InvalidOperationException();
             }
 
             private void Guardrail(int maximum)
             {
-                {|UGG7005:if (maximum > 4)|} throw new InvalidOperationException();
+                if (maximum > 4) throw new InvalidOperationException();
             }
             """);
 
@@ -173,12 +173,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             private void Build(int maximum)
             {
-                if (maximum > {|UGG7001:6|}) throw new InvalidOperationException();
+                if (maximum > 6) throw new InvalidOperationException();
             }
 
             private void Policy(int maximum)
             {
-                if (maximum > {|UGG7001:8|}) throw new InvalidOperationException();
+                if (maximum > 8) throw new InvalidOperationException();
             }
             """);
 
@@ -195,12 +195,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             private void Build(int maximum)
             {
-                if (maximum > {|UGG7001:6|}) throw new InvalidOperationException();
+                if (maximum > 6) throw new InvalidOperationException();
             }
 
             private void Policy(int maximum)
             {
-                if (maximum > {|UGG7001:8|}) throw new InvalidOperationException();
+                if (maximum > 8) throw new InvalidOperationException();
             }
             """);
 
@@ -217,12 +217,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void Build(int maximum)
             {
-                if (maximum > {|UGG7001:6|}) throw new InvalidOperationException();
+                if (maximum > 6) throw new InvalidOperationException();
             }
 
             public void Policy(int maximum)
             {
-                if (maximum > {|UGG7001:8|}) throw new InvalidOperationException();
+                if (maximum > 8) throw new InvalidOperationException();
             }
             """,
             new HarnessOptions { IsPackable = true });

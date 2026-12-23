@@ -71,11 +71,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         }
 
         [Fact]
-        public async Task RowClassOneLiteralClampWithAnOverriddenClassOneLeavesBothLimitsAndClampAndOverridingBothLeavesUgg3104Async()
+        public async Task RowClassOneLiteralClampBehindAThrowingCheckLeavesOnlyUgg3104Async()
         {
             var onlyClassOneOverridden = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n" + OverrideOf1001 + "        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
             Assert.True(
-                onlyClassOneOverridden.Contains("UGG7001 Warning", StringComparison.Ordinal)
+                !onlyClassOneOverridden.Contains("UGG7001", StringComparison.Ordinal)
                 && onlyClassOneOverridden.Contains("UGG3104 Info", StringComparison.Ordinal)
                 && onlyClassOneOverridden.Contains("reported as suggestion", StringComparison.Ordinal),
                 "row 3b " + onlyClassOneOverridden);

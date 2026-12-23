@@ -30,12 +30,14 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly HashSet<ISymbol> _declaredBound = new(SymbolEqualityComparer.Default);
         private HashSet<(IParameterSymbol Parameter, long Value)> _dotNetParameters = new(DotNetMeaning.ParameterValueComparer.Instance);
         private readonly LimitResolver _resolver;
+        private readonly TracedLimits _traced;
 
         public LimitsReport(CompilationAnalysisContext context, UggCompilationState state, LimitsStore store)
         {
             _context = context;
             _state = state;
             _store = store;
+            _traced = new TracedLimits(state, store);
             var configurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls);
             state.ConfigurationTypes = configurationTypes;
             state.ProvenConfigurationTypes = ConfigurationTypes.Resolve(state.Compilation, store.Loaders, store.GenericCalls, provenOnly: true);
@@ -117,7 +119,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.How, phrase));
+                        BoundMessage(site.At, site.How, phrase));
                 }
             }
 
@@ -215,6 +217,12 @@ namespace UnnecessaryGuardGuard.Limits
         // replaced only while the limits error stands: an override of the limits error leaves the guard's own verdict to the guard.
         private void Emit(DiagnosticDescriptor descriptor, Location location, string message, Location? replaces = null)
         {
+            // A limit that throws, logs or prints when it is reached is no finding, and the guard keeps its own verdict.
+            if (_traced.Of(location) == LimitReach.Traced)
+            {
+                return;
+            }
+
             var key = (location.SourceTree, location.SourceSpan.Start, descriptor.Id);
             if (!_covered.TryGetValue(key, out var covered))
             {
@@ -230,6 +238,12 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void EmitInfo(string id, Location location, string message, Location? replaces = null)
         {
+            // A limit that throws, logs or prints when it is reached is no finding, and the guard keeps its own verdict.
+            if (_traced.Of(location) == LimitReach.Traced)
+            {
+                return;
+            }
+
             var key = (location.SourceTree, location.SourceSpan.Start, id);
             if (!_covered.TryGetValue(key, out var covered))
             {
@@ -462,13 +476,9 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        string.Format(
-                            CultureInfo.InvariantCulture,
-                            string.Equals(position, "loop step", StringComparison.Ordinal)
-                                ? "This {0} is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:."
-                                : "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.",
-                            position,
-                            phrase));
+                        string.Equals(position, "loop step", StringComparison.Ordinal)
+                            ? string.Format(CultureInfo.InvariantCulture, "This {0} is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", position, phrase)
+                            : BoundMessage(site.At, position, phrase));
                 }
             }
         }
@@ -578,9 +588,27 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private static string LiteralBoundMessage(LiteralBoundSite site, string phrase)
+        // The owner's sentence for a bound that has a moment at which it is reached; a bound with none keeps the other one.
+        private string BoundMessage(Location at, string position, string phrase) =>
+            _traced.Of(at) == LimitReach.Silent
+                ? string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.", position, phrase)
+                : string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", position, phrase);
+
+        // The same for a literal that a caller passes to a parameter that holds the bound.
+        private string PassedMessage(Location at, string position, string phrase) =>
+            _traced.Of(at) == LimitReach.Silent
+                ? string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.", phrase, position)
+                : string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase, position);
+
+        // The same for a parameter's default.
+        private string DefaultMessage(Location at, string parameter, string position) =>
+            _traced.Of(at) == LimitReach.Silent
+                ? string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7002' and Why:.", parameter, position)
+                : string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7002' and Why:.", parameter, position);
+
+        private string LiteralBoundMessage(LiteralBoundSite site, string phrase)
         {
-            const string Naming = " Name it (a const or an enum member) if it identifies a kind or a state; if it is a limit, take it from configuration. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.";
+            const string Naming = " Name it (a const or an enum member) if it identifies a kind or a state; if it is a limit, take it from configuration, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.";
             if (site.IsEquality && string.Equals(site.Position, "switch", StringComparison.Ordinal))
             {
                 return string.Format(CultureInfo.InvariantCulture, "This switch label is {0}.{1}", phrase, Naming);
@@ -596,7 +624,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return string.Format(CultureInfo.InvariantCulture, "This loop step is {0}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase);
             }
 
-            return string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Position, phrase);
+            return BoundMessage(site.At, site.Position, phrase);
         }
 
         // UGG override: UGG7001
@@ -635,7 +663,7 @@ namespace UnnecessaryGuardGuard.Limits
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,
-                string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", site.Position, phrase));
+                BoundMessage(site.At, site.Position, phrase));
         }
 
         // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).
@@ -673,7 +701,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         literal.Origin.Syntax.GetLocation(),
-                        string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase, site.Position));
+                        PassedMessage(literal.Origin.Syntax.GetLocation(), site.Position, phrase));
                 }
             }
 
@@ -702,7 +730,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         literal.Origin.Syntax.GetLocation(),
-                        string.Format(CultureInfo.InvariantCulture, "{0} is passed to a parameter that is a comparison bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase));
+                        PassedMessage(literal.Origin.Syntax.GetLocation(), "comparison", phrase));
                 }
             }
         }
@@ -786,6 +814,8 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void ReportNarrowings(List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)> narrowings)
         {
+            // A traced site is no sibling of the others.
+            narrowings.RemoveAll(site => _traced.Of(site.At) == LimitReach.Traced);
             foreach (var group in narrowings.GroupBy(site => site.Property, SymbolEqualityComparer.Default))
             {
                 var siblings = SiblingList(group.Select(site => (site.At, site.Text)));
@@ -854,7 +884,7 @@ namespace UnnecessaryGuardGuard.Limits
                         Emit(
                             UggDescriptors.LiteralParameterDefaultBound,
                             value.GetLocation(),
-                            string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' is used as a {1} bound. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7002' and Why:.", site.Parameter.Name, site.Position));
+                            DefaultMessage(value.GetLocation(), site.Parameter.Name, site.Position));
                     }
                 }
             }
@@ -875,7 +905,7 @@ namespace UnnecessaryGuardGuard.Limits
             Emit(
                 UggDescriptors.LiteralWrittenIntoLimit,
                 at,
-                string.Format(CultureInfo.InvariantCulture, "{0} is written into the limit property {1}. Set a limit from configuration; the property's default initializer is the one place for a default.", capitalPhrase, DisplayOf(property)));
+                string.Format(CultureInfo.InvariantCulture, "{0} is written into the limit property {1}. Set a limit from configuration, or throw or log when it's reached; the property's default initializer is the one place for a default.", capitalPhrase, DisplayOf(property)));
         }
 
         private void ReportLiteralWrites()
@@ -897,7 +927,7 @@ namespace UnnecessaryGuardGuard.Limits
         private void ReportRefusals()
         {
             var sites = _store.Refusals
-                .Where(site => Resolved(site.PendingFields))
+                .Where(site => Resolved(site.PendingFields) && _traced.Of(site.At) != LimitReach.Traced)
                 .Select(site => (Site: site, Property: LimitOf(site.From)))
                 .Where(pair => pair.Property is not null)
                 .ToList();
