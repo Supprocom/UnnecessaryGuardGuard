@@ -403,5 +403,26 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             """)).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003");
         }
+
+        [Theory]
+        [InlineData("var a = new int[n]; for (var i = 0; i < a.Length; i++) a[i] = i; return a;", true)]
+        [InlineData("var a = new int[n]; for (var i = 0; i < n; i++) a[i] = i; return a;", true)]
+        [InlineData("var a = new int[n]; for (var i = 0; i < n; i++) a[k] = i; return a;", false)]
+        [InlineData("var a = new int[n]; for (var i = 0; i < n; i++) a[i + 1] = i; return a;", false)]
+        [InlineData("var a = new int[n]; for (var i = 0; i <= n; i++) a[i] = i; return a;", false)]
+        [InlineData("var a = new int[n]; _kept = a; for (var i = 0; i < n; i++) a[i] = i; return a;", false)]
+        [InlineData("var a = new int[n]; Keep(a); for (var i = 0; i < n; i++) a[i] = i; return a;", false)]
+        [InlineData("var a = new int[n]; System.Action keep = () => _kept = a; for (var i = 0; i < n; i++) a[i] = i; keep(); return a;", false)]
+        [InlineData("object[] a = new string[n]; for (var i = 0; i < n; i++) a[i] = i; return new int[n];", false)]
+        public async Task AWriteIntoTheArrayTheBypassedCodeMadeIsNoEffectAsync(string make, bool reported)
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+            private int[] _kept;
+            private void Keep(int[] x) { _kept = x; }
+            public void M(int[] source, int k) { if (source.Length <= 1) return; Make(source.Length, k); }
+            private int[] Make(int n, int k) { MAKE }
+            """.Replace("MAKE", make, System.StringComparison.Ordinal))).ConfigureAwait(true);
+            Assert.Equal(reported, diagnostics.Any(d => d.Id is "UGG1002"));
+        }
     }
 }
