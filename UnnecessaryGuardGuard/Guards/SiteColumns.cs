@@ -25,6 +25,9 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>The failing column for a condition: known when its failing side is.</summary>
         public static string FailingName(FailSide side) => side == FailSide.Unknown ? "unknown" : "known";
 
+        /// <summary>True for a catch some path of which leaves it with the exception neither handed on nor recorded.</summary>
+        public bool LosesException { get; init; }
+
         /// <summary>A site whose diverting branch throws and puts no value in place.</summary>
         public static SiteColumns Throwing(string failing) => new(failing, "throws", "none");
     }

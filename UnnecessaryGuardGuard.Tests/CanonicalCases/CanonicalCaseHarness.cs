@@ -68,6 +68,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             OtherFindingClass7NotClass3,
             LimitNamedConstantMessage,
 
+            /// <summary>UGG3102 at Warning: a catch that returns a fixed value and records nothing of the exception.</summary>
+            SilentReject,
+
             /// <summary>No UGG7 finding on the marked lines at any severity: the limit is traced (owner, 23 Dec).</summary>
             NoLimitAtAnySeverity,
 
@@ -351,6 +354,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.LimitAndNarrowing => EvaluatePairWithMarkedCheck(HasLimit(diagnostics, wholeRegion), HasNarrowing(diagnostics, wholeRegion, includeIfBody), onlyMarkedLine is null || HasLimit(diagnostics, fireRegion) || HasNarrowing(diagnostics, fireRegion, includeIfBody), "Class 7 limit", "Class 3 narrowing"),
                 Expectation.LimitAndSkip => EvaluatePairWithMarkedCheck(HasLimit(diagnostics, wholeRegion), HasId(diagnostics, wholeRegion, "UGG3105", includeIfBody), onlyMarkedLine is null || HasLimit(diagnostics, fireRegion) || HasId(diagnostics, fireRegion, "UGG3105", includeIfBody), "Class 7 limit", "UGG3105 skip"),
                 Expectation.Class3Narrowing => HasNarrowing(diagnostics, exactFireLines, includeIfBody) ? null : "Expected Class 3 narrowing finding (>= Warning) on target line.",
+                Expectation.SilentReject => HasId(diagnostics, exactFireLines, "UGG3102", includeIfBody) ? null : "Expected UGG3102 silent reject (>= Warning) on target line.",
                 Expectation.SilentReplace => HasId(diagnostics, exactFireLines, "UGG3103", includeIfBody) ? null : "Expected UGG3103 silent replace (>= Warning) on target line.",
                 Expectation.SilentClamp => HasId(diagnostics, exactFireLines, "UGG3104", includeIfBody) ? null : "Expected UGG3104 silent clamp (>= Warning) on target line.",
                 Expectation.SilentSkip => HasId(diagnostics, exactFireLines, "UGG3105", includeIfBody) ? null : "Expected UGG3105 silent skip (>= Warning) on target line.",
