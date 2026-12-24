@@ -9,7 +9,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <NoWarn>$(NoWarn);CA1062</NoWarn>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Version>0.1.2</Version>
+    <Version>0.1.3</Version>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/Supprocom/UnnecessaryGuardGuard</RepositoryUrl>
   </PropertyGroup>

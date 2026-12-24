@@ -9,9 +9,6 @@ using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
-    /// <summary>A constant that stands where data would, on one side of <paramref name="Condition"/>, with nothing recording it.</summary>
-    internal sealed record ReplacedValue(SyntaxNode Node, IOperation Choice, IOperation Condition, IOperation Constant, bool ConstantWhenFalse);
-
     /// <summary>
     /// One side of a test hands on a value read from what was tested, or a result carrying data of the run; the other puts a constant,
     /// an empty value or a default in its place. The same question for <c>?:</c>, a switch expression, an <c>if</c> and <c>else</c> that
@@ -333,7 +330,7 @@ namespace UnnecessaryGuardGuard.Guards
                             return equal && SymbolOf(left) is { } symbol ? (symbol, Known.Of(number)) : null;
                         }
 
-                    case IInvocationOperation call when IsLinq(call.TargetMethod) && call.TargetMethod.Name == "Any" && call.Arguments.Length == 1:
+                    case IInvocationOperation call when IsLinq(call.TargetMethod) && string.Equals(call.TargetMethod.Name, "Any", StringComparison.Ordinal) && call.Arguments.Length == 1:
                         return !holds && SymbolOf(Strip(call.Arguments[0].Value)) is { } any ? (any, Known.Nothing) : null;
                     case IInvocationOperation { TargetMethod: { Name: "IsNullOrEmpty", ContainingType.SpecialType: SpecialType.System_String } } text:
                         return holds && SymbolOf(Strip(text.Arguments[0].Value)) is { } empty ? (empty, Known.Nothing) : null;
@@ -449,7 +446,7 @@ namespace UnnecessaryGuardGuard.Guards
                 if (method is { Name: "Split", ContainingType.SpecialType: SpecialType.System_String })
                 {
                     return call.Instance is { } text && Work(text, bound, entered).Empty
-                        && call.Arguments.Any(argument => argument.Parameter?.Type.Name == "StringSplitOptions"
+                        && call.Arguments.Any(argument => string.Equals(argument.Parameter?.Type.Name, "StringSplitOptions", StringComparison.Ordinal)
                             && argument.Value.ConstantValue is { HasValue: true, Value: int options } && (options & (int)StringSplitOptions.RemoveEmptyEntries) != 0)
                             ? Known.Nothing
                             : default;

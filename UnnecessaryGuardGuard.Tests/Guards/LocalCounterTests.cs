@@ -14,7 +14,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             var source = "#nullable enable\nusing System;\nusing System.Collections.Generic;\npublic static class C\n{\n" + body + "\n}\n";
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            return all.Where(d => d.Id == id && d.Severity != DiagnosticSeverity.Hidden).ToArray();
+            return all.Where(d => string.Equals(d.Id, id, StringComparison.Ordinal) && d.Severity != DiagnosticSeverity.Hidden).ToArray();
         }
 
         private static string Skip(string declare, string after) =>

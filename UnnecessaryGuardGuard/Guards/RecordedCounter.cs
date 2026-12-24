@@ -17,20 +17,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>True when the count <paramref name="count"/> of <paramref name="counter"/> is said on every path that follows it.</summary>
         public static bool Holds(Compilation compilation, IOperation count, ILocalSymbol counter)
         {
-            IOperation root = count;
-            while (root.Parent is { } up)
-            {
-                root = up;
-            }
-
-            var graph = root switch
-            {
-                IMethodBodyOperation method => ControlFlowGraph.Create(method),
-                IBlockOperation block => ControlFlowGraph.Create(block),
-                IConstructorBodyOperation constructor => ControlFlowGraph.Create(constructor),
-                _ => null,
-            };
-            if (graph is null)
+            if (GraphAround(count) is not { } graph)
             {
                 return false;
             }
@@ -41,6 +28,30 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
+            var work = PlacesAfter(count, graph);
+            return work.Count > 0 && IsSaidOnEveryPath(work, said, counter);
+        }
+
+        private static ControlFlowGraph? GraphAround(IOperation count)
+        {
+            var root = count;
+            while (root.Parent is { } up)
+            {
+                root = up;
+            }
+
+            return root switch
+            {
+                IMethodBodyOperation method => ControlFlowGraph.Create(method),
+                IBlockOperation block => ControlFlowGraph.Create(block),
+                IConstructorBodyOperation constructor => ControlFlowGraph.Create(constructor),
+                _ => null,
+            };
+        }
+
+        // The places in the graph right after the count.
+        private static Queue<(BasicBlock Block, int From)> PlacesAfter(IOperation count, ControlFlowGraph graph)
+        {
             var work = new Queue<(BasicBlock Block, int From)>();
             foreach (var block in graph.Blocks)
             {
@@ -54,11 +65,11 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            if (work.Count == 0)
-            {
-                return false;
-            }
+            return work;
+        }
 
+        private static bool IsSaidOnEveryPath(Queue<(BasicBlock Block, int From)> work, HashSet<SyntaxNode> said, ILocalSymbol counter)
+        {
             var seen = new HashSet<int>();
             // Bounded by the graph: each block is queued from its start once.
             while (work.Count > 0)

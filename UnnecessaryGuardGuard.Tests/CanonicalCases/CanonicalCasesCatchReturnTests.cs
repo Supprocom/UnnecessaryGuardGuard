@@ -22,7 +22,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public static byte[]? Run(byte[] content, byte[] old, byte[] key) => EncryptAgain(content, old, key);
 
-// BEGIN_CITED
+            // BEGIN_CITED
                     private static byte[]? EncryptAgain(byte[] content, byte[] old, byte[] key)
                     {
                         try
@@ -34,7 +34,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             return null;
                         }
                     }
-// END_CITED
+            // END_CITED
                 }
 
                 internal sealed class CipherException : Exception
@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public static bool Run(string path, out IDisposable? file) => TryOpen(path, out file);
 
-// BEGIN_CITED
+            // BEGIN_CITED
                     private static bool TryOpen(string path, out IDisposable? file)
                     {
                         file = null;
@@ -84,7 +84,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             return true;
                         }
                     }
-// END_CITED
+            // END_CITED
                 }
             }
             """";

@@ -2635,7 +2635,7 @@ namespace UnnecessaryGuardGuard.Guards
             _narrowingOnly.Add(new GuardSite(
                 filter.Syntax, filter, filter.Syntax.GetLocation(), condition.Syntax.ToString(), GuardKind.Skip, Flatten(condition), firesWhenConditionFalse: true,
                 exceptionType: null, _containing, _insideBoundary, exempt: false,
-                columns with { UnprovenMaybe = columns.Reported && (ConditionHasDictionaryLookup(condition) || ConditionHasSetContains(condition) || ConditionHasFloatingPointArithmeticComparison(condition)) }, helper: null));
+                columns with { UnprovenMaybe = columns.Reported && (ConditionHasDictionaryLookup(condition) || ConditionHasSetContains(condition) || ConditionHasFloatingPointArithmeticComparison(condition)) }));
         }
 
         // What a predicate tests, and the branch that runs for what it rejects: `p => C`, or `p => { if (D) { ...; return false; } return true; }`.
