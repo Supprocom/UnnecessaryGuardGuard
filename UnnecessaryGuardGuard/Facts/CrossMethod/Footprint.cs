@@ -3,13 +3,15 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     /// <summary>
     /// What one answer read of the checks taken as deleted: every region of code whose removed conditions were asked for, and the
     /// removed spans that lay in one of them. The answer is the same under another set of removed checks exactly when that set has
-    /// the same spans in those regions (<see cref="Holds"/>).
+    /// the same spans in those regions (<see cref="Holds"/>). The answer also carries the places where its computation hit a dial, so that
+    /// whoever takes it from a cache lists what it would have listed working it out (<see cref="Use"/>).
     /// </summary>
     internal sealed class Footprint
     {
@@ -19,9 +21,41 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly Dictionary<SyntaxTree, HashSet<TextSpan>> _regions = new();
         private readonly HashSet<(SyntaxTree Tree, TextSpan Span)> _seen = new();
         private HashSet<Footprint>? _merged;
+        private HashSet<DialHit>? _places;
 
         /// <summary>The footprint of the computation running on this thread, or null.</summary>
         public static Footprint? Current => _current;
+
+        /// <summary>Takes a kept answer's footprint: the computation running here has read what it read, and the compilation lists its dial places.</summary>
+        public static void Use(Footprint reads)
+        {
+            KeepPlaces(reads);
+            _current?.Add(reads);
+        }
+
+        /// <summary>Takes only the dial places of a kept result: the compilation lists them and the computation running here carries them.</summary>
+        public static void UsePlaces(Footprint reads)
+        {
+            KeepPlaces(reads);
+            if (_current is { } current && !ReferenceEquals(current, reads) && reads._places is { } places)
+            {
+                (current._places ??= new HashSet<DialHit>()).UnionWith(places);
+            }
+        }
+
+        private static void KeepPlaces(Footprint reads)
+        {
+            if (DialHits.Current is { } dials && reads._places is { } places)
+            {
+                foreach (DialHit place in places)
+                {
+                    dials.Keep(place);
+                }
+            }
+        }
+
+        /// <summary>Records a dial hit of the computation this footprint belongs to.</summary>
+        public void AddPlace(DialHit place) => _ = (_places ??= new HashSet<DialHit>()).Add(place);
 
         /// <summary>Starts the footprint of one computation; on dispose it is added to the computation around it.</summary>
         public static Recording Record(out Footprint footprint)
@@ -79,7 +113,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public void Add(Footprint other)
         {
             if (ReferenceEquals(other, this)
-                || (!other.DiffersWhenMissed && !other.DiffersWhenClosed && other._regions.Count == 0 && other._seen.Count == 0)
+                || (!other.DiffersWhenMissed && !other.DiffersWhenClosed && other._regions.Count == 0 && other._seen.Count == 0 && other._places is null)
                 || !(_merged ??= new HashSet<Footprint>()).Add(other))
             {
                 return;
@@ -99,6 +133,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             _seen.UnionWith(other._seen);
+            if (other._places is { } places)
+            {
+                (_places ??= new HashSet<DialHit>()).UnionWith(places);
+            }
         }
 
         /// <summary>True when the regions read have exactly the removed spans in <paramref name="removedByTree"/> that they had when they were read.</summary>

@@ -425,7 +425,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             // UGG override: UGG7001
             // Why: the 0 is the neutral hit count when no DialHits counter is active on the calling thread, used only in a delta across Solve().
             int nonConvBefore = dials?.NonConvergence ?? 0;
-            ISymbol[] solveAsked = RunBodySolve(facts, context, recordedFacts, receiptBuilder);
+            ISymbol[] solveAsked;
+            CrossMethod.Footprint solveReads;
+            using (CrossMethod.Footprint.Record(out solveReads))
+            {
+                solveAsked = RunBodySolve(facts, context, recordedFacts, receiptBuilder);
+            }
+
             facts._solveQueried = recordedFacts.Queried.Copy();
             facts._solveAsked = solveAsked;
             facts._solveCuts = facts.Cuts;
@@ -437,7 +443,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             int nonConvDelta = (dials?.NonConvergence ?? 0) - nonConvBefore;
             if (receiptBuilder is { Uncacheable: false } && refDelta == 0 && nonConvDelta == 0)
             {
-                StoreInSolveBank(shape, bankKey, needed, receiptBuilder.Build(), facts);
+                StoreInSolveBank(shape, bankKey, needed, receiptBuilder.Build(), facts, solveReads);
             }
 
             return facts;
@@ -530,6 +536,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if (entry.Needed.Equals(needed)
                     && CrossMethod.CompilationFacts.TryMatchAndReplaySolveReceipt(symbolFacts, entry.Receipt, exactNeeded: true, out CrossMethod.Footprint? replayReads))
                 {
+                    CrossMethod.Footprint.UsePlaces(entry.Reads);
                     return new MethodFacts(entry.SolvedFacts, symbolFacts, needed, replayReads);
                 }
             }
@@ -541,6 +548,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     && entry.Needed.Covers(needed)
                     && CrossMethod.CompilationFacts.TryMatchAndReplaySolveReceipt(symbolFacts, entry.Receipt, exactNeeded: false, out CrossMethod.Footprint? replayReads))
                 {
+                    CrossMethod.Footprint.UsePlaces(entry.Reads);
                     return new MethodFacts(entry.SolvedFacts, symbolFacts, needed, replayReads);
                 }
             }
@@ -553,10 +561,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SolveBankKey bankKey,
             NeededBlocks needed,
             SolveReceipt receipt,
-            MethodFacts solved)
+            MethodFacts solved,
+            CrossMethod.Footprint reads)
         {
             const int MaxEntriesPerBodyKey = sizeof(long) * sizeof(short);
-            var candidate = new CachedSolve(needed, receipt, solved);
+            var candidate = new CachedSolve(needed, receipt, solved, reads);
             _ = ImmutableInterlocked.Update(
                 ref shape.SolveBankRef(bankKey).Entries,
                 static (existing, item) =>
@@ -1154,7 +1163,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             string RemovedKey,
             bool SeedsFields);
 
-        private sealed record CachedSolve(NeededBlocks Needed, SolveReceipt Receipt, MethodFacts SolvedFacts);
+        private sealed record CachedSolve(NeededBlocks Needed, SolveReceipt Receipt, MethodFacts SolvedFacts, CrossMethod.Footprint Reads);
 
         private sealed class SolveBankBucket
         {
