@@ -94,6 +94,15 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             IOperation value = FactContext.Unwrap(returned);
+            // FactContext.Unwrap only peels conversions PreservesValue accepts (identity, reference, nullable,
+            // implicit numeric). A conversion of a collection expression into a typed array is a cast, which it
+            // rejects, so the empty collection would otherwise fall through to the default case. Peel it here so
+            // an empty collection expression still counts as "says nothing".
+            while (value is IConversionOperation conversion)
+            {
+                value = conversion.Operand;
+            }
+
             return value.ConstantValue.HasValue
                 || value switch
                 {
