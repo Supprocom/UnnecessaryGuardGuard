@@ -35,11 +35,6 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData(OutHead, OutTried, " when (s.Length > 0)", "{ r = null; return false; }")]
         [InlineData(CountHead, CountTried, "", "{ n = 0; return null; }")]
         [InlineData(CountHead, CountTried, " when (s.Length > 0)", "{ n = 0; return null; }")]
-        // One return of a value that is not fixed and has nothing of the exception.
-        [InlineData("string? M(string s, string? fallback)", Tried, "", "{ return fallback; }")]
-        [InlineData("string? M(string s, string? fallback)", Tried, " when (s.Length > 0)", "{ return fallback; }")]
-        [InlineData("int M(string s)", "return int.Parse(s);", "", "{ return s.Length; }")]
-        [InlineData("int M(string s)", "return int.Parse(s);", " when (s.Length > 0)", "{ return s.Length; }")]
         [InlineData("object M(string s)", "return int.Parse(s);", "", "{ return new object(); }")]
         [InlineData("object M(string s)", "return int.Parse(s);", " when (s.Length > 0)", "{ return new object(); }")]
         // A discard records nothing.
@@ -58,6 +53,15 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData(Head, Tried, "", "{ Failed = e.InnerException is ArgumentException; return null; }")]
         public async Task ACatchThatLosesTheExceptionIsAWarningAsync(string signature, string tried, string filter, string handler) =>
             Assert.True(await WarnedAsync(signature, tried, filter, handler).ConfigureAwait(true));
+
+        // A catch that returns a value that is not fixed and has nothing of the exception still leaves it; that stays below a warning.
+        [Theory]
+        [InlineData("string? M(string s, string? fallback)", Tried, "", "{ return fallback; }")]
+        [InlineData("string? M(string s, string? fallback)", Tried, " when (s.Length > 0)", "{ return fallback; }")]
+        [InlineData("int M(string s)", "return int.Parse(s);", "", "{ return s.Length; }")]
+        [InlineData("int M(string s)", "return int.Parse(s);", " when (s.Length > 0)", "{ return s.Length; }")]
+        public async Task ACatchThatReturnsAnUnfixedValueIsNoWarningAsync(string signature, string tried, string filter, string handler) =>
+            Assert.False(await WarnedAsync(signature, tried, filter, handler).ConfigureAwait(true));
 
         [Theory]
         [InlineData("", "{ Last = e; return null; }")]
