@@ -52,8 +52,15 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
+            // A flow graph is built from the whole body: a block that has a parent is only a part of it.
+            IOperation top = block;
+            while (top.Parent is { } parent)
+            {
+                top = parent;
+            }
+
             var findings = new List<ClassOneFinding>();
-            foreach (IGrouping<IOperation, NullForm> group in forms.GroupBy(form => EnclosingFunction(form.Operation) ?? block))
+            foreach (IGrouping<IOperation, NullForm> group in forms.GroupBy(form => EnclosingFunction(form.Operation) ?? top))
             {
                 MethodFacts? facts = CreateFacts(group.Key, owner, state, state.Facts, state.ProofMode, removedConditions: null, group.Select(static form => form.Value).ToList());
                 if (facts is null)
