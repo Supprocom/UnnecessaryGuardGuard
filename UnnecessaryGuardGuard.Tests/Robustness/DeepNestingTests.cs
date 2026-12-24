@@ -54,6 +54,10 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
 
         // The deepest tree that still runs on the caller's own thread.
         private const int ShallowDepth = 200;
+
+        // Enough copies of a shape that it is deeper than the rest of the source; and the length of a list that only grows longer.
+        private const int MeasuredCopies = 20;
+        private const int LongList = 500;
         private const string LimitPrefix = "at the limit: ";
 
         private const string LimitHead = "class D { public D X = null!; public int V; } "
@@ -192,12 +196,10 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
             string Source(int times, int pad) => LimitHead + shape(times, pad) + " " + Tail + " } }";
             int Depth(int times) => DeepStack.DepthOf(AnalyzerHarness.Compile(options, Source(times, 0)));
 
-            var count = 1;
-            while (Depth(count + 1) <= ShallowDepth)
-            {
-                count++;
-            }
-
+            // Every further copy adds the same number of levels. A statement list grows longer and not deeper, so there the parentheses give the depth.
+            var measured = Depth(MeasuredCopies);
+            var levelsPerCopy = Depth(MeasuredCopies + 1) - measured;
+            var count = levelsPerCopy == 0 ? LongList : MeasuredCopies + ((ShallowDepth - measured) / levelsPerCopy);
             return Source(count, ShallowDepth - Depth(count));
         }
 
