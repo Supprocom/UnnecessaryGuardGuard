@@ -121,7 +121,7 @@ namespace UnnecessaryGuardGuard.Cli
 
         /// <summary>
         /// The targets file and the workspace properties of a listing: the same injection as <c>ugg report --inject</c>, the analyzer
-        /// among the project's analyzers. Without it the injected targets fail the design-time build with UGG9002, and the workspace
+        /// among the project's analyzers. Without it the injected targets report UGG9002; in locked mode that fails the design-time build, and the workspace
         /// then hands the compiler's options over without the project's command line (no <c>Nullable</c>).
         /// </summary>
         internal static (string? TargetsFile, Dictionary<string, string> Properties) WorkspaceSetup()
@@ -208,11 +208,12 @@ namespace UnnecessaryGuardGuard.Cli
                 var narrowings = new ConcurrentQueue<NarrowingSite>();
                 var options = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, ready.Options);
                 var analyzer = new UggAnalyzer(narrowings.Enqueue);
-                await ready.Compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(analyzer), options).GetAnalyzerDiagnosticsAsync(cancellationToken).ConfigureAwait(false);
+                var diagnostics = await ready.Compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(analyzer), options).GetAnalyzerDiagnosticsAsync(cancellationToken).ConfigureAwait(false);
+                var reported = WorkspaceReport.ReportedBy(diagnostics.Select(diagnostic => WorkspaceReport.ToFinding(project.Name, diagnostic)));
                 var counted = UnreportedGuardCounter.Sites(
                     ready.Compilation,
                     tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal));
-                sites.AddRange(SiteRows.From(ready.Compilation, narrowings, counted, root));
+                sites.AddRange(SiteRows.From(ready.Compilation, narrowings, counted.Where(site => !reported(site)), root));
             }
 
             return (sites, failures, unresolved);

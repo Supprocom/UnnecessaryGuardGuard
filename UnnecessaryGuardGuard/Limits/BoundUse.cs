@@ -57,11 +57,28 @@ namespace UnnecessaryGuardGuard.Limits
             return false;
         }
 
+        // What has become of the value on its way to the use: the constant itself; a product or quotient of it with a value that
+        // varies; or that product added to or taken from another value that varies, so that it is only a term of it (OSN-1).
+        private enum Reach
+        {
+            Direct,
+            Product,
+            Term,
+        }
+
+        private sealed record Seen(HashSet<ISymbol> Visiting, HashSet<ISymbol> Explored)
+        {
+            public static Seen New() => new(new HashSet<ISymbol>(SymbolEqualityComparer.Default), new HashSet<ISymbol>(SymbolEqualityComparer.Default));
+        }
+
+        // Carried: the product has been kept in a variable, a parameter or a member, or returned. Visits holds one set for each Reach.
+        private readonly record struct Walk(Reach Reach, bool Carried, Seen[] Visits);
+
         private readonly Compilation _compilation;
         private readonly Func<SyntaxTree, SemanticModel> _modelOf;
         private readonly Func<Location, bool>? _isClassOneLocation;
         // Answers no cycle cut short, which hold wherever the symbol is reached from.
-        private readonly ConcurrentDictionary<ISymbol, BoundAnswer> _memo = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<(ISymbol Symbol, Reach Reach), BoundAnswer> _memo = new(new ReachedComparer());
 
         // Answers of a search that started at the symbol: a bounding answer past a cut depends on where the search started.
         private readonly ConcurrentDictionary<ISymbol, BoundAnswer> _asked = new(SymbolEqualityComparer.Default);
@@ -91,9 +108,8 @@ namespace UnnecessaryGuardGuard.Limits
         public bool Bounds(IdentifierNameSyntax use, SemanticModel model)
         {
             var cuts = 0;
-            var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            var explored = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            return Classify(use, model, seen, explored, ref cuts).Kind == BoundKind.Bound;
+            var visits = new[] { Seen.New(), Seen.New(), Seen.New() };
+            return Classify(use, model, new Walk(Reach.Direct, Carried: false, visits), ref cuts).Kind == BoundKind.Bound;
         }
 
         private BoundAnswer Answer(ISymbol constant)
@@ -105,33 +121,32 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             var cuts = 0;
-            var result = Evaluate(
-                root,
-                new HashSet<ISymbol>(SymbolEqualityComparer.Default),
-                new HashSet<ISymbol>(SymbolEqualityComparer.Default),
-                ref cuts);
+            var visits = new[] { Seen.New(), Seen.New(), Seen.New() };
+            var result = Evaluate(root, new Walk(Reach.Direct, Carried: false, visits), ref cuts);
             return _asked.GetOrAdd(root, result);
         }
 
         // Every use is followed through the callee's body, memoised and cycle-safe (as H2 follows a callee to its end). Within one top-level
         // search, `explored` ensures each reachable symbol is expanded at most once (linear O(V + E) even across call cycles).
-        private BoundAnswer Evaluate(ISymbol symbol, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts)
+        private BoundAnswer Evaluate(ISymbol symbol, Walk walk, ref int cuts)
         {
             symbol = symbol.OriginalDefinition;
-            if (_memo.TryGetValue(symbol, out var known))
+            walk = walk with { Carried = walk.Reach != Reach.Direct };
+            var seen = walk.Visits[(int)walk.Reach];
+            if (_memo.TryGetValue((symbol, walk.Reach), out var known))
             {
                 return known;
             }
 
-            if (!visiting.Add(symbol) || !explored.Add(symbol))
+            if (!seen.Visiting.Add(symbol) || !seen.Explored.Add(symbol))
             {
                 cuts++;
                 return default;
             }
 
             var cutsBefore = cuts;
-            var result = ClassifyUses(symbol, visiting, explored, ref cuts);
-            visiting.Remove(symbol);
+            var result = ClassifyUses(symbol, walk, ref cuts);
+            seen.Visiting.Remove(symbol);
             if (result.Kind == BoundKind.Bound)
             {
                 _bound[symbol] = true;
@@ -139,7 +154,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (cuts == cutsBefore)
             {
-                _memo[symbol] = result;
+                _memo[(symbol, walk.Reach)] = result;
             }
 
             return result;
@@ -185,9 +200,9 @@ namespace UnnecessaryGuardGuard.Limits
                 .OrderBy(name => name.SyntaxTree.FilePath, StringComparer.Ordinal)
                 .ThenBy(name => name.SpanStart);
 
-        private BoundAnswer ClassifyUses(ISymbol symbol, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts)
+        private BoundAnswer ClassifyUses(ISymbol symbol, Walk walk, ref int cuts)
         {
-            var result = RecordPropertyOf(symbol) is { } recordProperty ? FollowTarget(recordProperty, visiting, explored, ref cuts, direct: true) : default;
+            var result = RecordPropertyOf(symbol) is { } recordProperty ? FollowTarget(recordProperty, walk, ref cuts, direct: true) : default;
             if (result.Kind == BoundKind.Bound)
             {
                 return result;
@@ -212,7 +227,7 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                var answer = Classify(name, model, visiting, explored, ref cuts);
+                var answer = Classify(name, model, walk, ref cuts);
                 if (answer.Kind > result.Kind)
                 {
                     result = answer;
@@ -339,14 +354,14 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private BoundAnswer Classify(ExpressionSyntax use, SemanticModel model, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts, bool direct = true)
+        private BoundAnswer Classify(ExpressionSyntax use, SemanticModel model, Walk walk, ref int cuts, bool direct = true)
         {
             SyntaxNode node = UnwrapUseExpression(use);
 
             switch (node.Parent)
             {
                 case BinaryExpressionSyntax binary:
-                    return ClassifyBinary(binary, node, model, visiting, explored, ref cuts, direct);
+                    return ClassifyBinary(binary, node, model, walk, ref cuts, direct);
                 case RelationalPatternSyntax pattern:
                     return Bound(ComparisonPosition(pattern));
                 case ForStatementSyntax forStmt when ReferenceEquals(forStmt.Condition, node):
@@ -357,24 +372,24 @@ namespace UnnecessaryGuardGuard.Limits
                 case ArgumentSyntax { Parent: BracketedArgumentListSyntax }:
                     return Bound("index");
                 case ArgumentSyntax { Parent: TupleExpressionSyntax tuple }:
-                    return Classify(tuple, model, visiting, explored, ref cuts, direct);
+                    return Classify(tuple, model, walk, ref cuts, direct);
                 case ArgumentSyntax argument:
-                    return ClassifyArgument(argument, model, visiting, explored, ref cuts);
+                    return ClassifyArgument(argument, model, walk, ref cuts);
                 case ConditionalExpressionSyntax conditional when ReferenceEquals(conditional.WhenTrue, node) || ReferenceEquals(conditional.WhenFalse, node):
-                    return Classify(conditional, model, visiting, explored, ref cuts, direct);
+                    return Classify(conditional, model, walk, ref cuts, direct);
                 case SwitchExpressionArmSyntax arm when ReferenceEquals(arm.Expression, node) && arm.Parent is SwitchExpressionSyntax switchExpr:
-                    return Classify(switchExpr, model, visiting, explored, ref cuts, direct);
+                    return Classify(switchExpr, model, walk, ref cuts, direct);
                 case EqualsValueClauseSyntax { Parent: ParameterSyntax }:
                     return Bound("default");
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
-                    return model.GetDeclaredSymbol(declarator) is { } declared ? FollowTarget(declared, visiting, explored, ref cuts, direct) : default;
+                    return model.GetDeclaredSymbol(declarator) is { } declared ? FollowTarget(declared, walk, ref cuts, direct) : default;
                 case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property }:
-                    return model.GetDeclaredSymbol(property) is { } declaredProperty ? FollowTarget(declaredProperty, visiting, explored, ref cuts, direct) : default;
+                    return model.GetDeclaredSymbol(property) is { } declaredProperty ? FollowTarget(declaredProperty, walk, ref cuts, direct) : default;
                 case ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax arrowProperty }:
-                    return model.GetDeclaredSymbol(arrowProperty) is { } bodyProperty ? FollowTarget(bodyProperty, visiting, explored, ref cuts, direct) : default;
+                    return model.GetDeclaredSymbol(arrowProperty) is { } bodyProperty ? FollowTarget(bodyProperty, walk, ref cuts, direct) : default;
                 case ReturnStatementSyntax:
                 case ArrowExpressionClauseSyntax { Parent: MethodDeclarationSyntax or LocalFunctionStatementSyntax }:
-                    return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol returningMethod ? Evaluate(returningMethod, visiting, explored, ref cuts) : default;
+                    return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol returningMethod ? Evaluate(returningMethod, walk, ref cuts) : default;
                 case AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Right, node):
                     if (node is ExpressionSyntax stepExpr && IsLoopStep(stepExpr))
                     {
@@ -386,7 +401,9 @@ namespace UnnecessaryGuardGuard.Limits
                         return Bound("default");
                     }
 
-                    return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, visiting, explored, ref cuts, direct) : default;
+                    var scaled = assignment.IsKind(SyntaxKind.MultiplyAssignmentExpression) || assignment.IsKind(SyntaxKind.DivideAssignmentExpression);
+                    var reached = scaled ? Multiplied(walk) : assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ? walk : Termed(walk);
+                    return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, reached, ref cuts, direct) : default;
                 default:
                     return default;
             }
@@ -395,25 +412,26 @@ namespace UnnecessaryGuardGuard.Limits
         // Overwatch 21 Dec, rows 45 and 46: a store into a target that other code can set later (a non-readonly field, or a settable property
         // that isn't private) is a default, and a site under L1a ("a default"). A store into a readonly, get-only or const target is followed to
         // that target's uses, and they decide; if every use is outside the analysed code, it isn't a site.
-        private BoundAnswer FollowTarget(ISymbol target, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts, bool direct)
+        private BoundAnswer FollowTarget(ISymbol target, Walk walk, ref int cuts, bool direct)
         {
             if (CannotBeSetLater(target))
             {
-                return Evaluate(target, visiting, explored, ref cuts);
+                return Evaluate(target, walk, ref cuts);
             }
 
             if (CanOtherCodeSetLater(target))
             {
-                return Bound("default");
+                // A kept term is part of a computed value, not the default of the member that holds it.
+                return walk is { Carried: true, Reach: Reach.Term } ? Evaluate(target, walk, ref cuts) : Bound("default");
             }
 
-            if (!direct)
+            if (!direct || walk.Carried)
             {
                 // The result of arithmetic stored in a local or a private member bounds what its own uses bound.
-                return Evaluate(target, visiting, explored, ref cuts);
+                return Evaluate(target, walk, ref cuts);
             }
 
-            var own = Evaluate(target, visiting, explored, ref cuts);
+            var own = Evaluate(target, walk, ref cuts);
             if (own.Kind == BoundKind.Bound)
             {
                 return own;
@@ -434,13 +452,14 @@ namespace UnnecessaryGuardGuard.Limits
                 && ReferenceEquals(assign.Left, name)
                 && SymbolEqualityComparer.Default.Equals(_modelOf(name.SyntaxTree).GetSymbolInfo(name).Symbol?.OriginalDefinition, local.OriginalDefinition));
 
-        private BoundAnswer ClassifyBinary(BinaryExpressionSyntax binary, SyntaxNode node, SemanticModel model, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts, bool direct)
+        private BoundAnswer ClassifyBinary(BinaryExpressionSyntax binary, SyntaxNode node, SemanticModel model, Walk walk, ref int cuts, bool direct)
         {
             if (binary.IsKind(SyntaxKind.LessThanExpression) || binary.IsKind(SyntaxKind.LessThanOrEqualExpression)
                 || binary.IsKind(SyntaxKind.GreaterThanExpression) || binary.IsKind(SyntaxKind.GreaterThanOrEqualExpression)
                 || (!direct && (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))))
             {
-                return Bound(ComparisonPosition(binary));
+                var position = ComparisonPosition(binary);
+                return IsBoundOfComparison(binary, node, model, walk, position) ? Bound(position) : default;
             }
 
             if (binary.IsKind(SyntaxKind.CoalesceExpression))
@@ -448,7 +467,57 @@ namespace UnnecessaryGuardGuard.Limits
                 return ReferenceEquals(binary.Right, node) ? Bound("default") : default;
             }
 
-            return IsArithmetic(binary) ? Classify(binary, model, visiting, explored, ref cuts, direct: false) : default;
+            if (!IsArithmetic(binary))
+            {
+                return default;
+            }
+
+            return Classify(binary, model, Through(walk, binary, node, model), ref cuts, direct: false);
+        }
+
+        private static Walk Through(Walk walk, BinaryExpressionSyntax binary, SyntaxNode node, SemanticModel model)
+        {
+            if (IsCoefficient(binary, node, model))
+            {
+                return Multiplied(walk);
+            }
+
+            var other = ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left;
+            var scales = binary.IsKind(SyntaxKind.MultiplyExpression) || binary.IsKind(SyntaxKind.DivideExpression);
+            return scales || IsFixed(other, model) ? walk : Termed(walk);
+        }
+
+        private static Walk Multiplied(Walk walk) => walk.Reach == Reach.Direct ? walk with { Reach = Reach.Product } : walk;
+
+        private static Walk Termed(Walk walk) => walk.Reach == Reach.Product ? walk with { Reach = Reach.Term } : walk;
+
+        // Either side of a product, or the divisor of a quotient, next to a value that varies.
+        private static bool IsCoefficient(BinaryExpressionSyntax binary, SyntaxNode node, SemanticModel model)
+        {
+            if (binary.IsKind(SyntaxKind.MultiplyExpression))
+            {
+                return !IsFixed(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model);
+            }
+
+            return binary.IsKind(SyntaxKind.DivideExpression) && ReferenceEquals(binary.Right, node) && !IsFixed(binary.Left, model);
+        }
+
+        private static bool IsFixed(ExpressionSyntax operand, SemanticModel model) =>
+            model.GetConstantValue(operand).HasValue
+            || model.GetSymbolInfo(operand).Symbol is IFieldSymbol { IsStatic: true, IsReadOnly: true };
+
+        // A product compared with a fixed number is the value and that number is its bound. Against something that varies the
+        // product is a limit (value5 * 256), written there or kept first; a kept term of a further value is one only where the
+        // comparison ends a loop or refuses.
+        private static bool IsBoundOfComparison(BinaryExpressionSyntax comparison, SyntaxNode node, SemanticModel model, Walk walk, string position)
+        {
+            if (walk.Reach == Reach.Direct)
+            {
+                return true;
+            }
+
+            var other = ReferenceEquals(comparison.Left, node) ? comparison.Right : comparison.Left;
+            return !IsFixed(other, model) && (StandsAsALimit(walk) || position is "loop" or "refusal");
         }
 
         private static string ComparisonPosition(SyntaxNode comparisonNode)
@@ -559,7 +628,7 @@ namespace UnnecessaryGuardGuard.Limits
             || binary.IsKind(SyntaxKind.DivideExpression) || binary.IsKind(SyntaxKind.ModuloExpression)
             || binary.IsKind(SyntaxKind.LeftShiftExpression) || binary.IsKind(SyntaxKind.RightShiftExpression);
 
-        private BoundAnswer ClassifyArgument(ArgumentSyntax argument, SemanticModel model, HashSet<ISymbol> visiting, HashSet<ISymbol> explored, ref int cuts)
+        private BoundAnswer ClassifyArgument(ArgumentSyntax argument, SemanticModel model, Walk walk, ref int cuts)
         {
             var passed = model.GetOperation(argument.Expression)?.Parent;
             while (passed is IConversionOperation or IParenthesizedOperation)
@@ -567,14 +636,15 @@ namespace UnnecessaryGuardGuard.Limits
                 passed = passed.Parent;
             }
 
-            if (passed is not IArgumentOperation { Parameter: { } parameter } || parameter.ContainingSymbol is not IMethodSymbol method)
+            if (passed is not IArgumentOperation { Parameter: { } parameter } || parameter.ContainingSymbol is not IMethodSymbol method
+                || (passed.Parent is IInvocationOperation taking && TakenCounts.LosesNothing(taking)))
             {
                 return default;
             }
 
             if (method.DeclaringSyntaxReferences.IsEmpty)
             {
-                if (IsApi(method, BoundingApis))
+                if (IsApi(method, BoundingApis) && !IsValueOfClamp(method, parameter, walk))
                 {
                     if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, "System.ArgumentOutOfRangeException"))
                     {
@@ -588,7 +658,26 @@ namespace UnnecessaryGuardGuard.Limits
                 return default;
             }
 
-            return Evaluate(parameter, visiting, explored, ref cuts);
+            return Evaluate(parameter, walk, ref cuts);
+        }
+
+        // A product given to Math.Min, Math.Max or the value of Math.Clamp is what gets bounded. Only as the minimum or maximum
+        // of Math.Clamp is it a limit.
+        private static bool IsValueOfClamp(IMethodSymbol method, IParameterSymbol parameter, Walk walk) =>
+            walk.Reach != Reach.Direct
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(method.ContainingType, "System.Math")
+            && !(StandsAsALimit(walk) && method.Name is "Clamp" && parameter.Ordinal > 0);
+
+        // Written where it is used, or still the product itself where it was kept.
+        private static bool StandsAsALimit(Walk walk) => !walk.Carried || walk.Reach == Reach.Product;
+
+        private sealed class ReachedComparer : IEqualityComparer<(ISymbol Symbol, Reach Reach)>
+        {
+            public bool Equals((ISymbol Symbol, Reach Reach) x, (ISymbol Symbol, Reach Reach) y) =>
+                x.Reach == y.Reach && SymbolEqualityComparer.Default.Equals(x.Symbol, y.Symbol);
+
+            // The same symbol under another Reach is told apart by Equals.
+            public int GetHashCode((ISymbol Symbol, Reach Reach) key) => SymbolEqualityComparer.Default.GetHashCode(key.Symbol);
         }
     }
 }

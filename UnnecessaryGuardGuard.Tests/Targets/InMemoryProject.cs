@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             var instance = new ProjectInstance(_root, new Dictionary<string, string>(StringComparer.Ordinal), null, collection);
             var collector = new ErrorCollector();
             var success = instance.Build(targets, new ILogger[] { collector });
-            return new BuildOutcome(success, collector.Errors, instance);
+            return new BuildOutcome(success, collector.Errors, collector.Warnings, instance);
         }
     }
 }

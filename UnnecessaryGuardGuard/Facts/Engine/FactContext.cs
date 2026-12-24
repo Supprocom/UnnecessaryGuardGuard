@@ -140,6 +140,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The method (or local function or lambda) whose body is analysed.</summary>
         public IMethodSymbol Method { get; }
 
+        /// <summary>
+        /// The field a constructor is solved for to see what it leaves there: a call keeps it, and the settable auto-property it
+        /// backs is read and written as the field. Null in every other solve.
+        /// </summary>
+        public IFieldSymbol? HeldField { get; init; }
+
         /// <summary>The facts that come from outside the method.</summary>
         public ISymbolFacts SymbolFacts { get; }
 
@@ -604,7 +610,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
+            // A setter with code of its own may store another value or none: its write only ends what is known of the field.
+            IFieldSymbol? backing = HeldField is { } held && SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)
+                && TrackedValue.StoresInItsField((IPropertySymbol)property.OriginalDefinition)
+                ? held
+                : TrackedValue.BackingFieldOf(property);
             return backing is null || _untracked.Contains(backing) ? null : InternFieldKey(backing);
         }
 

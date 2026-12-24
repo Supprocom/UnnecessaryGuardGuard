@@ -144,7 +144,7 @@ namespace UnnecessaryGuardGuard.Tests.ProofBar
         {
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, ValidityMaskSource).ConfigureAwait(true);
             var classOneErrors = diagnostics
-                .Where(d => d.Id.StartsWith("UGG1", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error)
+                .Where(d => d.Id.StartsWith("UGG1", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning)
                 .ToList();
 
             Assert.NotEmpty(classOneErrors);

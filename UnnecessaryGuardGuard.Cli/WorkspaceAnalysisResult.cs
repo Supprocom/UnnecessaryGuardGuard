@@ -7,5 +7,6 @@ namespace UnnecessaryGuardGuard.Cli
     internal sealed record WorkspaceAnalysisResult(
         IReadOnlyList<ReportFinding> Findings,
         IReadOnlySet<string> AnalyzedProjects,
-        IReadOnlyDictionary<string, UnreportedGuards> UnreportedByProject);
+        IReadOnlyDictionary<string, UnreportedGuards> UnreportedByProject,
+        IReadOnlyDictionary<string, ProjectUse> Projects);
 }

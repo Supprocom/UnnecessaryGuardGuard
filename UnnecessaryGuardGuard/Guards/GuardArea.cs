@@ -361,7 +361,7 @@ namespace UnnecessaryGuardGuard.Guards
                 UggDescriptors.DropWithoutOverride,
                 drop.Location,
                 properties.ToImmutable(),
-                "[silent narrowing] When this condition holds, the loop's current element is passed over and nothing records it. Make it visible: " + FixList + ". Only if this branch really can't, explain it with '// UGG override: UGG3002' and Why:.");
+                "[silent narrowing] When this condition holds, " + (drop.LeavesTheMethod ? "the input" : "the loop's current element") + " is passed over and nothing records it. Make it visible: " + FixList + ". Only if this branch really can't, explain it with '// UGG override: UGG3002' and Why:.");
         }
     }
 }

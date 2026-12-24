@@ -738,10 +738,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return !held.SameAs(ValueFact.Top) && !promised.SameAs(ValueFact.Top) && promised.Meet(held).SameAs(promised);
         }
 
-        private static FactState KillNonLocals(FactState state) =>
+        private FactState KillNonLocals(FactState state) =>
             state
                 .TaintFieldArrays()
-                .KillNonLocalKeys(preserveField: null)
+                .KillNonLocalKeys(_context.HeldField is { } held ? field => SymbolEqualityComparer.Default.Equals(field, held) : null)
                 .ForgetMutableLengths();
 
         internal static bool HasImmutableLength(ITypeSymbol? type, Compilation? compilation) =>

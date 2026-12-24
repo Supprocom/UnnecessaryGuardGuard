@@ -855,15 +855,36 @@ namespace UnnecessaryGuardGuard.Guards
             : SymbolOfTarget(collection);
 
         // A count traces only when the field or property it moves is then logged, printed or thrown on.
-        private static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
+        internal static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
         {
-            var target = node is IIncrementOrDecrementOperation increment ? increment.Target
-                : node is ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound ? compound.Target
-                : null;
+            var target = CountedTarget(node);
             return target is IFieldReferenceOperation or IPropertyReferenceOperation && SymbolOfTarget(target) is { } symbol
                 ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
                 : LoudSinkOutcome.ProvenSilent;
         }
+
+        // What a count moves: the target of `++` or `--`, of `+=` or `-=`, or of `n = n + x` and `n = n - x` (not text joined this way).
+        private static IOperation? CountedTarget(IOperation node) => node switch
+        {
+            IIncrementOrDecrementOperation increment => increment.Target,
+            ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound => compound.Target,
+            ISimpleAssignmentOperation { Target: var target, Value: var value }
+                when target.Type?.SpecialType != SpecialType.System_String
+                    && ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
+                    && (IsSameExpression(sum.LeftOperand, target) || (sum.OperatorKind == BinaryOperatorKind.Add && IsSameExpression(sum.RightOperand, target))) => target,
+            _ => null,
+        };
+
+        private static bool IsSameExpression(IOperation operand, IOperation target) =>
+            ValidityTests.StripConversions(operand) is { } read && read.Syntax.IsEquivalentTo(target.Syntax);
+
+        /// <summary>True when the operation only moves a count: one <see cref="CountedTarget"/> knows, or an <c>Interlocked</c> add.</summary>
+        internal static bool IsCount(Compilation compilation, IOperation operation) =>
+            CountedTarget(operation) is not null
+            || (operation is IInvocationOperation call
+                && WellKnown.IsSdkType(compilation, call.TargetMethod.ContainingType, "System.Threading.Interlocked")
+                && new[] { nameof(System.Threading.Interlocked.Increment), nameof(System.Threading.Interlocked.Decrement), nameof(System.Threading.Interlocked.Add) }
+                    .Contains(call.TargetMethod.Name, System.StringComparer.Ordinal));
 
         private static LoudSinkOutcome InterlockedOutcome(Compilation compilation, IInvocationOperation call)
         {
