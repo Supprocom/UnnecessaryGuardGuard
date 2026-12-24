@@ -28,6 +28,7 @@ namespace UnnecessaryGuardGuard.Guards
         private readonly ImmutableArray<DropSite>.Builder _drops = ImmutableArray.CreateBuilder<DropSite>();
         private readonly ImmutableArray<ListedSite>.Builder _listed = ImmutableArray.CreateBuilder<ListedSite>();
         private readonly ImmutableArray<GuardSite>.Builder _narrowingOnly = ImmutableArray.CreateBuilder<GuardSite>();
+        private readonly System.Collections.Generic.HashSet<IConditionalOperation> _bareSkips = new System.Collections.Generic.HashSet<IConditionalOperation>();
         private readonly System.Collections.Generic.HashSet<ILocalSymbol> _following = new(SymbolEqualityComparer.Default);
         private ImmutableArray<LoopContext> _loops = ImmutableArray<LoopContext>.Empty;
         private IOperation? _body;
@@ -350,7 +351,12 @@ namespace UnnecessaryGuardGuard.Guards
                 case IConditionalOperation conditional:
                     if (conditional.Syntax is IfStatementSyntax ifStatement)
                     {
+                        var found = _guards.Count + _drops.Count + _narrowingOnly.Count;
                         VisitIf(conditional, ifStatement, loops);
+                        if (found == _guards.Count + _drops.Count + _narrowingOnly.Count)
+                        {
+                            VisitBareSkip(conditional, ifStatement);
+                        }
                     }
                     else
                     {
@@ -1027,7 +1033,20 @@ namespace UnnecessaryGuardGuard.Guards
         private System.Collections.Generic.List<IOperation> BypassedRegionOf(IConditionalOperation conditional)
         {
             _exitStart = conditional.Syntax.SpanStart;
-            return RegionOf(conditional);
+            return _bareSkips.Contains(conditional) ? BlockOperationsOf(conditional.WhenTrue) : RegionOf(conditional);
+        }
+
+        // How the failing side of a skip leaves, and the branch that does: a bare if has no such branch, and leaves as its twin would.
+        private SkipExit? LeavesBy(IConditionalOperation conditional, bool firesWhenConditionFalse, out IOperation? exitingBranch)
+        {
+            if (_bareSkips.Contains(conditional))
+            {
+                exitingBranch = null;
+                return InnermostLoopOf(conditional) is null ? SkipExit.Return : SkipExit.Continue;
+            }
+
+            exitingBranch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            return exitingBranch is null ? null : SkipExitOf(exitingBranch);
         }
 
         /// <summary>The code a skip's exit bypasses: what runs after the if, and the iterations a return or break leaves.</summary>
@@ -1233,6 +1252,78 @@ namespace UnnecessaryGuardGuard.Guards
                 RecordDropIfAny(conditional, ifStatement, thenExit, elseExit, loops);
             }
         }
+
+        // PR-M1, M2 (owner, 23 Dec): `if (C) { R }` with nothing on the other side is the same skip as `if (!C) continue; R`, and gets the
+        // same verdict. It is a skip only where R does something with the input that goes anywhere but into the method's own result or the
+        // object's own fields.
+        private void VisitBareSkip(IConditionalOperation conditional, IfStatementSyntax ifStatement)
+        {
+            if (!IsBare(conditional)
+                || ifStatement.Parent is ElseClauseSyntax
+                || ContainsMemoLookup(conditional))
+            {
+                return;
+            }
+
+            var region = BlockOperationsOf(conditional.WhenTrue);
+            if (!region.Any(statement => HandsInputOn(statement, conditional.Condition)) || TestsTheAmountHandedOn(conditional.Condition, region))
+            {
+                return;
+            }
+
+            _bareSkips.Add(conditional);
+            var span = TextSpan.FromBounds(ifStatement.IfKeyword.SpanStart, ifStatement.CloseParenToken.Span.End);
+            AddGuard(
+                ifStatement,
+                conditional,
+                Location.Create(ifStatement.SyntaxTree, span),
+                ifStatement.Condition.ToString(),
+                GuardKind.Skip,
+                Flatten(conditional.Condition),
+                firesWhenConditionFalse: true,
+                exceptionType: null,
+                ColumnsOfIf(conditional, GuardKind.Skip, firesWhenConditionFalse: true, statementAfter: null),
+                narrowingOnly: true);
+        }
+
+        private static bool IsBare(IConditionalOperation conditional) =>
+            (conditional.WhenFalse is null || conditional.WhenFalse is IBlockOperation { Operations.IsEmpty: true })
+            && SkipExitOf(conditional.WhenTrue) is null;
+
+        private static System.Collections.Generic.List<IOperation> BlockOperationsOf(IOperation branch) =>
+            branch is IBlockOperation block ? block.Operations.ToList() : new System.Collections.Generic.List<IOperation> { branch };
+
+        // A statement that calls something with the input, or on a part of it, and drops no record of its own: the call's receiver is not a
+        // local the method builds, and the call is no log, print or throw.
+        private bool HandsInputOn(IOperation statement, IOperation condition)
+        {
+            if (statement is IConditionalOperation or ILoopOperation or IBlockOperation)
+            {
+                return statement.ChildOperations.Any(child => HandsInputOn(child, condition));
+            }
+
+            if (statement is not IExpressionStatementOperation { Operation: var expression })
+            {
+                return false;
+            }
+
+            expression = expression is IAwaitOperation awaited ? awaited.Operation : expression;
+            expression = expression is IConditionalAccessOperation access ? access.WhenNotNull : expression;
+            return expression is IInvocationOperation call
+                && !(call.Instance is { } instance && ReferencedSymbol(ValidityTests.StripConversions(instance) ?? instance) is ILocalSymbol local && IsLocallyAllocatedScratch(local))
+                && !(CollectionStores.IsStore(call) && !HasImpureNonSdkArgumentCall(call))
+                && call.Arguments.Any(argument => argument.Value.DescendantsAndSelf().Any(node => node is IParameterReferenceOperation || (node is ILocalReferenceOperation read && ReadsLoopElement(read, _loops))))
+                && SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(statement), _returnType, value: null).Reported;
+        }
+
+        // `if (bytes.Length > 0) sink.Write(bytes)`: for a failing input the call would have had nothing to do.
+        private static bool TestsTheAmountHandedOn(IOperation condition, System.Collections.Generic.List<IOperation> region) =>
+            ValidityTests.StripConversions(condition) is IBinaryOperation { OperatorKind: BinaryOperatorKind.GreaterThan or BinaryOperatorKind.NotEquals } test
+            && ValidityTests.StripConversions(test.LeftOperand) is IPropertyReferenceOperation { Instance: { } counted } amount
+            && amount.Property.Type.SpecialType == SpecialType.System_Int32
+            && ValidityTests.StripConversions(test.RightOperand) is { ConstantValue: { HasValue: true, Value: 0 } }
+            && ReferencedSymbol(counted) is { } whole
+            && region.All(statement => statement.DescendantsAndSelf().OfType<IArgumentOperation>().Any(argument => SymbolEqualityComparer.Default.Equals(ReferencedSymbol(ValidityTests.StripConversions(argument.Value) ?? argument.Value), whole)));
 
         private void RecordDropIfAny(IConditionalOperation conditional, IfStatementSyntax ifStatement, ExitInfo? thenExit, ExitInfo? elseExit, ImmutableArray<LoopContext> loops)
         {
@@ -2476,8 +2567,75 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
+        // PR-M5 (owner, 23 Dec): `foreach (var x in xs.Where(C)) R` passes over what fails C as `if (!C) continue; R` does.
+        private void VisitFilteredLoop(IInvocationOperation filter)
+        {
+            var applied = filter.TargetMethod.ReducedFrom ?? filter.TargetMethod;
+            if (!string.Equals(applied.Name, nameof(Enumerable.Where), StringComparison.Ordinal)
+                || !UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(applied.ContainingType, "System.Linq.Enumerable")
+                || LoopOver(filter) is not { } loop
+                || filter.Arguments.FirstOrDefault(argument => argument.Value.Type?.TypeKind == TypeKind.Delegate)?.Value is not { } predicate
+                || predicate.DescendantsAndSelf().OfType<IAnonymousFunctionOperation>().FirstOrDefault() is not { } lambda
+                || PredicateTest(lambda.Body) is not var (condition, rejected))
+            {
+                return;
+            }
+
+            var outer = _loops;
+            _loops = outer.Add(new LoopContext(loop.Locals, isForEach: true, loop.Collection));
+            var handsOn = BlockOperationsOf(loop.Body).Any(statement => HandsInputOn(statement, condition));
+            _loops = outer;
+            if (!handsOn)
+            {
+                return;
+            }
+
+            var columns = TraceRule.Apply(
+                SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(FailSide.WhenFalse), GuardKind.Skip, SiteColumnRules.Branch(rejected), _returnType, value: null),
+                GuardKind.Skip,
+                SiteShape.Condition,
+                testsInput: true);
+            _narrowingOnly.Add(new GuardSite(
+                filter.Syntax, filter, filter.Syntax.GetLocation(), condition.Syntax.ToString(), GuardKind.Skip, Flatten(condition), firesWhenConditionFalse: true,
+                exceptionType: null, _containing, _insideBoundary, exempt: false,
+                columns with { UnprovenMaybe = columns.Reported && (ConditionHasDictionaryLookup(condition) || ConditionHasSetContains(condition) || ConditionHasFloatingPointArithmeticComparison(condition)) }, helper: null));
+        }
+
+        // What a predicate tests, and the branch that runs for what it rejects: `p => C`, or `p => { if (D) { ...; return false; } return true; }`.
+        private static (IOperation Condition, IOperation? Rejected)? PredicateTest(IBlockOperation body)
+        {
+            var statements = body.Operations.Where(statement => statement is not IReturnOperation { IsImplicit: true }).ToList();
+            return statements switch
+            {
+                [IReturnOperation { ReturnedValue: { } returned }] => (returned, null),
+                [IConditionalOperation { WhenFalse: null } test, IReturnOperation { ReturnedValue: { } last }]
+                    when ConstantReads.IsTrue(last) && BlockOperationsOf(test.WhenTrue).LastOrDefault() is IReturnOperation { ReturnedValue: { } early } && ConstantReads.IsFalse(early) => (test.Condition, test.WhenTrue),
+                _ => null,
+            };
+        }
+
+        // The foreach that goes over this sequence, directly or through the local that keeps it.
+        private IForEachLoopOperation? LoopOver(IOperation sequence)
+        {
+            var current = sequence;
+            while (current.Parent is IConversionOperation or IArgumentOperation { Parent: IInvocationOperation { TargetMethod.Name: nameof(Enumerable.Where) } })
+            {
+                current = current.Parent;
+            }
+
+            if (current.Parent is IForEachLoopOperation direct && ReferenceEquals(direct.Collection, current))
+            {
+                return direct;
+            }
+
+            return current.Parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol: { } kept } }
+                ? _body?.DescendantsAndSelf().OfType<IForEachLoopOperation>().FirstOrDefault(loop => ValidityTests.StripConversions(loop.Collection) is ILocalReferenceOperation read && SymbolEqualityComparer.Default.Equals(read.Local, kept))
+                : null;
+        }
+
         private void VisitInvocation(IInvocationOperation invocation)
         {
+            VisitFilteredLoop(invocation);
             var method = invocation.TargetMethod;
             if (IsDebugAssert(invocation))
             {
@@ -3447,8 +3605,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var exitingBranch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
-            if (exitingBranch is null || SkipExitOf(exitingBranch) is not ((SkipExit.Return or SkipExit.Continue) and SkipExit skipExit))
+            if (LeavesBy(conditional, firesWhenConditionFalse, out var exitingBranch) is not ((SkipExit.Return or SkipExit.Continue) and SkipExit skipExit))
             {
                 return false;
             }
@@ -3460,14 +3617,14 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             if (OtherRouteToTheElement.Find(_model.Compilation, conditional, region) != OtherRoute.None
-                || TracedExit.Find(_model.Compilation, conditional, exitingBranch, region) != TracedBy.None)
+                || TracedExit.Find(_model.Compilation, conditional, exitingBranch ?? conditional.Condition, region) != TracedBy.None)
             {
                 return false;
             }
 
-            foreach (var handled in OtherCodeHandles.All(_model.Compilation, conditional, exitingBranch, region))
+            foreach (var handled in OtherCodeHandles.All(_model.Compilation, conditional, exitingBranch ?? conditional.Condition, region))
             {
-                if (handled == HandledBy.BranchOwnWork && IsIncompleteOrResetBranchWork(exitingBranch, region, skipExit))
+                if (handled == HandledBy.BranchOwnWork && (exitingBranch is null || IsIncompleteOrResetBranchWork(exitingBranch, region, skipExit)))
                 {
                     continue;
                 }
@@ -3476,6 +3633,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return !(skipExit == SkipExit.Continue
+                && exitingBranch is not null
                 && SkippedElementFate.Of(_model.Compilation, conditional, exitingBranch, region) != ElementFate.Lost
                 && !IsIncompleteOrResetBranchWork(exitingBranch, region, skipExit));
         }
@@ -3483,13 +3641,13 @@ namespace UnnecessaryGuardGuard.Guards
         private bool IsSilentSkipExcludedByShape(
             IConditionalOperation conditional,
             bool firesWhenConditionFalse,
-            IOperation exitingBranch,
+            IOperation? exitingBranch,
             System.Collections.Generic.List<IOperation> region,
             SkipExit skipExit)
         {
             if (region.Count == 0
                 || !RegionReferencesAnyStateOrInput(region)
-                || IsIteratorYieldBreak(exitingBranch)
+                || (exitingBranch is not null && IsIteratorYieldBreak(exitingBranch))
                 || IsConstantOutParameterReturn(conditional, firesWhenConditionFalse)
                 || ConditionHasDictionaryLookup(conditional.Condition)
                 || ConditionReadsAnalyzerConfigOptions(conditional.Condition)
@@ -3503,7 +3661,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || IsNegativeIndexGuardForBypassedRead(conditional, firesWhenConditionFalse, region)
                 || (skipExit == SkipExit.Continue && IsBitwiseOrZeroFastPathContinue(conditional, firesWhenConditionFalse, region))
                 || (skipExit == SkipExit.Continue && IsBooleanScanLoopFlagContinue(conditional, firesWhenConditionFalse))
-                || (skipExit == SkipExit.Return && IsPureBooleanWalkerPredicateVisit(exitingBranch, region))
+                || (skipExit == SkipExit.Return && exitingBranch is not null && IsPureBooleanWalkerPredicateVisit(exitingBranch, region))
                 || RegionIsPureValidator(region)
                 || IsInternalNonStubHelperOrSinkBypass(conditional.Condition, region))
             {
@@ -3523,7 +3681,7 @@ namespace UnnecessaryGuardGuard.Guards
                         && BypassedOnlyBuildsLocalResult(region, isDrop: false));
             }
 
-                if (!IsIncompleteOrResetBranchWork(exitingBranch, region, skipExit)
+                if ((exitingBranch is null || !IsIncompleteOrResetBranchWork(exitingBranch, region, skipExit))
                     && (RegionEndsWithUnconditionalReturn(region)
                         || IsPureBooleanExistenceScanLoop(conditional.Condition, region)
                         || (!firesWhenConditionFalse && !ConditionHasZeroOrLiteralLengthOrFloatValidity(conditional.Condition) && BypassedOnlyBuildsLocalResult(region, isDrop: false))))
