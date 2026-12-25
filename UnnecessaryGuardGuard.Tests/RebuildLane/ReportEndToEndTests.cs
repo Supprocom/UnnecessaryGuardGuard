@@ -48,7 +48,6 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
             using var fixture = new ThreeProjectFixture(includeErrors: true);
-            await fixture.RestoreAsync(cancellation).ConfigureAwait(true);
 
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
@@ -69,7 +68,6 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
             using var fixture = new ThreeProjectFixture(includeErrors: true);
-            await fixture.RestoreAsync(cancellation).ConfigureAwait(true);
 
             using var firstOut = new StringWriter(CultureInfo.InvariantCulture);
             using var firstErr = new StringWriter(CultureInfo.InvariantCulture);

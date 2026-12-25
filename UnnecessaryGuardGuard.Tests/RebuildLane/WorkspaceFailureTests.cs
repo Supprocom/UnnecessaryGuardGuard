@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
 using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
-using UnnecessaryGuardGuard.Tests.Harness;
 
 namespace UnnecessaryGuardGuard.Tests.RebuildLane
 {
@@ -66,7 +65,6 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var folder = new Folder(Directory.CreateTempSubdirectory("ugg-workspace-failure-").FullName);
             await File.WriteAllTextAsync(folder.Project, Project, cancellation).ConfigureAwait(true);
             await File.WriteAllTextAsync(Path.Combine(folder.Root, "G.cs"), Source, cancellation).ConfigureAwait(true);
-            await ChildDotnet.RestoreAsync(folder.Project, cancellation).ConfigureAwait(true);
             return folder;
         }
 
