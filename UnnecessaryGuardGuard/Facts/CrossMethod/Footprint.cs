@@ -109,11 +109,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
-        /// <summary>Adds what a finished computation read to this one.</summary>
+        /// <summary>
+        /// Adds what a finished computation read to this one. Its regions are not copied: it is kept, and <see cref="Holds"/>, the only
+        /// reader of regions, walks to it. Copying them into every computation above cost more than all the walks.
+        /// </summary>
         public void Add(Footprint other)
         {
             if (ReferenceEquals(other, this)
-                || (!other.DiffersWhenMissed && !other.DiffersWhenClosed && other._regions.Count == 0 && other._seen.Count == 0 && other._places is null)
+                || (!other.DiffersWhenMissed && !other.DiffersWhenClosed && other._regions.Count == 0 && other._seen.Count == 0 && other._places is null && other._merged is null)
                 || !(_merged ??= new HashSet<Footprint>()).Add(other))
             {
                 return;
@@ -121,17 +124,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             DiffersWhenMissed |= other.DiffersWhenMissed;
             DiffersWhenClosed |= other.DiffersWhenClosed;
-            foreach (KeyValuePair<SyntaxTree, HashSet<TextSpan>> entry in other._regions)
-            {
-                if (!_regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))
-                {
-                    regions = new HashSet<TextSpan>();
-                    _regions[entry.Key] = regions;
-                }
-
-                regions.UnionWith(entry.Value);
-            }
-
             _seen.UnionWith(other._seen);
             if (other._places is { } places)
             {
@@ -155,9 +147,38 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
+            var walked = new HashSet<Footprint> { this };
+            var pending = new Stack<Footprint>();
+            pending.Push(this);
+            while (pending.Count > 0)
+            {
+                Footprint read = pending.Pop();
+                if (!UnreadRemovalFree(read, removedByTree))
+                {
+                    return false;
+                }
+
+                if (read._merged is { } merged)
+                {
+                    foreach (Footprint other in merged)
+                    {
+                        if (walked.Add(other))
+                        {
+                            pending.Push(other);
+                        }
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        // True when no region <paramref name="read"/> itself recorded holds a removed span that this answer has not seen.
+        private bool UnreadRemovalFree(Footprint read, IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>> removedByTree)
+        {
             foreach (KeyValuePair<SyntaxTree, ImmutableArray<TextSpan>> entry in removedByTree)
             {
-                if (!_regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))
+                if (!read._regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))
                 {
                     continue;
                 }
