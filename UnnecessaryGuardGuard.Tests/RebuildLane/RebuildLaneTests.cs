@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
@@ -19,7 +20,10 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
     [Trait("Slow", "true")]
     public sealed class RebuildLaneTests
     {
-        private const int TimedRebuilds = 6;
+        private const int TimedRebuilds = 2;
+
+        // A target that starts a process on every build: what the comparison of the two builds must report.
+        private const string PlantedProcess = "<Target Name=\"PlantedProcess\" BeforeTargets=\"CoreCompile\"><Exec Command=\"dotnet --version\" /></Target>";
 
         [Fact]
         public async Task AnUnchangedRebuildSkipsCoreCompileEverywhereAndCostsNothingAsync()
@@ -28,7 +32,9 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var cancellation = TestContext.Current.CancellationToken;
             using var without = new RebuildSolution(withUgg: false);
             using var with = new RebuildSolution(withUgg: true);
-            foreach (var solution in new[] { without, with })
+            using var planted = new RebuildSolution(withUgg: true, PlantedProcess);
+            var steps = new List<BuildStepLog>();
+            foreach (var solution in new[] { without, with, planted })
             {
                 await solution.RestoreAsync(cancellation).ConfigureAwait(true);
                 await solution.BuildAsync(null, cancellation).ConfigureAwait(true);
@@ -49,7 +55,16 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 {
                     Assert.True(outcome.SkippedAsUpToDate(project), $"{project} (UGG: {solution.WithUgg}) did not skip CoreCompile: {outcome}\n{solution.Log}");
                 }
+
+                steps.Add(BuildStepLog.Read(log));
             }
+
+            // An unchanged rebuild with UGG runs what one without it runs, and beyond that only UGG's own targets, which start nothing.
+            var declared = BuildStepLog.DeclaredTargets(RebuildSolution.TargetsPath());
+            var added = BuildStepLog.Violations(steps[0], steps[1], declared);
+            Assert.True(added.Count == 0, string.Join("\n", added));
+            Assert.Contains(steps[1].Targets, step => declared.Contains(step.Target));
+            Assert.Contains("added by UGG's build: task Exec in PlantedProcess of Lib", BuildStepLog.Violations(steps[0], steps[2], declared));
 
             // No-change builds of the two solutions in rotation (without, with, without, with, ...), compared pair by pair.
             var pairs = new TimedPairs();
@@ -60,12 +75,9 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 pairs.Add(withoutWall, withWall, withoutCpu, withCpu);
             }
 
-            // Judged pair by pair: with UGG may not exceed without UGG by more than 25 percent plus one second (the noise of
-            // process start and the build's evaluation); the median of the per-pair excess must be within that.
-            var report = pairs.Describe("without UGG", "with UGG");
-            TestContext.Current.SendDiagnosticMessage(report);
-            var excess = pairs.MedianOf((withoutWall, withWall) => withWall - ((withoutWall * 1.25) + 1.0));
-            Assert.True(excess <= 0, "unchanged rebuild: the median pair exceeds the bound by " + excess.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " s\n" + report);
+            // Printed, not judged: on a loaded machine the wall time of two builds that run the same steps differs by more than any
+            // bound that would mean something.
+            TestContext.Current.SendDiagnosticMessage(pairs.Describe("without UGG", "with UGG"));
         }
 
         [Fact]

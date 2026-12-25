@@ -58,13 +58,13 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         private readonly DotnetProcess _runner;
         private readonly StringWriter _log = new(CultureInfo.InvariantCulture);
 
-        public RebuildSolution(bool withUgg)
+        public RebuildSolution(bool withUgg, string libExtra = "")
         {
             Root = Directory.CreateTempSubdirectory("ugg-rebuild-").FullName;
             _runner = new DotnetProcess(_log);
             WithUgg = withUgg;
             Write("Rebuild.slnx", Slnx);
-            Write("Lib/Lib.csproj", Project(null));
+            Write("Lib/Lib.csproj", Project(null).Replace("</Project>", libExtra + "</Project>", StringComparison.Ordinal));
             Write("App/App.csproj", Project("../Lib/Lib.csproj"));
             Write("Other/Other.csproj", Project(null));
             Write("Lib/Calc.cs", LibSource);
@@ -163,7 +163,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
         private static string AnalyzerPath() => typeof(UggAnalyzer).Assembly.Location;
 
-        private static string TargetsPath() => Path.Combine(RepositoryRoot(), "UnnecessaryGuardGuard", "build", "UnnecessaryGuardGuard.targets");
+        internal static string TargetsPath() => Path.Combine(RepositoryRoot(), "UnnecessaryGuardGuard", "build", "UnnecessaryGuardGuard.targets");
 
         private static string RepositoryRoot()
         {
