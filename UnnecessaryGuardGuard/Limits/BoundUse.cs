@@ -641,7 +641,9 @@ namespace UnnecessaryGuardGuard.Limits
 
             // A value the constant flowed into, not counted on the way, and tested against a constant is the measured side: the other
             // one bounds it.
-            if (walk.Flowed && model.GetConstantValue(other).HasValue && !IsCounted(node, model))
+            if (walk.Flowed && model.GetConstantValue(other).HasValue && !IsCounted(node, model)
+                // Ordered against a bare number (its sign, say), the constant's own number decides; only a name can be the other side.
+                && (IsEquality(comparison) || IsNamedConstant(other, model)))
             {
                 return false;
             }

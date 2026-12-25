@@ -786,6 +786,188 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-2157: A bare -1 is our own code for one direction. Row O0221.
+        private const string Source2157 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2157
+            {
+                // BEGIN_CITED
+                public static class Scores
+                {
+                    public static double Oriented(bool absolute, double sum)
+                    {
+                        var orientation = absolute && sum < 0.0 ? -1 : 1; // <- MUST-FIRE here
+                        return orientation * sum;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2158: CC-2157 with one fact changed: the direction has a name of its own.
+        private const string Source2158 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2158
+            {
+                // BEGIN_CITED
+                public enum Direction { Up, Down }
+
+                public static class Scores
+                {
+                    public static double Oriented(bool absolute, double sum)
+                    {
+                        var orientation = absolute && sum < 0.0 ? Direction.Down : Direction.Up; // <- MUST-NOT-FIRE here
+                        return orientation == Direction.Down ? -sum : sum;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2159: A named +1 passed to a parameter whose sign is tested: the number itself decides, not only the name. Row O0866.
+        private const string Source2159 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2159
+            {
+                // BEGIN_CITED
+                public static class Objective
+                {
+                    private const int PositiveOrientation = 1; // <- MUST-FIRE here
+
+                    public static double Evaluate(double value) => Oriented(value, PositiveOrientation);
+
+                    private static double Oriented(double value, int orientation) => orientation < 0 ? -value : value;
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2160: CC-2159 with one fact changed: the parameter is only compared with the name.
+        private const string Source2160 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2160
+            {
+                // BEGIN_CITED
+                public static class Objective
+                {
+                    private const int PositiveOrientation = 1; // <- MUST-NOT-FIRE here
+
+                    public static double Evaluate(double value) => Oriented(value, PositiveOrientation);
+
+                    private static double Oriented(double value, int orientation) => orientation == PositiveOrientation ? value : -value;
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2161: A shift width decides how large a code fits into its byte. Rows O0353, O0354, O0655, O1095.
+        private const string Source2161 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2161
+            {
+                // BEGIN_CITED
+                public static class Packing
+                {
+                    private const int CodeShift = 2; // <- MUST-FIRE here
+
+                    public static byte Pack(byte flags, int code) => (byte)(flags | code << CodeShift);
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2162: CC-2161 with one fact changed: the number is added, it limits no field.
+        private const string Source2162 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2162
+            {
+                // BEGIN_CITED
+                public static class Packing
+                {
+                    private const int CodeShift = 2; // <- MUST-NOT-FIRE here
+
+                    public static int Pack(int flags, int code) => flags + code + CodeShift;
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2163: A written list of kinds decides which are tried; a kind that is missing is skipped. Row O0581.
+        private const string Source2163 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2163
+            {
+                // BEGIN_CITED
+                public enum Kind { Scalar, Vector, Complex }
+
+                public static class Probes
+                {
+                    private static readonly Kind[] Tried = [Kind.Scalar, Kind.Vector]; // <- MUST-FIRE here
+
+                    public static bool Any(Func<Kind, bool> probe)
+                    {
+                        foreach (var kind in Tried)
+                        {
+                            if (probe(kind)) return true;
+                        }
+
+                        return false;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2164: CC-2163 with one fact changed: every value of the enum is tried.
+        private const string Source2164 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2164
+            {
+                // BEGIN_CITED
+                public enum Kind { Scalar, Vector, Complex }
+
+                public static class Probes
+                {
+                    private static readonly Kind[] Tried = Enum.GetValues<Kind>(); // <- MUST-NOT-FIRE here
+
+                    public static bool Any(Func<Kind, bool> probe)
+                    {
+                        foreach (var kind in Tried)
+                        {
+                            if (probe(kind)) return true;
+                        }
+
+                        return false;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
         [Fact(DisplayName = "CC-2030")]
         public Task CC2030Async() => CanonicalCaseHarness.VerifyAsync("CC-2030", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2030);
 
@@ -869,5 +1051,29 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2156")]
         public Task CC2156Async() => CanonicalCaseHarness.VerifyAsync("CC-2156", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2156);
+
+        [Fact(DisplayName = "CC-2157")]
+        public Task CC2157Async() => CanonicalCaseHarness.VerifyAsync("CC-2157", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2157);
+
+        [Fact(DisplayName = "CC-2158")]
+        public Task CC2158Async() => CanonicalCaseHarness.VerifyAsync("CC-2158", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2158);
+
+        [Fact(DisplayName = "CC-2159")]
+        public Task CC2159Async() => CanonicalCaseHarness.VerifyAsync("CC-2159", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2159);
+
+        [Fact(DisplayName = "CC-2160")]
+        public Task CC2160Async() => CanonicalCaseHarness.VerifyAsync("CC-2160", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2160);
+
+        [Fact(DisplayName = "CC-2161")]
+        public Task CC2161Async() => CanonicalCaseHarness.VerifyAsync("CC-2161", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2161);
+
+        [Fact(DisplayName = "CC-2162")]
+        public Task CC2162Async() => CanonicalCaseHarness.VerifyAsync("CC-2162", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2162);
+
+        [Fact(DisplayName = "CC-2163")]
+        public Task CC2163Async() => CanonicalCaseHarness.VerifyAsync("CC-2163", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2163);
+
+        [Fact(DisplayName = "CC-2164")]
+        public Task CC2164Async() => CanonicalCaseHarness.VerifyAsync("CC-2164", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2164);
     }
 }
