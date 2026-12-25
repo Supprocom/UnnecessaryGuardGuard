@@ -102,7 +102,11 @@ namespace UnnecessaryGuardGuard.Limits
             }
             while (changed);
 
-            VisitMarked(compilation.GlobalNamespace, result, compilation);
+            foreach (var marked in MarkedTypes(compilation))
+            {
+                Visit(marked, result);
+            }
+
             return result.ToImmutableHashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         }
 
@@ -260,31 +264,61 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsDeclaredHere(INamedTypeSymbol type) => type.Locations.Any(location => location.IsInSource);
 
-        private static void VisitMarked(INamespaceSymbol ns, HashSet<INamedTypeSymbol> result, Compilation compilation)
+        private static readonly ConditionalWeakTable<Compilation, Lazy<List<INamedTypeSymbol>>> Marked = new();
+
+        // The types that carry the marker, searched for once per compilation.
+        private static List<INamedTypeSymbol> MarkedTypes(Compilation compilation) =>
+            Marked.GetValue(compilation, static key => new Lazy<List<INamedTypeSymbol>>(() => FindMarked(key))).Value;
+
+        // Only an assembly that declares a marker attribute, or one that references such an assembly (whose internals it may share),
+        // can carry it: the analysed code references every reference, so it is among them when any assembly declares one.
+        private static List<INamedTypeSymbol> FindMarked(Compilation compilation)
+        {
+            var found = new List<INamedTypeSymbol>();
+            var declaring = new HashSet<IAssemblySymbol>(
+                compilation.GetTypesByMetadataName(MarkerAttributeName).Select(type => type.ContainingAssembly),
+                SymbolEqualityComparer.Default);
+            if (declaring.Count == 0)
+            {
+                return found;
+            }
+
+            foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols.Add(compilation.Assembly))
+            {
+                if (declaring.Contains(assembly) || assembly.Modules.Any(module => module.ReferencedAssemblySymbols.Any(declaring.Contains)))
+                {
+                    VisitMarked(assembly.GlobalNamespace, found);
+                }
+            }
+
+            return found;
+        }
+
+        private static void VisitMarked(INamespaceSymbol ns, List<INamedTypeSymbol> found)
         {
             foreach (var member in ns.GetMembers())
             {
                 if (member is INamespaceSymbol child)
                 {
-                    VisitMarked(child, result, compilation);
+                    VisitMarked(child, found);
                 }
                 else if (member is INamedTypeSymbol type)
                 {
-                    VisitMarkedType(type, result, compilation);
+                    VisitMarkedType(type, found);
                 }
             }
         }
 
-        private static void VisitMarkedType(INamedTypeSymbol type, HashSet<INamedTypeSymbol> result, Compilation compilation)
+        private static void VisitMarkedType(INamedTypeSymbol type, List<INamedTypeSymbol> found)
         {
             if (type.GetAttributes().Any(attribute => WellKnown.IsOwnType(attribute.AttributeClass, MarkerAttributeName)))
             {
-                Visit(type, result);
+                found.Add(type);
             }
 
             foreach (var nested in type.GetTypeMembers())
             {
-                VisitMarkedType(nested, result, compilation);
+                VisitMarkedType(nested, found);
             }
         }
 
