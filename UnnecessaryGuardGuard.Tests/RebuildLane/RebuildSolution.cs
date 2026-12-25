@@ -128,7 +128,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var exit = await _runner.RunAsync(Root, arguments, cancellation).ConfigureAwait(false);
             if (exit != 0)
             {
-                throw new InvalidOperationException("dotnet " + string.Join(' ', arguments) + " exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + Tail(Log));
+                throw new InvalidOperationException("dotnet " + string.Join(' ', arguments) + " exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + Tail(Log)
+                    + (arguments[0] == "restore" ? await Harness.ChildDotnet.WhyRestoreFailedAsync(Root, "Rebuild.slnx", cancellation).ConfigureAwait(false) : string.Empty));
             }
         }
 

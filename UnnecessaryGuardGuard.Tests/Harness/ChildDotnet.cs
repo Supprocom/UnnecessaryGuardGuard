@@ -1,10 +1,13 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
+using UnnecessaryGuardGuard.Tests.RebuildLane;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Harness
@@ -12,6 +15,18 @@ namespace UnnecessaryGuardGuard.Tests.Harness
     /// <summary>How the tests start <c>dotnet</c>.</summary>
     internal static class ChildDotnet
     {
+        private const int ReasonLines = 20;
+        private const int EndCharacters = 6000;
+
+        // The lines of a diagnostic log that report an error or an SDK that did not resolve. A code alone is not one: properties such
+        // as NoWarn hold codes too.
+        private static readonly Regex Reported = new(
+            @"(\berror\s+[A-Z]+\d+\s*:|\bErrors?:\s*[A-Z]+\d+\s*:|failed to resolve SDK)",
+            RegexOptions.CultureInvariant,
+            TimeSpan.FromSeconds(1));
+
+        private static readonly string[] LocatorVariables = { "MSBUILD_EXE_PATH", "MSBuildExtensionsPath", "MSBuildSDKsPath" };
+
         /// <summary>
         /// Every <c>dotnet</c> the test process starts, the ones the CLI under test starts among them, inherits these: no MSBuild
         /// server and no MSBuild node that outlives its build. Set before any test runs, so no build sees them change.
@@ -23,12 +38,41 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             Environment.SetEnvironmentVariable("MSBUILDDISABLENODEREUSE", "1");
         }
 
-        /// <summary>Restores <paramref name="project"/> and fails the test with the exit code and everything dotnet wrote, stderr included.</summary>
+        /// <summary>
+        /// The reasons a diagnostic log gives, each once, and how many more were left out; then the end of the output.
+        /// </summary>
+        internal static string FailureOf(string output)
+        {
+            var reasons = output.Split('\n').Where(static line => Reported.IsMatch(line)).Select(static line => line.Trim()).Distinct(StringComparer.Ordinal).ToList();
+            var shown = string.Join("\n", reasons.Take(ReasonLines));
+            var left = reasons.Count > ReasonLines ? "\n(" + (reasons.Count - ReasonLines).ToString(CultureInfo.InvariantCulture) + " more such lines left out)" : string.Empty;
+            return shown + left + "\n...\n" + (output.Length <= EndCharacters ? output : output.Substring(output.Length - EndCharacters));
+        }
+
+        /// <summary>
+        /// Why a restore that has just failed in <paramref name="workingDirectory"/> failed: it is run once more at diagnostic
+        /// verbosity, beside the SDKs that are installed there and what MSBuildLocator's variables hold in this process.
+        /// </summary>
+        internal static async Task<string> WhyRestoreFailedAsync(string workingDirectory, string project, CancellationToken cancellationToken)
+        {
+            using var sdks = new StringWriter(CultureInfo.InvariantCulture);
+            await new DotnetProcess(sdks).RunAsync(workingDirectory, new[] { "--list-sdks" }, cancellationToken).ConfigureAwait(false);
+            using var diagnostic = new StringWriter(CultureInfo.InvariantCulture);
+            var exit = await new DotnetProcess(diagnostic).RunAsync(workingDirectory, new[] { "restore", project, "-v:diag" }, cancellationToken).ConfigureAwait(false);
+            var variables = string.Join("\n", LocatorVariables.Select(static name => name + "=" + Environment.GetEnvironmentVariable(name)));
+            return sdks + variables + "\nRun again with -v:diag: exit " + exit.ToString(CultureInfo.InvariantCulture) + "\n" + FailureOf(diagnostic.ToString());
+        }
+
+        /// <summary>Restores <paramref name="project"/> and fails the test with the exit code, all dotnet wrote and why.</summary>
         public static async Task RestoreAsync(string project, CancellationToken cancellationToken)
         {
             using var log = new StringWriter(CultureInfo.InvariantCulture);
             var exit = await ProcessRunner.RunAsync("dotnet", new[] { "restore", project, "-v:normal" }, log, cancellationToken).ConfigureAwait(true);
-            Assert.True(exit == 0, "dotnet restore " + project + " exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + log);
+            if (exit != 0)
+            {
+                var why = await WhyRestoreFailedAsync(Environment.CurrentDirectory, project, cancellationToken).ConfigureAwait(true);
+                Assert.Fail("dotnet restore " + project + " exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + log + why);
+            }
         }
     }
 }

@@ -177,7 +177,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 var exit = await _runner.RunAsync(Root, RestoreArgs, cancellation).ConfigureAwait(false);
                 if (exit != 0)
                 {
-                    throw new InvalidOperationException("dotnet restore exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + _log);
+                    throw new InvalidOperationException("dotnet restore exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + _log
+                        + await Harness.ChildDotnet.WhyRestoreFailedAsync(Root, "Three.slnx", cancellation).ConfigureAwait(false));
                 }
             }
 
