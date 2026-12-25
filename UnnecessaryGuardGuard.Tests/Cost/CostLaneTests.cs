@@ -34,7 +34,8 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             Assert.True(first.Files.Count == second.Files.Count && string.Equals(first.Files[123], second.Files[123], StringComparison.Ordinal));
         }
 
-        [Fact]
+        // It compares two times with each other: nothing else runs beside it.
+        [Fact(DisableParallelization = true)]
         public async Task MeasureUggAnalyzerTimeAgainstCompileTimeAsync()
         {
             var source = Source.Value;
