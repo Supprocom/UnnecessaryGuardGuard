@@ -175,6 +175,9 @@ namespace UnnecessaryGuardGuard.Limits
                     case IIsPatternOperation test when signal.Sign != Sign.Answer:
                         signal = new Signal(Sign.Answer, !IsNullPattern(test.Pattern), Kept: true);
                         break;
+                    // `x?.Ask()`: what the call answers is what the whole expression answers.
+                    case IConditionalAccessOperation access when ReferenceEquals(access.WhenNotNull, current):
+                        break;
                     case IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current):
                         return signal.Sign == Sign.Answer && ArmTells(conditional, signal);
                     case IConditionalOperation:
@@ -393,7 +396,12 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
+                SyntaxNode node = name.Parent switch
+                {
+                    MemberAccessExpressionSyntax access when ReferenceEquals(access.Name, name) => access,
+                    MemberBindingExpressionSyntax binding when ReferenceEquals(binding.Name, name) => binding,
+                    _ => name,
+                };
                 if (node.Parent is InvocationExpressionSyntax invocation && ReferenceEquals(invocation.Expression, node)
                     && model.GetOperation(invocation) is IInvocationOperation call)
                 {
