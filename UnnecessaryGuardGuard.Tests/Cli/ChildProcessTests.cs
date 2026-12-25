@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnnecessaryGuardGuard.Cli;
 using UnnecessaryGuardGuard.Tests.Harness;
 using UnnecessaryGuardGuard.Tests.Targets;
@@ -35,12 +36,21 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         }
 
         [Fact]
-        public void AFailedRestoreShowsTheLineWithItsReason()
+        public void AFailedRestoreShowsTheReportedReasonBehindManyCodes()
         {
-            var output = "start\n   Errors: MSB4276: the reason\n" + new string('x', 20000) + "\nBuild FAILED.";
+            var codes = string.Join("\n", Enumerable.Range(1000, 30).Select(static code => "NoWarn = 1701;MSB" + code));
+            var output = codes + "\n   Errors: MSB4276: the reason\n" + new string('x', 20000) + "\nBuild FAILED.";
             var shown = ChildDotnet.FailureOf(output);
             Assert.Contains("MSB4276: the reason", shown, StringComparison.Ordinal);
+            Assert.DoesNotContain("NoWarn", shown, StringComparison.Ordinal);
             Assert.EndsWith("Build FAILED.", shown, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ReasonsLeftOutAreCounted()
+        {
+            var output = string.Join("\n", Enumerable.Range(1000, 25).Select(static code => "a.proj : error MSB" + code + ": no"));
+            Assert.Contains("(5 more such lines left out)", ChildDotnet.FailureOf(output), StringComparison.Ordinal);
         }
     }
 }

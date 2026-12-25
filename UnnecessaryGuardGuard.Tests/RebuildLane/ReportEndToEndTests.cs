@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
     public sealed class ReportEndToEndTests
     {
         private static readonly HashSet<string> EmptySet = new(StringComparer.Ordinal);
-        private static readonly string[] RestoreArgs = { "restore", "Three.slnx", "-v:diag" };
+        private static readonly string[] RestoreArgs = { "restore", "Three.slnx", "-v:normal" };
 
         [Fact]
         public async Task InToolFindingsEqualBuildFindingsLineForLineOnAThreeProjectSolutionAsync()
@@ -177,7 +177,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 var exit = await _runner.RunAsync(Root, RestoreArgs, cancellation).ConfigureAwait(false);
                 if (exit != 0)
                 {
-                    throw new InvalidOperationException("dotnet restore exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + Harness.ChildDotnet.FailureOf(_log.ToString()));
+                    throw new InvalidOperationException("dotnet restore exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + _log
+                        + await Harness.ChildDotnet.WhyRestoreFailedAsync(Root, "Three.slnx", cancellation).ConfigureAwait(false));
                 }
             }
 
