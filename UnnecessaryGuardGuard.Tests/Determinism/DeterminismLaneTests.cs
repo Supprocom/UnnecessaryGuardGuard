@@ -148,8 +148,8 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         }
 
         /// <summary>
-        /// The five thread settings on the public examples, the probe and the real files of the cut test, and one source per rule
-        /// out of the sources the other tests expect a report on. Every rule has to report, so that each is compared.
+        /// The five thread settings on the public examples, the probe and the real files of the cut test, a few canonical cases, and
+        /// per rule one source out of those the other tests expect a report on. Every rule has to report, so that each is compared.
         /// </summary>
         [Fact]
         public async Task FiveRunsWithEveryRuleReportingGiveTheSameFindingsAsync()
@@ -360,6 +360,11 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 }
             }
 
+            foreach (var number in CanonicalNumbers)
+            {
+                Assert.True(Join(CanonicalSource(number)), "canonical case CC-" + number + " no longer compiles beside the other sources");
+            }
+
             var marked = MarkedSources();
             foreach (var id in UggDescriptors.All.Select(descriptor => descriptor.Id).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal))
             {
@@ -368,6 +373,18 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
             return trees.ToImmutableArray();
         }
+
+        // For the rules no public example and no marked source is known to reach, a canonical case that must fire it: UGG3101 (0013),
+        // UGG4003 (0352, which writes '!'), UGG4002 (1247), UGG1003 (1282) and UGG1005 (1480).
+        private static readonly string[] CanonicalNumbers = ["0013", "0352", "1247", "1282", "1480"];
+
+        // The source of a canonical case, taken from the test that holds it by the case's number.
+        private static string CanonicalSource(string number) =>
+            (string)typeof(DeterminismLaneTests).Assembly.GetTypes()
+                .Where(type => string.Equals(type.Namespace, typeof(CanonicalCases.CanonicalCaseHarness).Namespace, StringComparison.Ordinal))
+                .Select(type => type.GetField("Source" + number, BindingFlags.Static | BindingFlags.NonPublic))
+                .Single(field => field is not null)!
+                .GetRawConstantValue()!;
 
         // Every source in the tests that marks where a report is expected, in the order of the files.
         private static List<string> MarkedSources()
