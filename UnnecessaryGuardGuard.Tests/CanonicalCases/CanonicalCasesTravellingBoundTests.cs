@@ -1517,7 +1517,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source2188);
 
-        // CC-2189: a known miss: the only way out of this recursion throws, but a question that comes back to itself is answered "no", so the limit is reported.
+        // CC-2189: a recursion that hands the answer back as it got it adds no caller: the only way out throws.
         private const string Source2189 =
             """"
             using System;
@@ -1537,7 +1537,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     // BEGIN_CITED
                     private static string? Refusal(int depth)
                     {
-                        if (depth is > 64)   // <- MUST-FIRE here
+                        if (depth is > 64)   // <- MUST-NOT-FIRE here
                             return "too deep";
                         if (depth is 0)
                             return null;
@@ -1552,8 +1552,195 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2189Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-2189",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2189);
+
+        // CC-2186: the twin of CC-2189: the only outside caller drops the answer.
+        private const string Source2186 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2186
+            {
+                public static class Walk
+                {
+                    public static void Validate(int depth)
+                    {
+                        _ = Refusal(depth);
+                    }
+
+                    // BEGIN_CITED
+                    private static string? Refusal(int depth)
+                    {
+                        if (depth is > 64)   // <- MUST-FIRE here
+                            return "too deep";
+                        if (depth is 0)
+                            return null;
+                        return Refusal(depth - 1);
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2186")]
+        public Task CC2186Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2186",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
-                Source2189);
+                Source2186);
+
+        // CC-2187: the method asks itself and swallows the answer.
+        private const string Source2187 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2187
+            {
+                public static class Walk
+                {
+                    public static void Validate(int depth)
+                    {
+                        if (Refusal(depth) is { } refusal)
+                            throw new InvalidDataException(refusal);
+                    }
+
+                    // BEGIN_CITED
+                    private static string? Refusal(int depth)
+                    {
+                        if (depth is > 64)   // <- MUST-FIRE here
+                            return "too deep";
+                        if (depth is 0)
+                            return null;
+                        if (Refusal(depth - 1) is not null)
+                            return null;
+                        return null;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2187")]
+        public Task CC2187Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2187",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2187);
+
+        // CC-2205: two methods hand the same answer to each other, and the caller outside the ring throws it.
+        private const string Source2205 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2205
+            {
+                public static class Walk
+                {
+                    public static void Validate(int depth)
+                    {
+                        if (Even(depth) is { } refusal)
+                            throw new InvalidDataException(refusal);
+                    }
+
+                    // BEGIN_CITED
+                    private static string? Even(int depth)
+                    {
+                        if (depth is > 64)   // <- MUST-NOT-FIRE here
+                            return "too deep";
+                        if (depth is 0)
+                            return null;
+                        return Odd(depth - 1);
+                    }
+                    // END_CITED
+
+                    private static string? Odd(int depth) => Even(depth - 1);
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2205")]
+        public Task CC2205Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2205",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2205);
+
+        // CC-2206: a generic yes-or-no helper, and every caller throws on the answer.
+        private const string Source2206 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2206
+            {
+                public static class Sizes
+                {
+                    public static void Validate(string[] names, string[] paths)
+                    {
+                        if (!Fits(names))
+                            throw new InvalidDataException("names");
+                        if (!Fits<string>(paths))
+                            throw new InvalidDataException("paths");
+                    }
+
+                    // BEGIN_CITED
+                    private static bool Fits<T>(T[] items) => items.Length is <= 1_000;   // <- MUST-NOT-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2206")]
+        public Task CC2206Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2206",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2206);
+
+        // CC-2207: the same helper, and the caller that writes the type argument drops the answer.
+        private const string Source2207 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2207
+            {
+                public static class Sizes
+                {
+                    public static void Validate(string[] names, string[] paths)
+                    {
+                        if (!Fits(names))
+                            throw new InvalidDataException("names");
+                        _ = Fits<string>(paths);
+                    }
+
+                    // BEGIN_CITED
+                    private static bool Fits<T>(T[] items) => items.Length is <= 1_000;   // <- MUST-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2207")]
+        public Task CC2207Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2207",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2207);
     }
 }

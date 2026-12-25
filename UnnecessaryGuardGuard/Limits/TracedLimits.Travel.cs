@@ -282,7 +282,69 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             return MethodOf(returned) is { } method
-                && Once(method, signal, () => CallsOf(method) is { Count: > 0 } calls && calls.TrueForAll(call => Tells(call, signal)));
+                && Once(method, signal, () => OutsideCallsTell(method, signal));
+        }
+
+        // A method that only returns the answer as it got it, to itself or around a ring, adds no caller: its own callers are the ones
+        // that have to tell. There has to be one caller that does more than hand the answer on.
+        private bool OutsideCallsTell(IMethodSymbol method, Signal signal)
+        {
+            var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default) { method.OriginalDefinition };
+            var members = new List<IMethodSymbol> { method };
+            var told = false;
+            for (var index = 0; index < members.Count; index++)
+            {
+                if (CallsOf(members[index]) is not { Count: > 0 } calls)
+                {
+                    return false;
+                }
+
+                foreach (var call in calls)
+                {
+                    if (PassedOnBy(call) is { } next)
+                    {
+                        if (seen.Add(next.OriginalDefinition))
+                        {
+                            members.Add(next);
+                        }
+                    }
+                    else if (Tells(call, signal))
+                    {
+                        told = true;
+                    }
+                    else
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return told;
+        }
+
+        // The method that returns this call's answer unchanged; null when the answer is used in another way.
+        private IMethodSymbol? PassedOnBy(IInvocationOperation call)
+        {
+            IOperation current = call;
+            while (current.Parent is IParenthesizedOperation or IConversionOperation)
+            {
+                current = current.Parent;
+            }
+
+            if (current.Parent is not IReturnOperation { Kind: OperationKind.Return } returned)
+            {
+                return null;
+            }
+
+            for (var up = returned.Parent; up is not null; up = up.Parent)
+            {
+                if (up is IAnonymousFunctionOperation)
+                {
+                    return null;
+                }
+            }
+
+            return MethodOf(returned);
         }
 
         private IMethodSymbol? MethodOf(IOperation operation) =>
@@ -297,7 +359,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             List<IInvocationOperation>? calls = new();
-            var names = ProgramIndex.Of(Compilation).Names.TryGetValue(method.Name, out var found) ? found : Enumerable.Empty<IdentifierNameSyntax>();
+            IEnumerable<SimpleNameSyntax> names = ProgramIndex.Of(Compilation).Names.TryGetValue(method.Name, out var found) ? found : Enumerable.Empty<SimpleNameSyntax>();
             foreach (var name in names.Where(name => _state.IsAnalyzed(name.SyntaxTree) && !name.IsPartOfStructuredTrivia()))
             {
                 var model = _state.GetSemanticModel(name.SyntaxTree);

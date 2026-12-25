@@ -41,84 +41,96 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R1(value - 2);
+                    var next = R1(value - 2);
+                    return next;
                 }
 
                 private static string? R1(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R2(value - 2);
+                    var next = R2(value - 2);
+                    return next;
                 }
 
                 private static string? R2(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R3(value - 2);
+                    var next = R3(value - 2);
+                    return next;
                 }
 
                 private static string? R3(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R4(value - 2);
+                    var next = R4(value - 2);
+                    return next;
                 }
 
                 private static string? R4(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R5(value - 2);
+                    var next = R5(value - 2);
+                    return next;
                 }
 
                 private static string? R5(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R6(value - 2);
+                    var next = R6(value - 2);
+                    return next;
                 }
 
                 private static string? R6(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R7(value - 2);
+                    var next = R7(value - 2);
+                    return next;
                 }
 
                 private static string? R7(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R8(value - 2);
+                    var next = R8(value - 2);
+                    return next;
                 }
 
                 private static string? R8(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R9(value - 2);
+                    var next = R9(value - 2);
+                    return next;
                 }
 
                 private static string? R9(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R10(value - 2);
+                    var next = R10(value - 2);
+                    return next;
                 }
 
                 private static string? R10(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R11(value - 2);
+                    var next = R11(value - 2);
+                    return next;
                 }
 
                 private static string? R11(int value)
                 {
                     if (value < 1) return "low";
                     if (value == 7) return null;
-                    return R0(value - 2);
+                    var next = R0(value - 2);
+                    return next;
                 }
             }
             """").ConfigureAwait(true);
