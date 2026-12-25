@@ -22,8 +22,10 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         // as NoWarn hold codes too.
         private static readonly Regex Reported = new(
             @"(\berror\s+[A-Z]+\d+\s*:|\bErrors?:\s*[A-Z]+\d+\s*:|failed to resolve SDK)",
-            RegexOptions.CultureInvariant,
+            RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
             TimeSpan.FromSeconds(1));
+
+        private static readonly string[] ListSdksArguments = { "--list-sdks" };
 
         private static readonly string[] LocatorVariables = { "MSBUILD_EXE_PATH", "MSBuildExtensionsPath", "MSBuildSDKsPath" };
 
@@ -56,7 +58,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         internal static async Task<string> WhyRestoreFailedAsync(string workingDirectory, string project, CancellationToken cancellationToken)
         {
             using var sdks = new StringWriter(CultureInfo.InvariantCulture);
-            await new DotnetProcess(sdks).RunAsync(workingDirectory, new[] { "--list-sdks" }, cancellationToken).ConfigureAwait(false);
+            await new DotnetProcess(sdks).RunAsync(workingDirectory, ListSdksArguments, cancellationToken).ConfigureAwait(false);
             using var diagnostic = new StringWriter(CultureInfo.InvariantCulture);
             var exit = await new DotnetProcess(diagnostic).RunAsync(workingDirectory, new[] { "restore", project, "-v:diag" }, cancellationToken).ConfigureAwait(false);
             var variables = string.Join("\n", LocatorVariables.Select(static name => name + "=" + Environment.GetEnvironmentVariable(name)));

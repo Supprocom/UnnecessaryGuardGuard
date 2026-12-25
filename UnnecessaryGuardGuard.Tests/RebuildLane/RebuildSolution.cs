@@ -129,7 +129,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             if (exit != 0)
             {
                 throw new InvalidOperationException("dotnet " + string.Join(' ', arguments) + " exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + Tail(Log)
-                    + (arguments[0] == "restore" ? await Harness.ChildDotnet.WhyRestoreFailedAsync(Root, "Rebuild.slnx", cancellation).ConfigureAwait(false) : string.Empty));
+                    + (string.Equals(arguments[0], "restore", StringComparison.Ordinal) ? await Harness.ChildDotnet.WhyRestoreFailedAsync(Root, "Rebuild.slnx", cancellation).ConfigureAwait(false) : string.Empty));
             }
         }
 

@@ -14,12 +14,14 @@ namespace UnnecessaryGuardGuard.Tests.Cli
     /// </summary>
     public sealed class ChildProcessTests
     {
+        private static readonly string[] VersionArguments = { "--version" };
+
         [Fact]
         public void TheLocatorsVariablesStayInThisProcess()
         {
             MsBuildRegistration.EnsureRegistered();
             Assert.NotNull(Environment.GetEnvironmentVariable("MSBUILD_EXE_PATH"));
-            var info = ProcessRunner.StartInfo("dotnet", new[] { "--version" }, environment: null);
+            var info = ProcessRunner.StartInfo("dotnet", VersionArguments, environment: null);
             Assert.False(info.Environment.ContainsKey("MSBUILD_EXE_PATH"));
             Assert.False(info.Environment.ContainsKey("MSBuildSDKsPath"));
             Assert.False(info.Environment.ContainsKey("MSBuildExtensionsPath"));
@@ -30,7 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         {
             MsBuildRegistration.EnsureRegistered();
             var environment = new Dictionary<string, string>(StringComparer.Ordinal) { ["MSBuildSDKsPath"] = "asked for" };
-            var info = ProcessRunner.StartInfo("dotnet", new[] { "--version" }, environment);
+            var info = ProcessRunner.StartInfo("dotnet", VersionArguments, environment);
             Assert.Equal("asked for", info.Environment["MSBuildSDKsPath"]);
             Assert.True(info.Environment.ContainsKey("PATH"));
         }

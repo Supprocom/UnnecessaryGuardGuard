@@ -64,7 +64,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var added = BuildStepLog.Violations(steps[0], steps[1], declared);
             Assert.True(added.Count == 0, string.Join("\n", added));
             Assert.Contains(steps[1].Targets, step => declared.Contains(step.Target));
-            Assert.Contains("added by UGG's build: task Exec in PlantedProcess of Lib", BuildStepLog.Violations(steps[0], steps[2], declared));
+            Assert.Contains("added by UGG's build: task Exec in PlantedProcess of Lib", BuildStepLog.Violations(steps[0], steps[2], declared), StringComparer.Ordinal);
 
             // No-change builds of the two solutions in rotation (without, with, without, with, ...), compared pair by pair.
             var pairs = new TimedPairs();

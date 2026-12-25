@@ -11,40 +11,6 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.SelfCheck
 {
     /// <summary>
-    /// A fresh copy of the repository's source, built once with UGG injected. Both checks of the lane read it: building and analyzing
-    /// the same source a second time only to list its sites cost as much again.
-    /// </summary>
-    public sealed class BuiltOwnSource : IAsyncLifetime
-    {
-        public string Root { get; } = Path.Combine(Path.GetTempPath(), "ugg-self-" + Guid.NewGuid().ToString("N"));
-
-        public int Exit { get; private set; }
-
-        public string Report { get; private set; } = string.Empty;
-
-        public string Errors { get; private set; } = string.Empty;
-
-        internal List<ReportFinding> Findings { get; } = new();
-
-        public async ValueTask InitializeAsync()
-        {
-            UnnecessaryGuardGuard.Tests.Targets.MsBuildRegistration.EnsureRegistered();
-            SelfCheckLaneTests.CopySource(SelfCheckLaneTests.RepositoryRoot(), Root);
-            using var output = new StringWriter(CultureInfo.InvariantCulture);
-            using var error = new StringWriter(CultureInfo.InvariantCulture);
-            Exit = await ReportCommand.RunAsync(Path.Combine(Root, SelfCheckLaneTests.SolutionFile), inject: true, output, error, CancellationToken.None, Findings).ConfigureAwait(false);
-            Report = output.ToString();
-            Errors = error.ToString();
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            SelfCheckLaneTests.TryDelete(Root);
-            return ValueTask.CompletedTask;
-        }
-    }
-
-    /// <summary>
     /// UGG runs on its own source: a fresh copy of the repository's source is built with UGG injected, and no project may
     /// report anything but the UGG0001 summary. Run alone with --filter-trait "Lane=SelfCheck".
     /// </summary>
