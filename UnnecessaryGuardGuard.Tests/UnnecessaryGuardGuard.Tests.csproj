@@ -6,6 +6,8 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- A test process lives for one run: the profile-guided second compilation costs more processor time than it gives back. -->
+    <TieredPGO>false</TieredPGO>
     <!-- Every test of every lane, the slow ones among them, is through in 30 minutes: a `dotnet test` run that takes longer ends as failed. -->
     <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --timeout 30m</TestingPlatformCommandLineArguments>
   </PropertyGroup>
