@@ -15,7 +15,7 @@
     <PackageProjectUrl>https://github.com/Supprocom/UnnecessaryGuardGuard</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>roslyn-analyzer;static-analysis;code-quality;unnecessary-guards;silent-narrowing;nullable;ai-generated-code</PackageTags>
-    <PackageReleaseNotes>Fixes a build that could run for minutes or never finish where methods call each other in a circle. 0.1.0 was slow there too, 0.1.1 much more so.
+    <PackageReleaseNotes>Fixes a build that could run for many minutes where methods call each other in a circle. 0.1.0 was slow there too, 0.1.1 much more so.
 Fixes a crash of the compiler on very deeply nested code, such as a sum of thousands of parts, mostly on Windows.
 Fixes a count that could differ between two builds of the same code: at how many places UGG reached one of its own limits (UGG0001).
 Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 4.1 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
