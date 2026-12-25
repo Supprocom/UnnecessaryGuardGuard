@@ -1410,6 +1410,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
+            private readonly HashSet<ClosureKey> _sliceIds = new();
+
+            private readonly List<LocalWrite> _slice = new();
+
             private ImmutableArray<LocalWrite> CollectDistinctWrites(int startIndex)
             {
                 int count = Writes.Count - startIndex;
@@ -1418,18 +1422,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ImmutableArray<LocalWrite>.Empty;
                 }
 
-                var seenIds = new HashSet<ClosureKey>();
-                ImmutableArray<LocalWrite>.Builder builder = ImmutableArray.CreateBuilder<LocalWrite>(count);
+                // Every frame asks this, so the set and the list it is collected in are the request's own, cleared each time.
+                _sliceIds.Clear();
+                _slice.Clear();
                 for (int i = startIndex; i < Writes.Count; i++)
                 {
                     LocalWrite write = Writes[i];
-                    if (seenIds.Add(write.Id))
+                    if (_sliceIds.Add(write.Id))
                     {
-                        builder.Add(write);
+                        _slice.Add(write);
                     }
                 }
 
-                return builder.DrainToImmutable();
+                return ImmutableArray.CreateRange(_slice);
             }
 
             /// <summary>The budget check: false while steps remain. A check that fails is a cut-off.</summary>

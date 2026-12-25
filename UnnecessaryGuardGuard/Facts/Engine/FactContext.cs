@@ -546,7 +546,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The key of the value an operation reads, or null when the engine does not track it.</summary>
         public TrackedValue? TryGetKey(IOperation? operation)
         {
-            if (operation is null)
+            // Only these can have a key (ComputeKey). Any other is answered before the cache: keeping "no key" for every operation
+            // of a body cost more than finding it out.
+            if (operation is not (ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation
+                or IPropertyReferenceOperation or IArrayElementReferenceOperation or IFlowCaptureReferenceOperation))
             {
                 return null;
             }

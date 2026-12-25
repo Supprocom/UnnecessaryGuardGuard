@@ -599,28 +599,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var mask = new bool[graph.Blocks.Length];
-            var queue = new Queue<int>();
+            // Each block is taken once, so the blocks in the order they were marked are also the ones still to be read.
+            var marked = new int[graph.Blocks.Length];
             int count = 0;
-            EnqueueNeeded(mask, queue, ref count, 0);
-            SeedAskedBlocks(shape, asked, mask, queue, ref count);
+            EnqueueNeeded(mask, marked, ref count, 0);
+            SeedAskedBlocks(shape, asked, mask, marked, ref count);
             if (removedConditions is { Count: > 0 })
             {
-                SeedRemovedBlocks(graph, removedConditions, mask, queue, ref count);
+                SeedRemovedBlocks(graph, removedConditions, mask, marked, ref count);
             }
 
-            while (queue.Count > 0)
+            for (int next = 0; next < count; next++)
             {
-                BasicBlock current = graph.Blocks[queue.Dequeue()];
+                BasicBlock current = graph.Blocks[marked[next]];
                 foreach (ControlFlowBranch predecessor in current.Predecessors)
                 {
-                    EnqueueNeeded(mask, queue, ref count, predecessor.Source.Ordinal);
+                    EnqueueNeeded(mask, marked, ref count, predecessor.Source.Ordinal);
                 }
             }
 
             return NeededBlocks.FromMask(mask, count);
         }
 
-        private static void SeedAskedBlocks(BodyShape shape, IReadOnlyList<IOperation> asked, bool[] mask, Queue<int> queue, ref int count)
+        private static void SeedAskedBlocks(BodyShape shape, IReadOnlyList<IOperation> asked, bool[] mask, int[] marked, ref int count)
         {
             for (int i = 0; i < asked.Count; i++)
             {
@@ -628,12 +629,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 SyntaxNode reachedAt = ReachedSyntaxOf(operation);
                 if (LocateInShape(shape, reachedAt) is { } beforePos)
                 {
-                    EnqueueNeeded(mask, queue, ref count, beforePos.Block);
+                    EnqueueNeeded(mask, marked, ref count, beforePos.Block);
                 }
 
                 if (!ReferenceEquals(reachedAt, operation.Syntax) && LocateInShape(shape, operation.Syntax) is { } ownPos)
                 {
-                    EnqueueNeeded(mask, queue, ref count, ownPos.Block);
+                    EnqueueNeeded(mask, marked, ref count, ownPos.Block);
                 }
             }
         }
@@ -642,14 +643,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ControlFlowGraph graph,
             IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions,
             bool[] mask,
-            Queue<int> queue,
+            int[] marked,
             ref int count)
         {
             foreach (BasicBlock block in graph.Blocks)
             {
                 if (block.BranchValue is { } branchValue && SpanListContains(removedConditions, branchValue.Syntax.Span))
                 {
-                    EnqueueNeeded(mask, queue, ref count, block.Ordinal);
+                    EnqueueNeeded(mask, marked, ref count, block.Ordinal);
                 }
             }
         }
@@ -667,13 +668,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return false;
         }
 
-        private static void EnqueueNeeded(bool[] mask, Queue<int> queue, ref int count, int ordinal)
+        private static void EnqueueNeeded(bool[] mask, int[] marked, ref int count, int ordinal)
         {
             if ((uint)ordinal < (uint)mask.Length && !mask[ordinal])
             {
                 mask[ordinal] = true;
+                marked[count] = ordinal;
                 count++;
-                queue.Enqueue(ordinal);
             }
         }
 
