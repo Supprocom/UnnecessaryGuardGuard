@@ -1324,11 +1324,13 @@ namespace UnnecessaryGuardGuard.Guards
                 && SymbolEqualityComparer.Default.Equals(method.ContainingType?.OriginalDefinition, visitorType));
 
         // The logging APIs, each one a symbol: ILogger.Log and the LoggerExtensions methods that log (they return void; BeginScope returns the
-        // scope), System.Console (also through Console.Out and Console.Error), System.Diagnostics.Trace and Debug, a [LoggerMessage] method.
+        // scope), System.Console (also through Console.Out and Console.Error), System.Diagnostics.Trace and Debug, a [LoggerMessage] method, and the
+        // errors and warnings of an MSBuild task's TaskLoggingHelper.
         internal static bool IsKnownLoggingApi(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
             return IsLoggerCall(compilation, method)
+                || IsBuildTaskFault(compilation, method)
                 || IsConsole(compilation, method.ContainingType)
                 || IsDiagnosticsTrace(compilation, method.ContainingType)
                 || (ValidityTests.StripConversions(call.Instance) is IPropertyReferenceOperation { Property.ContainingType: { } owner }
@@ -1339,6 +1341,13 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsLoggerCall(Compilation compilation, IMethodSymbol method) =>
             method.ReturnsVoid
             && Facts.Engine.WellKnown.IsType(method.ContainingType, compilation, "Microsoft.Extensions.Logging.ILogger", "Microsoft.Extensions.Logging.LoggerExtensions");
+
+        // What a build shows at every verbosity: an error or a warning. A message of normal or low importance is not among them.
+        private static bool IsBuildTaskFault(Compilation compilation, IMethodSymbol method) =>
+            method.Name is "LogError" or "LogErrorFromException" or "LogErrorFromResources" or "LogErrorWithCodeFromResources"
+                or "LogErrorWithCodeAndExceptionFromResources" or "LogWarning" or "LogWarningFromException" or "LogWarningFromResources"
+                or "LogWarningWithCodeFromResources"
+            && Facts.Engine.WellKnown.IsType(method.ContainingType, compilation, "Microsoft.Build.Utilities.TaskLoggingHelper");
 
         // System.Diagnostics.Trace and Debug write to the trace listeners; whether the call is compiled at all is IsCompiledOut's question.
         private static bool IsDiagnosticsTrace(Compilation compilation, INamedTypeSymbol? type) =>
