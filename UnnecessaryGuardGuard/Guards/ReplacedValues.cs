@@ -149,7 +149,7 @@ namespace UnnecessaryGuardGuard.Guards
                 _ => null,
             };
 
-            private bool IsReportedRead(IdentifierNameSyntax name)
+            private bool IsReportedRead(SimpleNameSyntax name)
             {
                 foreach (var up in name.Ancestors())
                 {

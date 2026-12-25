@@ -236,7 +236,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             || Guards.SymbolReads.ReferencesTo(_compilation, field).Any(HandsOutItsAddress);
 
         // `&f`, `ref f`, `__makeref(f)`, and an argument taken by reference, `in` and a `ref this` receiver included.
-        private bool HandsOutItsAddress(IdentifierNameSyntax name)
+        private bool HandsOutItsAddress(SimpleNameSyntax name)
         {
             ExpressionSyntax used = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access
                 : name.Parent is MemberBindingExpressionSyntax binding && binding.Name == name ? binding

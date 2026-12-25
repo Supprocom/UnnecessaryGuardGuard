@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Limits
             return references.Count > 0 && references.All(name => IsConstantComparisonOrAssignment(name, _modelOf(name.SyntaxTree)));
         }
 
-        private static bool IsConstantComparisonOrAssignment(IdentifierNameSyntax name, SemanticModel model)
+        private static bool IsConstantComparisonOrAssignment(SimpleNameSyntax name, SemanticModel model)
         {
             SyntaxNode node = name;
             if (node.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, node))
@@ -307,7 +307,7 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => model.GetConstantValue(expression).HasValue,
             };
 
-        private static bool IsIdentityUse(IdentifierNameSyntax name, SemanticModel model)
+        private static bool IsIdentityUse(SimpleNameSyntax name, SemanticModel model)
         {
             SyntaxNode node = name;
             if (node.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, node))

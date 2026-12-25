@@ -20,7 +20,7 @@ namespace UnnecessaryGuardGuard.Guards
     internal static class SymbolReads
     {
 
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<IdentifierNameSyntax>>> ReferenceCache = new();
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<SimpleNameSyntax>>> ReferenceCache = new();
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<SyntaxNode>>> Reads = new();
 
@@ -554,7 +554,7 @@ namespace UnnecessaryGuardGuard.Guards
                 .OfType<InvocationExpressionSyntax>()
                 .ToList();
 
-        private static InvocationExpressionSyntax? CallOf(IdentifierNameSyntax name)
+        private static InvocationExpressionSyntax? CallOf(SimpleNameSyntax name)
         {
             SyntaxNode callee = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
             return callee.Parent is InvocationExpressionSyntax call && call.Expression == callee ? call : null;
@@ -576,13 +576,13 @@ namespace UnnecessaryGuardGuard.Guards
             ReferencesTo(compilation, symbol).Where(name => !IsOnlyWritten(compilation, name)).Cast<SyntaxNode>().ToList();
 
         /// <summary>Every simple name in the compilation that refers to <paramref name="symbol"/>, written or read.</summary>
-        internal static List<IdentifierNameSyntax> ReferencesTo(Compilation compilation, ISymbol symbol)
+        internal static List<SimpleNameSyntax> ReferencesTo(Compilation compilation, ISymbol symbol)
         {
-            var cache = ReferenceCache.GetValue(compilation, _ => new ConcurrentDictionary<ISymbol, List<IdentifierNameSyntax>>(SymbolEqualityComparer.Default));
+            var cache = ReferenceCache.GetValue(compilation, _ => new ConcurrentDictionary<ISymbol, List<SimpleNameSyntax>>(SymbolEqualityComparer.Default));
             return cache.GetOrAdd(symbol.OriginalDefinition, key => ComputeReferencesTo(compilation, key));
         }
 
-        private static List<IdentifierNameSyntax> ComputeReferencesTo(Compilation compilation, ISymbol definition)
+        private static List<SimpleNameSyntax> ComputeReferencesTo(Compilation compilation, ISymbol definition)
         {
             if (ScopedSearchRoots(compilation, definition) is { } scopedRoots)
             {
@@ -590,7 +590,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var index = ProgramIndex.Of(compilation).Names;
-            var references = new List<IdentifierNameSyntax>();
+            var references = new List<SimpleNameSyntax>();
             if (!index.TryGetValue(definition.Name, out var candidates))
             {
                 return references;
@@ -644,21 +644,21 @@ namespace UnnecessaryGuardGuard.Guards
             return roots;
         }
 
-        private static List<IdentifierNameSyntax> FindReferencesInRoots(Compilation compilation, ISymbol definition, List<SyntaxNode> roots)
+        private static List<SimpleNameSyntax> FindReferencesInRoots(Compilation compilation, ISymbol definition, List<SyntaxNode> roots)
         {
             string targetName = definition.Name;
             ProgramIndex index = ProgramIndex.Of(compilation);
-            var references = new List<IdentifierNameSyntax>();
+            var references = new List<SimpleNameSyntax>();
             foreach (SyntaxNode root in roots)
             {
-                IReadOnlyList<IdentifierNameSyntax> candidates = index.NamesInTree(root.SyntaxTree, targetName);
+                IReadOnlyList<SimpleNameSyntax> candidates = index.NamesInTree(root.SyntaxTree, targetName);
                 if (candidates.Count > 0)
                 {
                     SemanticModel model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, root.SyntaxTree);
                     Microsoft.CodeAnalysis.Text.TextSpan rootSpan = root.Span;
                     for (int i = 0; i < candidates.Count; i++)
                     {
-                        IdentifierNameSyntax name = candidates[i];
+                        SimpleNameSyntax name = candidates[i];
                         if (rootSpan.Contains(name.Span)
                             && IsStrictDescendant(name, root)
                             && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, definition))
@@ -687,7 +687,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A use that only writes the symbol (the assigned target, a counted operand, an out argument, a discarded Interlocked
         // mutation) or feeds it (the receiver of Add, Enqueue or Push) is not a read.
-        private static bool IsOnlyWritten(Compilation compilation, IdentifierNameSyntax name)
+        private static bool IsOnlyWritten(Compilation compilation, SimpleNameSyntax name)
         {
             SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
             return node.Parent switch
