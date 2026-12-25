@@ -726,7 +726,7 @@ namespace UnnecessaryGuardGuard.Limits
         // A product compared with a fixed number is the value and that number is its bound. Against something that varies the
         // product is a limit (value5 * 256), written there or kept first; a kept term of a further value is one only where the
         // comparison ends a loop or refuses.
-        private static bool IsBoundOfComparison(BinaryExpressionSyntax comparison, SyntaxNode node, SemanticModel model, Walk walk, string position)
+        private bool IsBoundOfComparison(BinaryExpressionSyntax comparison, SyntaxNode node, SemanticModel model, Walk walk, string position)
         {
             var other = ReferenceEquals(comparison.Left, node) ? comparison.Right : comparison.Left;
 

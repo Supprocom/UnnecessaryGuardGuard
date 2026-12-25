@@ -49,11 +49,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             TrackedValue? small = null;
             TrackedValue? total = null;
             IBinaryOperation? difference = null;
-            foreach (IOperation value in values)
+            foreach (IOperation one in values)
             {
                 foreach (IOperation other in values)
                 {
-                    if (difference is null && TryMatch(context, value, other, out TrackedValue? matched, out TrackedValue? whole, out IBinaryOperation? subtraction))
+                    if (difference is null && TryMatch(context, one, other, out TrackedValue? matched, out TrackedValue? whole, out IBinaryOperation? subtraction))
                     {
                         (small, total, difference) = (matched, whole, subtraction);
                     }
