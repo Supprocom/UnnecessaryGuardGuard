@@ -3,7 +3,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 {
-    /// <summary>The forms of contested findings that had no case: ruled false, and two ruled real.</summary>
+    /// <summary>The forms of contested findings that had no case: ruled false, and three ruled real.</summary>
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesContestedFalseTests
     {
@@ -274,5 +274,64 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.InfoOnlyClass7,
                 Source2099);
+
+        private const string Source2110 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_2110
+            {
+                // Contested entry MB-5: a format's child count whose check throws (owner, 23 December: no finding).
+                internal static class Edges
+                {
+                    // BEGIN_CITED
+                    public static void RequireEdge(IEnumerable<string> children)
+                    {
+                        if (children.Count() != 4)   // <- MUST-NOT-FIRE here
+                            throw new FormatException("An edge is a symbol, a source, a target and a weight.");
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2110")]
+        public Task CC2110Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2110",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                Source2110);
+
+        private const string Source2111 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            namespace CanonicalCase_2111
+            {
+                // Contested entry MB-5, the twin: the same count, and a wrong one returns without a word.
+                internal static class Edges
+                {
+                    // BEGIN_CITED
+                    public static void AddEdge(IReadOnlyList<string> children, List<string> edges)
+                    {
+                        if (children.Count() != 4)   // <- MUST-FIRE here
+                            return;
+                        edges.Add(string.Join(' ', children));
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2111")]
+        public Task CC2111Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2111",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2111);
     }
 }
