@@ -31,6 +31,7 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly TypingSymbols _symbols;
         private readonly Carriers _carriers;
         private readonly ForeignSignatures _foreign;
+        private readonly ByteNumberFlow _numbers;
         private readonly KindFacts _kinds;
         private readonly Wrappers _wrappers;
         private readonly NullSources _nullSources;
@@ -44,6 +45,7 @@ namespace UnnecessaryGuardGuard.Typing
             _symbols = symbols;
             _carriers = carriers;
             _foreign = foreign;
+            _numbers = new ByteNumberFlow(state, symbols);
             _kinds = new KindFacts(state.Compilation);
             _wrappers = new Wrappers(state, symbols, carriers, _kinds);
             _kinds.PassedBy = _wrappers.Passed;
@@ -82,6 +84,10 @@ namespace UnnecessaryGuardGuard.Typing
                 {
                     Report(context.ReportDiagnostic, operation.Syntax, checkedTrace == ReadTrace.Unproven);
                 }
+                else if (passed.Read.Member is IMethodSymbol passedRead)
+                {
+                    _numbers.Judge(context, operation, passedRead);
+                }
 
                 return;
             }
@@ -98,7 +104,19 @@ namespace UnnecessaryGuardGuard.Typing
                 return;
             }
 
-            if (IsRead(operation) && !IsDocumentWrite(operation) && !IsAnswered(operation, context.Compilation, context.ContainingSymbol) && CheckedReadTrace(operation, context.Compilation, context.ContainingSymbol) is var trace and not ReadTrace.Traced)
+            if (!IsRead(operation) || IsDocumentWrite(operation))
+            {
+                return;
+            }
+
+            if (IsAnswered(operation, context.Compilation, context.ContainingSymbol))
+            {
+                if (operation is IInvocationOperation answered && !_symbols.IsRereadOfOwnBytes(answered))
+                {
+                    _numbers.Judge(context, answered, answered.TargetMethod);
+                }
+            }
+            else if (CheckedReadTrace(operation, context.Compilation, context.ContainingSymbol) is var trace and not ReadTrace.Traced)
             {
                 Report(context.ReportDiagnostic, ReportedNode(operation), trace == ReadTrace.Unproven);
             }

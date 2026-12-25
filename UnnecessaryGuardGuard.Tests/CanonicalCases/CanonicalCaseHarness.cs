@@ -86,6 +86,15 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             /// <summary>No UGG3004 on the cited lines: every override there covers a finding.</summary>
             NoStaleOverride,
+
+            /// <summary>UGG4002 at Warning: a number from bytes sizes an allocation.</summary>
+            UntypedNumberSizes,
+
+            /// <summary>UGG4002 at Information: a number from bytes is used as an index, offset or length.</summary>
+            UntypedNumberIndexes,
+
+            /// <summary>No UGG4002 at any severity.</summary>
+            NoUntypedNumber,
         }
 
         private static readonly Lazy<PortableExecutableReference> AliasHelperReference = new(BuildAliasHelperReference);
@@ -398,6 +407,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.NoThrownAwayWorkOrSkip => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG8001") || IsId(d, "UGG3105")) ? "Expected no UGG8001 and no UGG3105 on target line." : null,
                 Expectation.StaleOverride => HasId(diagnostics, exactFireLines, "UGG3004", includeIfBody) ? null : "Expected UGG3004 on the cited lines.",
                 Expectation.NoStaleOverride => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3004")) ? "Expected no UGG3004 on the cited lines." : null,
+                Expectation.UntypedNumberSizes => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG4002") && AtLeastWarning(d)) ? null : "Expected UGG4002 (>= Warning) on target line.",
+                Expectation.UntypedNumberIndexes => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG4002") && !AtLeastWarning(d)) ? null : "Expected UGG4002 (Information) on target line.",
+                Expectation.NoUntypedNumber => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG4002")) ? "Expected no UGG4002 on target line." : null,
                 _ => throw new InvalidOperationException("Unhandled expectation."),
             };
 
