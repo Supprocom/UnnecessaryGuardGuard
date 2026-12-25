@@ -36,46 +36,66 @@ namespace UnnecessaryGuardGuard.Limits
         // Kept: the answer is about a list or a returned value that stays behind when it is not thrown, logged or printed.
         private readonly record struct Signal(Sign Sign, bool? Past = null, BinaryOperatorKind Kind = BinaryOperatorKind.Equals, bool Kept = false);
 
-        // One answer for each method, parameter or variable and signal; null while it is being worked out.
-        private readonly Dictionary<ISymbol, Dictionary<Signal, bool?>> _told = new(SymbolEqualityComparer.Default);
+        // One answer for each method, parameter or variable and signal. No answer while it is being worked out, and then Depth is its
+        // place among the questions being asked; a "no" that rests on such a question keeps that question's depth until it is settled.
+        private readonly Dictionary<(ISymbol Symbol, Signal Signal), (bool? Answer, int Depth)> _told = new();
+
+        // The "no" answers that rest on a question still being asked, in the order they were reached.
+        private readonly List<(ISymbol Symbol, Signal Signal)> _resting = new();
+
+        // A test sets this to count the questions that are worked out.
+        internal static System.Action<ISymbol>? Asking;
 
         // The calls of each method, or null when it is also used in another way.
         private readonly Dictionary<ISymbol, List<IInvocationOperation>?> _calls = new(SymbolEqualityComparer.Default);
 
-        private int _asked;
-        private bool _wentRound;
+        private const int Settled = int.MaxValue;
+        private int _depth;
+        private int _restsOn = Settled;
 
-        // Answered once for the compilation. A question that comes back to itself adds nothing to it, and a "no" reached that way
-        // is kept only for the question that started the walk.
+        // Worked out once for the compilation, also where questions go round: a "no" found inside a cycle stands as long as the
+        // question that closes the cycle is answered "no" too, and is asked again only when that one turns out "yes".
         private bool Once(ISymbol symbol, Signal signal, System.Func<bool> ask)
         {
-            if (!_told.TryGetValue(symbol, out var answers))
+            var key = (symbol, signal);
+            if (_told.TryGetValue(key, out var known))
             {
-                _told[symbol] = answers = new Dictionary<Signal, bool?>();
+                _restsOn = System.Math.Min(_restsOn, known.Depth);
+                return known.Answer ?? false;
             }
 
-            if (answers.TryGetValue(signal, out var known))
-            {
-                _wentRound |= known is null;
-                return known ?? false;
-            }
-
-            var around = _wentRound;
-            _wentRound = false;
-            answers[signal] = null;
-            _asked++;
+            Asking?.Invoke(symbol);
+            var around = _restsOn;
+            var mine = _depth++;
+            var before = _resting.Count;
+            _restsOn = Settled;
+            _told[key] = (null, mine);
             var answer = ask();
-            _asked--;
-            if (answer || !_wentRound || _asked == 0)
+            _depth--;
+            var rests = answer || _restsOn >= mine ? Settled : _restsOn;
+            for (var index = _resting.Count - 1; index >= before; index--)
             {
-                answers[signal] = answer;
+                if (answer)
+                {
+                    _told.Remove(_resting[index]);
+                }
+                else
+                {
+                    _told[_resting[index]] = (false, rests);
+                }
+            }
+
+            if (answer || rests == Settled)
+            {
+                _resting.RemoveRange(before, _resting.Count - before);
             }
             else
             {
-                answers.Remove(signal);
+                _resting.Add(key);
             }
 
-            _wentRound = _asked > 0 && (_wentRound || around);
+            _told[key] = (answer, rests);
+            _restsOn = System.Math.Min(around, rests);
             return answer;
         }
 

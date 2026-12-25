@@ -1411,5 +1411,149 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass3Or7,
                 Source2183);
+
+        // CC-2184: a loop exit in a method that returns and fills nothing: Info, with no word of an own answer (text: ApprovedMessageTests.DropInfo).
+        private const string Source2184 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2184
+            {
+                public sealed class Row { public bool IsPadding { get; init; } }
+
+                public static class C
+                {
+                    // BEGIN_CITED
+                    public static void A(List<Row> rows)
+                    {
+                        foreach (var row in rows)
+                        {
+                            if (row.IsPadding) continue;   // <- MUST-FIRE here
+                        }
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2184")]
+        public Task CC2184Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2184",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                Source2184);
+
+        // CC-2185: the same exit in a method that has an answer: Info that says it may be that answer (text: ApprovedMessageTests.DropInfoWhereTheMethodHasAnAnswer).
+        private const string Source2185 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2185
+            {
+                public sealed class Row { public bool IsPadding { get; init; } }
+
+                public static class C
+                {
+                    // BEGIN_CITED
+                    public static int A(List<Row> rows)
+                    {
+                        foreach (var row in rows)
+                        {
+                            if (row.IsPadding) continue;   // <- MUST-FIRE here
+                        }
+
+                        return rows.Count;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2185")]
+        public Task CC2185Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2185",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.InfoOnlyClass3,
+                Source2185);
+
+        // CC-2188: the list is thrown only from six entries on, so fewer violations pass without a word.
+        private const string Source2188 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2188
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    // BEGIN_CITED
+                    public void Validate()
+                    {
+                        var violations = new List<string>();
+                        if (Operands is < 1)   // <- MUST-FIRE here
+                            violations.Add("Operands");
+                        if (violations.Count > 5)
+                            throw new InvalidDataException(violations[0]);
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2188")]
+        public Task CC2188Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2188",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2188);
+
+        // CC-2189: a known miss: the only way out of this recursion throws, but a question that comes back to itself is answered "no", so the limit is reported.
+        private const string Source2189 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2189
+            {
+                public static class Walk
+                {
+                    public static void Validate(int depth)
+                    {
+                        if (Refusal(depth) is { } refusal)
+                            throw new InvalidDataException(refusal);
+                    }
+
+                    // BEGIN_CITED
+                    private static string? Refusal(int depth)
+                    {
+                        if (depth is > 64)   // <- MUST-FIRE here
+                            return "too deep";
+                        if (depth is 0)
+                            return null;
+                        return Refusal(depth - 1);
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2189")]
+        public Task CC2189Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2189",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2189);
     }
 }

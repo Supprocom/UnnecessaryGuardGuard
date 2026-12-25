@@ -37,7 +37,15 @@ namespace UnnecessaryGuardGuard.ClassOne
                 context.CancellationToken);
             foreach (ClassOneFinding finding in found.SelectMany(static list => list ?? Enumerable.Empty<ClassOneFinding>()))
             {
-                state.Sink.Report(CreateDiagnostic(finding, NullableEnding.Message(finding, state)), context.ReportDiagnostic);
+                var diagnostic = CreateDiagnostic(finding, NullableEnding.Message(finding, state));
+
+                // A default that is proven never taken replaces nothing: the unnecessary check is the one finding at `??` and `??=`.
+                if (finding.Part.Syntax.IsKind(SyntaxKind.CoalesceExpression) || finding.Part.Syntax.IsKind(SyntaxKind.CoalesceAssignmentExpression))
+                {
+                    state.SubsumeGuard(diagnostic.Location);
+                }
+
+                state.Sink.Report(diagnostic, context.ReportDiagnostic);
             }
         }
 
