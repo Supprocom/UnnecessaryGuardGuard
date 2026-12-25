@@ -909,5 +909,507 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source2103);
+
+        // CC-2170: the twin of CC-2008: Validate asks for the refusal and drops it.
+        private const string Source2170 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2170
+            {
+                public sealed class Limits
+                {
+                    public int Regions { get; init; } = 1;
+
+                    public void Validate()
+                    {
+                        _ = Refusal();
+                    }
+
+                    private Exception? Refusal() =>
+                        Violations() is { Count: > 0 } violations ? new InvalidDataException(violations[0]) : null;
+
+                    // BEGIN_CITED
+                    private List<string> Violations()
+                    {
+                        var list = new List<string>();
+                        void Add(string key) => list.Add(key);
+                        if (Regions is < 1)   // <- MUST-FIRE here
+                            Add("Regions");
+                        return list;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2170")]
+        public Task CC2170Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2170",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2170);
+
+        // CC-2171: the twin of CC-2009: the caller only returns on the answer.
+        private const string Source2171 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2171
+            {
+                public static class Scores
+                {
+                    // BEGIN_CITED
+                    private static bool PrecisionIsValid(double value) => double.IsFinite(value) && value is >= 0.0 and <= 100.0;   // <- MUST-FIRE here
+                    // END_CITED
+
+                    public static void Check(double value, int count)
+                    {
+                        var valid = count is >= 1 and <= 64;   // <- MUST-FIRE here
+                        if (!valid || !PrecisionIsValid(value))
+                            return;
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2171")]
+        public Task CC2171Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2171",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2171);
+
+        // CC-2172: the twin of CC-2012: the arm for all else hands out a value.
+        private const string Source2172 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+
+            namespace CanonicalCase_2172
+            {
+                public sealed class Kinds
+                {
+                    private readonly string[] _terminals;
+
+                    public Kinds(string[] terminals) => _terminals = terminals;
+
+                    // BEGIN_CITED
+                    public string TypeFor(int kind, int index) => kind switch
+                    {
+                        0 when index >= 0 && index < 4_096 => _terminals[index],   // <- MUST-FIRE here
+                        _ => "",
+                    };
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2172")]
+        public Task CC2172Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2172",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2172);
+
+        // CC-2173: the twin of CC-2013: the values the helper refuses are filtered out without a word.
+        private const string Source2173 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+
+            namespace CanonicalCase_2173
+            {
+                public static class Receipts
+                {
+                    public static void Validate(double[] values, string fingerprint)
+                    {
+                        var kept = values.Where(value => PrecisionIsValid(value)).ToArray();
+                        if (!IsSha(fingerprint))
+                            return;
+                        Console.WriteLine(kept.Length);
+                    }
+
+                    // BEGIN_CITED
+                    private static bool PrecisionIsValid(double value) => double.IsFinite(value) && value is >= 0.0 and <= 100.0;   // <- MUST-FIRE here
+                    private static bool IsSha(string value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);   
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2173")]
+        public Task CC2173Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2173",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2173);
+
+        // CC-2174: the twin of CC-2014: after the last attempt it returns without a word.
+        private const string Source2174 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+
+            namespace CanonicalCase_2174
+            {
+                public static class Manifests
+                {
+                    // BEGIN_CITED
+                    public static string Read(Func<string[]> list, string wanted)
+                    {
+                        for (var attempt = 0; attempt < 3; attempt++)   // <- MUST-FIRE here
+                        {
+                            var paths = list();
+                            var position = -1;
+                            for (var index = 0; index < paths.Length; index++)
+                            {
+                                if (paths[index] == wanted)
+                                {
+                                    position = index;
+                                    break;
+                                }
+                            }
+                            if (position >= 0)
+                            {
+                                return paths[position];
+                            }
+                        }
+                        return string.Empty;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2174")]
+        public Task CC2174Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2174",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2174);
+
+        // CC-2175: the twin of CC-2015: the conditions only return.
+        private const string Source2175 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+            using System.Numerics;
+
+            namespace CanonicalCase_2175
+            {
+                public static class Projection
+                {
+                    // BEGIN_CITED
+                    public static double Exact(long value, ulong selections, int region, int fallbacks)
+                    {
+                        var projected = (double)value;
+                        if ((value < -4_096 || value > 4_096) && new BigInteger(projected) != new BigInteger(value))   // <- MUST-FIRE here
+                            return 0;
+                        if (selections != 7UL && region >= fallbacks)   // <- MUST-FIRE here
+                            return 0;
+                        return projected;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2175")]
+        public Task CC2175Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2175",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2175);
+
+        // CC-2176: the twin of CC-2016: the answer of the switch only returns.
+        private const string Source2176 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+            using System.Numerics;
+
+            namespace CanonicalCase_2176
+            {
+                public static class Operands
+                {
+                    // BEGIN_CITED
+                    public static void Check(int kind, int index, ulong band)
+                    {
+                        var valid = kind switch
+                        {
+                            0 => index >= 0 && index < 4_096,   // <- MUST-FIRE here
+                            1 => band < 9_000UL,   // <- MUST-FIRE here
+                            _ => throw new InvalidDataException("kind"),
+                        };
+                        if (!valid)
+                            return;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2176")]
+        public Task CC2176Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2176",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2176);
+
+        // CC-2177: the twin of CC-2017: the arm for all else answers a number.
+        private const string Source2177 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+            using System.Numerics;
+
+            namespace CanonicalCase_2177
+            {
+                public sealed class Bands
+                {
+                    private readonly List<ulong>? _constants;
+
+                    public Bands(List<ulong>? constants) => _constants = constants;
+
+                    public int Read(int kind, ulong band) => kind switch
+                    {
+                        0 when IsAvailable(band) => 1,
+                        _ => 0,
+                    };
+
+                    // BEGIN_CITED
+                    private bool IsAvailable(ulong band) => _constants is null
+                        ? band < 9_000UL   // <- MUST-FIRE here
+                        : band < (ulong)_constants.Count;
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2177")]
+        public Task CC2177Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2177",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2177);
+
+        // CC-2178: the twin of CC-2018: the other side hands out a default, and the predicate only returns.
+        private const string Source2178 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+            using System.Numerics;
+
+            namespace CanonicalCase_2178
+            {
+                public static class Terms
+                {
+                    // BEGIN_CITED
+                    public static (string, string)[] Read(string text, string name)
+                    {
+                        if (name.Any(character => character < ' '))   // <- MUST-FIRE here
+                            return Array.Empty<(string, string)>();
+                        return text.Split(',').Select(pair => pair.Split('/'))
+                            .Select(parts => parts.Length == 2 ? (parts[0], parts[1]) : (string.Empty, string.Empty))   // <- MUST-FIRE here
+                            .ToArray();
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2178")]
+        public Task CC2178Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2178",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2178);
+
+        // CC-2179: the twin of CC-2102: the second answer is dropped.
+        private const string Source2179 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2179
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    public void Validate(int first, int second)
+                    {
+                        ThrowIf(FirstViolation(first));
+                        _ = FirstViolation(second);
+                    }
+
+                    private static void ThrowIf(string? violation)
+                    {
+                        if (violation is not null)
+                            throw new InvalidDataException(violation);
+                    }
+
+                    // BEGIN_CITED
+                    private static string? FirstViolation(int operands)
+                    {
+                        if (operands is < 1)   // <- MUST-FIRE here
+                            return "Operands";
+                        return null;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2179")]
+        public Task CC2179Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2179",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2179);
+
+        // CC-2180: kept reported (row O0401, O0402): a doubling loop stops at half the maximum and nothing records it.
+        private const string Source2180 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Numerics;
+
+            namespace CanonicalCase_2180
+            {
+                public static class Cells
+                {
+                    // BEGIN_CITED
+                    public static ulong Largest(ulong maximum)
+                    {
+                        var result = 1UL;
+                        while (result <= maximum / 2) result *= 2;   // <- MUST-FIRE here
+                        return result;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2180")]
+        public Task CC2180Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2180",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2180);
+
+        // CC-2181: the silent twin of CC-2180: the power of two is calculated, and a value that does not fit throws.
+        private const string Source2181 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Numerics;
+
+            namespace CanonicalCase_2181
+            {
+                public static class Cells
+                {
+                    // BEGIN_CITED
+                    public static ulong Largest(ulong maximum) =>
+                        maximum > 0 ? 1UL << System.Numerics.BitOperations.Log2(maximum) : throw new InvalidDataException("no cells");   // <- MUST-NOT-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2181")]
+        public Task CC2181Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2181",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2181);
+
+        // CC-2182: kept reported (row O0278): a count that does not fit a list is cut to fit.
+        private const string Source2182 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Numerics;
+
+            namespace CanonicalCase_2182
+            {
+                public static class Entries
+                {
+                    // BEGIN_CITED
+                    public static List<int> Ordered(long totalEntries) => new List<int>((int)Math.Min(totalEntries, int.MaxValue));   // <- MUST-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2182")]
+        public Task CC2182Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2182",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrClamp,
+                Source2182);
+
+        // CC-2183: the silent twin of CC-2182: a count that does not fit throws.
+        private const string Source2183 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Numerics;
+
+            namespace CanonicalCase_2183
+            {
+                public static class Entries
+                {
+                    // BEGIN_CITED
+                    public static List<int> Ordered(long totalEntries) => new List<int>(checked((int)totalEntries));   // <- MUST-NOT-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2183")]
+        public Task CC2183Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2183",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3Or7,
+                Source2183);
     }
 }
