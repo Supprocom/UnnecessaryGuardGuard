@@ -524,7 +524,7 @@ namespace UnnecessaryGuardGuard.Limits
                         narrowings.Add((property, site.At, site.Text, site.Position, subsumedGuard, site.Origin));
                     }
                 }
-                else if (DocumentedBuffering.IsNoBuffer(site.Origin))
+                else if (site.Origin is { } passed && DocumentedBuffering.IsNoBuffer(passed))
                 {
                     // A value .NET defines: an Information (owner, 18 Dec).
                     EmitInfo(

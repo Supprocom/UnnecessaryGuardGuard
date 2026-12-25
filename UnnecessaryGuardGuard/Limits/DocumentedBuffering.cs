@@ -16,9 +16,9 @@ namespace UnnecessaryGuardGuard.Limits
         private const long AlsoNoBuffer = 1;
 
         /// <summary>True when the number is passed as a buffer size that switches buffering off.</summary>
-        public static bool IsNoBuffer(IOperation? number)
+        public static bool IsNoBuffer(IOperation number)
         {
-            var current = number;
+            IOperation? current = number;
             while (current?.Parent is IConversionOperation or IParenthesizedOperation)
             {
                 current = current.Parent;
