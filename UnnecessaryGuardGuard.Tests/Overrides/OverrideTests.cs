@@ -49,7 +49,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 void M(int x)
                 {
                     // note
-                    // UGG override: UGG1002
+                    {|UGG3004:// UGG override: UGG1002|}
                     // Why: fast-math build
                     if ({|UGG1002:x > 0|}) { }
                 }

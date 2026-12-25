@@ -125,8 +125,12 @@ namespace UnnecessaryGuardGuard.Overrides
 
         private static void AddBlock(SyntaxTree tree, List<SyntaxTrivia> lines, TargetKey? target, ImmutableArray<OverrideBlock>.Builder builder)
         {
+            // A header under another comment line is in the wrong place: it covers nothing, and is reported for that.
             if (!IsHeader(lines[0]))
             {
+                builder.AddRange(lines.Where(IsHeader)
+                    .Select(line => Block(tree, line, ImmutableArray<string>.Empty, null))
+                    .Where(block => block.Ids.All(id => UggDescriptors.Find(id) is not null)));
                 return;
             }
 
