@@ -953,6 +953,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
+        private static readonly ConditionalWeakTable<IOperation, ControlFlowGraph?> Graphs = new();
+
+        /// <summary>The flow graph of <paramref name="root"/>, built once for every rule that reads it; null when it has none.</summary>
+        internal static ControlFlowGraph? SharedGraph(IOperation root) => Graphs.GetValue(root, static key => CreateGraph(key));
+
         private static ControlFlowGraph? CreateGraph(IOperation root)
         {
             switch (root)
@@ -1107,7 +1112,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static BodyShape BuildShape(IOperation root)
         {
-            ControlFlowGraph? graph = CreateGraph(root);
+            ControlFlowGraph? graph = SharedGraph(root);
             var positions = new Dictionary<SyntaxNode, BlockPosition>();
             var thisCaptures = new List<CaptureId>();
             var locations = new List<KeyValuePair<CaptureId, IOperation>>();

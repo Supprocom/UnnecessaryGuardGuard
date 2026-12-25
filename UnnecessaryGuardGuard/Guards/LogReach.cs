@@ -273,12 +273,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return new Summary(string.Empty, null, 0, Array.Empty<Call>());
             }
 
-            var graph = inspected switch
-            {
-                IMethodBodyOperation whole => ControlFlowGraph.Create(whole),
-                IBlockOperation block => ControlFlowGraph.Create(block),
-                _ => null,
-            };
+            var graph = inspected is IMethodBodyOperation or IBlockOperation ? Facts.Engine.MethodFacts.SharedGraph(inspected) : null;
             var found = graph is null
                 ? SiteColumnRules.Nodes(inspected).OfType<IInvocationOperation>().Select(inner => (Block: -1, Inner: inner))
                 : graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue is { } value ? new[] { value } : Array.Empty<IOperation>())
