@@ -116,17 +116,26 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
         private static readonly HarnessOptions Options = HarnessOptions.Default with { IsPackable = true, AssemblyName = "UnnecessaryGuardGuard" };
 
+        // The pool's minimum holds for the whole process, so only one run at a time may set it, whichever test it belongs to.
+        private static readonly SemaphoreSlim PoolSetting = new(1, 1);
+
         [Fact]
         public async Task FiveRunsOnUggsOwnSourceGiveTheSameFindingsAsync()
         {
+            // The sequential run and the two forced cuts set nothing of the process, so they go beside the runs that do.
+            var cutByBudget = Task.Run(() => RunAsync(OwnSource(), concurrent: true, busyThreads: 0, minimumThreads: null, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null)), TestContext.Current.CancellationToken);
+            var cutByDepth = Task.Run(() => RunAsync(OwnSource(), concurrent: true, busyThreads: 0, minimumThreads: null, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1)), TestContext.Current.CancellationToken);
+
             // The places are compared with the findings, so that a run that differs names the place and not only the line with the number.
             var runs = await RunFiveVariationsAsync(OwnSource, analyzerFactory: sites => new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
 
             var first = runs[0];
             Assert.Contains(first.Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
+            var budgetFindings = await cutByBudget.ConfigureAwait(true);
+            var depthFindings = await cutByDepth.ConfigureAwait(true);
             AssertAllRunsIdentical(runs);
-            await VerifyForcedCutAsync(OwnSource, first.Findings, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null), "cut by cross-method budget", expectAddedContracts: false).ConfigureAwait(true);
-            await VerifyForcedCutAsync(OwnSource, first.Findings, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1), "cut by refinement depth", expectAddedContracts: false).ConfigureAwait(true);
+            VerifyForcedCut(first.Findings, budgetFindings, "cut by cross-method budget", expectAddedContracts: false);
+            VerifyForcedCut(first.Findings, depthFindings, "cut by refinement depth", expectAddedContracts: false);
 
             TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Determinism lane: {runs.Count} runs, {first.Findings.Count} lines each, identical."));
         }
@@ -162,6 +171,11 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             bool expectAddedContracts)
         {
             var cut = await RunAsync(source(), concurrent: true, busyThreads: 0, minimumThreads: null, cutAnalyzer).ConfigureAwait(true);
+            VerifyForcedCut(full, cut, expectedDialReason, expectAddedContracts);
+        }
+
+        private static void VerifyForcedCut(IReadOnlyList<string> full, IReadOnlyList<string> cut, string expectedDialReason, bool expectAddedContracts)
+        {
             var added = cut.Where(line => !line.StartsWith("UGG0001 ", StringComparison.Ordinal)).Except(full, StringComparer.Ordinal).ToList();
             var addedClassOneOrTwo = added
                 .Where(line => line.StartsWith("UGG100", StringComparison.Ordinal) || line.StartsWith("UGG200", StringComparison.Ordinal))
@@ -182,7 +196,6 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             Func<CSharpCompilation> source,
             Func<ConcurrentQueue<NarrowingSite>, DiagnosticAnalyzer> analyzerFactory)
         {
-            var runs = new List<(string Name, IReadOnlyList<string> Findings)>();
             var variations = new (string Name, bool Concurrent, int BusyThreads, int? MinimumThreads)[]
             {
                 ("concurrent", true, 0, null),
@@ -191,17 +204,28 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 ("concurrent under load", true, Environment.ProcessorCount, null),
                 ("sequential under load", false, Environment.ProcessorCount, null),
             };
-            foreach (var (name, concurrent, busyThreads, minimumThreads) in variations)
+
+            async Task<(string Name, IReadOnlyList<string> Findings)> RunVariationAsync((string Name, bool Concurrent, int BusyThreads, int? MinimumThreads) variation)
             {
                 var sites = new ConcurrentQueue<NarrowingSite>();
-                var findings = await RunAsync(source(), concurrent, busyThreads, minimumThreads, analyzerFactory(sites)).ConfigureAwait(true);
+                var findings = await RunAsync(source(), variation.Concurrent, variation.BusyThreads, variation.MinimumThreads, analyzerFactory(sites)).ConfigureAwait(false);
                 var places = sites.Where(site => site.Dial is not null)
                     .Select(site => string.Create(CultureInfo.InvariantCulture, $"dial {site.Dial!.DialName} {site.Dial.Location.GetLineSpan()}"))
                     .Distinct(StringComparer.Ordinal)
                     .OrderBy(line => line, StringComparer.Ordinal);
-                runs.Add((name, findings.Concat(places).ToList()));
+                return (variation.Name, findings.Concat(places).ToList());
             }
 
+            // The sequential run depends on nothing of the process: it goes beside the others. Those that set the pool or load the
+            // machine stay one after another.
+            var sequential = Task.Run(() => RunVariationAsync(variations[1]), TestContext.Current.CancellationToken);
+            var runs = new List<(string Name, IReadOnlyList<string> Findings)>();
+            foreach (var variation in variations.Where((_, index) => index != 1))
+            {
+                runs.Add(await RunVariationAsync(variation).ConfigureAwait(false));
+            }
+
+            runs.Insert(1, await sequential.ConfigureAwait(false));
             return runs;
         }
 
@@ -222,6 +246,11 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         {
             // The run before this one is over, so its compilation and everything bound on it can go now.
             GC.Collect();
+            if (minimumThreads is not null)
+            {
+                await PoolSetting.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            }
+
             ThreadPool.GetMinThreads(out var workers, out var ports);
             using var stop = new CancellationTokenSource();
             var busy = Enumerable.Range(0, busyThreads).Select(_ => Task.Factory.StartNew(() => Spin(stop.Token), stop.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToList();
@@ -243,7 +272,13 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             }
             finally
             {
-                ThreadPool.SetMinThreads(workers, ports);
+                // A run that set nothing restores nothing: what it read may be another run's setting.
+                if (minimumThreads is not null)
+                {
+                    ThreadPool.SetMinThreads(workers, ports);
+                    _ = PoolSetting.Release();
+                }
+
                 await stop.CancelAsync().ConfigureAwait(false);
                 await Task.WhenAll(busy).ConfigureAwait(false);
             }
