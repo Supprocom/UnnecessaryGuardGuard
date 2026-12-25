@@ -1429,7 +1429,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     }
                 }
 
-                return builder.ToImmutable();
+                return builder.DrainToImmutable();
             }
 
             /// <summary>The budget check: false while steps remain. A check that fails is a cut-off.</summary>

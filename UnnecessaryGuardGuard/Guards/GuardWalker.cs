@@ -4218,14 +4218,31 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool RegionTreeIsInternalNonStubOrSink(IOperation root, System.Collections.Generic.HashSet<IMethodSymbol> visited, int depth)
         {
-            if ((depth == 0 && root.DescendantsAndSelf().Any(static n => n is ITryOperation || n.Type?.TypeKind == TypeKind.Pointer))
+            var read = (depth == 0 ? TopBypassBodies : CalleeBypassBodies).GetValue(root, key => ReadBypassBody(key, depth == 0));
+            return read.Passes && read.Callees.All(callee => !visited.Add(callee.Target) || RegionTreeIsInternalNonStubOrSink(callee.Body, visited, depth + 1));
+        }
+
+        // What one body says by itself, whoever asks: it is read once, and each question only follows its callees. Reading it again
+        // for every guard walked the same trees and asked for the same bodies over and over. The first body of a question is held to
+        // more than the ones it calls, so the two are kept apart.
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IOperation, BypassBody> TopBypassBodies = new();
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IOperation, BypassBody> CalleeBypassBodies = new();
+
+        private sealed record BypassBody(bool Passes, System.Collections.Generic.List<(IMethodSymbol Target, IOperation Body)> Callees);
+
+        private BypassBody ReadBypassBody(IOperation root, bool first)
+        {
+            var callees = new System.Collections.Generic.List<(IMethodSymbol Target, IOperation Body)>();
+            var fails = new BypassBody(Passes: false, callees);
+            if ((first && root.DescendantsAndSelf().Any(static n => n is ITryOperation || n.Type?.TypeKind == TypeKind.Pointer))
                 || StateWrites.Of(root, null).Any(write => !IsAllowedInternalBypassWrite(write)))
             {
-                return false;
+                return fails;
             }
 
             var consoleType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "System.Console");
-            var cfgType = depth == 0 ? UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph") : null;
+            var cfgType = first ? UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph") : null;
             foreach (var call in root.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
                 var target = call.TargetMethod;
@@ -4233,7 +4250,7 @@ namespace UnnecessaryGuardGuard.Guards
                     || (consoleType is not null && SymbolEqualityComparer.Default.Equals(target.ContainingType, consoleType))
                     || (cfgType is not null && SymbolEqualityComparer.Default.Equals(target.ContainingType, cfgType)))
                 {
-                    return false;
+                    return fails;
                 }
 
                 if (target.MethodKind == MethodKind.DelegateInvoke
@@ -4248,15 +4265,17 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (!TryGetCompilationMethodBody(target, out var calleeBody)
                     || calleeBody is null
-                    || (depth == 0 && !target.IsVirtual && IsEmptyOrDefaultStubBody(calleeBody))
-                    || (visited.Add(target.OriginalDefinition) && !RegionTreeIsInternalNonStubOrSink(calleeBody, visited, depth + 1)))
+                    || (first && !target.IsVirtual && IsEmptyOrDefaultStubBody(calleeBody)))
                 {
-                    return false;
+                    return fails;
                 }
+
+                callees.Add((target.OriginalDefinition, calleeBody));
             }
 
-            return true;
+            return new BypassBody(Passes: true, callees);
         }
+
 
         private bool IsAllowedInternalBypassWrite(StateWrite write) =>
             write.Symbol is ILocalSymbol

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using System.Linq;
 using UnnecessaryGuardGuard.Analysis;
@@ -58,6 +59,25 @@ namespace UnnecessaryGuardGuard.Typing
             {
                 AddReflection(compilation, "System.Type", name, FirstParameterIsString, byName: true);
             }
+        }
+
+        /// <summary>
+        /// False when <paramref name="call"/> cannot be a call of one of the reflection members: it names what it calls, and none of
+        /// them is called that, so it needs no binding. The names are those of the very symbols that are looked for, and the answer
+        /// stays with the symbol the binding gives; a call written any other way has to be bound.
+        /// </summary>
+        public bool MayBeReflection(InvocationExpressionSyntax call)
+        {
+            var written = call.Expression switch
+            {
+                MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+                MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+                SimpleNameSyntax simple => simple.Identifier.ValueText,
+                _ => null,
+            };
+            return written is null
+                || _reflectionDispatch.Any(member => string.Equals(member.Name, written, StringComparison.Ordinal))
+                || _lookupsByName.Any(member => string.Equals(member.Name, written, StringComparison.Ordinal));
         }
 
         /// <summary>True for a call of one of the reflection members of spec 6 that picks code or a member at run time.</summary>
