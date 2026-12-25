@@ -25,19 +25,17 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             }
             """;
 
+        // A number written in code that bounds a value is a finding; the same number as the default of a configuration type is not.
         private const string Consumer = """
-            using System.Collections.Generic;
-            using System.Linq;
-
             MARK
             public sealed class Options
             {
-                public int Max { get; set; } = 100;
+                public int Max { get; init; } = 100;
             }
 
             public static class Use
             {
-                public static IEnumerable<int> Run(Options options, IEnumerable<int> items) => items.Take(options.Max);
+                public static int Run(Options options, int n) => System.Math.Min(n, options.Max);
             }
             """;
 
