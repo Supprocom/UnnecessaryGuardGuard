@@ -27,21 +27,21 @@ namespace UnnecessaryGuardGuard.Typing
 
         public TypingSymbols(Compilation compilation)
         {
-            _dynamicMetaObjectProvider = compilation.GetTypeByMetadataName("System.Dynamic.IDynamicMetaObjectProvider");
-            _memoryMarshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.MemoryMarshal");
-            _unsafe = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe");
-            _bitConverter = compilation.GetTypeByMetadataName("System.BitConverter");
+            _dynamicMetaObjectProvider = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Dynamic.IDynamicMetaObjectProvider");
+            _memoryMarshal = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Runtime.InteropServices.MemoryMarshal");
+            _unsafe = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Runtime.CompilerServices.Unsafe");
+            _bitConverter = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.BitConverter");
             // The overloads of System.BitConverter.GetBytes, identified as symbols.
             foreach (var member in _bitConverter?.GetMembers("GetBytes") ?? System.Collections.Immutable.ImmutableArray<ISymbol>.Empty)
             {
                 _getBytes.Add(member);
             }
 
-            _binaryPrimitives = compilation.GetTypeByMetadataName("System.Buffers.Binary.BinaryPrimitives");
-            _binaryReader = compilation.GetTypeByMetadataName("System.IO.BinaryReader");
-            _marshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
-            _span = compilation.GetTypeByMetadataName("System.Span`1");
-            _readOnlySpan = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1");
+            _binaryPrimitives = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Buffers.Binary.BinaryPrimitives");
+            _binaryReader = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.IO.BinaryReader");
+            _marshal = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Runtime.InteropServices.Marshal");
+            _span = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Span`1");
+            _readOnlySpan = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.ReadOnlySpan`1");
 
             AddReflection(compilation, "System.Reflection.MethodBase", "Invoke", null);
             AddReflection(compilation, "System.Reflection.ConstructorInfo", "Invoke", null);
@@ -290,7 +290,7 @@ namespace UnnecessaryGuardGuard.Typing
 
         private void AddReflection(Compilation compilation, string typeName, string methodName, Func<IMethodSymbol, bool>? filter, bool byName = false)
         {
-            var type = compilation.GetTypeByMetadataName(typeName);
+            var type = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, typeName);
             if (type is null)
             {
                 return;

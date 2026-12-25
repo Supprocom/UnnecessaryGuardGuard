@@ -890,7 +890,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, IOperation? outerDescriptor = null)
         {
-            if (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostic") is null)
+            if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Diagnostic") is null)
             {
                 return false;
             }
@@ -1298,9 +1298,9 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static bool IsSdkOperationWalkerDispatch(Compilation compilation, IMethodSymbol method) =>
-            (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationWalker") is { } walkerType
+            (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Operations.OperationWalker") is { } walkerType
                 && SymbolEqualityComparer.Default.Equals(method.ContainingType?.OriginalDefinition, walkerType))
-            || (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationVisitor") is { } visitorType
+            || (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Operations.OperationVisitor") is { } visitorType
                 && SymbolEqualityComparer.Default.Equals(method.ContainingType?.OriginalDefinition, visitorType));
 
         // The logging APIs, each one a symbol: ILogger.Log and the LoggerExtensions methods that log (they return void; BeginScope returns the
