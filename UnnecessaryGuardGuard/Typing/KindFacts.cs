@@ -32,6 +32,9 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly HashSet<ISymbol> _reads = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _advances = new(SymbolEqualityComparer.Default);
 
+        /// <summary>What a call passes on, where it is a wrapper of a read.</summary>
+        public Func<IOperation, (PassedRead Read, IOperation? Instance)?>? PassedBy { get; set; }
+
         public KindFacts(Compilation compilation)
         {
             var element = compilation.GetTypeByMetadataName("System.Text.Json.JsonElement");
@@ -163,6 +166,8 @@ namespace UnnecessaryGuardGuard.Typing
                     return PossibleOfComparison(compare, truth, subject);
                 case IIsPatternOperation test:
                     return PossibleOfPattern(test, truth, subject);
+                case IInvocationOperation or IPropertyReferenceOperation:
+                    return PossibleOfTest(condition, truth, subject);
                 default:
                     return ~0L;
             }
@@ -190,6 +195,24 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             return (compare.OperatorKind == BinaryOperatorKind.Equals) == truth ? bit : _every[kind] & ~bit;
+        }
+
+        // A call of a method that only returns a kind test is that test.
+        private long PossibleOfTest(IOperation call, bool truth, ISymbol subject)
+        {
+            if (PassedBy?.Invoke(call) is not { Read: { Comparison: { } compare } read, Instance: var instance }
+                || !SymbolEqualityComparer.Default.Equals(Subject(instance), subject))
+            {
+                return ~0L;
+            }
+
+            var constant = compare.RightOperand.ConstantValue.HasValue ? compare.RightOperand : compare.LeftOperand;
+            if (Bit(constant) is not { } bit)
+            {
+                return ~0L;
+            }
+
+            return (compare.OperatorKind == BinaryOperatorKind.Equals) == truth ? bit : _every[read.Member.OriginalDefinition] & ~bit;
         }
 
         private long PossibleOfPattern(IIsPatternOperation test, bool truth, ISymbol subject)
@@ -253,6 +276,11 @@ namespace UnnecessaryGuardGuard.Typing
             while (current is IConversionOperation conversion)
             {
                 current = conversion.Operand;
+            }
+
+            if (PassedBy?.Invoke(current) is { Read: { Comparison: null } passed, Instance: var handed })
+            {
+                return IsKind(passed.Member) && SymbolEqualityComparer.Default.Equals(Subject(handed), subject) ? passed.Member.OriginalDefinition : null;
             }
 
             return current is IPropertyReferenceOperation read && IsKind(read.Property) && SymbolEqualityComparer.Default.Equals(Subject(read.Instance), subject)

@@ -261,12 +261,17 @@ namespace UnnecessaryGuardGuard.Typing
             return false;
         }
 
+        // A wrapper only reads what it is handed, unless what it passes on advances it.
+        private static bool IsOnlyReadBy(IArgumentOperation argument, KindFacts kinds) =>
+            argument.Parent is IInvocationOperation call && kinds.PassedBy?.Invoke(call) is { Read.Member: var member }
+            && !(member is IMethodSymbol method && kinds.Advances(method));
+
         private static bool Changes(IOperation node, ISymbol subject, KindFacts kinds)
         {
             var written = node switch
             {
                 IAssignmentOperation assignment => assignment.Target,
-                IArgumentOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref } argument => argument.Value,
+                IArgumentOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref } argument when !IsOnlyReadBy(argument, kinds) => argument.Value,
                 IInvocationOperation call when kinds.Advances(call.TargetMethod) => call.Instance,
                 _ => null,
             };

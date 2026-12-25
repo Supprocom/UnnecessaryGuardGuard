@@ -32,6 +32,8 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly Carriers _carriers;
         private readonly ForeignSignatures _foreign;
         private readonly KindFacts _kinds;
+        private readonly Wrappers _wrappers;
+        private readonly INamedTypeSymbol? _serializer;
         private readonly INamedTypeSymbol? _dictionary;
         private readonly INamedTypeSymbol? _entry;
 
@@ -42,6 +44,9 @@ namespace UnnecessaryGuardGuard.Typing
             _carriers = carriers;
             _foreign = foreign;
             _kinds = new KindFacts(state.Compilation);
+            _wrappers = new Wrappers(state, symbols, carriers, _kinds);
+            _kinds.PassedBy = _wrappers.Passed;
+            _serializer = state.Compilation.GetTypeByMetadataName("System.Text.Json.JsonSerializer");
             _dictionary = state.Compilation.GetTypeByMetadataName("System.Collections.IDictionary");
             _entry = state.Compilation.GetTypeByMetadataName("System.Collections.DictionaryEntry");
         }
@@ -57,6 +62,28 @@ namespace UnnecessaryGuardGuard.Typing
             var operation = context.Operation;
             if (!_state.IsAnalyzed(operation.Syntax.SyntaxTree) || Boundaries.IsInsideBoundary(context.ContainingSymbol))
             {
+                return;
+            }
+
+            if (_wrappers.IsJudgedAtItsCalls(context.ContainingSymbol))
+            {
+                return;
+            }
+
+            if (_wrappers.Passed(operation) is { } passed)
+            {
+                if (IsPassedUnanswered(operation, passed.Read, passed.Instance, context.Compilation, context.ContainingSymbol))
+                {
+                    Report(context.ReportDiagnostic, operation.Syntax, unproven: false);
+                }
+
+                return;
+            }
+
+            if (operation is IInvocationOperation deserialize && IsDeserialize(deserialize)
+                && !IsTestedForNull(deserialize, context.Compilation, context.ContainingSymbol))
+            {
+                Report(context.ReportDiagnostic, operation.Syntax, unproven: false);
                 return;
             }
 
@@ -405,6 +432,11 @@ namespace UnnecessaryGuardGuard.Typing
             };
 
         // The code has already made sure of what the read claims, or the read cannot go wrong unnoticed.
+        // The call of a wrapper is the read it passes on.
+        private bool IsPassedUnanswered(IOperation call, PassedRead read, IOperation? instance, Compilation compilation, ISymbol containing) =>
+            ((read.Member is IMethodSymbol method && _symbols.IsByteRead(method)) || IsDocumentValue(instance))
+            && !IsAnsweredMember(call, read.Member, instance, read.Comparison is not null, compilation, containing);
+
         private bool IsAnswered(IOperation read, Compilation compilation, ISymbol containing)
         {
             var (member, instance) = read switch
@@ -413,30 +445,30 @@ namespace UnnecessaryGuardGuard.Typing
                 IPropertyReferenceOperation property => (property.Property, property.Instance),
                 _ => (null, null),
             };
-            if (member is null)
-            {
-                return false;
-            }
+            return member is not null && IsAnsweredMember(read, member, instance, isTest: false, compilation, containing);
+        }
 
-            if (read is IInvocationOperation invocation)
+        private bool IsAnsweredMember(IOperation read, ISymbol member, IOperation? instance, bool isTest, Compilation compilation, ISymbol containing)
+        {
+            if (read is IInvocationOperation invocation && member is IMethodSymbol method)
             {
-                if (_symbols.ThrowsWhenBytesAreMissing(invocation.TargetMethod))
+                if (_symbols.ThrowsWhenBytesAreMissing(method))
                 {
                     return !IsSilentlyRejected(invocation, compilation, containing);
                 }
 
-                if (_symbols.IsSpanCast(invocation.TargetMethod))
+                if (_symbols.IsSpanCast(method))
                 {
                     return IsOfWholeElements(invocation);
                 }
             }
 
-            return IsAnsweredJson(read, member, instance, compilation, containing);
+            return IsAnsweredJson(read, member, instance, isTest, compilation, containing);
         }
 
         // Where a reader is claims nothing; a kind read or Read() is answered where its other side is noticed, and a typed read
         // where every path to it has tested for its kind.
-        private bool IsAnsweredJson(IOperation read, ISymbol member, IOperation? instance, Compilation compilation, ISymbol containing)
+        private bool IsAnsweredJson(IOperation read, ISymbol member, IOperation? instance, bool isTest, Compilation compilation, ISymbol containing)
         {
             if (_kinds.TellsPosition(member) || _kinds.ClaimsNothing(member))
             {
@@ -450,7 +482,7 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (_kinds.IsKind(member))
             {
-                return IsHandedOnKind(read) || IsNoticedTest(read, subject, compilation, containing);
+                return (!isTest && IsHandedOnKind(read)) || IsNoticedTest(read, subject, compilation, containing);
             }
 
             if (_kinds.IsNextToken(member))
@@ -504,6 +536,117 @@ namespace UnnecessaryGuardGuard.Typing
 
             return child.Parent is IReturnOperation or IArgumentOperation or IInterpolationOperation
                 or IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, Type.SpecialType: SpecialType.System_String };
+        }
+
+        // JsonSerializer.Deserialize<T> gives null for the word null, unless T is a value type that has none.
+        private bool IsDeserialize(IInvocationOperation call) =>
+            call.TargetMethod is { IsGenericMethod: true, TypeArguments: [var target] } method
+            && _serializer is not null
+            && SymbolEqualityComparer.Default.Equals(method.ContainingType, _serializer)
+            && (method.Name.Equals("Deserialize", StringComparison.Ordinal) || method.Name.Equals("DeserializeAsync", StringComparison.Ordinal))
+            && (!target.IsValueType || target.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T);
+
+        // ?? throw, a test for null whose null side is noticed, ThrowIfNull, or a local whose first use is one of these.
+        private bool IsTestedForNull(IOperation value, Compilation compilation, ISymbol containing)
+        {
+            var child = value;
+            while (child.Parent is IConversionOperation or IParenthesizedOperation or IAwaitOperation)
+            {
+                child = child.Parent;
+            }
+
+            return child.Parent switch
+            {
+                ICoalesceOperation coalesce when ReferenceEquals(coalesce.Value, child) =>
+                    IsNoticed(coalesce.WhenNull, subject: null, compilation, containing, isValue: true),
+                IIsPatternOperation or IBinaryOperation => IsNoticedNullTest(child.Parent, compilation, containing),
+                IArgumentOperation { Parent: IInvocationOperation thrower } => IsThrowIfNull(thrower),
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => IsTestedFirst(declarator.Symbol, declarator, compilation, containing),
+                ISimpleAssignmentOperation { Target: ILocalReferenceOperation target } assignment => IsTestedFirst(target.Local, assignment, compilation, containing),
+                _ => false,
+            };
+        }
+
+        private static bool IsThrowIfNull(IInvocationOperation call) =>
+            call.TargetMethod is { Name: "ThrowIfNull", ContainingType: { Name: "ArgumentNullException", ContainingNamespace.Name: "System" } };
+
+        // The test is the condition of an if or a ?:, or part of it; the side that null takes has to be noticed.
+        private bool IsNoticedNullTest(IOperation test, Compilation compilation, ISymbol containing)
+        {
+            var nullWhenTrue = test switch
+            {
+                IIsPatternOperation pattern => IsNullWhenMatched(pattern.Pattern),
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals, RightOperand.ConstantValue: { HasValue: true, Value: null } } => true,
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals, RightOperand.ConstantValue: { HasValue: true, Value: null } } => false,
+                _ => (bool?)null,
+            };
+            if (nullWhenTrue is not { } side)
+            {
+                return false;
+            }
+
+            var condition = test;
+            while (condition.Parent is IUnaryOperation or IBinaryOperation or IParenthesizedOperation)
+            {
+                // Beside an && null reaches the true side only if the other operand lets it, and beside an || the false side.
+                if (condition.Parent is IBinaryOperation { OperatorKind: var joined }
+                    && joined == (side ? BinaryOperatorKind.ConditionalAnd : BinaryOperatorKind.ConditionalOr))
+                {
+                    return false;
+                }
+
+                side ^= condition.Parent is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not };
+                condition = condition.Parent;
+            }
+
+            if (condition.Parent is not IConditionalOperation conditional || !ReferenceEquals(conditional.Condition, condition))
+            {
+                return false;
+            }
+
+            var taken = FailingBranchOf(side ? FailSide.WhenTrue : FailSide.WhenFalse, conditional);
+            return taken is not null && IsNoticed(taken, subject: null, compilation, containing, conditional.Syntax is not StatementSyntax);
+        }
+
+        // null matches "null"; it matches "not x" where it doesn't match x, and no other pattern that names a type or a property.
+        private static bool IsNullWhenMatched(IPatternOperation pattern) =>
+            pattern switch
+            {
+                IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } } => true,
+                INegatedPatternOperation negated => !IsNullWhenMatched(negated.Pattern),
+                IDeclarationPatternOperation { MatchesNull: true } or IDiscardPatternOperation => true,
+                _ => false,
+            };
+
+        // The first later statement of the block that uses the local tests it; any other use lets null go on.
+        private bool IsTestedFirst(ILocalSymbol local, IOperation from, Compilation compilation, ISymbol containing)
+        {
+            var statement = from;
+            while (statement.Parent is not null and not IBlockOperation)
+            {
+                statement = statement.Parent;
+            }
+
+            var use = (statement.Parent as IBlockOperation)?.Operations
+                .SkipWhile(other => !ReferenceEquals(other, statement))
+                .Skip(1)
+                .SelectMany(SiteColumnRules.Nodes)
+                .Where(node => node is ILocalReferenceOperation reference && SymbolEqualityComparer.Default.Equals(reference.Local, local))
+                .OrderBy(static node => node.Syntax.SpanStart)
+                .FirstOrDefault();
+            if (use is null)
+            {
+                return false;
+            }
+
+            var child = use;
+            while (child.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                child = child.Parent;
+            }
+
+            return child.Parent is IIsPatternOperation or IBinaryOperation or ICoalesceOperation or IArgumentOperation
+                && IsTestedForNull(use, compilation, containing);
         }
 
         // source.Length % size == 0 on every path to MemoryMarshal.Cast(source).
@@ -711,6 +854,11 @@ namespace UnnecessaryGuardGuard.Typing
                 IPropertyReferenceOperation property => (property.Property, property.Instance),
                 _ => (null, null),
             };
+            if (_wrappers.Passed(node) is { } passed)
+            {
+                (member, instance) = (passed.Read.Member, passed.Instance);
+            }
+
             return member is not null && instance is not null && (_kinds.IsKind(member) || _kinds.ClaimsNothing(member) || _kinds.TryGetRequired(member, out _))
                 && SymbolEqualityComparer.Default.Equals(KindFacts.Subject(instance), subject);
         }
