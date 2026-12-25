@@ -3048,5 +3048,77 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-2250")]
         public Task CC2250Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2250", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2250);
+
+        // CC-2295: Our own collection is held as object and its type is asked again. Turned-down row O0029.
+        private const string Source2295 =
+            """"
+            #nullable enable
+            using System.Collections.Generic;
+            namespace CanonicalCase_2295
+            {
+                // BEGIN_CITED
+                public static class Bench
+                {
+                    public static int Cycle(bool wholeJobs)
+                    {
+                        object holder;
+                        if (wholeJobs)
+                        {
+                            holder = new SortedSet<int> { 1 };
+                        }
+                        else
+                        {
+                            holder = new SortedSet<long> { 1L };
+                        }
+
+                        var popped = 0;
+                        if (holder is SortedSet<int> whole)   // <- MUST-FIRE here
+                        {
+                            popped += whole.Count;
+                        }
+                        else
+                        {
+                            var compact = (SortedSet<long>)holder;
+                            popped += compact.Count;
+                        }
+
+                        return popped;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2295")]
+        public Task CC2295Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2295", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2295);
+
+        // CC-2297: A mismatch is kept as false and nothing records why the slow way is taken. Turned-down rows O0939 and O0941.
+        private const string Source2297 =
+            """"
+            #nullable enable
+            using System.Text.Json;
+            namespace CanonicalCase_2297
+            {
+                // BEGIN_CITED
+                public sealed class Selection
+                {
+                    public bool SequenceMatches { get; set; }
+                }
+
+                public static class Host
+                {
+                    public static void ReadProperty(ref Utf8JsonReader reader, Selection selection, ulong checkpointSequence)
+                    {
+                        selection.SequenceMatches = reader.Read() && reader.TokenType == JsonTokenType.Number && reader.TryGetUInt64(out var sequence) && sequence == checkpointSequence;   // <- MUST-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2297")]
+        public Task CC2297Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2297", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2297);
     }
 }

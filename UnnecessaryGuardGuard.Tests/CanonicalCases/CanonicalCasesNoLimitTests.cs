@@ -1279,5 +1279,63 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2212")]
         public Task CC2212Async() => CanonicalCaseHarness.VerifyAsync("CC-2212", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2212);
+
+        // CC-2294: Start values "no figure yet" of a record that only a deserializer loads: an Information at most. Row O1021 (PR-8e).
+        private const string Source2294 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2294
+            {
+                // BEGIN_CITED
+                internal readonly record struct Figures(   // <- MUST-FIRE here
+                    double Mcc,
+                    double GatedMcc = double.NaN,   // <- MUST-FIRE here
+                    double CycleMeanSum = 0.0,   // <- MUST-FIRE here
+                    ulong CycleMeanVisits = 0UL)   // <- MUST-FIRE here
+                {
+                    internal double MeanOfVisits => CycleMeanVisits == 0UL ? double.NaN : CycleMeanSum / CycleMeanVisits;
+                }
+
+                public static class Store
+                {
+                    public static double Mean(string json) => JsonSerializer.Deserialize<Figures>(json).MeanOfVisits;
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2294")]
+        public Task CC2294Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2294", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2294);
+
+        // CC-2296: A power of two is searched by doubling where BitOperations does it; the range is checked with a throw, the step is still a number written in code. Turned-down row O0432.
+        private const string Source2296 =
+            """"
+            #nullable enable
+            using System;
+            namespace CanonicalCase_2296
+            {
+                // BEGIN_CITED
+                public static class Sizes
+                {
+                    public static int PowerOfTwoAtLeast(int value)
+                    {
+                        if (value <= 0 || value > 1 << 30)
+                            throw new OverflowException("The capacity exceeds Int32 storage.");
+                        var result = 1;
+                        while (result < value)
+                            result <<= 1;   // <- MUST-FIRE here
+                        return result;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2296")]
+        public Task CC2296Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2296", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2296);
     }
 }
