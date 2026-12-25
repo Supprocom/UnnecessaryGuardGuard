@@ -489,6 +489,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (_topFacts.TryGetValue(key, out Lazy<TopFactEntry>? existing) && existing.IsValueCreated)
             {
                 TopFactEntry ready = existing.Value;
+                if (OrderProbe.Watched(key)) { OrderProbe.Log.Enqueue($"TOPFact ready {key.ToDisplayString()} mode={_mode} dials={DialHits.Current is not null}\n" + OrderProbe.Stack() + "\n"); }
                 Footprint.Use(ready.Reads);
                 return ready;
             }
@@ -496,7 +497,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             TopFactEntry answer = _topFacts.GetOrAdd(
                 key,
                 target => new Lazy<TopFactEntry>(
-                    () => _across.TopFacts.Find(target, _mode, _removedByTree) ?? ComputeTopFact(target),
+                    () =>
+                    {
+                        var found = _across.TopFacts.Find(target, _mode, _removedByTree);
+                        if (OrderProbe.Watched(target)) { OrderProbe.Log.Enqueue($"TOPFact {(found is null ? "compute" : "across")} {target.ToDisplayString()} mode={_mode} dials={DialHits.Current is not null}\n" + OrderProbe.Stack() + "\n"); }
+                        return found ?? ComputeTopFact(target);
+                    },
                     LazyThreadSafetyMode.ExecutionAndPublication)).Value;
             Footprint.Use(answer.Reads);
             return answer;
@@ -537,6 +543,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (_topPure.TryGetValue(key, out Lazy<TopPureEntry>? existing) && existing.IsValueCreated)
             {
                 TopPureEntry ready = existing.Value;
+                if (OrderProbe.Watched(key)) { OrderProbe.Log.Enqueue($"TOPPure ready {key.ToDisplayString()} mode={_mode} dials={DialHits.Current is not null}\n" + OrderProbe.Stack() + "\n"); }
                 Footprint.Use(ready.Reads);
                 return ready;
             }
@@ -544,7 +551,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             TopPureEntry answer = _topPure.GetOrAdd(
                 key,
                 target => new Lazy<TopPureEntry>(
-                    () => _across.TopPure.Find(target, _mode, _removedByTree) ?? ComputeTopPure(target),
+                    () =>
+                    {
+                        var found = _across.TopPure.Find(target, _mode, _removedByTree);
+                        if (OrderProbe.Watched(target)) { OrderProbe.Log.Enqueue($"TOPPure {(found is null ? "compute" : "across")} {target.ToDisplayString()} mode={_mode} dials={DialHits.Current is not null}\n" + OrderProbe.Stack() + "\n"); }
+                        return found ?? ComputeTopPure(target);
+                    },
                     LazyThreadSafetyMode.ExecutionAndPublication)).Value;
             Footprint.Use(answer.Reads);
             return answer;
@@ -589,14 +601,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             bool hadSaved = map.TryGetValue(this, out Request? saved);
             DialHits? outerDials = DialHits.Current;
             var attemptDials = new DialHits(outerDials);
-            var request = new Request(_limits.CrossMethodSteps, _limits.CrossMethodDepth, allowUpperBoundReuse);
+            var request = new Request(_limits.CrossMethodSteps, _limits.CrossMethodDepth, allowUpperBoundReuse && !OrderProbe.NoUpperBound);
             map[this] = request;
             using var limitScope = AnalysisLimits.Enter(_limits);
             using DialHits.Scope dialScope = attemptDials.Enter();
             using Footprint.Recording recording = Footprint.Record(out _);
+            bool probe = OrderProbe.Open(key, $"mode={_mode} upper={allowUpperBoundReuse} outerDials={outerDials is not null} removed={_removedByTree?.Sum(x => x.Value.Length)} thread={Environment.CurrentManagedThreadId}");
             try
             {
                 result = body(request);
+                OrderProbe.Close(probe, $"depthHit={request.DepthHit} steps={request.Steps} budgetHit={request.BudgetHit} upperUsed={request.UsedUpperBoundReuse}");
                 if (allowUpperBoundReuse && request.BudgetHit && request.UsedUpperBoundReuse)
                 {
                     recording.Discard();
@@ -827,12 +841,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             Dictionary<TKey, Entry<T>> local = slot.SelectLocal(request);
             if (local.TryGetValue(key, out Entry<T>? seen))
             {
+                if (OrderProbe.Tracing) { var c = slot.MakeKey(key); OrderProbe.E($"d={request.Depth} kind={slot.Kind} {c.Symbol?.ToDisplayString() ?? c.Method.Body?.SyntaxTree.FilePath + c.Method.Body?.Span} LOCAL h={seen.Height} start={seen.StartDepth} cuts={seen.DepthCuts} v={seen.Value}"); }
                 Footprint.Use(seen.Reads);
                 request.Seen(seen);
                 return seen.Value;
             }
 
             var id = slot.MakeKey(key);
+            string what = OrderProbe.Tracing ? $"d={request.Depth} kind={slot.Kind} {id.Symbol?.ToDisplayString() ?? id.Method.Body?.SyntaxTree.FilePath + id.Method.Body?.Span}" : "";
+            bool ownShared = slot.Shared.ContainsKey(key);
             if (!slot.Shared.TryGetValue(key, out Shared<T>? cached))
             {
                 cached = slot.Across?.Find(key, _mode, _removedByTree) is { } fromAnotherView ? slot.Shared.GetOrAdd(key, fromAnotherView) : null;
@@ -840,6 +857,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (cached is not null && request.CanReuse(cached))
             {
+                OrderProbe.E($"{what} SHARED own={ownShared} h={cached.Height} v={cached.Value}");
                 Footprint.Use(cached.Reads);
                 request.Reuse(cached);
                 _ = request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder(), cached.Height, request.Depth, 0, cached.Reads, cached.Cost, cached.Peak, ContextFreeAtDepth: false, ImmutableArray<LocalWrite>.Empty));
@@ -848,6 +866,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (slot.SharedAtDepth.TryGetValue((key, request.Depth), out SharedAtDepth<T>? depthCached) && request.CanReuseAtDepth(depthCached))
             {
+                OrderProbe.E($"{what} ATDEPTH h={depthCached.Height} cuts={depthCached.DepthCuts} v={depthCached.Value}");
                 Footprint.Use(depthCached.Reads);
                 request.ReuseAtDepth(depthCached);
                 return depthCached.Value;
@@ -855,9 +874,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (!request.TryBegin(id, slot.CyclicIsCut, out Frame frame))
             {
+                OrderProbe.E($"{what} CUT depthHit={request.DepthHit} budget={request.BudgetHit} active={request.Active.Contains(id)}");
                 return cut;
             }
 
+            OrderProbe.E($"{what} BEGIN");
             T result;
             using (Footprint.Record(out Footprint reads))
             {
@@ -876,6 +897,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 request.FinishFrame(frame, slot, id, key, result, reads);
+                OrderProbe.E($"{what} DONE v={result} depthHit={request.DepthHit}");
             }
 
             return result;
@@ -1736,6 +1758,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (own.TryGetValue(key, out Lazy<Tracked<TValue>>? existing) && existing.IsValueCreated)
             {
                 Tracked<TValue> ready = existing.Value;
+                OrderProbe.E($"REMEMBERED ready {typeof(TValue).Name} {key}");
                 Footprint.Use(ready.Reads);
                 return ready.Value;
             }
@@ -1747,9 +1770,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     {
                         if (across.Find(target, _mode, _removedByTree) is { } known)
                         {
+                            OrderProbe.E($"REMEMBERED across {typeof(TValue).Name} {target}");
                             return known;
                         }
 
+                        OrderProbe.E($"REMEMBERED compute {typeof(TValue).Name} {target}");
                         TValue value;
                         Footprint reads;
                         using (Footprint.Record(out reads))
