@@ -1,3 +1,4 @@
 # Recorded misses: MUST-FIRE cases whose finding UGG does not yet make. They pass as expected misses; a listed case that fires fails (remove it here).
-# All 0.1.0 recorded misses have been resolved (0 active recorded misses).
+# All 0.1.0 recorded misses have been resolved.
 CC-2246
+# CC-2246 (O0502): the array the reads fill goes into an object, and the index is taken from its field. Only a local array is followed.
