@@ -1055,6 +1055,54 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-2169: CC-2166 with the name put into a text: nothing is calculated from it.
+        private const string Source2169 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2169
+            {
+                // BEGIN_CITED
+                internal sealed record Operation(int Family);
+
+                internal static class Lifting
+                {
+                    internal const int LiftFamily = 2_000_000; // <- MUST-NOT-FIRE here
+
+                    internal static bool IsLift(Operation operation) => operation.Family == LiftFamily;
+
+                    internal static Operation Lift(Operation twin) => twin with { Family = LiftFamily };
+
+                    internal static string Name() => "family " + LiftFamily;
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2210: A member that holds a named mode is hashed: the other values it may hold do not make the name the start of a range.
+        private const string Source2210 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2210
+            {
+                // BEGIN_CITED
+                internal sealed class Options
+                {
+                    internal const int Fast = 7; // <- MUST-NOT-FIRE here
+
+                    internal int Mode { get; } = Fast;
+
+                    internal bool IsFast => Mode == Fast;
+
+                    internal static int Hash(int hash, Options options) => hash * 31 + options.Mode;
+                }
+                // END_CITED
+            }
+            """";
+
         [Fact(DisplayName = "CC-2030")]
         public Task CC2030Async() => CanonicalCaseHarness.VerifyAsync("CC-2030", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2030);
 
@@ -1174,5 +1222,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2168")]
         public Task CC2168Async() => CanonicalCaseHarness.VerifyAsync("CC-2168", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2168);
+
+        [Fact(DisplayName = "CC-2169")]
+        public Task CC2169Async() => CanonicalCaseHarness.VerifyAsync("CC-2169", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2169);
+
+        [Fact(DisplayName = "CC-2210")]
+        public Task CC2210Async() => CanonicalCaseHarness.VerifyAsync("CC-2210", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2210);
     }
 }

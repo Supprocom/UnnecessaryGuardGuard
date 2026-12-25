@@ -461,7 +461,8 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // A constant that names something and is also computed with a value that varies (Family = Lifted, Index = Lifted + n) is
-        // the start of a range and not only a name. What it is stored into holds it too. An enum member stays a name.
+        // the start of a range and not only a name. A local it is stored into holds it too; a member holds other values as well. An
+        // enum member stays a name.
         private bool IsStartOfARange(ISymbol constant)
         {
             if (constant is not (IFieldSymbol { IsConst: true, ContainingType.TypeKind: not TypeKind.Enum } or ILocalSymbol { IsConst: true }))
@@ -484,9 +485,9 @@ namespace UnnecessaryGuardGuard.Limits
                             || node.Parent is ConstantPatternSyntax or CaseSwitchLabelSyntax
                             || StoredInto(node, use.Model) is not null);
                     computed |= IsComputedWithAVaryingValue(node, use.Model);
-                    if (StoredInto(node, use.Model) is { } holder && held.Add(holder.OriginalDefinition))
+                    if (StoredInto(node, use.Model) is ILocalSymbol holder && held.Add(holder))
                     {
-                        next.Enqueue(holder.OriginalDefinition);
+                        next.Enqueue(holder);
                     }
                 }
             }
@@ -512,7 +513,8 @@ namespace UnnecessaryGuardGuard.Limits
                 && (binary.IsKind(SyntaxKind.AddExpression) || binary.IsKind(SyntaxKind.SubtractExpression)
                     || binary.IsKind(SyntaxKind.MultiplyExpression) || binary.IsKind(SyntaxKind.LeftShiftExpression)))
             {
-                if (!model.GetConstantValue(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left).HasValue)
+                // A text put together with the name calculates nothing.
+                if (IsNumber(binary, model) && !model.GetConstantValue(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left).HasValue)
                 {
                     return true;
                 }
@@ -520,10 +522,13 @@ namespace UnnecessaryGuardGuard.Limits
                 node = Read(binary);
             }
 
-            return node.Parent is AssignmentExpressionSyntax compound && ReferenceEquals(compound.Right, node)
+            return node.Parent is AssignmentExpressionSyntax compound && ReferenceEquals(compound.Right, node) && IsNumber(compound, model)
                 && (compound.IsKind(SyntaxKind.AddAssignmentExpression) || compound.IsKind(SyntaxKind.SubtractAssignmentExpression)
                     || compound.IsKind(SyntaxKind.MultiplyAssignmentExpression) || compound.IsKind(SyntaxKind.LeftShiftAssignmentExpression));
         }
+
+        private static bool IsNumber(ExpressionSyntax expression, SemanticModel model) =>
+            model.GetTypeInfo(expression).Type is { } type && Literals.IsQuantityType(type);
 
         private static bool IsEquality(BinaryExpressionSyntax binary) =>
             binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression);
