@@ -22,7 +22,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<IdentifierNameSyntax>>> ReferenceCache = new();
 
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<SyntaxNode>>> Reads = new();
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, ReadList>> Reads = new();
 
         /// <summary>True when <paramref name="symbol"/> is read outside <paramref name="writingStatement"/> or is visible outside the assembly.</summary>
         public static bool IsObserved(Compilation compilation, ISymbol symbol, SyntaxNode writingStatement) =>
@@ -33,9 +33,8 @@ namespace UnnecessaryGuardGuard.Guards
         public static LoudSinkOutcome EvaluateLoudSink(Compilation compilation, ISymbol symbol, SyntaxNode writingStatement)
         {
             var walk = new Traversal(compilation);
-            var root = new Question(everyPart: false);
-            walk.Follow(root, symbol, writingStatement, depth: 0);
-            return walk.Answer(root);
+            walk.Follow(walk.Root, symbol, writingStatement, depth: 0);
+            return walk.Answer();
         }
 
         public static LoudSinkOutcome EvaluateExpressionLoudSink(Compilation compilation, SyntaxNode expressionSyntax)
@@ -47,50 +46,137 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var walk = new Traversal(compilation);
-            var root = new Question(everyPart: false);
-            EvaluateOperationSink(walk, root, operation, depth: 0);
-            return walk.Answer(root);
+            EvaluateOperationSink(walk, walk.Root, operation, depth: 0);
+            return walk.Answer();
         }
 
-        // One question: what a symbol reaches (the best of its reads), what one call of a returning method reaches (the best of what
-        // takes its value), or, with EveryPart, what a method's return reaches (the worst of its calls).
+        // One question: what a symbol reaches (the best of its reads), what one read or one call of a returning method reaches (the
+        // best of what takes the value), or, with a tally of parts, what a method's return reaches (the worst of its calls).
         private sealed class Question
         {
-            public Question(bool everyPart) => EveryPart = everyPart;
+            private List<Question>? _users;
 
-            public bool EveryPart { get; }
+            public Question(bool everyPart = false) => Parts = everyPart ? new SortedDictionary<LoudSinkOutcome, int>(OutcomeOrder.Instance) : null;
 
             public LoudSinkOutcome Value { get; set; } = LoudSinkOutcome.ProvenSilent;
 
-            // The fewest calls from the start to here.
+            // How many parts of a question that needs every part have each answer; null for a question that takes the best.
+            public SortedDictionary<LoudSinkOutcome, int>? Parts { get; }
+
+            // What is done when its turn comes, and the fewest calls from the start to here.
+            public Action<Question>? Ask { get; set; }
+
             public int Depth { get; set; } = int.MaxValue;
 
             public bool Asked { get; set; }
 
-            // Every call of an EveryPart question is in Parts; until then it has no answer.
+            // Every call of a question that needs every part is in the tally; until then it has no answer.
             public bool Complete { get; set; }
 
             // Something this question waits for can still raise it.
             public bool Waits { get; set; }
 
-            public ISymbol? Subject { get; set; }
+            public List<Question> Users => _users ??= new List<Question>();
 
-            public SyntaxNode? Excluded { get; set; }
+            public bool HasUsers => _users is not null;
 
-            public List<Question> Parts { get; } = new();
-
-            public List<Question> Users { get; } = new();
+            public void Count(LoudSinkOutcome part, int change)
+            {
+                var tally = Parts!;
+                tally.TryGetValue(part, out var count);
+                if (count + change == 0)
+                {
+                    tally.Remove(part);
+                }
+                else
+                {
+                    tally[part] = count + change;
+                }
+            }
         }
 
-        private sealed class SymbolKeyComparer : IEqualityComparer<(ISymbol Symbol, SyntaxNode? Excluded)>
+        private sealed class OutcomeOrder : IComparer<LoudSinkOutcome>
         {
-            public static readonly SymbolKeyComparer Instance = new();
+            public static readonly OutcomeOrder Instance = new();
 
-            public bool Equals((ISymbol Symbol, SyntaxNode? Excluded) x, (ISymbol Symbol, SyntaxNode? Excluded) y) =>
-                ReferenceEquals(x.Excluded, y.Excluded) && SymbolEqualityComparer.Default.Equals(x.Symbol, y.Symbol);
+            public int Compare(LoudSinkOutcome x, LoudSinkOutcome y) => SymbolReads.Compare(x, y);
+        }
 
-            public int GetHashCode((ISymbol Symbol, SyntaxNode? Excluded) obj) =>
-                unchecked((SymbolEqualityComparer.Default.GetHashCode(obj.Symbol) * 397) ^ RuntimeHelpers.GetHashCode(obj.Excluded));
+        // What one start knows of one symbol. A statement that writes the symbol and reads it too leaves its own reads out, and there
+        // may be as many such statements as reads: so each read is one question of its own, and the answer for a statement joins the
+        // best of the reads before it and the best of the reads after it.
+        private sealed class Subject
+        {
+            private readonly Dictionary<int, Question> _read = new();
+            private readonly List<Question> _before = new();
+            private readonly List<Question> _after = new();
+
+            public Subject(ISymbol symbol, ReadList reads)
+            {
+                Symbol = symbol;
+                Reads = reads;
+            }
+
+            public ISymbol Symbol { get; }
+
+            public ReadList Reads { get; }
+
+            public Dictionary<(int From, int To), Question> Without { get; } = new();
+
+            // The reads below Next are evaluated, but for those in LeftOut.
+            public int Next { get; set; }
+
+            public List<int> LeftOut { get; } = new();
+
+            public Question? Callers { get; set; }
+
+            public Question Read(int index)
+            {
+                if (!_read.TryGetValue(index, out var question))
+                {
+                    question = new Question();
+                    _read.Add(index, question);
+                }
+
+                return question;
+            }
+
+            // The best of the reads below end.
+            public Question Before(Traversal walk, int end)
+            {
+                while (_before.Count <= end)
+                {
+                    var next = new Question();
+                    if (_before.Count > 0)
+                    {
+                        walk.Join(next, _before[_before.Count - 1]);
+                        walk.Join(next, Read(_before.Count - 1));
+                    }
+
+                    _before.Add(next);
+                }
+
+                return _before[end];
+            }
+
+            // The best of the reads from start on.
+            public Question After(Traversal walk, int start)
+            {
+                var count = Reads.All.Count;
+                while (_after.Count <= count - start)
+                {
+                    var next = new Question();
+                    if (_after.Count > 0)
+                    {
+                        walk.Join(next, _after[_after.Count - 1]);
+                        walk.Join(next, Read(count - _after.Count));
+                    }
+
+                    _after.Add(next);
+                }
+
+                return _after[count - start];
+            }
         }
 
         // The questions of one start, asked breadth first, so that each is asked once, at its fewest calls from the start. All start at
@@ -98,7 +184,7 @@ namespace UnnecessaryGuardGuard.Guards
         // costs each of its questions once.
         private sealed class Traversal
         {
-            private readonly Dictionary<(ISymbol Symbol, SyntaxNode? Excluded), Question> _symbols = new(SymbolKeyComparer.Instance);
+            private readonly Dictionary<ISymbol, Subject> _symbols = new(SymbolEqualityComparer.Default);
 
             private readonly Dictionary<IMethodSymbol, Question> _returns = new(SymbolEqualityComparer.Default);
 
@@ -108,9 +194,14 @@ namespace UnnecessaryGuardGuard.Guards
 
             public Compilation Compilation { get; }
 
-            public LoudSinkOutcome Answer(Question root)
+            public Question Root { get; } = new();
+
+            // Nothing is above loud, so nothing more is asked once the start has it.
+            public bool Settled => Root.Value == LoudSinkOutcome.ProvenLoud;
+
+            public LoudSinkOutcome Answer()
             {
-                while (root.Value != LoudSinkOutcome.ProvenLoud && _open.Count > 0)
+                while (!Settled && _open.Count > 0)
                 {
                     var nearest = _open.First();
                     var question = nearest.Value.Dequeue();
@@ -122,31 +213,28 @@ namespace UnnecessaryGuardGuard.Guards
                     if (!question.Asked)
                     {
                         question.Asked = true;
-                        if (question.EveryPart)
-                        {
-                            AskCallers(this, question);
-                        }
-                        else
-                        {
-                            AskReads(this, question);
-                        }
+                        question.Ask!(question);
                     }
                 }
 
-                return root.Value;
+                return Root.Value;
             }
 
             // The reads of a symbol outside the statement that writes it.
             public void Follow(Question user, ISymbol symbol, SyntaxNode excluded, int depth)
             {
                 var definition = symbol.OriginalDefinition;
-
-                // A statement that holds no read of the symbol excludes nothing: the same question as from any other such statement.
-                var within = ReadsOf(Compilation, definition).Any(read => read.SyntaxTree == excluded.SyntaxTree && excluded.Span.Contains(read.Span)) ? excluded : null;
-                if (!_symbols.TryGetValue((definition, within), out var question))
+                if (!_symbols.TryGetValue(definition, out var subject))
                 {
-                    question = new Question(everyPart: false) { Subject = definition, Excluded = within };
-                    _symbols.Add((definition, within), question);
+                    subject = new Subject(definition, ReadListOf(Compilation, definition));
+                    _symbols.Add(definition, subject);
+                }
+
+                var within = subject.Reads.Within(excluded);
+                if (!subject.Without.TryGetValue(within, out var question))
+                {
+                    question = new Question { Ask = asked => AskReads(this, subject, within, asked) };
+                    subject.Without.Add(within, question);
                 }
 
                 Open(question, depth);
@@ -158,7 +246,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (!_returns.TryGetValue(method, out var question))
                 {
-                    question = new Question(everyPart: true) { Subject = method };
+                    question = new Question(everyPart: true) { Ask = asked => AskCallers(this, method, asked) };
                     _returns.Add(method, question);
                 }
 
@@ -170,9 +258,9 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 user.Waits = true;
                 part.Users.Add(user);
-                if (user.EveryPart)
+                if (user.Parts is not null)
                 {
-                    user.Parts.Add(part);
+                    user.Count(part.Value, 1);
                 }
                 else
                 {
@@ -182,24 +270,41 @@ namespace UnnecessaryGuardGuard.Guards
 
             public void Raise(Question question, LoudSinkOutcome outcome)
             {
-                var raised = new Stack<(Question Question, LoudSinkOutcome Outcome)>();
+                if (Compare(outcome, question.Value) <= 0)
+                {
+                    return;
+                }
+
+                var raised = new Stack<(Question Target, LoudSinkOutcome Outcome)>();
                 raised.Push((question, outcome));
                 while (raised.Count > 0)
                 {
                     var (target, offered) = raised.Pop();
-                    if (Compare(offered, target.Value) > 0)
+                    var held = target.Value;
+                    if (Compare(offered, held) <= 0)
                     {
-                        target.Value = offered;
-                        foreach (var user in target.Users)
+                        continue;
+                    }
+
+                    target.Value = offered;
+                    if (!target.HasUsers)
+                    {
+                        continue;
+                    }
+
+                    foreach (var user in target.Users)
+                    {
+                        if (user.Parts is null)
                         {
-                            if (!user.EveryPart)
-                            {
-                                raised.Push((user, offered));
-                            }
-                            else if (user.Complete)
-                            {
-                                raised.Push((user, Least(user.Parts)));
-                            }
+                            raised.Push((user, offered));
+                            continue;
+                        }
+
+                        user.Count(held, -1);
+                        user.Count(offered, 1);
+                        if (user.Complete)
+                        {
+                            raised.Push((user, user.Parts.Keys.First()));
                         }
                     }
                 }
@@ -221,8 +326,6 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        private static LoudSinkOutcome Least(List<Question> parts) => parts.Select(part => part.Value).Aggregate(Min);
-
         // An out or ref parameter reaches the caller; a field or property does when it and every type around it is public or protected.
         internal static bool IsVisibleOutside(ISymbol symbol) =>
             symbol is IParameterSymbol { RefKind: RefKind.Out or RefKind.Ref }
@@ -236,30 +339,73 @@ namespace UnnecessaryGuardGuard.Guards
         internal static IEnumerable<SyntaxNode> ReadsOutside(Compilation compilation, ISymbol symbol, SyntaxNode excluded) =>
             ReadsOf(compilation, symbol).Where(read => !(read.SyntaxTree == excluded.SyntaxTree && excluded.Span.Contains(read.Span)));
 
-        private static void AskReads(Traversal walk, Question question)
+        // Questions are asked nearest first, so a read is evaluated at the fewest calls of any question that holds it.
+        private static void AskReads(Traversal walk, Subject subject, (int From, int To) without, Question question)
         {
-            if (question.Depth > AnalysisLimits.Current.CrossMethodDepth)
+            var depth = question.Depth;
+            if (depth > AnalysisLimits.Current.CrossMethodDepth)
             {
                 walk.Raise(question, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.HopCap));
                 return;
             }
 
-            var definition = question.Subject!;
-            var reads = question.Excluded is { } excluded ? ReadsOutside(walk.Compilation, definition, excluded) : ReadsOf(walk.Compilation, definition);
-            foreach (var read in reads)
+            var reads = subject.Reads.All;
+            for (var i = subject.LeftOut.Count - 1; i >= 0 && !walk.Settled; i--)
             {
-                if (question.Value == LoudSinkOutcome.ProvenLoud)
+                var index = subject.LeftOut[i];
+                if (index < without.From || index >= without.To)
                 {
-                    return;
+                    subject.LeftOut.RemoveAt(i);
+                    Evaluate(index);
                 }
-
-                EvaluateReadSyntax(walk, question, read, question.Depth);
             }
 
-            if (definition is IParameterSymbol parameter
+            while (subject.Next < reads.Count && !walk.Settled)
+            {
+                var index = subject.Next++;
+                if (index >= without.From && index < without.To)
+                {
+                    subject.LeftOut.Add(index);
+                }
+                else
+                {
+                    Evaluate(index);
+                }
+            }
+
+            if (walk.Settled)
+            {
+                return;
+            }
+
+            if (without.From < without.To)
+            {
+                walk.Join(question, subject.Before(walk, without.From));
+                walk.Join(question, subject.After(walk, without.To));
+            }
+            else
+            {
+                walk.Join(question, subject.Before(walk, reads.Count));
+            }
+
+            if (subject.Symbol is IParameterSymbol parameter
                 && (parameter.RefKind is RefKind.Out or RefKind.Ref || parameter.Type.IsReferenceType))
             {
-                FollowCallerArgumentsOfParameter(walk, question, parameter, question.Depth);
+                if (subject.Callers is null)
+                {
+                    subject.Callers = new Question();
+                    FollowCallerArgumentsOfParameter(walk, subject.Callers, parameter, depth);
+                }
+
+                walk.Join(question, subject.Callers);
+            }
+
+            // Raised here at once, so that a loud read ends the start before anything is built over the other reads.
+            void Evaluate(int index)
+            {
+                var read = subject.Read(index);
+                EvaluateReadSyntax(walk, read, reads[index], depth);
+                walk.Raise(question, read.Value);
             }
         }
 
@@ -630,11 +776,12 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // One part for each call, each the best of what takes the value there; the method's answer is the worst of them.
-        private static void AskCallers(Traversal walk, Question question)
+        private static void AskCallers(Traversal walk, IMethodSymbol method, Question question)
         {
-            foreach (var call in CallSitesOf(walk.Compilation, (IMethodSymbol)question.Subject!))
+            var calls = CallSitesOf(walk.Compilation, method);
+            foreach (var call in calls)
             {
-                var part = new Question(everyPart: false);
+                var part = new Question();
                 var callModel = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(walk.Compilation, call.SyntaxTree);
                 if (callModel.GetOperation(call) is { } callOp)
                 {
@@ -650,10 +797,10 @@ namespace UnnecessaryGuardGuard.Guards
                 walk.Join(question, part);
             }
 
-            if (question.Parts.Count > 0)
+            if (calls.Count > 0)
             {
                 question.Complete = true;
-                walk.Raise(question, Least(question.Parts));
+                walk.Raise(question, question.Parts!.Keys.First());
             }
         }
 
@@ -690,18 +837,73 @@ namespace UnnecessaryGuardGuard.Guards
                 return order;
             }
 
-            order = string.CompareOrdinal(left.Callee?.ToDisplayString(), right.Callee?.ToDisplayString());
+            order = string.CompareOrdinal(left.CalleeText, right.CalleeText);
             return order != 0 ? order : Nullable.Compare(left.Kind, right.Kind);
         }
 
-        private static List<SyntaxNode> ReadsOf(Compilation compilation, ISymbol symbol)
+        private static IReadOnlyList<SyntaxNode> ReadsOf(Compilation compilation, ISymbol symbol) => ReadListOf(compilation, symbol).All;
+
+        private static ReadList ReadListOf(Compilation compilation, ISymbol symbol)
         {
-            var cache = Reads.GetValue(compilation, _ => new ConcurrentDictionary<ISymbol, List<SyntaxNode>>(SymbolEqualityComparer.Default));
-            return cache.GetOrAdd(symbol, key => FindReads(compilation, key));
+            var cache = Reads.GetValue(compilation, _ => new ConcurrentDictionary<ISymbol, ReadList>(SymbolEqualityComparer.Default));
+            return cache.GetOrAdd(symbol, key => new ReadList(FindReads(compilation, key)));
         }
 
-        private static List<SyntaxNode> FindReads(Compilation compilation, ISymbol symbol) =>
-            ReferencesTo(compilation, symbol).Where(name => !IsOnlyWritten(compilation, name)).Cast<SyntaxNode>().ToList();
+        private static IEnumerable<SyntaxNode> FindReads(Compilation compilation, ISymbol symbol) =>
+            ReferencesTo(compilation, symbol).Where(name => !IsOnlyWritten(compilation, name));
+
+        // The reads of one symbol, those of one tree together and by their place in it, so that the reads inside a statement are one run.
+        private sealed class ReadList
+        {
+            private readonly Dictionary<SyntaxTree, (int Start, int End)> _trees = new();
+
+            public ReadList(IEnumerable<SyntaxNode> reads)
+            {
+                var all = new List<SyntaxNode>();
+                foreach (var tree in reads.GroupBy(read => read.SyntaxTree))
+                {
+                    var start = all.Count;
+                    all.AddRange(tree.OrderBy(read => read.SpanStart));
+                    _trees.Add(tree.Key, (start, all.Count));
+                }
+
+                All = all;
+            }
+
+            public IReadOnlyList<SyntaxNode> All { get; }
+
+            /// <summary>The run of reads inside <paramref name="statement"/>, its end excluded; (0, 0) when it holds none.</summary>
+            public (int From, int To) Within(SyntaxNode statement)
+            {
+                if (!_trees.TryGetValue(statement.SyntaxTree, out var tree))
+                {
+                    return (0, 0);
+                }
+
+                var from = FirstFrom(tree.Start, tree.End, statement.SpanStart);
+                var to = FirstFrom(from, tree.End, statement.Span.End);
+                return from == to ? (0, 0) : (from, to);
+            }
+
+            // The first read in the range that starts at or after the position; high when there is none.
+            private int FirstFrom(int low, int high, int position)
+            {
+                while (low < high)
+                {
+                    var middle = low + ((high - low) / 2);
+                    if (All[middle].SpanStart < position)
+                    {
+                        low = middle + 1;
+                    }
+                    else
+                    {
+                        high = middle;
+                    }
+                }
+
+                return low;
+            }
+        }
 
         /// <summary>Every simple name in the compilation that refers to <paramref name="symbol"/>, written or read.</summary>
         internal static List<IdentifierNameSyntax> ReferencesTo(Compilation compilation, ISymbol symbol)
