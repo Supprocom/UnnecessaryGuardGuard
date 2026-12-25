@@ -134,7 +134,7 @@ namespace UnnecessaryGuardGuard.Guards
             return said;
         }
 
-        private static bool IsHandedOut(Compilation compilation, IdentifierNameSyntax read)
+        private static bool IsHandedOut(Compilation compilation, SimpleNameSyntax read)
         {
             var returned = read.Ancestors().FirstOrDefault(node => node is ReturnStatementSyntax or StatementSyntax or LambdaExpressionSyntax);
             if (returned is not ReturnStatementSyntax)

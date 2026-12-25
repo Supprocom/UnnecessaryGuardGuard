@@ -99,7 +99,7 @@ namespace UnnecessaryGuardGuard.Limits
         private bool IsInBoundPosition(SyntaxNode use) =>
             _store.BoundValues.Any(value => value.SyntaxTree == use.SyntaxTree && value.Span.Contains(use.Span));
 
-        private IEnumerable<(IOperation Use, IdentifierNameSyntax Name, SemanticModel Model)> UsesOf(ISymbol symbol)
+        private IEnumerable<(IOperation Use, SimpleNameSyntax Name, SemanticModel Model)> UsesOf(ISymbol symbol)
         {
             var index = ProgramIndex.Of(Compilation);
             if (!index.Names.TryGetValue(symbol.Name, out var names))

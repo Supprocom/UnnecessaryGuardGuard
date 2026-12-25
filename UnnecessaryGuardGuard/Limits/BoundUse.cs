@@ -105,7 +105,7 @@ namespace UnnecessaryGuardGuard.Limits
         public BoundKind Of(ISymbol constant) => Answer(constant).Kind;
 
         /// <summary>Whether this one use of a value bounds or decides something.</summary>
-        public bool Bounds(IdentifierNameSyntax use, SemanticModel model)
+        public bool Bounds(SimpleNameSyntax use, SemanticModel model)
         {
             var cuts = 0;
             var visits = new[] { Seen.New(), Seen.New(), Seen.New() };
@@ -165,7 +165,7 @@ namespace UnnecessaryGuardGuard.Limits
                 ? recordType.GetMembers(recordParam.Name).OfType<IPropertySymbol>().FirstOrDefault()
                 : null;
 
-        private IEnumerable<IdentifierNameSyntax> MatchingIdentifiers(ISymbol symbol)
+        private IEnumerable<SimpleNameSyntax> MatchingIdentifiers(ISymbol symbol)
         {
             ProgramIndex index = ProgramIndex.Of(_compilation);
             if (symbol is ILocalSymbol or IParameterSymbol)
@@ -195,7 +195,7 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // The names a symbol may be used by, in source order: the order that decides which use names the position.
-        private IEnumerable<IdentifierNameSyntax> InSourceOrder(ISymbol symbol) =>
+        private IEnumerable<SimpleNameSyntax> InSourceOrder(ISymbol symbol) =>
             MatchingIdentifiers(symbol)
                 .OrderBy(name => name.SyntaxTree.FilePath, StringComparer.Ordinal)
                 .ThenBy(name => name.SpanStart);

@@ -2399,5 +2399,531 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-2139")]
         public Task CC2139Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2139", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2139);
+
+        // CC-2217: assigned in an inner block and tested behind it.
+        private const string Source2217 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2217
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    public static void Run(string path)
+                    {
+                        Settings? s;
+                        using (var reader = new StreamReader(path))
+                        {
+                            s = JsonSerializer.Deserialize<Settings>(reader.ReadToEnd());   // <- MUST-NOT-FIRE here
+                        }
+                        if (s is null) throw new JsonException();
+                        s.Apply();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2217")]
+        public Task CC2217Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2217", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2217);
+
+        // CC-2218: twin: assigned in an inner block and used without the test.
+        private const string Source2218 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2218
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    public static void Run(string path)
+                    {
+                        Settings? s;
+                        using (var reader = new StreamReader(path))
+                        {
+                            s = JsonSerializer.Deserialize<Settings>(reader.ReadToEnd());   // <- MUST-FIRE here
+                        }
+                        s!.Apply();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2218")]
+        public Task CC2218Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2218", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2218);
+
+        // CC-2219: assigned in a try and tested behind it.
+        private const string Source2219 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2219
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    public static void Run(string text)
+                    {
+                        Settings? s;
+                        try
+                        {
+                            s = JsonSerializer.Deserialize<Settings>(text);   // <- MUST-NOT-FIRE here
+                        }
+                        catch (JsonException)
+                        {
+                            throw new InvalidOperationException();
+                        }
+                        if (s is null) throw new JsonException();
+                        s.Apply();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2219")]
+        public Task CC2219Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2219", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2219);
+
+        // CC-2220: a method that passes it on, and every caller tests.
+        private const string Source2220 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2220
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    private static Settings? Load(string text)
+                    {
+                        return JsonSerializer.Deserialize<Settings>(text);   // <- MUST-NOT-FIRE here
+                    }
+                
+                    public static Settings Run(string text) => Load(text) ?? throw new JsonException();
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2220")]
+        public Task CC2220Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2220", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2220);
+
+        // CC-2221: twin: one caller doesn't test.
+        private const string Source2221 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2221
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    private static Settings? Load(string text) => JsonSerializer.Deserialize<Settings>(text);
+                
+                    public static Settings Run(string text) => Load(text) ?? throw new JsonException();
+                
+                    public static void Apply(string text) => Load(text)!.Apply();   // <- MUST-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2221")]
+        public Task CC2221Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2221", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2221);
+
+        // CC-2222: a test that runs only sometimes.
+        private const string Source2222 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2222
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    public static void Run(string text, bool strict)
+                    {
+                        var s = JsonSerializer.Deserialize<Settings>(text);   // <- MUST-FIRE here
+                        if (strict)
+                        {
+                            ArgumentNullException.ThrowIfNull(s);
+                        }
+                        s!.Apply();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2222")]
+        public Task CC2222Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2222", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2222);
+
+        // CC-2223: twin: the same test always.
+        private const string Source2223 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2223
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    public static void Run(string text)
+                    {
+                        var s = JsonSerializer.Deserialize<Settings>(text);   // <- MUST-NOT-FIRE here
+                        ArgumentNullException.ThrowIfNull(s);
+                        s.Apply();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2223")]
+        public Task CC2223Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2223", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2223);
+
+        // CC-2224: O0102: three reads in one expression are no wrapper.
+        private const string Source2224 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2224
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static bool Unescaped(ref Utf8JsonReader reader) => reader.TokenType == JsonTokenType.PropertyName && !reader.ValueIsEscaped && !reader.HasValueSequence;   // <- MUST-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2224")]
+        public Task CC2224Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2224", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2224);
+
+        // CC-2225: O0101: ValueSpan through a wrapper is judged at the call.
+        private const string Source2225 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2225
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    private static ReadOnlySpan<byte> ValueSpan(ref Utf8JsonReader r) => r.ValueSpan;
+                
+                    public static int Length(ref Utf8JsonReader reader)
+                    {
+                        return ValueSpan(ref reader).Length;   // <- MUST-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2225")]
+        public Task CC2225Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2225", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2225);
+
+        // CC-2226: O0101: and nothing fires at the wrapper.
+        private const string Source2226 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2226
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    private static ReadOnlySpan<byte> ValueSpan(ref Utf8JsonReader r) => r.ValueSpan;   // <- MUST-NOT-FIRE here
+                
+                    public static int Length(ref Utf8JsonReader reader) => ValueSpan(ref reader).Length;
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2226")]
+        public Task CC2226Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2226", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2226);
+
+        // CC-2227: twin of CC-1922: the same span read without a length check.
+        private const string Source2227 =
+            """"
+            #nullable enable
+            using System;
+            using System.Runtime.CompilerServices;
+            using System.Runtime.InteropServices;
+            namespace CanonicalCase_2227
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static ulong Epoch(ReadOnlySpan<byte> record) => Unsafe.ReadUnaligned<ulong>(in MemoryMarshal.GetReference(record[8..]));   // <- MUST-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2227")]
+        public Task CC2227Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2227", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2227);
+
+        // CC-2228: twin of CC-1983: the value is read, not skipped.
+        private const string Source2228 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Text.Json;
+            namespace CanonicalCase_2228
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static int Spans(ref Utf8JsonReader reader, List<(long, long)> spans)
+                    {
+                        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                        {
+                            var start = reader.TokenStartIndex + reader.CurrentDepth;
+                            var number = reader.GetInt32();   // <- MUST-FIRE here
+                            spans.Add((start + number, reader.BytesConsumed));
+                        }
+                        return spans.Count;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2228")]
+        public Task CC2228Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2228", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2228);
+
+        // CC-2229: twin of CC-2070: the value is read as a string to write it.
+        private const string Source2229 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2229
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static void Write(JsonElement value, Utf8JsonWriter writer) => writer.WriteStringValue(value.GetString());   // <- MUST-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2229")]
+        public Task CC2229Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2229", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2229);
+
+        // CC-2230: twin of CC-2071: the property pattern names another kind.
+        private const string Source2230 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2230
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static string? Name(JsonElement value) => value is { ValueKind: JsonValueKind.Number } ? value.GetString() : throw new InvalidOperationException();   // <- MUST-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2230")]
+        public Task CC2230Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2230", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2230);
+
+        // CC-2231: twin of CC-2072: a stand-in in place of the throw.
+        private const string Source2231 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2231
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static string? Name(JsonElement value)
+                    {
+                        if (value.ValueKind != JsonValueKind.String) return "";   // <- MUST-FIRE here
+                        return value.GetString();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2231")]
+        public Task CC2231Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2231", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2231);
+
+        // CC-2232: twin of CC-2074: the default returns a stand-in.
+        private const string Source2232 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2232
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static int Count(JsonElement value)
+                    {
+                        switch (value.ValueKind)   // <- MUST-FIRE here
+                        {
+                            case JsonValueKind.Array: break;
+                            default: return 0;
+                        }
+                        return value.GetArrayLength();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2232")]
+        public Task CC2232Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2232", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2232);
+
+        // CC-2233: twin of CC-2075: the stored reason is never thrown.
+        private const string Source2233 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2233
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static int Count(JsonElement value)
+                    {
+                        var problems = new List<string>();
+                        if (value.ValueKind != JsonValueKind.Array) problems.Add("The list is not an array.");   // <- MUST-FIRE here
+                        return value.GetArrayLength();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2233")]
+        public Task CC2233Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2233", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2233);
+
+        // CC-2234: twin of CC-2077: the checked bytes are read as a double.
+        private const string Source2234 =
+            """"
+            #nullable enable
+            using System;
+            using System.Buffers.Binary;
+            namespace CanonicalCase_2234
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static double Read(ReadOnlySpan<byte> table)
+                    {
+                        if (table.Length < sizeof(double)) throw new ArgumentException("short");
+                        return BinaryPrimitives.ReadDoubleLittleEndian(table);   // <- MUST-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2234")]
+        public Task CC2234Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2234", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2234);
+
+        // CC-2235: twin of CC-2080: the other way reads a number without a test.
+        private const string Source2235 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2235
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static string? Text(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetInt32().ToString();   // <- MUST-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2235")]
+        public Task CC2235Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2235", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2235);
+
+        // CC-2236: twin of CC-2089: the kind is decided on and not handed on.
+        private const string Source2236 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2236
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static bool Kind(JsonElement value) => value.ValueKind == JsonValueKind.Null;   // <- MUST-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2236")]
+        public Task CC2236Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2236", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2236);
     }
 }
