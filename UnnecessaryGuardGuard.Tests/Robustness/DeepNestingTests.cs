@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Cli;
@@ -14,16 +16,27 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
 {
     /// <summary>
     /// Code that compiles to a deep tree must not end the compiler process: a stack overflow can't be caught. Each case runs the
-    /// analyzer in a child process of its own whose threads have the stack of a thread on Windows.
+    /// analyzer in a child process whose threads have the stack of a thread on Windows. One child for each stack size runs all the
+    /// cases one after another; a case that ends its child is that case's failure, and a new child goes on with the cases after it.
     /// </summary>
-    public sealed class DeepNestingTests
+    public sealed class DeepNestingTests : IClassFixture<DeepNestingTests.Children>
     {
-        private const string CaseVariable = "UGG_DEEP_NESTING_CASE";
+        private const string CasesVariable = "UGG_DEEP_NESTING_CASES";
 
         // Hexadecimal, as the runtime reads DOTNET_Thread_DefaultStackSize: 1.5 MB, and 256 MB to compare with.
         private const string WindowsStack = "180000";
         private const string BigStack = "10000000";
         private const string FindingsVariable = "UGG_DEEP_NESTING_FINDINGS";
+
+        // What the child writes, one line each: the case it is about to run, then its findings or why it failed, then that it is done.
+        private const string Begins = "case ";
+        private const string Finding = "finding ";
+        private const string Failed = "failed ";
+        private const string Done = "done";
+
+        private readonly Children _children;
+
+        public DeepNestingTests(Children children) => _children = children;
 
         public static TheoryData<string> Cases() => new(Sources.Keys.ToArray());
 
@@ -90,65 +103,154 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
 
         [Theory]
         [MemberData(nameof(Cases))]
-        public async Task TheAnalyzerFindsTheSameOnTheStackOfAWindowsThreadAsync(string name)
-        {
-            var small = await RunChildAsync(name, WindowsStack).ConfigureAwait(true);
-            var big = await RunChildAsync(name, BigStack).ConfigureAwait(true);
-            Assert.NotEmpty(big);
-            Assert.NotEmpty(small);
-            Assert.Equal(big, small);
-        }
+        public Task TheAnalyzerFindsTheSameOnTheStackOfAWindowsThreadAsync(string name) => CompareAsync(name);
 
         [Theory]
         [MemberData(nameof(LimitCases))]
-        public async Task TheDeepestCodeThatKeepsItsThreadGivesTheSameFindingsAsync(string shape)
+        public Task TheDeepestCodeThatKeepsItsThreadGivesTheSameFindingsAsync(string shape) => CompareAsync(LimitPrefix + shape);
+
+        private async Task CompareAsync(string name)
         {
-            var small = await RunChildAsync(LimitPrefix + shape, WindowsStack).ConfigureAwait(true);
-            var big = await RunChildAsync(LimitPrefix + shape, BigStack).ConfigureAwait(true);
-            Assert.NotEmpty(big);
-            Assert.NotEmpty(small);
-            Assert.Equal(big, small);
+            var small = (await _children.RanAsync(WindowsStack).ConfigureAwait(true))[name];
+            var big = (await _children.RanAsync(BigStack).ConfigureAwait(true))[name];
+            Assert.True(small.Failure is null, name + " with stack " + WindowsStack + " " + small.Failure);
+            Assert.True(big.Failure is null, name + " with stack " + BigStack + " " + big.Failure);
+            Assert.NotEmpty(big.Findings);
+            Assert.NotEmpty(small.Findings);
+            Assert.Equal(big.Findings, small.Findings);
         }
 
-        // The findings of one case, one line each, from a process whose threads have the given stack.
-        private static async Task<string[]> RunChildAsync(string name, string stack)
+        /// <summary>One case in one child: its findings, or why there are none.</summary>
+        public sealed record Outcome(IReadOnlyList<string> Findings, string? Failure);
+
+        /// <summary>The children of the class: all cases run once for each stack size, on first use.</summary>
+        public sealed class Children
         {
-            var findings = Path.GetTempFileName();
-            try
+            private readonly ConcurrentDictionary<string, Lazy<Task<Dictionary<string, Outcome>>>> _ran = new(StringComparer.Ordinal);
+
+            public Task<Dictionary<string, Outcome>> RanAsync(string stack) =>
+                _ran.GetOrAdd(stack, static key => new Lazy<Task<Dictionary<string, Outcome>>>(() => RunAllAsync(key))).Value;
+
+            private static async Task<Dictionary<string, Outcome>> RunAllAsync(string stack)
             {
-                var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+                var outcomes = new Dictionary<string, Outcome>(StringComparer.Ordinal);
+                var left = Sources.Keys.Concat(Shapes.Keys.Select(shape => LimitPrefix + shape)).ToList();
+                while (left.Count > 0)
                 {
-                    ["DOTNET_Thread_DefaultStackSize"] = stack,
-                    [CaseVariable] = name,
-                    [FindingsVariable] = findings,
-                };
-                using var log = new StringWriter(CultureInfo.InvariantCulture);
-                var exit = await ProcessRunner.RunAsync(
-                    "dotnet",
-                    new[] { typeof(DeepNestingTests).Assembly.Location, "-method", "*" + nameof(TheChildRunsOneCaseAsync) },
-                    log,
-                    TestContext.Current.CancellationToken,
-                    environment).ConfigureAwait(true);
-                var text = log.ToString();
-                Assert.True(exit == 0, name + " with stack " + stack + " exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + text.Substring(0, Math.Min(text.Length, 6000)));
-                return await File.ReadAllLinesAsync(findings, TestContext.Current.CancellationToken).ConfigureAwait(true);
+                    var (exit, log, written) = await RunChildAsync(left, stack).ConfigureAwait(false);
+                    Read(written, outcomes);
+                    var ended = "exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + log.Substring(0, Math.Min(log.Length, 6000));
+
+                    // The case that began and isn't done ended the child. A child that began none ran nothing: that is every case's failure.
+                    var begun = written.LastOrDefault(line => line.StartsWith(Begins, StringComparison.Ordinal))?.Substring(Begins.Length);
+                    if (begun is null)
+                    {
+                        foreach (var name in left)
+                        {
+                            outcomes.Add(name, new Outcome(Array.Empty<string>(), "never began; the child " + ended));
+                        }
+                    }
+                    else if (!outcomes.ContainsKey(begun))
+                    {
+                        outcomes.Add(begun, new Outcome(Array.Empty<string>(), ended));
+                    }
+
+                    left = left.Where(name => !outcomes.ContainsKey(name)).ToList();
+                }
+
+                return outcomes;
             }
-            finally
+
+            private static void Read(IReadOnlyList<string> written, Dictionary<string, Outcome> outcomes)
             {
-                File.Delete(findings);
+                var name = string.Empty;
+                var findings = new List<string>();
+                string? failure = null;
+                foreach (var line in written)
+                {
+                    if (line.StartsWith(Begins, StringComparison.Ordinal))
+                    {
+                        name = line.Substring(Begins.Length);
+                        findings = new List<string>();
+                        failure = null;
+                    }
+                    else if (line.StartsWith(Finding, StringComparison.Ordinal))
+                    {
+                        findings.Add(line.Substring(Finding.Length));
+                    }
+                    else if (line.StartsWith(Failed, StringComparison.Ordinal))
+                    {
+                        failure = "failed: " + line.Substring(Failed.Length);
+                    }
+                    else if (string.Equals(line, Done, StringComparison.Ordinal))
+                    {
+                        outcomes.Add(name, new Outcome(findings, failure));
+                    }
+                }
+            }
+
+            // The named cases in one process whose threads have the given stack.
+            private static async Task<(int Exit, string Log, string[] Written)> RunChildAsync(IReadOnlyList<string> names, string stack)
+            {
+                var cases = Path.GetTempFileName();
+                var findings = Path.GetTempFileName();
+                try
+                {
+                    await File.WriteAllLinesAsync(cases, names).ConfigureAwait(false);
+                    var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["DOTNET_Thread_DefaultStackSize"] = stack,
+                        [CasesVariable] = cases,
+                        [FindingsVariable] = findings,
+                    };
+                    using var log = new StringWriter(CultureInfo.InvariantCulture);
+                    var exit = await ProcessRunner.RunAsync(
+                        "dotnet",
+                        new[] { typeof(DeepNestingTests).Assembly.Location, "-method", "*" + nameof(TheChildRunsOneCaseAsync) },
+                        log,
+                        CancellationToken.None,
+                        environment).ConfigureAwait(false);
+                    return (exit, log.ToString(), await File.ReadAllLinesAsync(findings).ConfigureAwait(false));
+                }
+                finally
+                {
+                    File.Delete(cases);
+                    File.Delete(findings);
+                }
             }
         }
 
-        /// <summary>The body of the child process; without the case variable there is nothing to do.</summary>
+        /// <summary>The body of the child process, one case after another; without the variables there is nothing to do.</summary>
         [Fact]
         public async Task TheChildRunsOneCaseAsync()
         {
-            if (Environment.GetEnvironmentVariable(CaseVariable) is not { } name
+            if (Environment.GetEnvironmentVariable(CasesVariable) is not { } cases
                 || Environment.GetEnvironmentVariable(FindingsVariable) is not { } findings)
             {
                 return;
             }
 
+            foreach (var name in await File.ReadAllLinesAsync(cases, TestContext.Current.CancellationToken).ConfigureAwait(true))
+            {
+                // On disk before the case runs: a case that ends the process is known by it.
+                await File.AppendAllLinesAsync(findings, new[] { Begins + name }, TestContext.Current.CancellationToken).ConfigureAwait(true);
+                List<string> lines;
+                try
+                {
+                    lines = (await FindingsOfAsync(name).ConfigureAwait(true)).Select(line => Finding + line).ToList();
+                }
+                catch (Exception failure)
+                {
+                    lines = new List<string> { Failed + failure.ToString().ReplaceLineEndings(" | ") };
+                }
+
+                lines.Add(Done);
+                await File.AppendAllLinesAsync(findings, lines, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            }
+        }
+
+        private static async Task<List<string>> FindingsOfAsync(string name)
+        {
             var options = HarnessOptions.Default;
             var atLimit = name.StartsWith(LimitPrefix, StringComparison.Ordinal);
             var source = atLimit ? AtShallowDepth(options, Shapes[name.Substring(LimitPrefix.Length)]) : Sources[name];
@@ -167,8 +269,7 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
                 Assert.Contains(diagnostics, diagnostic => string.Equals(diagnostic.Id, id, StringComparison.Ordinal));
             }
 
-            var lines = diagnostics.Select(diagnostic => diagnostic.ToString()).Order(StringComparer.Ordinal).ToList();
-            await File.WriteAllLinesAsync(findings, lines, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            return diagnostics.Select(diagnostic => diagnostic.ToString().ReplaceLineEndings(" ")).Order(StringComparer.Ordinal).ToList();
         }
 
         // Work handed to other threads from a thread with a deep stack keeps the limits and the dial counter of the caller.
