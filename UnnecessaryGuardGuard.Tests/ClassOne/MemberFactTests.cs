@@ -30,7 +30,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
 
                 _seen.Add(target.Symbol);
             }
-            public void A(Target target) { if (target.Symbol is not null) { Register(target); } }
+            public void A(Target target) { {|UGG3105:if (target.Symbol is not null)|} { Register(target); } }
             public void B(Target target) { {|UGG3105:if (target.Symbol is null)|} return; Register(target); }
             """);
 

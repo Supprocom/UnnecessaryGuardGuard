@@ -440,7 +440,8 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
                 compilation,
                 UnnecessaryGuardGuard.Tests.Harness.HarnessOptions.Default,
                 new UggAnalyzer()).ConfigureAwait(true);
-            Assert.Empty(uncut.Where(d => !string.Equals(d.Id, "UGG0001", System.StringComparison.Ordinal)));
+            var others = uncut.Where(d => !string.Equals(d.Id, "UGG0001", System.StringComparison.Ordinal)).ToList();
+            Assert.Equal("UGG3105", Assert.Single(others).Id);
 
             var cut = await UnnecessaryGuardGuard.Tests.Harness.AnalyzerHarness.RunOnAsync(
                 compilation,

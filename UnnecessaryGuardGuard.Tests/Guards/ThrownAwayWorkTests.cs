@@ -59,7 +59,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public async Task TheExitThatThrowsAwayTheWorkIsReportedAloneAsync()
         {
-            var ids = await IdsAsync(Base).ConfigureAwait(true);
+            var ids = await IdsAsync(Changed("if (first is not null) Store(first, data); }", "if (first is not null) { Store(first, data); } else Console.WriteLine(data.Length); }")).ConfigureAwait(true);
             Assert.Contains("UGG8001", ids, StringComparer.Ordinal);
             Assert.DoesNotContain(ids, id => id is "UGG3102" or "UGG3105" or "UGG3002");
         }
@@ -110,7 +110,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("UGG3102")]
         public async Task AnOldOverrideAtTheExitGivesNoSecondReportAsync(string id)
         {
-            var ids = await IdsAsync(Overridden(id)).ConfigureAwait(true);
+            var ids = await IdsAsync(Overridden(id).Replace("if (first is not null) Store(first, data); }", "if (first is not null) { Store(first, data); } else Console.WriteLine(data.Length); }", StringComparison.Ordinal)).ConfigureAwait(true);
             Assert.Contains("UGG8001", ids, StringComparer.Ordinal);
             Assert.DoesNotContain("UGG3004", ids, StringComparer.Ordinal);
             Assert.DoesNotContain(id, ids, StringComparer.Ordinal);

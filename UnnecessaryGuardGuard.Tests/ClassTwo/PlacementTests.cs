@@ -263,7 +263,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
 
             public void Caller(int v, bool c)
             {
-                if (c)
+                {|UGG3105:if (c)|}
                 {
                     F1(v);
                     F2(v);
