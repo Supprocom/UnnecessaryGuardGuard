@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
@@ -18,46 +19,25 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
     /// </summary>
     [Trait("Lane", "Rebuild")]
     [Trait("Slow", "true")]
-    public sealed class RebuildLaneTests
+    public sealed class RebuildLaneTests : IClassFixture<PreparedSolutions>
     {
-        private const int TimedRebuilds = 2;
-
         // A target that starts a process on every build: what the comparison of the two builds must report.
         private const string PlantedProcess = "<Target Name=\"PlantedProcess\" BeforeTargets=\"CoreCompile\"><Exec Command=\"dotnet --version\" /></Target>";
+
+        private readonly PreparedSolutions _prepared;
+
+        public RebuildLaneTests(PreparedSolutions prepared) => _prepared = prepared;
 
         [Fact]
         public async Task AnUnchangedRebuildSkipsCoreCompileEverywhereAndCostsNothingAsync()
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
-            using var without = new RebuildSolution(withUgg: false);
-            using var with = new RebuildSolution(withUgg: true);
-            using var planted = new RebuildSolution(withUgg: true, PlantedProcess);
-            var steps = new List<BuildStepLog>();
-            foreach (var solution in new[] { without, with, planted })
-            {
-                await solution.RestoreAsync(cancellation).ConfigureAwait(true);
-                await solution.BuildAsync(null, cancellation).ConfigureAwait(true);
-                if (solution.WithUgg)
-                {
-                    // The targets file took effect: the analyzer's build inputs are in every project's generated editorconfig.
-                    foreach (var project in RebuildSolution.ProjectNames)
-                    {
-                        var editorConfig = await File.ReadAllTextAsync(Path.Combine(solution.Root, project, "obj", "Release", "net10.0", project + ".GeneratedMSBuildEditorConfig.editorconfig"), cancellation).ConfigureAwait(true);
-                        Assert.Contains("build_property.UnnecessaryGuardGuardTargets = 0.1.2", editorConfig, StringComparison.Ordinal);
-                    }
-                }
-
-                var log = Path.Combine(solution.Root, "second.binlog");
-                await solution.BuildAsync(log, cancellation).ConfigureAwait(true);
-                var outcome = CoreCompileLog.Read(log);
-                foreach (var project in RebuildSolution.ProjectNames)
-                {
-                    Assert.True(outcome.SkippedAsUpToDate(project), $"{project} (UGG: {solution.WithUgg}) did not skip CoreCompile: {outcome}\n{solution.Log}");
-                }
-
-                steps.Add(BuildStepLog.Read(log));
-            }
+            // The solutions with and without UGG one after the other, so that their two rebuilds are timed as a pair; the planted one beside them.
+            var planted = UnchangedRebuildAsync(withUgg: true, PlantedProcess, cancellation);
+            var without = await UnchangedRebuildAsync(withUgg: false, string.Empty, cancellation).ConfigureAwait(true);
+            var with = await UnchangedRebuildAsync(withUgg: true, string.Empty, cancellation).ConfigureAwait(true);
+            var steps = new[] { without.Steps, with.Steps, (await planted.ConfigureAwait(true)).Steps };
 
             // An unchanged rebuild with UGG runs what one without it runs, and beyond that only UGG's own targets, which start nothing.
             var declared = BuildStepLog.DeclaredTargets(RebuildSolution.TargetsPath());
@@ -66,26 +46,50 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             Assert.Contains(steps[1].Targets, step => declared.Contains(step.Target));
             Assert.Contains("added by UGG's build: task Exec in PlantedProcess of Lib", BuildStepLog.Violations(steps[0], steps[2], declared), StringComparer.Ordinal);
 
-            // No-change builds of the two solutions in rotation (without, with, without, with, ...), compared pair by pair.
-            var pairs = new TimedPairs();
-            for (var i = 0; i < TimedRebuilds; i++)
-            {
-                var (withoutWall, withoutCpu) = await TimeBuildAsync(without, cancellation).ConfigureAwait(true);
-                var (withWall, withCpu) = await TimeBuildAsync(with, cancellation).ConfigureAwait(true);
-                pairs.Add(withoutWall, withWall, withoutCpu, withCpu);
-            }
-
             // Printed, not judged: on a loaded machine the wall time of two builds that run the same steps differs by more than any
             // bound that would mean something.
+            var pairs = new TimedPairs();
+            pairs.Add(without.Wall, with.Wall, without.Cpu, with.Cpu);
             TestContext.Current.SendDiagnosticMessage(pairs.Describe("without UGG", "with UGG"));
+        }
+
+        // An unchanged rebuild of a built solution: what it ran, and its wall time and the CPU time of its process (the build runs in one
+        // process: -m:1, no build servers).
+        private async Task<(BuildStepLog Steps, double Wall, double? Cpu)> UnchangedRebuildAsync(bool withUgg, string libExtra, CancellationToken cancellation)
+        {
+            using var turn = await _prepared.TakeAsync(withUgg, libExtra).ConfigureAwait(true);
+            var solution = turn.Solution;
+            if (solution.WithUgg)
+            {
+                // The targets file took effect: the analyzer's build inputs are in every project's generated editorconfig.
+                foreach (var project in RebuildSolution.ProjectNames)
+                {
+                    var editorConfig = await File.ReadAllTextAsync(Path.Combine(solution.Root, project, "obj", "Release", "net10.0", project + ".GeneratedMSBuildEditorConfig.editorconfig"), cancellation).ConfigureAwait(true);
+                    Assert.Contains("build_property.UnnecessaryGuardGuardTargets = 0.1.2", editorConfig, StringComparison.Ordinal);
+                }
+            }
+
+            var log = Path.Combine(solution.Root, "second.binlog");
+            var cpuBefore = TimedPairs.ChildCpuSeconds();
+            var watch = Stopwatch.StartNew();
+            await solution.BuildAsync(log, cancellation, oneProcess: true).ConfigureAwait(true);
+            var wall = watch.Elapsed.TotalSeconds;
+            var cpu = TimedPairs.ChildCpuSeconds() - cpuBefore;
+            var outcome = CoreCompileLog.Read(log);
+            foreach (var project in RebuildSolution.ProjectNames)
+            {
+                Assert.True(outcome.SkippedAsUpToDate(project), $"{project} (UGG: {solution.WithUgg}) did not skip CoreCompile: {outcome}\n{solution.Log}");
+            }
+
+            return (BuildStepLog.Read(log), wall, cpu);
         }
 
         [Fact]
         public async Task ABodyOnlyEditRecompilesLibAloneAsync()
         {
-            foreach (var withUgg in new[] { false, true })
+            var outcomes = await Task.WhenAll(new[] { false, true }.Select(withUgg => EditAndBuildAsync(withUgg, solution => solution.Edit("Lib/Calc.cs", "return x * 2;", "return x + x;")))).ConfigureAwait(true);
+            foreach (var (outcome, withUgg) in outcomes.Zip(new[] { false, true }))
             {
-                var outcome = await EditAndBuildAsync(withUgg, solution => solution.Edit("Lib/Calc.cs", "return x * 2;", "return x + x;")).ConfigureAwait(true);
                 Assert.True(outcome.Recompiled("Lib"), $"Lib did not recompile (UGG: {withUgg}): {outcome}");
                 Assert.True(outcome.SkippedAsUpToDate("App"), $"App did not skip (UGG: {withUgg}): {outcome}");
                 Assert.True(outcome.SkippedAsUpToDate("Other"), $"Other did not skip (UGG: {withUgg}): {outcome}");
@@ -95,24 +99,23 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [Fact]
         public async Task APublicApiEditRecompilesLibAndAppAloneAsync()
         {
-            foreach (var withUgg in new[] { false, true })
+            var outcomes = await Task.WhenAll(new[] { false, true }.Select(withUgg => EditAndBuildAsync(
+                withUgg,
+                solution => solution.Edit("Lib/Calc.cs", "public static int Twice", "public static int Thrice(int x) { return x * 3; }\n    public static int Twice")))).ConfigureAwait(true);
+            foreach (var (outcome, withUgg) in outcomes.Zip(new[] { false, true }))
             {
-                var outcome = await EditAndBuildAsync(
-                    withUgg,
-                    solution => solution.Edit("Lib/Calc.cs", "public static int Twice", "public static int Thrice(int x) { return x * 3; }\n    public static int Twice")).ConfigureAwait(true);
                 Assert.True(outcome.Recompiled("Lib"), $"Lib did not recompile (UGG: {withUgg}): {outcome}");
                 Assert.True(outcome.Recompiled("App"), $"App did not recompile (UGG: {withUgg}): {outcome}");
                 Assert.True(outcome.SkippedAsUpToDate("Other"), $"Other did not skip (UGG: {withUgg}): {outcome}");
             }
         }
 
-        private static async Task<CoreCompileLog> EditAndBuildAsync(bool withUgg, Action<RebuildSolution> edit)
+        private async Task<CoreCompileLog> EditAndBuildAsync(bool withUgg, Action<RebuildSolution> edit)
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
-            using var solution = new RebuildSolution(withUgg);
-            await solution.RestoreAsync(cancellation).ConfigureAwait(true);
-            await solution.BuildAsync(null, cancellation).ConfigureAwait(true);
+            using var turn = await _prepared.TakeAsync(withUgg).ConfigureAwait(true);
+            var solution = turn.Solution;
 
             // File timestamps have a resolution; make sure the edit is newer than the first build's outputs.
             await Task.Delay(TimeSpan.FromSeconds(1.1), cancellation).ConfigureAwait(true);
@@ -120,17 +123,6 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var log = Path.Combine(solution.Root, "edit.binlog");
             await solution.BuildAsync(log, cancellation).ConfigureAwait(true);
             return CoreCompileLog.Read(log);
-        }
-
-        // Wall time and the CPU time of the build process (the build runs in one process: -m:1, no build servers).
-        private static async Task<(double Wall, double? Cpu)> TimeBuildAsync(RebuildSolution solution, CancellationToken cancellation)
-        {
-            var cpuBefore = TimedPairs.ChildCpuSeconds();
-            var watch = Stopwatch.StartNew();
-            await solution.BuildAsync(null, cancellation).ConfigureAwait(true);
-            var wall = watch.Elapsed.TotalSeconds;
-            var cpuAfter = TimedPairs.ChildCpuSeconds();
-            return (wall, cpuAfter - cpuBefore);
         }
     }
 }

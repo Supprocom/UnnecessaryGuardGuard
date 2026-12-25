@@ -16,9 +16,37 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
     /// </summary>
     [Trait("Lane", "Rebuild")]
     [Trait("Slow", "true")]
-    public sealed class PublicExamplesTests
+    public sealed class PublicExamplesTests : IClassFixture<BuiltExamples>
     {
         private const string Usings = "using System;\nusing System.Collections.Generic;\nusing System.Linq;\nusing System.Threading.Tasks;\n";
+
+        private const string UncertaintySource = Usings + "public sealed class Order { }\npublic static class Orders\n{\n    public static void Submit(Order order)\n    {\n        ArgumentNullException.ThrowIfNull(order);\n    }\n\n    public static void Go() => Submit(new Order());\n}\n";
+
+        /// <summary>What every test of this class builds, by the name its test asks for.</summary>
+        internal static IReadOnlyList<(string Name, Func<Example> Make)> Examples =>
+        [
+            (nameof(CheckThatCantFire), CheckThatCantFire),
+            (nameof(Limit), Limit),
+            (nameof(LimitFix), LimitFix),
+            (nameof(ConfigurationAttribute), ConfigurationAttribute),
+            (nameof(SilentNarrowing), SilentNarrowing),
+            (nameof(SilentNarrowingFix), SilentNarrowingFix),
+            (nameof(NullableOff), NullableOff),
+            (nameof(TreatWarningsAsErrors), TreatWarningsAsErrors),
+            (nameof(OverrideNoLongerNeeded), OverrideNoLongerNeeded),
+            (nameof(BoundaryDeclaration), BoundaryDeclaration),
+            (nameof(NarrowingsInline), NarrowingsInline),
+            (nameof(DocsLimit), DocsLimit),
+            (nameof(SeveritySetting), SeveritySetting),
+            (nameof(WithoutUncertaintySetting), WithoutUncertaintySetting),
+            (nameof(WithUncertaintySetting), WithUncertaintySetting),
+            (nameof(WithoutOverride), WithoutOverride),
+            (nameof(WithOverride), WithOverride),
+        ];
+
+        private readonly BuiltExamples _examples;
+
+        public PublicExamplesTests(BuiltExamples examples) => _examples = examples;
 
         /// <summary>
         /// Source of <paramref name="header"/>, <paramref name="snippet"/> and <paramref name="footer"/>, with blank lines in front of the snippet so that the line
@@ -57,11 +85,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task ReadmeCheckThatCantFireAsync()
         {
-            var snippet = PublicPages.Block(PublicPages.Readme, "ThrowIfNull(order)");
-            var (_, _, shownLine) = PublicPages.Shown(PublicPages.Readme, "UGG1001");
-            var source = Place(Usings + "public sealed class Order { }\npublic static class Orders\n{\n", snippet, "}\n", "ThrowIfNull", shownLine);
-
-            var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+            var built = await _examples.OfAsync(nameof(CheckThatCantFire)).ConfigureAwait(true);
 
             AssertPageLine(PublicPages.Readme, "UGG1001", built);
         }
@@ -69,12 +93,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task ReadmeLimitAsync()
         {
-            var snippet = PublicPages.Block(PublicPages.Readme, "Take(50)");
-            var (_, _, shownLine) = PublicPages.Shown(PublicPages.Readme, "UGG7001");
-            var header = Usings + "public sealed class Order { }\npublic sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n";
-            var source = Place(header, snippet, "    }\n}\n", "Take(50)", shownLine);
-
-            var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+            var built = await _examples.OfAsync(nameof(Limit)).ConfigureAwait(true);
 
             AssertPageLine(PublicPages.Readme, "UGG7001", built);
         }
@@ -86,11 +105,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task ReadmeLimitFixBuildsAsShownAndReportsNothingAsync()
         {
-            var parts = PublicPages.Block(PublicPages.Readme, "MaxCancelsPerRun").Split("\n\n");
-            var source = Usings + "using System.IO;\n" + parts[0] + "\npublic sealed class Order { }\n" + parts[1]
-                + "\npublic sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n" + parts[2] + "\n\n" + parts[3] + "    }\n}\n";
-
-            var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+            var built = await _examples.OfAsync(nameof(LimitFix)).ConfigureAwait(true);
 
             Assert.True(built.ExitCode == 0 && built.CompilerErrors.Count == 0, Describe(built) + "\n" + built.Log);
             Assert.True(built.Findings.All(f => string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)), "the README's fix reports a finding; " + Describe(built));
@@ -111,10 +126,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task DocsConfigurationAttributeDeclarationMakesATypeConfigurationAsync()
         {
-            var declaration = PublicPages.Block(PublicPages.Narrowings, "ConfigurationAttribute");
-            var source = Usings + declaration + "public sealed class Order { }\n[UnnecessaryGuardGuard.Configuration]\npublic sealed class CancelOptions\n{\n    public required int MaxCancelsPerRun { get; init; }\n}\npublic sealed class Canceller\n{\n    private readonly CancelOptions _options;\n    public Canceller(CancelOptions options) => _options = options;\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n        foreach (var order in openOrders.Take(_options.MaxCancelsPerRun))\n            await CancelAsync(order);\n    }\n}\n";
-
-            var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+            var built = await _examples.OfAsync(nameof(ConfigurationAttribute)).ConfigureAwait(true);
 
             Assert.True(built.ExitCode == 0 && built.CompilerErrors.Count == 0, Describe(built) + "\n" + built.Log);
             Assert.True(built.Findings.All(f => string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)), "the declared attribute does not make the type configuration; " + Describe(built));
@@ -123,11 +135,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task ReadmeSilentNarrowingAsync()
         {
-            var snippet = PublicPages.Block(PublicPages.Readme, "rate ?? 0m");
-            var (_, _, shownLine) = PublicPages.Shown(PublicPages.Readme, "UGG3103");
-            var source = Place(Usings + "public static class Fees\n{\n", snippet, "}\n", "rate ?? 0m", shownLine);
-
-            var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+            var built = await _examples.OfAsync(nameof(SilentNarrowing)).ConfigureAwait(true);
 
             AssertPageLine(PublicPages.Readme, "UGG3103", built);
         }
@@ -135,10 +143,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task ReadmeSilentNarrowingFixReportsNothingAsync()
         {
-            var snippet = PublicPages.Block(PublicPages.Readme, "No taker fee rate is known");
-            var source = Usings + "public static class Fees\n{\n    public static decimal Fee(decimal? rate) => TakerFee(rate);\n\n" + snippet + "}\n";
-
-            var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+            var built = await _examples.OfAsync(nameof(SilentNarrowingFix)).ConfigureAwait(true);
 
             Assert.True(built.ExitCode == 0 && built.CompilerErrors.Count == 0, Describe(built) + "\n" + built.Log);
             Assert.True(built.Findings.All(f => string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)), "the page says UGG reports no finding; " + Describe(built));
@@ -147,7 +152,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task ReadmeNullableOffGivesUgg4003Async()
         {
-            var built = await PackedConsumer.BuildAsync(One(Usings + "public static class C { public static int One() => 1; }\n"), nullable: "disable").ConfigureAwait(true);
+            var built = await _examples.OfAsync(nameof(NullableOff)).ConfigureAwait(true);
 
             Assert.Contains(built.Findings, f => string.Equals(f.Id, "UGG4003", StringComparison.Ordinal) && string.Equals(f.Severity, "Error", StringComparison.Ordinal));
         }
@@ -157,8 +162,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task ReadmeNarrowingSeveritySettingRaisesToErrorAsync()
         {
-            var setting = PublicPages.Block(PublicPages.Readme, "Narrowing.Silent.severity", "ini");
-            var folderBuilt = await BuildWithEditorConfigAsync(TakerFeeSource, setting).ConfigureAwait(true);
+            var folderBuilt = await _examples.OfAsync(nameof(SeveritySetting)).ConfigureAwait(true);
 
             Assert.Contains(folderBuilt.Findings, f => string.Equals(f.Id, "UGG3103", StringComparison.Ordinal) && string.Equals(f.Severity, "Error", StringComparison.Ordinal));
         }
@@ -166,11 +170,8 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task ReadmeUncertaintySettingRaisesToWarningAsync()
         {
-            var setting = PublicPages.Block(PublicPages.Readme, "Uncertainty.severity", "ini");
-            var source = Usings + "public sealed class Order { }\npublic static class Orders\n{\n    public static void Submit(Order order)\n    {\n        ArgumentNullException.ThrowIfNull(order);\n    }\n\n    public static void Go() => Submit(new Order());\n}\n";
-
-            var without = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
-            var with = await BuildWithEditorConfigAsync(source, setting).ConfigureAwait(true);
+            var without = await _examples.OfAsync(nameof(WithoutUncertaintySetting)).ConfigureAwait(true);
+            var with = await _examples.OfAsync(nameof(WithUncertaintySetting)).ConfigureAwait(true);
 
             var before = string.Join(" | ", without.Findings.Where(f => !string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)).Select(f => f.PageLine));
             Assert.True(
@@ -181,18 +182,9 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task ReadmeTreatWarningsAsErrorsFailsTheBuildOnNarrowingAsync()
         {
-            var xml = PublicPages.Block(PublicPages.Readme, "TreatWarningsAsErrors", "xml");
-
-            var built = await PackedConsumer.BuildAsync(One(TakerFeeSource), extra: xml).ConfigureAwait(true);
+            var built = await _examples.OfAsync(nameof(TreatWarningsAsErrors)).ConfigureAwait(true);
 
             Assert.True(built.ExitCode != 0, "the page says warnings fail the build with this setting. " + Describe(built));
-        }
-
-        private static async Task<BuiltProject> BuildWithEditorConfigAsync(string source, string editorConfig)
-        {
-            var folder = System.IO.Directory.CreateTempSubdirectory("ugg-editorconfig-").FullName;
-            await System.IO.File.WriteAllTextAsync(System.IO.Path.Combine(folder, ".editorconfig"), "root = true\n\n" + editorConfig).ConfigureAwait(false);
-            return await PackedConsumer.BuildAsync(One(source), sharedFolder: folder).ConfigureAwait(false);
         }
 
         private const string RowSource = "public sealed class Row { public bool IsPadding { get; init; } }\npublic static class Layout\n{\n    public static int Run(List<Row> rows)\n    {\n        var n = 0;\n        foreach (var row in rows)\n        {\n";
@@ -202,11 +194,8 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task DocsOverrideExampleRemovesTheFindingAndListsTheOverrideAsync()
         {
-            var block = PublicPages.Block(PublicPages.Boundaries, "row.IsPadding");
-            var indented = string.Concat(block.Split('\n').Where(l => l.Length > 0).Select(l => "            " + l + "\n"));
-
-            var without = await PackedConsumer.BuildAsync(One(RowWith("            if (row.IsPadding) continue;\n"))).ConfigureAwait(true);
-            var with = await PackedConsumer.BuildAsync(One(RowWith(indented))).ConfigureAwait(true);
+            var without = await _examples.OfAsync(nameof(WithoutOverride)).ConfigureAwait(true);
+            var with = await _examples.OfAsync(nameof(WithOverride)).ConfigureAwait(true);
 
             Assert.True(without.Findings.Any(f => string.Equals(f.Id, "UGG3002", StringComparison.Ordinal)), "the skip without the override is not reported: " + Describe(without));
             AssertNo(with, "UGG3002", "the page says the finding goes away");
@@ -217,10 +206,8 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task DocsBoundaryDeclarationCompilesAndMarksABoundaryAsync()
         {
-            var declaration = PublicPages.Block(PublicPages.Boundaries, "GuardBoundaryAttribute");
-            var source = "using System.Text.Json;\n" + Usings + declaration + "public static class Parser\n{\n    [UnnecessaryGuardGuard.GuardBoundary]\n    public static int Inside(JsonElement raw)\n    {\n        return raw.GetProperty(\"v\").GetInt32();\n    }\n\n    public static int Outside(JsonElement raw)\n    {\n        return raw.GetProperty(\"v\").GetInt32();\n    }\n}\n";
-
-            var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+            var source = BoundaryDeclaration().Files["A.cs"];
+            var built = await _examples.OfAsync(nameof(BoundaryDeclaration)).ConfigureAwait(true);
 
             Assert.True(built.CompilerErrors.Count == 0, Describe(built));
             var untyped = built.Findings.Where(f => f.Id.StartsWith("UGG400", StringComparison.Ordinal)).ToList();
@@ -230,9 +217,8 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task DocsNarrowingsInlineExamplesAsync()
         {
-            var source = Usings + "public static class C\n{\n    public static long Clamp(int i) => Math.Min((long)i, int.MaxValue);\n\n    public static int Count(int? count) => count ?? 0;\n}\n";
-
-            var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+            var source = NarrowingsInline().Files["A.cs"];
+            var built = await _examples.OfAsync(nameof(NarrowingsInline)).ConfigureAwait(true);
 
             var clamp = built.Findings.Where(f => f.Line == LineOf(source, "Math.Min") && !string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)).ToList();
             var coalesce = built.Findings.Where(f => f.Line == LineOf(source, "count ?? 0") && !string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)).ToList();
@@ -243,10 +229,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task DocsLimitFindingsAreWarningsByDefaultAsync()
         {
-            var snippet = PublicPages.Block(PublicPages.Readme, "Take(50)");
-            var source = Usings + "public sealed class Order { }\npublic sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n" + snippet + "    }\n}\n";
-
-            var built = await PackedConsumer.BuildAsync(One(source)).ConfigureAwait(true);
+            var built = await _examples.OfAsync(nameof(DocsLimit)).ConfigureAwait(true);
 
             var limit = built.Findings.Single(f => string.Equals(f.Id, "UGG7001", StringComparison.Ordinal));
             var lines = PublicPages.Lines(PublicPages.Narrowings);
@@ -259,11 +242,122 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         [Fact]
         public async Task DocsOverrideNoLongerNeededIsReportedAsync()
         {
-            var statements = "            // UGG override: UGG3002\n            // Why: a reason.\n            if (row.IsPadding) { throw new InvalidOperationException(\"padding\"); }\n";
-
-            var built = await PackedConsumer.BuildAsync(One(RowWith(statements))).ConfigureAwait(true);
+            var built = await _examples.OfAsync(nameof(OverrideNoLongerNeeded)).ConfigureAwait(true);
 
             Assert.Contains(built.Findings, f => string.Equals(f.Id, "UGG3004", StringComparison.Ordinal) && string.Equals(f.Severity, "Warning", StringComparison.Ordinal));
+        }
+
+        private static Example CheckThatCantFire()
+        {
+            var snippet = PublicPages.Block(PublicPages.Readme, "ThrowIfNull(order)");
+            var (_, _, shownLine) = PublicPages.Shown(PublicPages.Readme, "UGG1001");
+            var source = Place(Usings + "public sealed class Order { }\npublic static class Orders\n{\n", snippet, "}\n", "ThrowIfNull", shownLine);
+            return new(One(source));
+        }
+
+        private static Example Limit()
+        {
+            var snippet = PublicPages.Block(PublicPages.Readme, "Take(50)");
+            var (_, _, shownLine) = PublicPages.Shown(PublicPages.Readme, "UGG7001");
+            var header = Usings + "public sealed class Order { }\npublic sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n";
+            var source = Place(header, snippet, "    }\n}\n", "Take(50)", shownLine);
+            return new(One(source));
+        }
+
+        private static Example LimitFix()
+        {
+            var parts = PublicPages.Block(PublicPages.Readme, "MaxCancelsPerRun").Split("\n\n");
+            var source = Usings + "using System.IO;\n" + parts[0] + "\npublic sealed class Order { }\n" + parts[1]
+                + "\npublic sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n" + parts[2] + "\n\n" + parts[3] + "    }\n}\n";
+            return new(One(source));
+        }
+
+        private static Example ConfigurationAttribute()
+        {
+            var declaration = PublicPages.Block(PublicPages.Narrowings, "ConfigurationAttribute");
+            var source = Usings + declaration + "public sealed class Order { }\n[UnnecessaryGuardGuard.Configuration]\npublic sealed class CancelOptions\n{\n    public required int MaxCancelsPerRun { get; init; }\n}\npublic sealed class Canceller\n{\n    private readonly CancelOptions _options;\n    public Canceller(CancelOptions options) => _options = options;\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n        foreach (var order in openOrders.Take(_options.MaxCancelsPerRun))\n            await CancelAsync(order);\n    }\n}\n";
+            return new(One(source));
+        }
+
+        private static Example SilentNarrowing()
+        {
+            var snippet = PublicPages.Block(PublicPages.Readme, "rate ?? 0m");
+            var (_, _, shownLine) = PublicPages.Shown(PublicPages.Readme, "UGG3103");
+            var source = Place(Usings + "public static class Fees\n{\n", snippet, "}\n", "rate ?? 0m", shownLine);
+            return new(One(source));
+        }
+
+        private static Example SilentNarrowingFix()
+        {
+            var snippet = PublicPages.Block(PublicPages.Readme, "No taker fee rate is known");
+            var source = Usings + "public static class Fees\n{\n    public static decimal Fee(decimal? rate) => TakerFee(rate);\n\n" + snippet + "}\n";
+            return new(One(source));
+        }
+
+        private static Example NullableOff()
+        {
+            return new(One(Usings + "public static class C { public static int One() => 1; }\n"), Nullable: "disable");
+        }
+
+        private static Example TreatWarningsAsErrors()
+        {
+            var xml = PublicPages.Block(PublicPages.Readme, "TreatWarningsAsErrors", "xml");
+            return new(One(TakerFeeSource), Extra: xml);
+        }
+
+        private static Example OverrideNoLongerNeeded()
+        {
+            var statements = "            // UGG override: UGG3002\n            // Why: a reason.\n            if (row.IsPadding) { throw new InvalidOperationException(\"padding\"); }\n";
+            return new(One(RowWith(statements)));
+        }
+
+        private static Example BoundaryDeclaration()
+        {
+            var declaration = PublicPages.Block(PublicPages.Boundaries, "GuardBoundaryAttribute");
+            var source = "using System.Text.Json;\n" + Usings + declaration + "public static class Parser\n{\n    [UnnecessaryGuardGuard.GuardBoundary]\n    public static int Inside(JsonElement raw)\n    {\n        return raw.GetProperty(\"v\").GetInt32();\n    }\n\n    public static int Outside(JsonElement raw)\n    {\n        return raw.GetProperty(\"v\").GetInt32();\n    }\n}\n";
+            return new(One(source));
+        }
+
+        private static Example NarrowingsInline()
+        {
+            var source = Usings + "public static class C\n{\n    public static long Clamp(int i) => Math.Min((long)i, int.MaxValue);\n\n    public static int Count(int? count) => count ?? 0;\n}\n";
+            return new(One(source));
+        }
+
+        private static Example DocsLimit()
+        {
+            var snippet = PublicPages.Block(PublicPages.Readme, "Take(50)");
+            var source = Usings + "public sealed class Order { }\npublic sealed class Canceller\n{\n    private static Task CancelAsync(Order order) => Task.CompletedTask;\n    public async Task RunAsync(List<Order> openOrders)\n    {\n" + snippet + "    }\n}\n";
+            return new(One(source));
+        }
+
+        private static Example SeveritySetting()
+        {
+            var setting = PublicPages.Block(PublicPages.Readme, "Narrowing.Silent.severity", "ini");
+            return new(One(TakerFeeSource), EditorConfig: setting);
+        }
+
+        private static Example WithoutUncertaintySetting()
+        {
+            return new(One(UncertaintySource));
+        }
+
+        private static Example WithUncertaintySetting()
+        {
+            var setting = PublicPages.Block(PublicPages.Readme, "Uncertainty.severity", "ini");
+            return new(One(UncertaintySource), EditorConfig: setting);
+        }
+
+        private static Example WithoutOverride()
+        {
+            return new(One(RowWith("            if (row.IsPadding) continue;\n")));
+        }
+
+        private static Example WithOverride()
+        {
+            var block = PublicPages.Block(PublicPages.Boundaries, "row.IsPadding");
+            var indented = string.Concat(block.Split('\n').Where(l => l.Length > 0).Select(l => "            " + l + "\n"));
+            return new(One(RowWith(indented)));
         }
     }
 }
