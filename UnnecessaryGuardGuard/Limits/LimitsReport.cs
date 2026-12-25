@@ -800,7 +800,7 @@ namespace UnnecessaryGuardGuard.Limits
                                 site.How,
                                 siblings,
                                 UnprovenNote(site.Property)),
-                            site.Guard);
+                            site.Guard ?? site.At);
                         continue;
                     }
 
@@ -814,7 +814,8 @@ namespace UnnecessaryGuardGuard.Limits
                             Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields),
                             site.How,
                             siblings),
-                        site.Guard);
+                        // A replaced value reported at the literal itself is the same cause (one cause, one error).
+                        site.Guard ?? site.At);
                 }
             }
         }
