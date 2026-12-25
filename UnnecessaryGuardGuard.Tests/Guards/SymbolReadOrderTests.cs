@@ -50,6 +50,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             + "}\n",
         };
 
+        // The same circle with a replaced value in place of a count: its way goes through RecordedFlow.
+        private static string[] ValueCircle(string sink) => Circle(sink)
+            .Select(source => source.Replace("public static void M(int x) { if (x < 0) { r++; return; } Console.WriteLine(x); }", "public static void M(int? x) { r = x ?? 7; }", StringComparison.Ordinal))
+            .ToArray();
+
         private static async Task<string> FindingsAsync(int depth, string[] sources)
         {
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, sources);
@@ -101,6 +106,19 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
             Assert.Equal(forward, backward);
             Assert.NotEmpty(forward);
+        }
+
+        [Theory]
+        [InlineData("Console.WriteLine(a);")]
+        [InlineData("")]
+        public async Task AReplacedValueInACircleOfCopiesGivesTheSameFindingsInBothFileOrdersAsync(string sink)
+        {
+            var sources = ValueCircle(sink);
+            Assert.Contains("x ?? 7", sources[0], StringComparison.Ordinal);
+
+            var (forward, backward) = await BothOrdersAsync(8, sources).ConfigureAwait(true);
+
+            Assert.Equal(forward, backward);
         }
     }
 }
