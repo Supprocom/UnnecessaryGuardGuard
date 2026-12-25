@@ -205,7 +205,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var quiet = await GuardsAsync(Template.Replace("BODY", "if (n > 0) { Loop(n - 1); }", StringComparison.Ordinal)).ConfigureAwait(true);
             var some = await GuardsAsync(Template.Replace("BODY", "if (n > 0) { Loop(n - 1); } else { throw new InvalidOperationException(\"no\"); }", StringComparison.Ordinal)).ConfigureAwait(true);
 
-            Assert.DoesNotContain("throws on some paths only", Assert.Single(quiet, d => !string.Equals(d.Id, "UGG3105", StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            Assert.DoesNotContain("throws on some paths only", Assert.Single(quiet).GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
             Assert.Contains("throws on some paths only", Assert.Single(some, d => !string.Equals(d.Id, "UGG3105", StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
     }

@@ -101,7 +101,23 @@ namespace UnnecessaryGuardGuard.Guards
 
             // block.Operations excludes the closing brace, so the last operation is the method's terminal statement.
             var terminal = block.Operations.IsEmpty ? null : block.Operations.Last();
-            return terminal is IReturnOperation { ReturnedValue: ILocalReferenceOperation reference } ? reference.Local : null;
+            return terminal is IReturnOperation { ReturnedValue: ILocalReferenceOperation reference } && !IsGivenAnotherValue(block, reference.Local) ? reference.Local : null;
+        }
+
+        // Whether the local gets a value anywhere but where it is declared: it is declared without one, assigned, stepped, or passed by ref or out.
+        private static bool IsGivenAnotherValue(IOperation body, ILocalSymbol local)
+        {
+            bool Is(IOperation target) => target is ITupleOperation tuple
+                ? tuple.Elements.Any(Is)
+                : ValidityTests.StripConversions(target) is ILocalReferenceOperation read && SymbolEqualityComparer.Default.Equals(read.Local, local);
+            return body.DescendantsAndSelf().Any(operation => operation switch
+            {
+                IAssignmentOperation assignment => Is(assignment.Target),
+                IIncrementOrDecrementOperation step => Is(step.Target),
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out, Value: not IDeclarationExpressionOperation } argument => Is(argument.Value),
+                IVariableDeclaratorOperation { Initializer: null, Parent: IVariableDeclarationOperation { Initializer: null } } declarator => SymbolEqualityComparer.Default.Equals(declarator.Symbol, local),
+                _ => false,
+            });
         }
 
         // The local a branch hands back on its terminal `return <local>;`, compared as a symbol against the method's own terminal local (spec 2.3).
@@ -491,6 +507,12 @@ namespace UnnecessaryGuardGuard.Guards
                 if (region is { Count: 0 } && narrowingOnly)
                 {
                     // An exit that bypasses nothing is no skip.
+                    return;
+                }
+
+                if (region is { Count: > 0 } && operation is IConditionalOperation ending && _containing is IMethodSymbol recursive
+                    && RecursionEnd.Is(recursive, ending.Condition, firesWhenConditionFalse, region, callee => TryGetCompilationMethodBody(callee, out var calleeBody) ? calleeBody : null))
+                {
                     return;
                 }
 
@@ -1403,7 +1425,29 @@ namespace UnnecessaryGuardGuard.Guards
                 && !(call.Instance is { } instance && ReferencedSymbol(ValidityTests.StripConversions(instance) ?? instance) is ILocalSymbol local && IsLocallyAllocatedScratch(local))
                 && !(CollectionStores.IsStore(call) && !HasImpureNonSdkArgumentCall(call))
                 && call.Arguments.Any(argument => argument.Value.DescendantsAndSelf().Any(node => node is IParameterReferenceOperation || (node is ILocalReferenceOperation read && ReadsLoopElement(read, _loops))))
-                && !TraceRule.IsTrace(SiteColumnRules.Of(_model.Compilation, condition.ToString(), GuardKind.Skip, System.Collections.Immutable.ImmutableArray.Create(statement), _returnType, null).Trace);
+                && !(TraceRule.IsTrace(SiteColumnRules.Of(_model.Compilation, condition.ToString(), GuardKind.Skip, System.Collections.Immutable.ImmutableArray.Create(statement), _returnType, null).Trace)
+                    && !DoesWork(call.TargetMethod, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)));
+        }
+
+        // Whether the method does more than log, print or throw: it writes a field or a property, or calls something that does or that leaves
+        // no record. On the skipping side none of that runs, so what it prints records nothing of the input passed over.
+        private bool DoesWork(IMethodSymbol method, System.Collections.Generic.HashSet<IMethodSymbol> visited)
+        {
+            if (!visited.Add(method.OriginalDefinition) || !TryGetCompilationMethodBody(method, out var body) || body is null)
+            {
+                return false;
+            }
+
+            if (StateWrites.Of(body, null).Any(write => write.Symbol is IFieldSymbol or IPropertySymbol && !SiteColumnRules.IsCount(_model.Compilation, write.Node)))
+            {
+                return true;
+            }
+
+            return body.DescendantsAndSelf().OfType<IExpressionStatementOperation>().Any(statement =>
+                statement.Operation is IInvocationOperation call
+                && (DoesWork(call.TargetMethod, visited)
+                    || (!TryGetCompilationMethodBody(call.TargetMethod, out _)
+                        && !TraceRule.IsTrace(SiteColumnRules.Of(_model.Compilation, "unknown", GuardKind.Skip, ImmutableArray.Create<IOperation>(statement), _returnType, null).Trace))));
         }
 
         // `if (bytes.Length > 0) sink.Write(bytes)`: for a failing input the call would have had nothing to do.

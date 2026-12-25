@@ -55,6 +55,70 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             + "public sealed class Learner { private readonly List<ulong> _seen = new(); public void Offer(ulong seq) { _seen.Add(seq); } }\n"
             + "public static class C\n{\n" + method + "\n}\n";
 
+        [Theory]
+        [InlineData("public static void Loop(int n) { if (n > 0) { Loop(n - 1); } }")]
+        [InlineData("public static void Loop(int n) { if (n <= 0) return; Loop(n - 1); }")]
+        [InlineData("public static void Walk(Node node) { if (node != null) { Walk(node.Left); Walk(node.Right); } }")]
+        [InlineData("public static void Walk(Node node) { if (node is null) return; Walk(node.Left); }")]
+        [InlineData("public static void Even(int n) { if (n > 0) { Odd(n - 1); } } private static void Odd(int n) { Even(n - 1); }")]
+        [InlineData("public static void Walk(Node node, List<Node> found) { found.Add(node); if (node.Left is not null) Walk(node.Left, found); }")]
+        public async Task TheEndOfARecursionIsNoSkipAsync(string method) =>
+            Assert.Empty(await NarrowingsAsync(method).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("public static void Walk(Node node) { if (node.Kind != 2) { Walk(node.Left); } }")]
+        [InlineData("public static void Walk(Node node) { if (node.Kind == 2) return; Walk(node.Left); }")]
+        [InlineData("public static void Loop(int n, int x, Sink sink) { if (n > 0) { sink.Offer(x); Loop(n - 1, x, sink); } }")]
+        [InlineData("public static void Walk(Node node, int depth, int most, List<Node> found) { found.Add(node); if (depth < most) foreach (var child in node.Children) Walk(child, depth + 1, most, found); }")]
+        public async Task ARecursionThatPassesAnInputOverIsASkipAsync(string method) =>
+            Assert.NotEmpty(await NarrowingsAsync(method).ConfigureAwait(true));
+
+        [Theory]
+        [InlineData("_seen.Add(seq); Console.WriteLine(seq);", true)]
+        [InlineData("Console.WriteLine(seq);", false)]
+        public async Task ACallThatWorksAndPrintsIsNoRecordOfTheSkippedInputAsync(string offer, bool warns)
+        {
+            var source = "using System;\nusing System.Collections.Generic;\npublic sealed class Teller { private readonly List<ulong> _seen = new(); public void Offer(ulong seq) { " + offer + " } }\n"
+                + "public static class C { public static void M(ulong seq, int kind, Teller teller) { if (kind != 2) { teller.Offer(seq); } } }\n";
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            Assert.Equal(warns, all.Any(d => d.Id == "UGG3105" && d.Severity >= DiagnosticSeverity.Warning));
+        }
+
+        [Theory]
+        [InlineData("var kept = new List<ulong>(); if (page.Kind == 2) { return kept; } learner.Offer(page.Seq); return kept;", "UGG3105")]
+        [InlineData("var kept = new List<ulong>(); if (page.Kind == 2) { return kept; } learner.Offer(page.Seq); kept = new List<ulong> { page.Seq }; return kept;", "UGG3103")]
+        [InlineData("var kept = new List<ulong>(); if (page.Kind == 2) { kept = new List<ulong>(); return kept; } learner.Offer(page.Seq); return kept;", "UGG3103")]
+        public async Task AnEarlyReturnOfTheKeptLocalStopsOnlyWhereTheLocalHasOneValueAsync(string statements, string id)
+        {
+            var source = Type("public static List<ulong> Observe(Page page, Learner learner) { " + statements + " }");
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            Assert.Contains(all, d => d.Id == id);
+        }
+
+        [Fact]
+        public async Task ANullTestOfAMemberGetsOneSeverityHoweverItIsWrittenAsync()
+        {
+            const string Head = "public readonly struct Target { public Target(string? symbol) { Symbol = symbol; } public string? Symbol { get; } }\n"
+                + "public sealed class C { private readonly System.Collections.Generic.HashSet<string> _seen = new();\n"
+                + "private void Register(Target target) { if (target.Symbol is null) { return; } _seen.Add(target.Symbol); }\n";
+            var verdicts = new System.Collections.Generic.List<string>();
+            foreach (var method in new[] { "public void A(Target target) { if (target.Symbol is not null) { Register(target); } }", "public void B(Target target) { if (target.Symbol is null) { return; } Register(target); }" })
+            {
+                var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), "#nullable enable\n" + Head + method + " }\n").ConfigureAwait(true);
+                verdicts.Add(string.Join(";", all.Where(d => d.Id == "UGG3105").Select(d => d.Severity + " " + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))));
+            }
+
+            Assert.Equal(verdicts[1], verdicts[0]);
+        }
+
+        private static async Task<Diagnostic[]> NarrowingsAsync(string method)
+        {
+            var source = "using System;\nusing System.Collections.Generic;\npublic sealed class Node { public int Kind; public Node Left; public Node Right; public List<Node> Children; }\n"
+                + "public sealed class Sink { private readonly List<int> _seen = new(); public void Offer(int x) { _seen.Add(x); } }\npublic static class C\n{\n" + method + "\n}\n";
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            return all.Where(d => d.Id.StartsWith("UGG3", System.StringComparison.Ordinal)).ToArray();
+        }
+
         [Fact]
         public async Task PlainIfThatOnlyPrintsIsNoSkipAsync()
         {

@@ -1,0 +1,234 @@
+using System.Threading.Tasks;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.CanonicalCases
+{
+    // Where a skip ends and where it only looks like one (0.1.3): the end of a recursion, a call that works and prints, an early return of a local.
+    [Trait("Lane", "Canonical")]
+    public sealed class CanonicalCasesSkipEndsTests
+    {
+        // CC-1994: a countdown ends where there is nothing left to count.
+        private const string Source1994 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1994
+            {
+                // BEGIN_CITED
+                public static class C
+                {
+                    public static void Loop(int n)
+                    {
+                        if (n > 0)   // <- MUST-NOT-FIRE here
+                        {
+                            Loop(n - 1);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1994")]
+        public Task CC1994Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-1994", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1994);
+
+        // CC-1995: a depth limit cuts the tree off and says nothing.
+        private const string Source1995 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1995
+            {
+                // BEGIN_CITED
+                public sealed class Node { public List<Node> Children { get; } = new(); }
+                public static class C
+                {
+                    public static void Walk(Node node, int depth, int most, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(node);
+                        ArgumentNullException.ThrowIfNull(found);
+                        found.Add(node);
+                        if (depth < most)   // <- MUST-FIRE here
+                        {
+                            foreach (var child in node.Children)
+                            {
+                                Walk(child, depth + 1, most, found);
+                            }
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1995")]
+        public Task CC1995Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-1995", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source1995);
+
+        // CC-2195: the recursion ends because the parameter has no more parts.
+        private const string Source2195 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2195
+            {
+                // BEGIN_CITED
+                public sealed class Node { public Node? Left { get; init; } }
+                public static class C
+                {
+                    public static void Walk(Node node, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(node);
+                        ArgumentNullException.ThrowIfNull(found);
+                        found.Add(node);
+                        if (node.Left is not null)   // <- MUST-NOT-FIRE here
+                        {
+                            Walk(node.Left, found);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2195")]
+        public Task CC2195Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2195", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source2195);
+
+        // CC-1996: the sink works and prints: on the skipping side neither happens.
+        private const string Source1996 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1996
+            {
+                // BEGIN_CITED
+                public sealed class Sink
+                {
+                    private readonly List<ulong> _seen = new();
+                    public void Offer(ulong seq) { _seen.Add(seq); Console.WriteLine(seq); }
+                }
+                public static class C
+                {
+                    public static void M(ulong seq, int kind, Sink sink)
+                    {
+                        ArgumentNullException.ThrowIfNull(sink);
+                        if (kind != 2)   // <- MUST-FIRE here
+                        {
+                            sink.Offer(seq);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1996")]
+        public Task CC1996Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-1996", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source1996);
+
+        // CC-1997: the call only prints.
+        private const string Source1997 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1997
+            {
+                // BEGIN_CITED
+                public sealed class Sink
+                {
+                    private readonly List<ulong> _seen = new();
+                    public void Offer(ulong seq) { Console.WriteLine(seq); }
+                }
+                public static class C
+                {
+                    public static void M(ulong seq, int kind, Sink sink)
+                    {
+                        ArgumentNullException.ThrowIfNull(sink);
+                        if (kind != 2)   // <- MUST-NOT-FIRE here
+                        {
+                            sink.Offer(seq);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1997")]
+        public Task CC1997Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-1997", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1997);
+
+        // CC-1998: an early return of the local the method returns, which has one value, stops like return.
+        private const string Source1998 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1998
+            {
+                // BEGIN_CITED
+                public sealed class Learner { private readonly List<ulong> _seen = new(); public void Offer(ulong seq) { _seen.Add(seq); } }
+                public static class C
+                {
+                    public static List<ulong> Observe(ulong seq, int kind, Learner learner)
+                    {
+                        ArgumentNullException.ThrowIfNull(learner);
+                        var kept = new List<ulong>();
+                        if (kind == 2)   // <- MUST-FIRE here
+                        {
+                            return kept;
+                        }
+
+                        learner.Offer(seq);
+                        return kept;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1998")]
+        public Task CC1998Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-1998", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source1998);
+
+        // CC-1999: what the early return passes over only fills the returned local.
+        private const string Source1999 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_1999
+            {
+                // BEGIN_CITED
+                public sealed class Learner { private readonly List<ulong> _seen = new(); public void Offer(ulong seq) { _seen.Add(seq); } }
+                public static class C
+                {
+                    public static List<ulong> Observe(ulong seq, int kind, Learner learner)
+                    {
+                        ArgumentNullException.ThrowIfNull(learner);
+                        var kept = new List<ulong>();
+                        if (kind == 2)   // <- MUST-NOT-FIRE here
+                        {
+                            return kept;
+                        }
+
+                        kept.Add(seq);
+                        return kept;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1999")]
+        public Task CC1999Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-1999", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1999);
+    }
+}
