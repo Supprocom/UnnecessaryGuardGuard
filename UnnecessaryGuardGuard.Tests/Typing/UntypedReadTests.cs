@@ -91,13 +91,13 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                 class Documents
                 {
                     static int Count(JsonElement element) => {|UGG4002:element.GetArrayLength()|};
-                    static JsonValueKind Kind(JsonElement element) => {|UGG4002:element.ValueKind|};
-                    static JsonElement Root(JsonDocument document) => {|UGG4002:document.RootElement|};
+                    static JsonValueKind Kind(JsonElement element) => element.ValueKind;
+                    static JsonElement Root(JsonDocument document) => document.RootElement;
                     static JsonNode? Child(JsonNode node) => {|UGG4002:node["a"]|};
                     static bool Advance(ref Utf8JsonReader reader) => {|UGG4002:reader.Read()|};
                     static string Inner(XmlNode node) => {|UGG4002:node.InnerText|};
                     static string Text(XElement element) => {|UGG4002:element.Value|};
-                    static string Chained(JsonElement element) => {|UGG4002:{|UGG4002:element.GetProperty("a")|}.GetRawText()|};
+                    static string Chained(JsonElement element) => {|UGG4002:element.GetProperty("a")|}.GetRawText();
                 }
                 """).ConfigureAwait(true);
         }

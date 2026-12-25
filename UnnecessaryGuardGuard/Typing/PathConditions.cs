@@ -38,6 +38,66 @@ namespace UnnecessaryGuardGuard.Typing
         // The earlier statements of the block that leave it on one side: the code after them runs on the other. A label can be
         // jumped to from anywhere, so nothing before the last one is sure to have run.
         private static IEnumerable<(IOperation Condition, bool Truth)> Before(IBlockOperation block, IOperation child) =>
+            Left(block, child).Concat(StoredThenThrown(block, child));
+
+        /// <summary>True when the if only stores a reason, and a later statement of its block throws or returns once there is one.</summary>
+        public static bool StoresAReasonThatStops(IConditionalOperation test) =>
+            test is { WhenFalse: null, WhenTrue: { } body, Parent: IBlockOperation block }
+            && Stored(body) is { } reason
+            && block.Operations.SkipWhile(statement => !ReferenceEquals(statement, test)).Skip(1)
+                .OfType<IConditionalOperation>()
+                .Any(later => Leaves(later.WhenTrue) && IsFilled(later.Condition, reason));
+
+        // if (bad) reasons.Add(...); ... if (reasons.Count > 0) throw ...; the code after both runs where bad was false.
+        private static IEnumerable<(IOperation Condition, bool Truth)> StoredThenThrown(IBlockOperation block, IOperation child)
+        {
+            var statements = block.Operations.TakeWhile(statement => !ReferenceEquals(statement, child)).ToList();
+            for (var index = 0; index < statements.Count; index++)
+            {
+                // The throw has to lie before the code that is asked about.
+                if (statements[index] is IConditionalOperation { WhenFalse: null, WhenTrue: { } body } test
+                    && Stored(body) is { } reason
+                    && statements.Skip(index + 1).OfType<IConditionalOperation>().Any(later => Leaves(later.WhenTrue) && IsFilled(later.Condition, reason)))
+                {
+                    yield return (test.Condition, false);
+                }
+            }
+        }
+
+        // The local a reason is put into: added to a collection, or assigned as a value that isn't null.
+        private static ILocalSymbol? Stored(IOperation body) =>
+            Guards.SiteColumnRules.Nodes(body)
+                .Select(static node => node switch
+                {
+                    IInvocationOperation { Instance: ILocalReferenceOperation list, Arguments.Length: 1 } call when IsAdd(call.TargetMethod) => list.Local,
+                    ISimpleAssignmentOperation { Target: ILocalReferenceOperation target, Value.ConstantValue.HasValue: false } => target.Local,
+                    ISimpleAssignmentOperation { Target: ILocalReferenceOperation target, Value.ConstantValue: { HasValue: true, Value: not null } } => target.Local,
+                    _ => null,
+                })
+                .FirstOrDefault(static local => local is not null);
+
+        // ICollection<T>.Add, or the method that implements it.
+        private static bool IsAdd(IMethodSymbol method) =>
+            method.ContainingType.AllInterfaces.Add(method.ContainingType)
+                .Where(static type => type.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_ICollection_T)
+                .SelectMany(static type => type.GetMembers().OfType<IMethodSymbol>().Where(static member => member.ReturnsVoid && member.Parameters.Length == 1))
+                .Any(member => SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member) ?? member, method)
+                    && SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, member.Parameters[0].Type));
+
+        // reasons.Count > 0, reasons.Count != 0, reason != null or reason is not null.
+        private static bool IsFilled(IOperation condition, ILocalSymbol reason) =>
+            condition switch
+            {
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.GreaterThan or BinaryOperatorKind.NotEquals, LeftOperand: IPropertyReferenceOperation { Instance: ILocalReferenceOperation list } } compare =>
+                    SymbolEqualityComparer.Default.Equals(list.Local, reason) && Analysis.ConstantReads.IsZero(compare.RightOperand),
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.NotEquals, LeftOperand: var left, RightOperand.ConstantValue: { HasValue: true, Value: null } } =>
+                    SymbolEqualityComparer.Default.Equals(KindFacts.Subject(left), reason),
+                IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: null } } } } test =>
+                    SymbolEqualityComparer.Default.Equals(KindFacts.Subject(test.Value), reason),
+                _ => false,
+            };
+
+        private static IEnumerable<(IOperation Condition, bool Truth)> Left(IBlockOperation block, IOperation child) =>
             block.Operations.TakeWhile(statement => !ReferenceEquals(statement, child))
                 .Reverse()
                 .TakeWhile(statement => statement is not ILabeledOperation)

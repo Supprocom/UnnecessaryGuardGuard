@@ -27,6 +27,7 @@ namespace UnnecessaryGuardGuard.Typing
 
         private readonly Dictionary<ISymbol, long> _required = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, long> _every = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _claimNothing = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _position = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _reads = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _advances = new(SymbolEqualityComparer.Default);
@@ -37,14 +38,103 @@ namespace UnnecessaryGuardGuard.Typing
             var reader = compilation.GetTypeByMetadataName("System.Text.Json.Utf8JsonReader");
             AddElement(element, compilation.GetTypeByMetadataName("System.Text.Json.JsonValueKind"));
             AddReader(reader, compilation.GetTypeByMetadataName("System.Text.Json.JsonTokenType"));
+            var document = compilation.GetTypeByMetadataName("System.Text.Json.JsonDocument");
+            AddMembers(_claimNothing, element, "GetRawText", "Clone", "WriteTo", "ToString");
+            AddMembers(_claimNothing, document, "RootElement", "WriteTo");
             AddMembers(_position, reader, "Skip", "TrySkip", "TokenStartIndex", "BytesConsumed", "CurrentDepth");
             AddMembers(_reads, reader, "Read");
             AddMembers(_advances, reader, "Read", "Skip", "TrySkip");
         }
 
+        /// <summary>
+        /// The kinds <paramref name="subject"/> can have at <paramref name="read"/> by the switches on its kind: the arm or section
+        /// the read is in, and each switch statement before it that only some kinds get past.
+        /// </summary>
+        public long BySwitches(IOperation read, ISymbol subject)
+        {
+            var possible = ~0L;
+            for (var child = read; child.Parent is { } parent; child = parent)
+            {
+                switch (parent)
+                {
+                    case ISwitchExpressionOperation expression when child is ISwitchExpressionArmOperation arm && KindOf(expression.Value, subject) is { } kind
+                        && PathConditions.StillHolds(expression.Value, read, subject, this):
+                        possible &= InArm(expression, arm, _every[kind]);
+                        break;
+                    case ISwitchOperation statement when child is ISwitchCaseOperation section && KindOf(statement.Value, subject) is { } kind
+                        && PathConditions.StillHolds(statement.Value, read, subject, this):
+                        possible &= InSection(statement, section, _every[kind]);
+                        break;
+                    case IBlockOperation block:
+                        foreach (var earlier in block.Operations.TakeWhile(statement => !ReferenceEquals(statement, child)).OfType<ISwitchOperation>())
+                        {
+                            if (KindOf(earlier.Value, subject) is { } tested && PathConditions.StillHolds(earlier.Value, read, subject, this))
+                            {
+                                possible &= After(earlier, _every[tested]);
+                            }
+                        }
+
+                        break;
+                }
+            }
+
+            return possible;
+        }
+
+        private static long InArm(ISwitchExpressionOperation expression, ISwitchExpressionArmOperation arm, long every) =>
+            arm.Pattern is IDiscardPatternOperation
+                ? every & ~expression.Arms.TakeWhile(earlier => !ReferenceEquals(earlier, arm))
+                    .Aggregate(0L, (named, earlier) => named | (earlier.Guard is null ? Matches(earlier.Pattern, every) ?? 0L : 0L))
+                : Matches(arm.Pattern, every) ?? every;
+
+        // The kinds a section's labels name; the default section takes what no other section names.
+        private static long InSection(ISwitchOperation statement, ISwitchCaseOperation section, long every)
+        {
+            if (!section.Clauses.Any(static clause => clause.CaseKind == CaseKind.Default))
+            {
+                return Named(section, every);
+            }
+
+            var others = statement.Cases.Where(other => !ReferenceEquals(other, section))
+                .Aggregate(0L, (named, other) => named | Named(other, every));
+            return every & (~others | Named(section, every));
+        }
+
+        private static long Named(ISwitchCaseOperation section, long every) =>
+            section.Clauses.Aggregate(0L, (named, clause) => named | clause switch
+            {
+                ISingleValueCaseClauseOperation single => Bit(single.Value) ?? every,
+                IPatternCaseClauseOperation pattern => Matches(pattern.Pattern, every) ?? every,
+                _ => 0L,
+            });
+
+        // The kinds that get past a switch statement: those of the sections that don't leave, and without a default those no section names.
+        private static long After(ISwitchOperation statement, long every)
+        {
+            var through = statement.Cases.Where(static section => !section.Body.Any(LeavesSwitch))
+                .Aggregate(0L, (kinds, section) => kinds | InSection(statement, section, every));
+            return statement.Cases.Any(static section => section.Clauses.Any(static clause => clause.CaseKind == CaseKind.Default))
+                ? through
+                : through | (every & ~statement.Cases.Aggregate(0L, (named, section) => named | Named(section, every)));
+        }
+
+        // A break only leaves the switch.
+        private static bool LeavesSwitch(IOperation operation) =>
+            operation switch
+            {
+                IReturnOperation or IThrowOperation => true,
+                IBranchOperation { BranchKind: BranchKind.Continue } => true,
+                IExpressionStatementOperation { Operation: IThrowOperation } => true,
+                IBlockOperation block => block.Operations.Any(LeavesSwitch),
+                _ => false,
+            };
+
         /// <summary>True for the property that tells a value's kind (<c>JsonElement.ValueKind</c>, <c>Utf8JsonReader.TokenType</c>).</summary>
         public bool IsKind(ISymbol member) => _every.ContainsKey(member.OriginalDefinition);
 
+        public bool ClaimsNothing(ISymbol member) => _claimNothing.Contains(member.OriginalDefinition);
+
+        /// <summary>True for a member that only tells where a reader is, or moves it past a value.</summary>
         public bool TellsPosition(ISymbol member) => _position.Contains(member.OriginalDefinition);
 
         /// <summary>True for <c>Utf8JsonReader.Read</c>, whose false answer says there was no token.</summary>
@@ -117,8 +207,15 @@ namespace UnnecessaryGuardGuard.Typing
                 return truth ? set : _every[kind] & ~set;
             }
 
-            // value is { ValueKind: JsonValueKind.String }: only its success says what the kind is.
-            if (!truth || !SymbolEqualityComparer.Default.Equals(Subject(test.Value), subject) || test.Pattern is not IRecursivePatternOperation recursive)
+            // value is { ValueKind: JsonValueKind.String }, or its negation: only a match says what the kind is.
+            var tested = test.Pattern;
+            while (tested is INegatedPatternOperation negation)
+            {
+                tested = negation.Pattern;
+                truth = !truth;
+            }
+
+            if (!truth || !SymbolEqualityComparer.Default.Equals(Subject(test.Value), subject) || tested is not IRecursivePatternOperation recursive)
             {
                 return ~0L;
             }

@@ -44,6 +44,16 @@ namespace UnnecessaryGuardGuard.Typing
                 }
             }
 
+            var native = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.NativeMemory");
+            var interop = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
+            foreach (var allocation in new[] { (native, "Alloc"), (native, "AllocZeroed"), (native, "AlignedAlloc"), (interop, "AllocHGlobal"), (interop, "AllocCoTaskMem") })
+            {
+                foreach (var method in allocation.Item1?.GetMembers(allocation.Item2) ?? System.Collections.Immutable.ImmutableArray<ISymbol>.Empty)
+                {
+                    _allocations.Add(method);
+                }
+            }
+
             _binaryPrimitives = compilation.GetTypeByMetadataName("System.Buffers.Binary.BinaryPrimitives");
             _binaryReader = compilation.GetTypeByMetadataName("System.IO.BinaryReader");
             _marshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
@@ -219,6 +229,9 @@ namespace UnnecessaryGuardGuard.Typing
                 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
             || _wideIntegers.Contains(type);
 
+        /// <summary>True for a .NET method that allocates memory and hands back where it is.</summary>
+        public bool IsAllocation(IMethodSymbol method) => _allocations.Contains(method.OriginalDefinition);
+
         /// <summary>True for <c>MemoryMarshal.Cast</c>, which drops the bytes that don't fill a last element.</summary>
         public bool IsSpanCast(IMethodSymbol method) =>
             method.ContainingType is { } owner && Same(owner.OriginalDefinition, _memoryMarshal) && string.Equals(method.Name, "Cast", StringComparison.Ordinal);
@@ -312,6 +325,8 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly HashSet<ISymbol> _getBytes = new(SymbolEqualityComparer.Default);
 
         private readonly HashSet<ISymbol> _wideIntegers = new(SymbolEqualityComparer.Default);
+
+        private readonly HashSet<ISymbol> _allocations = new(SymbolEqualityComparer.Default);
 
         private static readonly HashSet<string> MarshalReads = new(StringComparer.Ordinal)
         {

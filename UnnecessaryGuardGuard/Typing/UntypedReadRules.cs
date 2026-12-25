@@ -340,7 +340,7 @@ namespace UnnecessaryGuardGuard.Typing
 
         private bool IsConversionRead(IConversionOperation conversion)
         {
-            if (conversion.Type is IPointerTypeSymbol target && ChangesMemoryView(conversion.Operand.Type, target))
+            if (conversion.Type is IPointerTypeSymbol target && ChangesMemoryView(conversion.Operand.Type, target) && !IsNewMemory(Unwrap(conversion.Operand)))
             {
                 return true;
             }
@@ -351,7 +351,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return false;
             }
 
-            if (IsOwnTypeOfArrayClone(operand, conversion.Type, conversion) || IsOwnTypeOfMemberwiseClone(operand, conversion))
+            if (IsNewMemory(operand) || IsOwnTypeOfArrayClone(operand, conversion.Type, conversion) || IsOwnTypeOfMemberwiseClone(operand, conversion))
             {
                 return false;
             }
@@ -367,6 +367,9 @@ namespace UnnecessaryGuardGuard.Typing
                 && conversion.Conversion.Exists
                 && !conversion.Conversion.IsImplicit;
         }
+
+        // Memory .NET has just allocated has no type before this conversion.
+        private bool IsNewMemory(IOperation? value) => value is IInvocationOperation call && _symbols.IsAllocation(call.TargetMethod);
 
         // Array.Clone() returns an array of the type it is called on. A check of the result for that type, or for one it converts to
         // without a check, can't fail: the array's static type says what the value is.
@@ -435,19 +438,19 @@ namespace UnnecessaryGuardGuard.Typing
         // where every path to it has tested for its kind.
         private bool IsAnsweredJson(IOperation read, ISymbol member, IOperation? instance, Compilation compilation, ISymbol containing)
         {
-            if (_kinds.TellsPosition(member))
+            if (_kinds.TellsPosition(member) || _kinds.ClaimsNothing(member))
             {
                 return true;
             }
 
-            if (KindFacts.Subject(instance) is not { } subject)
+            if (SubjectOf(read, instance) is not { } subject)
             {
                 return false;
             }
 
             if (_kinds.IsKind(member))
             {
-                return IsNoticedTest(read, subject, compilation, containing);
+                return IsHandedOnKind(read) || IsNoticedTest(read, subject, compilation, containing);
             }
 
             if (_kinds.IsNextToken(member))
@@ -462,8 +465,45 @@ namespace UnnecessaryGuardGuard.Typing
 
             var possible = PathConditions.Of(read)
                 .Where(passed => PathConditions.StillHolds(passed.Condition, read, subject, _kinds))
-                .Aggregate(~0L, (kinds, passed) => kinds & _kinds.Possible(passed.Condition, passed.Truth, subject));
+                .Aggregate(_kinds.BySwitches(read, subject), (kinds, passed) => kinds & _kinds.Possible(passed.Condition, passed.Truth, subject));
             return (possible & ~required) == 0;
+        }
+
+        // The value a member is read from; inside a property pattern, the value the pattern tests.
+        private static ISymbol? SubjectOf(IOperation read, IOperation? instance)
+        {
+            if (instance is not IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.PatternInput })
+            {
+                return KindFacts.Subject(instance);
+            }
+
+            for (var current = read.Parent; current is not null; current = current.Parent)
+            {
+                switch (current)
+                {
+                    case IIsPatternOperation test:
+                        return KindFacts.Subject(test.Value);
+                    case ISwitchExpressionOperation expression:
+                        return KindFacts.Subject(expression.Value);
+                    case ISwitchOperation statement:
+                        return KindFacts.Subject(statement.Value);
+                }
+            }
+
+            return null;
+        }
+
+        // The kind itself is returned, passed on or written into a text: nothing is decided on it here.
+        private static bool IsHandedOnKind(IOperation read)
+        {
+            var child = read;
+            while (child.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                child = child.Parent;
+            }
+
+            return child.Parent is IReturnOperation or IArgumentOperation or IInterpolationOperation
+                or IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, Type.SpecialType: SpecialType.System_String };
         }
 
         // source.Length % size == 0 on every path to MemoryMarshal.Cast(source).
@@ -605,6 +645,11 @@ namespace UnnecessaryGuardGuard.Typing
 
             var side = whenTrue > whenFalse ? FailSide.WhenTrue : FailSide.WhenFalse;
             var isValue = conditional.Syntax is not StatementSyntax;
+            if (PathConditions.StoresAReasonThatStops(conditional))
+            {
+                return true;
+            }
+
             if (FailingBranchOf(side, conditional) is { } failing)
             {
                 return IsNoticed(failing, subject, compilation, containing, isValue);
@@ -638,7 +683,7 @@ namespace UnnecessaryGuardGuard.Typing
                 || SiteColumnRules.Nodes(side).Any(node => node is IThrowOperation || (subject is not null && ReadsAgain(node, subject)));
         }
 
-        // Only asking the kind again, or a read that needs one, looks at the value again: skipping it or taking its position doesn't.
+        // Asking the kind again, a read that needs one, or one that takes any kind looks at the value again: skipping it doesn't.
         private bool ReadsAgain(IOperation node, ISymbol subject)
         {
             var (member, instance) = node switch
@@ -647,7 +692,7 @@ namespace UnnecessaryGuardGuard.Typing
                 IPropertyReferenceOperation property => (property.Property, property.Instance),
                 _ => (null, null),
             };
-            return member is not null && instance is not null && (_kinds.IsKind(member) || _kinds.TryGetRequired(member, out _))
+            return member is not null && instance is not null && (_kinds.IsKind(member) || _kinds.ClaimsNothing(member) || _kinds.TryGetRequired(member, out _))
                 && SymbolEqualityComparer.Default.Equals(KindFacts.Subject(instance), subject);
         }
 
