@@ -39,6 +39,78 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-1973: The helper does something else before it returns the high word of its first argument.
+        private const string Source1973 =
+            """"
+            #nullable enable
+            using System;
+            namespace CanonicalCase_1973
+            {
+                // BEGIN_CITED
+                internal static class ArcCosine
+                {
+                    public static double Acos(double x, double reflected)
+                    {
+                        var high = HighWord(x, reflected);
+                        var magnitude = high & 0x7fffffff;
+                        if (magnitude <= 0x3c600000) return 1.5707963267948966d + 6.123233995736766E-17d; // <- MUST-FIRE here
+                        var r = R(x * x);
+                        return 1.5707963267948966d - (x - (6.123233995736766E-17d - x * r));
+                    }
+
+                    private static int HighWord(double value, double other)
+                    {
+                        var shift = sizeof(int) * 8;
+                        return (int)(BitConverter.DoubleToInt64Bits(value) >> 32);
+                    }
+
+                    private static double R(double z)
+                    {
+                        var p = z * (0.16 + z * -0.32);
+                        var q = 1.0 + z * -2.4;
+                        return p / q;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-1974: The helper writes its parameter first, so the test bounds another double.
+        private const string Source1974 =
+            """"
+            #nullable enable
+            using System;
+            namespace CanonicalCase_1974
+            {
+                // BEGIN_CITED
+                internal static class ArcCosine
+                {
+                    public static double Acos(double x, double reflected)
+                    {
+                        var high = HighWord(x, reflected);
+                        var magnitude = high & 0x7fffffff;
+                        if (magnitude <= 0x3c600000) return 1.5707963267948966d + 6.123233995736766E-17d; // <- MUST-NOT-FIRE here
+                        var r = R(x * x);
+                        return 1.5707963267948966d - (x - (6.123233995736766E-17d - x * r));
+                    }
+
+                    private static int HighWord(double value, double other)
+                    {
+                        value = other;
+                        return (int)(BitConverter.DoubleToInt64Bits(value) >> 32);
+                    }
+
+                    private static double R(double z)
+                    {
+                        var p = z * (0.16 + z * -0.32);
+                        var q = 1.0 + z * -2.4;
+                        return p / q;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
         // CC-1851: The helper reads its second parameter, so the test bounds the other double and the shortcut decides the result.
         private const string Source1851 =
             """"
@@ -334,6 +406,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // END_CITED
             }
             """";
+
+        [Fact(DisplayName = "CC-1973")]
+        public Task CC1973Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1973",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1Redundant,
+                Source1973);
+
+        [Fact(DisplayName = "CC-1974")]
+        public Task CC1974Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1974",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass1Or2,
+                Source1974);
 
         [Fact(DisplayName = "CC-1850")]
         public Task CC1850Async() =>
