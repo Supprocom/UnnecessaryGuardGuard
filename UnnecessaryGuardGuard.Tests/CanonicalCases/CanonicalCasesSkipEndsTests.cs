@@ -230,5 +230,76 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-1999")]
         public Task CC1999Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1999", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1999);
+
+        // CC-2196: the sink writes a file through .NET and prints.
+        private const string Source2196 =
+            """"
+            #nullable enable
+            using System;
+            using System.Globalization;
+            using System.IO;
+            namespace CanonicalCase_2196
+            {
+                // BEGIN_CITED
+                public sealed class Sink
+                {
+                    private readonly string _path;
+                    public Sink(string path) { _path = path; }
+                    public void Offer(ulong seq) { File.AppendAllText(_path, seq.ToString(CultureInfo.InvariantCulture)); Console.WriteLine(seq); }
+                }
+
+                public static class C
+                {
+                    public static void M(ulong seq, int kind, Sink sink)
+                    {
+                        ArgumentNullException.ThrowIfNull(sink);
+                        if (kind != 2)   // <- MUST-FIRE here
+                        {
+                            sink.Offer(seq);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2196")]
+        public Task CC2196Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2196", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2196);
+
+        // CC-2197: the sink only counts, and prints the count.
+        private const string Source2197 =
+            """"
+            #nullable enable
+            using System;
+            using System.Globalization;
+            using System.IO;
+            namespace CanonicalCase_2197
+            {
+                // BEGIN_CITED
+                public sealed class Sink
+                {
+                    private int _offered;
+                    public void Offer(ulong seq) { _offered++; Console.WriteLine(_offered); }
+                }
+
+                public static class C
+                {
+                    public static void M(ulong seq, int kind, Sink sink)
+                    {
+                        ArgumentNullException.ThrowIfNull(sink);
+                        if (kind != 2)   // <- MUST-NOT-FIRE here
+                        {
+                            sink.Offer(seq);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2197")]
+        public Task CC2197Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2197", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source2197);
     }
 }
