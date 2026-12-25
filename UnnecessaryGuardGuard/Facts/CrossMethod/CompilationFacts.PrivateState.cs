@@ -36,6 +36,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IMethodSymbol Ctor,
             IFieldSymbol ConstrainedBacking,
             ValueFact ConstrainedFact,
+            SyntaxNode Creation,
             int Depth);
 
         private sealed class ConditionalCtorKeyComparer : IEqualityComparer<ConditionalCtorKey>
@@ -44,12 +45,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 x.Depth == y.Depth
                 && SymbolEqualityComparer.Default.Equals(x.Ctor, y.Ctor)
                 && SymbolEqualityComparer.Default.Equals(x.ConstrainedBacking, y.ConstrainedBacking)
-                && x.ConstrainedFact.SameAs(y.ConstrainedFact);
+                && x.ConstrainedFact.SameAs(y.ConstrainedFact)
+                && x.Creation == y.Creation;
 
             public int GetHashCode(ConditionalCtorKey obj) =>
                 unchecked((((SymbolEqualityComparer.Default.GetHashCode(obj.Ctor) * 397)
                     ^ SymbolEqualityComparer.Default.GetHashCode(obj.ConstrainedBacking)) * 31)
                     ^ obj.ConstrainedFact.Range.GetHashCode()
+                    ^ obj.Creation.GetHashCode()
                     ^ obj.Depth);
         }
 
@@ -1042,16 +1045,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
-        // Two get-only instance properties of a sealed class with one constructor. A struct counts as sealed, but default(T) and an
-        // array element are instances no constructor made.
-
-        // UGG override: UGG7001
-        // Why: the 1 is as far as the proof goes: one constructor whose assignments are read. A class with several, each pairing the two properties, is not read yet, a limit of UGG.
-        private static bool AreSetOnlyByTheOneConstructor(INamedTypeSymbol type, IPropertySymbol first, IPropertySymbol second) =>
+        // Two get-only instance properties of a sealed class whose constructors each set them themselves: a constructor that
+        // hands over to another one is not judged by its own body. A struct counts as sealed, but default(T) and an array element
+        // are instances no constructor made.
+        private static bool AreSetOnlyByTheConstructors(INamedTypeSymbol type, IPropertySymbol first, IPropertySymbol second) =>
             type is { TypeKind: TypeKind.Class, IsSealed: true }
             && first is { SetMethod: null, IsStatic: false }
             && second is { SetMethod: null, IsStatic: false }
-            && type.InstanceConstructors is [_];
+            && !type.InstanceConstructors.Any(static constructor => constructor.DeclaringSyntaxReferences.Any(static reference =>
+                reference.GetSyntax() is ConstructorDeclarationSyntax { Initializer.ThisOrBaseKeyword.RawKind: (int)SyntaxKind.ThisKeyword }));
 
         internal ValueFact ConditionalPropertyFactOf(
             INamedTypeSymbol closedType,
@@ -1062,8 +1064,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             NoteHelperMargin(sizeof(short));
             if (CurrentRequest is not null
                 || _helperEvalDepth >= sizeof(short)
-                || !AreSetOnlyByTheOneConstructor(closedType, constrainedProp, queriedProp)
-                || !HasNoUnknownCallers(closedType.InstanceConstructors[0])
+                || !AreSetOnlyByTheConstructors(closedType, constrainedProp, queriedProp)
                 || Routes.Uninvited.ContainsKey(closedType.OriginalDefinition)
                 || TrackedValue.BackingFieldOf(constrainedProp) is not { } constrainedBacking
                 || TrackedValue.BackingFieldOf(queriedProp) is not { } queriedBacking)
@@ -1071,22 +1072,45 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
-            IMethodSymbol ctor = closedType.InstanceConstructors[0];
-            // Reflection that writes what the constructor is given, or what it leaves.
-            if (ctor.Parameters.Cast<ISymbol>().Append(constrainedProp).Append(queriedProp).Append(constrainedBacking).Append(queriedBacking)
-                .Any(key => Routes.EdgesOf(key.OriginalDefinition).Count > 0 || HasUnresolvedRouteTo(key.OriginalDefinition)))
+            // The queried value is what any of the creations can leave: every one has to be read.
+            ValueFact? joined = null;
+            foreach (IMethodSymbol ctor in closedType.InstanceConstructors)
             {
-                return ValueFact.Top;
+                // Reflection that writes what the constructor is given, or what it leaves.
+                if (!HasNoUnknownCallers(ctor)
+                    || ctor.Parameters.Cast<ISymbol>().Append(constrainedProp).Append(queriedProp).Append(constrainedBacking).Append(queriedBacking)
+                        .Any(key => Routes.EdgesOf(key.OriginalDefinition).Count > 0 || HasUnresolvedRouteTo(key.OriginalDefinition)))
+                {
+                    return ValueFact.Top;
+                }
+
+                foreach (CallSite site in Index.SitesOf(ctor))
+                {
+                    ValueFact left = QueriedAfter(ctor, site, constrainedBacking, queriedBacking, constrainedFact);
+                    joined = joined is { } before ? before.Join(left) : left;
+                }
             }
 
-            IReadOnlyList<CallSite> creations = Index.SitesOf(ctor);
-            if (creations.Count != sizeof(byte) || _bodies.BodyOf(ctor)?.Root is not { } ctorBody)
+            ValueFact narrowed = joined ?? ValueFact.Top;
+            if (!narrowed.SameAs(ValueFact.Top))
             {
-                return ValueFact.Top;
+                _untrackedCompFactsTouches++;
+                SolveReceipt.NoteUncacheable();
             }
 
-            CallSite site = creations[0];
-            if (site.Function is not { } callerMethod
+            return narrowed;
+        }
+
+        // What one creation leaves in the queried field when the constrained property holds the constrained fact.
+        private ValueFact QueriedAfter(
+            IMethodSymbol ctor,
+            CallSite site,
+            IFieldSymbol constrainedBacking,
+            IFieldSymbol queriedBacking,
+            ValueFact constrainedFact)
+        {
+            if (_bodies.BodyOf(ctor)?.Root is not { } ctorBody
+                || site.Function is not { } callerMethod
                 || site.FunctionRoot is not { } callerRoot
                 || FindAssignedCtorParameter(ctorBody, constrainedBacking) is not { } constrainedCtorParam
                 || site.Arguments.FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.Parameter?.OriginalDefinition, constrainedCtorParam.OriginalDefinition)) is not { } callerArg
@@ -1095,7 +1119,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
-            var ctorKey = new ConditionalCtorKey(ctor.OriginalDefinition, constrainedBacking.OriginalDefinition, constrainedFact, _helperEvalDepth);
+            var ctorKey = new ConditionalCtorKey(ctor.OriginalDefinition, constrainedBacking.OriginalDefinition, constrainedFact, site.Call.Syntax, _helperEvalDepth);
             FactState? ctorExit = DialHits.Current is not null && !IsAnswering
                 ? Remembered(
                     _conditionalCtorExits,
@@ -1103,16 +1127,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     ctorKey,
                     _ => EvaluateConditionalConstructorExit(ctor, ctorBody, site, callerMethod, callerRoot, callerOwnerParam, callerOwnerProp, constrainedFact))
                 : EvaluateConditionalConstructorExit(ctor, ctorBody, site, callerMethod, callerRoot, callerOwnerParam, callerOwnerProp, constrainedFact);
-            ValueFact narrowed = ctorExit is { IsBottom: false }
+            return ctorExit is { IsBottom: false }
                 ? ctorExit.Get(TrackedValue.ForField(queriedBacking))
                 : ValueFact.Top;
-            if (!narrowed.SameAs(ValueFact.Top))
-            {
-                _untrackedCompFactsTouches++;
-                SolveReceipt.NoteUncacheable();
-            }
-
-            return narrowed;
         }
 
         private FactState? EvaluateConditionalConstructorExit(
