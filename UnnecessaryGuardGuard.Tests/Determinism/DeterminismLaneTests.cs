@@ -128,7 +128,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         /// no Class 1 or Class 2 report. The five thread settings run on an input on which every rule reports.
         /// </summary>
         [Fact]
-        public async Task FiveRunsOnUggsOwnSourceGiveTheSameFindingsAsync()
+        public async Task TwoRunsOnUggsOwnSourceAndItsCutCopiesGiveTheSameFindingsAsync()
         {
             var sequential = Task.Run(() => RunCopiesAsync(OwnSource()), TestContext.Current.CancellationToken);
 
