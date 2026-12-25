@@ -428,6 +428,13 @@ namespace UnnecessaryGuardGuard.Typing
                 }
             }
 
+            return IsAnsweredJson(read, member, instance, compilation, containing);
+        }
+
+        // Where a reader is claims nothing; a kind read or Read() is answered where its other side is noticed, and a typed read
+        // where every path to it has tested for its kind.
+        private bool IsAnsweredJson(IOperation read, ISymbol member, IOperation? instance, Compilation compilation, ISymbol containing)
+        {
             if (_kinds.TellsPosition(member))
             {
                 return true;

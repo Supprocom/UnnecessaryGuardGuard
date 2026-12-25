@@ -12,6 +12,19 @@ namespace UnnecessaryGuardGuard.Typing
     /// </summary>
     internal sealed class KindFacts
     {
+        // .NET's own reads of a number, and of the values it writes as a JSON string.
+        private static readonly string[] NumberReads =
+        {
+            "GetByte", "GetSByte", "GetInt16", "GetUInt16", "GetInt32", "GetUInt32", "GetInt64", "GetUInt64", "GetSingle", "GetDouble", "GetDecimal",
+            "TryGetByte", "TryGetSByte", "TryGetInt16", "TryGetUInt16", "TryGetInt32", "TryGetUInt32", "TryGetInt64", "TryGetUInt64", "TryGetSingle",
+            "TryGetDouble", "TryGetDecimal",
+        };
+
+        private static readonly string[] TextReads =
+        {
+            "GetGuid", "GetDateTime", "GetDateTimeOffset", "GetBytesFromBase64", "TryGetGuid", "TryGetDateTime", "TryGetDateTimeOffset", "TryGetBytesFromBase64",
+        };
+
         private readonly Dictionary<ISymbol, long> _required = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, long> _every = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _position = new(SymbolEqualityComparer.Default);
@@ -153,8 +166,7 @@ namespace UnnecessaryGuardGuard.Typing
                 : null;
         }
 
-        // UGG override: UGG4002
-        // Why: a constant of one of the two JSON kind enums, whose type the caller fixed; its value is read as the number it is.
+        // A constant of one of the two JSON kind enums, as a bit.
         private static long? Bit(IOperation constant) =>
             constant.ConstantValue is { HasValue: true, Value: { } value } ? Bit(value) : null;
 
@@ -174,7 +186,8 @@ namespace UnnecessaryGuardGuard.Typing
             AddMembers(_required, element, Named(kinds, "Object"), "EnumerateObject", "GetProperty", "TryGetProperty");
             AddMembers(_required, element, text | Named(kinds, "Null"), "GetString");
             AddMembers(_required, element, Named(kinds, "True") | Named(kinds, "False"), "GetBoolean");
-            AddByResult(element, number, text);
+            AddMembers(_required, element, number, NumberReads);
+            AddMembers(_required, element, text, TextReads);
         }
 
         private void AddReader(INamedTypeSymbol? reader, INamedTypeSymbol? kinds)
@@ -189,28 +202,8 @@ namespace UnnecessaryGuardGuard.Typing
             AddMembers(_every, reader, Bits(kinds, _ => true), "TokenType");
             AddMembers(_required, reader, text | Named(kinds, "Null"), "GetString");
             AddMembers(_required, reader, Named(kinds, "True") | Named(kinds, "False"), "GetBoolean");
-            AddByResult(reader, number, text);
-        }
-
-        // The Get* and TryGet* reads of a number need a number; those of a Guid, a date or base64 bytes need a string.
-        private void AddByResult(INamedTypeSymbol type, long number, long text)
-        {
-            foreach (var method in type.GetMembers().OfType<IMethodSymbol>().Where(method => !_required.ContainsKey(method)))
-            {
-                var result = method.Parameters is [{ RefKind: RefKind.Out } output] ? output.Type : method.ReturnType;
-                if (result.SpecialType is >= SpecialType.System_SByte and <= SpecialType.System_Double)
-                {
-                    _required[method] = number;
-                }
-                else if (method.Parameters.All(parameter => parameter.RefKind == RefKind.Out)
-                    && result is IArrayTypeSymbol or { TypeKind: TypeKind.Struct, SpecialType: SpecialType.None or SpecialType.System_DateTime }
-                    && method.DeclaredAccessibility == Accessibility.Public
-                    && method.MethodKind == MethodKind.Ordinary
-                    && !method.ReturnsVoid)
-                {
-                    _required[method] = text;
-                }
-            }
+            AddMembers(_required, reader, number, NumberReads);
+            AddMembers(_required, reader, text, TextReads);
         }
 
         private static long Named(INamedTypeSymbol kinds, string name) => Bits(kinds, field => string.Equals(field.Name, name, StringComparison.Ordinal));
