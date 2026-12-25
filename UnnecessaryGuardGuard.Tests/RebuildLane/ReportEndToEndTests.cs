@@ -23,7 +23,6 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
     public sealed class ReportEndToEndTests
     {
         private static readonly HashSet<string> EmptySet = new(StringComparer.Ordinal);
-        private static readonly string[] RestoreArgs = { "restore", "Three.slnx", "-v:normal" };
 
         [Fact]
         public async Task InToolFindingsEqualBuildFindingsLineForLineOnAThreeProjectSolutionAsync()
@@ -31,10 +30,9 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
             using var fixture = new ThreeProjectFixture(includeErrors: false);
-            await fixture.RestoreAsync(cancellation).ConfigureAwait(true);
-
-            var workspace = await WorkspaceReport.AnalyzeAsync(fixture.SolutionPath, inject: false, EmptySet, EmptySet, cancellation).ConfigureAwait(true);
+            // The build restores the solution, so the workspace can be opened after it.
             var buildFindings = await fixture.RunBuildSarifFindingsAsync(cancellation).ConfigureAwait(true);
+            var workspace = await WorkspaceReport.AnalyzeAsync(fixture.SolutionPath, inject: false, EmptySet, EmptySet, cancellation).ConfigureAwait(true);
 
             var buildLines = FormatFindings(buildFindings);
             var inToolLines = FormatFindings(workspace.Findings);
@@ -80,7 +78,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
             using var diffOut = new StringWriter(CultureInfo.InvariantCulture);
             using var diffErr = new StringWriter(CultureInfo.InvariantCulture);
-            var diffExit = await SitesReport.RunAsync(fixture.SolutionPath, earlierPath, diffOut, diffErr, cancellation).ConfigureAwait(true);
+            // The first listing built the solution, and nothing changed since: the second one is for the comparison.
+            var diffExit = await SitesReport.RunAsync(fixture.SolutionPath, earlierPath, diffOut, diffErr, cancellation, build: false).ConfigureAwait(true);
             Assert.True(diffExit == 0, "sites --diff failed: " + diffErr);
             Assert.Contains("0 new, 0 changed,", diffOut.ToString(), StringComparison.Ordinal);
         }
@@ -128,13 +127,9 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 }
                 """;
 
-            private readonly StringWriter _log = new(CultureInfo.InvariantCulture);
-            private readonly DotnetProcess _runner;
-
             public ThreeProjectFixture(bool includeErrors)
             {
                 Root = Directory.CreateTempSubdirectory("ugg-report-e2e-").FullName;
-                _runner = new DotnetProcess(_log);
                 Write("Three.slnx", Slnx);
                 Write("LibA/LibA.csproj", ProjectXml(null));
                 Write("LibB/LibB.csproj", ProjectXml("../LibA/LibA.csproj"));
@@ -170,16 +165,6 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 }
                 """;
 
-            public async Task RestoreAsync(CancellationToken cancellation)
-            {
-                var exit = await _runner.RunAsync(Root, RestoreArgs, cancellation).ConfigureAwait(false);
-                if (exit != 0)
-                {
-                    throw new InvalidOperationException("dotnet restore exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + _log
-                        + await Harness.ChildDotnet.WhyRestoreFailedAsync(Root, "Three.slnx", cancellation).ConfigureAwait(false));
-                }
-            }
-
             public async Task<IReadOnlyList<ReportFinding>> RunBuildSarifFindingsAsync(CancellationToken cancellation)
             {
                 var sarifDir = Path.Combine(Root, "sarif-out");
@@ -201,7 +186,6 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
             public void Dispose()
             {
-                _log.Dispose();
                 try
                 {
                     Directory.Delete(Root, recursive: true);
