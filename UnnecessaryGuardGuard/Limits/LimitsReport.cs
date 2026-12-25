@@ -524,6 +524,14 @@ namespace UnnecessaryGuardGuard.Limits
                         narrowings.Add((property, site.At, site.Text, site.Position, subsumedGuard, site.Origin));
                     }
                 }
+                else if (DocumentedBuffering.IsNoBuffer(site.Origin))
+                {
+                    // A value .NET defines: an Information (owner, 18 Dec).
+                    EmitInfo(
+                        DiagnosticIds.LiteralBound,
+                        site.At,
+                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}; consider writing it from its source, configuration, or an override.", site.Position, Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields)));
+                }
                 else if (!IsReportedAtDeclaration(site.Origin))
                 {
                     var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
@@ -850,6 +858,11 @@ namespace UnnecessaryGuardGuard.Limits
                             DiagnosticIds.LiteralParameterDefaultBound,
                             value.GetLocation(),
                             string.Format(CultureInfo.InvariantCulture, "The default value of '{0}' may be used as a {1} bound; {2}", site.Parameter.Name, site.Position, UnprovenNote(site.Parameter.ContainingSymbol)));
+                    }
+                    else if (Literals.IntegerValue(defaultOp) is { } inherited && DotNetMeaning.DefinesParameterLiteral(site.Parameter, inherited, _state.Compilation))
+                    {
+                        // The default .NET gives the member this one implements or overrides: an Information (owner, 18 Dec).
+                        EmitInfo(DiagnosticIds.LiteralParameterDefaultBound, value.GetLocation(), DefaultMessage(site.Parameter.Name, site.Position));
                     }
                     else
                     {

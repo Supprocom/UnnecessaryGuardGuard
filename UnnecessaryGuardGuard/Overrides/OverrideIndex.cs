@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Overrides
             }
 
             var key = OverrideParser.InnermostTarget(tree.GetRoot(), diagnostic.Location.SourceSpan.Start);
-            return key is { } target && lazy.Value.ByTarget.TryGetValue(target, out var block) && block.Names(diagnostic.Id);
+            return key is { } target && lazy.Value.Naming(target, diagnostic.Id) is not null;
         }
 
         /// <inheritdoc />
@@ -63,7 +63,7 @@ namespace UnnecessaryGuardGuard.Overrides
             }
 
             var key = OverrideParser.InnermostTarget(tree.GetRoot(), diagnostic.Location.SourceSpan.Start);
-            if (key is not { } target || !lazy.Value.ByTarget.TryGetValue(target, out var block) || !block.Names(diagnostic.Id))
+            if (key is not { } target || lazy.Value.Naming(target, diagnostic.Id) is not { } block)
             {
                 return false;
             }
@@ -84,16 +84,21 @@ namespace UnnecessaryGuardGuard.Overrides
                 Blocks = blocks;
                 foreach (var block in blocks)
                 {
-                    if (block.Target is { } target && !ByTarget.ContainsKey(target))
+                    if (block.Target is { } target)
                     {
-                        ByTarget.Add(target, block);
+                        // Blocks arrive in source order: the one nearest the statement is asked first.
+                        _byTarget[target] = _byTarget.TryGetValue(target, out var above) ? above.Insert(0, block) : ImmutableList.Create(block);
                     }
                 }
             }
 
             public ImmutableArray<OverrideBlock> Blocks { get; }
 
-            public Dictionary<TargetKey, OverrideBlock> ByTarget { get; } = new();
+            private readonly Dictionary<TargetKey, ImmutableList<OverrideBlock>> _byTarget = new();
+
+            /// <summary>The block that covers <paramref name="id"/> at the target: a second one that names it covers nothing.</summary>
+            public OverrideBlock? Naming(TargetKey target, string id) =>
+                _byTarget.TryGetValue(target, out var blocks) ? blocks.FirstOrDefault(block => block.Names(id)) : null;
         }
     }
 }

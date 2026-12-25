@@ -96,6 +96,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return new ProofResult(ProofStatus.Needed, coverer: null, start);
             }
 
+            // The later condition holds this part again beside others: the repeat there is what is dead, so this one stays.
+            if (RepeatedAmongOthers(context, start, part, later.Site))
+            {
+                return new ProofResult(ProofStatus.Needed, coverer: null, start, later.Site);
+            }
+
             string coverer = "the guard '" + later.Site.ConditionText + "' at line " + Line(later.Site);
 
             // The later guard reads a value that does not exist, or is changed, at this point: it can't stand here.
@@ -137,6 +143,14 @@ namespace UnnecessaryGuardGuard.ClassOne
                 && laterParts.All(laterPart => part.Assume(context, laterPart.Assume(context, start, truth: true), truth: false).IsBottom);
         }
 
+        // Some part of the later guard can be true only when this part is, and another of its parts can be true without it.
+        private static bool RepeatedAmongOthers(ProofContext context, FactState start, FirePart part, GuardSite later)
+        {
+            ImmutableArray<FirePart> laterParts = FireParts.Build(later);
+            return !Equivalent(context, start, part, later)
+                && laterParts.Any(laterPart => part.Assume(context, laterPart.Assume(context, start, truth: true), truth: false).IsBottom);
+        }
+
         private static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part, IReadOnlyList<FirePart> remaining)
         {
             ProofResult result = Prove(context, scope, start, part, remaining);
@@ -146,7 +160,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return NeverTrue(context, start, part);
                 case ProofStatus.Needed:
                     return AlwaysTrue(context, scope, start, part)
-                        ?? ExitEquivalence.Check(context, scope, start, part, remaining)
+                        // The code below ends the same way because of that repeat, so it says nothing about this part.
+                        ?? (result.Guard is null ? ExitEquivalence.Check(context, scope, start, part, remaining) : null)
                         ?? ArmAnalysis.Check(context, scope, part, remaining);
                 case ProofStatus.CoveredByParts:
                 case ProofStatus.CoveredByGuard:

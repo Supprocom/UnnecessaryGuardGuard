@@ -81,6 +81,31 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             }
             """;
 
+        // Two constructors: the second one pairs a large mode with another size, so the check is reached.
+        private const string SecondConstructorBreaksThePair = """
+            internal sealed class Cfg {
+                internal int Mode { get; }
+                internal int Size { get; }
+                internal bool Big => Mode > 5;
+                internal Cfg(int mode, int size) { Mode = mode; Size = size; }
+                internal Cfg(int mode, int size, int spare) { Mode = mode; Size = size - spare; }
+            }
+            internal sealed class Src { internal int Level { get; init; } }
+            public static class P {
+                internal static Cfg Make(Src s) => new Cfg(s.Level, s.Level > 5 ? 50 : 10);
+                internal static Cfg Other(Src s) => new Cfg(s.Level, s.Level > 5 ? 50 : 10, 1);
+                internal static int Use(Cfg c) { if (c.Big) { if (c.Size != 50) { return -1; } return 1; } return 0; }
+                public static int Run() { var c = Other(new Src { Level = 9 }); return Use(c) + Use(Make(new Src { Level = 1 })); }
+            }
+            """;
+
+        [Fact]
+        public async Task ASecondConstructorThatBreaksThePairKeepsTheCheck()
+        {
+            await AssertNoErrorAsync(SecondConstructorBreaksThePair).ConfigureAwait(true);
+            Assert.Equal("-1", Run(SecondConstructorBreaksThePair, "Run"));
+        }
+
         private const string SettableMode = """
             internal sealed class Cfg {
                 internal int Mode { get; set; }
@@ -191,6 +216,14 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         {
             await AssertNoErrorAsync(SettableSibling).ConfigureAwait(true);
             Assert.Equal("-1", Run(SettableSibling, "Run"));
+        }
+
+        [Fact]
+        public async Task TwoConstructorsThatEachPairThePropertiesProveTheCheck()
+        {
+            var source = SecondConstructorBreaksThePair.Replace("Size = size - spare;", "Size = size;", StringComparison.Ordinal);
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal));
         }
 
         [Fact]

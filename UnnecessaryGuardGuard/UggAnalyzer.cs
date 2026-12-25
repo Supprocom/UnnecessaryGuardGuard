@@ -114,10 +114,14 @@ namespace UnnecessaryGuardGuard
             if (build.IsTestProject && !build.IsPackable)
             {
                 // A test project (spec 2.6). UGG9004 and UGG9005 come from the targets file.
-                context.RegisterCompilationEndAction(end => ReportIfAny(end, policy.Apply(Diagnostic.Create(
-                    UggDescriptors.Summary,
-                    Location.None,
-                    SkippedTestProject))));
+                context.RegisterCompilationEndAction(end =>
+                {
+                    ReportIfAny(end, policy.Apply(Diagnostic.Create(UggDescriptors.Summary, Location.None, SkippedTestProject)));
+
+                    // Nothing is reported in this project, so no override in it covers anything.
+                    var unused = new OverrideIndex(end.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
+                    Finish.ReportUnused(end, policy, unused);
+                });
                 return;
             }
 

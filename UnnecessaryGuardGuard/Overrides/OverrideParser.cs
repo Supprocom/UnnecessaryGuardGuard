@@ -125,15 +125,45 @@ namespace UnnecessaryGuardGuard.Overrides
 
         private static void AddBlock(SyntaxTree tree, List<SyntaxTrivia> lines, TargetKey? target, ImmutableArray<OverrideBlock>.Builder builder)
         {
-            var header = lines[0];
-            var headerText = header.ToString();
-            if (!headerText.StartsWith(HeaderPrefix, StringComparison.Ordinal))
+            // A header under another comment line is in the wrong place: it covers nothing, and is reported for that.
+            if (!IsHeader(lines[0]))
             {
+                builder.AddRange(lines.Where(IsHeader).Select(line => Block(tree, line, ImmutableArray<string>.Empty, null, misplaced: true)));
                 return;
             }
 
+            // A header inside the run starts a block of its own, so that each override is judged by what it covers. Headers with
+            // nothing between them share the lines under the last one.
+            var blocks = new List<OverrideBlock>();
+            var shared = ImmutableArray<string>.Empty;
+            var rest = new List<string>();
+            foreach (var line in Enumerable.Reverse(lines))
+            {
+                var text = line.ToString();
+                if (!IsHeader(line))
+                {
+                    rest.Insert(0, text.StartsWith(LinePrefix, StringComparison.Ordinal) ? text.Substring(LinePrefix.Length) : text);
+                    continue;
+                }
+
+                if (rest.Any())
+                {
+                    shared = rest.ToImmutableArray();
+                    rest.Clear();
+                }
+
+                blocks.Add(Block(tree, line, shared, target, misplaced: false));
+            }
+
+            builder.AddRange(Enumerable.Reverse(blocks));
+        }
+
+        private static bool IsHeader(SyntaxTrivia line) => line.ToString().StartsWith(HeaderPrefix, StringComparison.Ordinal);
+
+        private static OverrideBlock Block(SyntaxTree tree, SyntaxTrivia header, ImmutableArray<string> rest, TargetKey? target, bool misplaced)
+        {
             var ids = new List<string>();
-            foreach (var part in headerText.Substring(HeaderPrefix.Length).Split(IdSeparator))
+            foreach (var part in header.ToString().Substring(HeaderPrefix.Length).Split(IdSeparator))
             {
                 var id = part.Trim();
                 if (!ids.Contains(id, StringComparer.Ordinal))
@@ -142,14 +172,7 @@ namespace UnnecessaryGuardGuard.Overrides
                 }
             }
 
-            var rest = ImmutableArray.CreateBuilder<string>();
-            for (var i = 1; i < lines.Count; i++)
-            {
-                var text = lines[i].ToString();
-                rest.Add(text.StartsWith(LinePrefix, StringComparison.Ordinal) ? text.Substring(LinePrefix.Length) : text);
-            }
-
-            builder.Add(new OverrideBlock(tree, header.Span, ids.ToImmutableArray(), rest.ToImmutable(), target));
+            return new OverrideBlock(tree, header.Span, ids.ToImmutableArray(), rest, target, misplaced);
         }
 
         /// <summary>The outermost statement or member declaration whose first token is <paramref name="token"/>.</summary>

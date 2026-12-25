@@ -23,6 +23,23 @@ namespace UnnecessaryGuardGuard.Overrides
             ReportSummary(context, state, counts, unfinished, dialHits);
         }
 
+        /// <summary>Reports every override of a project in which UGG reports nothing for it to cover.</summary>
+        internal static void ReportUnused(CompilationAnalysisContext context, SeverityPolicy policy, IOverrideIndex overrides)
+        {
+            foreach (var block in overrides.AllBlocks())
+            {
+                var location = Location.Create(block.Tree, block.HeaderSpan);
+                foreach (var id in block.Ids)
+                {
+                    if (ProblemOf(block, id) is { } problem
+                        && policy.Apply(Diagnostic.Create(UggDescriptors.StaleOverride, location, problem)) is { } stale)
+                    {
+                        context.ReportDiagnostic(stale);
+                    }
+                }
+            }
+        }
+
         private static NarrowingCounts ReportNarrowings(CompilationAnalysisContext context, UggCompilationState state)
         {
             var counts = new NarrowingCounts();
@@ -129,6 +146,11 @@ namespace UnnecessaryGuardGuard.Overrides
             if (!UggDiagnosticSink.IsOverridable(id))
             {
                 return string.Format(CultureInfo.InvariantCulture, "The override names {0}, an ID that can't be overridden. Delete that ID from the comment.", id);
+            }
+
+            if (block.Misplaced)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "This override for {0} covers nothing, because it isn't the first line of its comment. Make it the first line, directly above the code, or delete it.", id);
             }
 
             return block.IsUsed(id)
