@@ -8,9 +8,6 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal readonly record struct LoudSinkOutcome(LoudLevel Level, UnprovenReason? Reason = null, IMethodSymbol? Callee = null, UnprovenKind? Kind = null)
     {
-        /// <summary>The callee as text, made once: what tells two unproven answers apart when nothing else does.</summary>
-        public string? CalleeText { get; } = Callee?.ToDisplayString();
-
         public static LoudSinkOutcome ProvenSilent => new(LoudLevel.ProvenSilent);
 
         public static LoudSinkOutcome ProvenLoud => new(LoudLevel.ProvenLoud);
