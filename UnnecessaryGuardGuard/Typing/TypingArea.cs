@@ -19,7 +19,6 @@ namespace UnnecessaryGuardGuard.Typing
 
             new DynamicDispatchRules(state, symbols).Register(context);
             new UntypedReadRules(state, symbols, carriers, foreign).Register(context);
-            new ByteNumberRules(state, symbols).Register(context);
             typeChecking.Register(context);
         }
 

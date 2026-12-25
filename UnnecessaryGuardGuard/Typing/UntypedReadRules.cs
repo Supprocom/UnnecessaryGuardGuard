@@ -31,6 +31,7 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly TypingSymbols _symbols;
         private readonly Carriers _carriers;
         private readonly ForeignSignatures _foreign;
+        private readonly ByteNumberFlow _numbers;
         private readonly KindFacts _kinds;
         private readonly Wrappers _wrappers;
         private readonly INamedTypeSymbol? _serializer;
@@ -43,6 +44,7 @@ namespace UnnecessaryGuardGuard.Typing
             _symbols = symbols;
             _carriers = carriers;
             _foreign = foreign;
+            _numbers = new ByteNumberFlow(state, symbols);
             _kinds = new KindFacts(state.Compilation);
             _wrappers = new Wrappers(state, symbols, carriers, _kinds);
             _kinds.PassedBy = _wrappers.Passed;
@@ -87,7 +89,16 @@ namespace UnnecessaryGuardGuard.Typing
                 return;
             }
 
-            if (IsRead(operation) && !IsDocumentWrite(operation) && !IsAnswered(operation, context.Compilation, context.ContainingSymbol) && CheckedReadTrace(operation, context.Compilation, context.ContainingSymbol) is var trace and not ReadTrace.Traced)
+            if (!IsRead(operation) || IsDocumentWrite(operation))
+            {
+                return;
+            }
+
+            if (IsAnswered(operation, context.Compilation, context.ContainingSymbol))
+            {
+                _numbers.Judge(context, operation);
+            }
+            else if (CheckedReadTrace(operation, context.Compilation, context.ContainingSymbol) is var trace and not ReadTrace.Traced)
             {
                 Report(context.ReportDiagnostic, ReportedNode(operation), trace == ReadTrace.Unproven);
             }
