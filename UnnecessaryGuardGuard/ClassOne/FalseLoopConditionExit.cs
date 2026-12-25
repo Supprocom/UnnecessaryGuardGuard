@@ -341,7 +341,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 // UGG override: UGG7001
-                // Why: the 2 is the two strings an equality compares.
+                // Why: the 2 is the .NET signature: string.Equals compares two strings.
                 if (!string.Equals(method.Name, nameof(string.Equals), StringComparison.Ordinal)
                     || !arguments.Where(IsComparison).All(a => IsOrdinalHere(a.Value))
                     || Compared(call) is not [var first, var second, ..]

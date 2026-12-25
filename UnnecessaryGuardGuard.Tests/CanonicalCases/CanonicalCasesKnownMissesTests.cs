@@ -7,12 +7,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesKnownMissesTests
     {
-        // CC-1850: The shortcut for tiny arguments, its high word read by a helper with a second parameter: the code below gives the same.
-        private const string Source1850 =
+        // CC-2050: The shortcut for tiny arguments, its high word read by a helper with a second parameter: the code below gives the same.
+        private const string Source2050 =
             """"
             #nullable enable
             using System;
-            namespace CanonicalCase_1850
+            namespace CanonicalCase_2050
             {
                 // BEGIN_CITED
                 internal static class ArcCosine
@@ -111,12 +111,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        // CC-1851: The helper reads its second parameter, so the test bounds the other double and the shortcut decides the result.
-        private const string Source1851 =
+        // CC-2051: The helper reads its second parameter, so the test bounds the other double and the shortcut decides the result.
+        private const string Source2051 =
             """"
             #nullable enable
             using System;
-            namespace CanonicalCase_1851
+            namespace CanonicalCase_2051
             {
                 // BEGIN_CITED
                 internal static class ArcCosine
@@ -423,21 +423,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
                 Source1974);
 
-        [Fact(DisplayName = "CC-1850")]
-        public Task CC1850Async() =>
+        [Fact(DisplayName = "CC-2050")]
+        public Task CC2050Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-1850",
+                "CC-2050",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.Class1Redundant,
-                Source1850);
+                Source2050);
 
-        [Fact(DisplayName = "CC-1851")]
-        public Task CC1851Async() =>
+        [Fact(DisplayName = "CC-2051")]
+        public Task CC2051Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-1851",
+                "CC-2051",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoClass1Or2,
-                Source1851);
+                Source2051);
 
         [Fact(DisplayName = "CC-1852")]
         public Task CC1852Async() =>

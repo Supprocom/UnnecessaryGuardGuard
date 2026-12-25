@@ -14,8 +14,9 @@ namespace UnnecessaryGuardGuard.Overrides
         private readonly ConcurrentDictionary<string, byte> _used = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, ImmutableArray<string>> _missing = new(StringComparer.Ordinal);
 
-        public OverrideBlock(SyntaxTree tree, TextSpan headerSpan, ImmutableArray<string> ids, ImmutableArray<string> lines, TargetKey? target)
+        public OverrideBlock(SyntaxTree tree, TextSpan headerSpan, ImmutableArray<string> ids, ImmutableArray<string> lines, TargetKey? target, bool misplaced)
         {
+            Misplaced = misplaced;
             Tree = tree;
             HeaderSpan = headerSpan;
             Ids = ids;
@@ -36,6 +37,9 @@ namespace UnnecessaryGuardGuard.Overrides
 
         /// <summary>The node the block targets, or null when no statement, member or directive follows it directly.</summary>
         public TargetKey? Target { get; }
+
+        /// <summary>True when the header stands under another comment line, so the block covers nothing.</summary>
+        public bool Misplaced { get; }
 
         public bool Names(string id) => Ids.Contains(id, StringComparer.Ordinal);
 
