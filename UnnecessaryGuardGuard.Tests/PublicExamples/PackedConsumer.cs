@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,8 +25,6 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
 
         private static readonly string Root = Directory.CreateTempSubdirectory("ugg-consumers-").FullName;
 
-        private static int _counter;
-
         public static async Task<string> FeedAsync()
         {
             await FeedGate.WaitAsync().ConfigureAwait(false);
@@ -46,7 +45,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             Directory.CreateDirectory(feed);
             var project = Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard", "UnnecessaryGuardGuard.csproj");
             using var log = new StringWriter(CultureInfo.InvariantCulture);
-            var exit = await ProcessRunner.RunAsync("dotnet", new[] { "pack", project, "-c", "Release", "-o", feed, "-p:UseSharedCompilation=false", "-nodeReuse:false", "-nologo" }, log, CancellationToken.None).ConfigureAwait(false);
+            var exit = await ProcessRunner.RunAsync("dotnet", new[] { "pack", project, "-c", "Release", "-o", feed, "-p:RunAnalyzers=false", "-nodeReuse:false", "-nologo" }, log, CancellationToken.None).ConfigureAwait(false);
             if (exit != 0)
             {
                 throw new InvalidOperationException("dotnet pack failed:\n" + log);
@@ -55,39 +54,61 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             return feed;
         }
 
-        /// <summary>Builds one project holding <paramref name="files"/> against the packed package. <paramref name="extra"/> is added inside the project element.</summary>
-        public static async Task<BuiltProject> BuildAsync(
-            IReadOnlyDictionary<string, string> files,
-            string extra = "",
-            string nullable = "enable",
-            IReadOnlyDictionary<string, string>? environment = null,
-            IReadOnlyList<string>? arguments = null,
-            string? sharedFolder = null)
+        /// <summary>
+        /// Builds every example, each a project of its own, against the packed package in one <c>dotnet build</c> of one solution: one restore, and a
+        /// project that fails to build does not stop the others. Every example's result is read from its own folder and its own lines of the log.
+        /// </summary>
+        public static async Task<IReadOnlyDictionary<string, BuiltProject>> BuildAllAsync(IReadOnlyDictionary<string, Example> examples)
         {
             var feed = await FeedAsync().ConfigureAwait(false);
-            var folder = sharedFolder ?? Path.Combine(Root, "p" + Interlocked.Increment(ref _counter).ToString(CultureInfo.InvariantCulture));
-            Directory.CreateDirectory(folder);
+            var root = Path.Combine(Root, "examples");
             var packages = Path.Combine(Root, "packages");
-            await File.WriteAllTextAsync(
-                Path.Combine(folder, "App.csproj"),
-                "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <OutputType>Library</OutputType>\n    <Nullable>" + nullable + "</Nullable>\n    <ImplicitUsings>disable</ImplicitUsings>\n    <IsPackable>false</IsPackable>\n"
-                + "    <NuGetAudit>false</NuGetAudit>\n    <RestoreSources>" + feed + "</RestoreSources>\n    <RestorePackagesPath>" + packages + "</RestorePackagesPath>\n    <ErrorLog>" + Path.Combine(folder, "app.sarif") + ",version=2.1</ErrorLog>\n  </PropertyGroup>\n"
-                + "  <ItemGroup>\n    <PackageReference Include=\"" + PackageId + "\" Version=\"0.1.2\" PrivateAssets=\"all\" />\n  </ItemGroup>\n" + extra + "</Project>\n").ConfigureAwait(false);
-            foreach (var file in files)
+            var solution = new StringBuilder("<Solution>\n");
+            foreach (var (name, example) in examples)
             {
-                await File.WriteAllTextAsync(Path.Combine(folder, file.Key), file.Value).ConfigureAwait(false);
+                var folder = Path.Combine(root, name);
+                Directory.CreateDirectory(folder);
+                await File.WriteAllTextAsync(
+                    Path.Combine(folder, name + ".csproj"),
+                    "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <OutputType>Library</OutputType>\n    <AssemblyName>App</AssemblyName>\n    <Nullable>" + example.Nullable + "</Nullable>\n    <ImplicitUsings>disable</ImplicitUsings>\n    <IsPackable>false</IsPackable>\n"
+                    + "    <NuGetAudit>false</NuGetAudit>\n    <RestoreSources>" + feed + "</RestoreSources>\n    <RestorePackagesPath>" + packages + "</RestorePackagesPath>\n    <ErrorLog>" + Path.Combine(folder, "app.sarif") + ",version=2.1</ErrorLog>\n  </PropertyGroup>\n"
+                    + "  <ItemGroup>\n    <PackageReference Include=\"" + PackageId + "\" Version=\"0.1.2\" PrivateAssets=\"all\" />\n  </ItemGroup>\n" + example.Extra + "</Project>\n").ConfigureAwait(false);
+                foreach (var file in example.Files)
+                {
+                    await File.WriteAllTextAsync(Path.Combine(folder, file.Key), file.Value).ConfigureAwait(false);
+                }
+
+                if (example.EditorConfig is not null)
+                {
+                    await File.WriteAllTextAsync(Path.Combine(folder, ".editorconfig"), "root = true\n\n" + example.EditorConfig).ConfigureAwait(false);
+                }
+
+                solution.Append("  <Project Path=\"").Append(name).Append('/').Append(name).Append(".csproj\" />\n");
             }
 
-            var sarif = Path.Combine(folder, "app.sarif");
-            File.Delete(sarif);
-            var args = new List<string> { "build", Path.Combine(folder, "App.csproj"), "--no-incremental", "-p:UseSharedCompilation=false", "-nodeReuse:false", "-nologo", "-v:q" };
-            if (arguments is not null)
-            {
-                args.AddRange(arguments);
-            }
-
+            var solutionPath = Path.Combine(root, "Examples.slnx");
+            await File.WriteAllTextAsync(solutionPath, solution.Append("</Solution>\n").ToString()).ConfigureAwait(false);
+            var args = new[] { "build", solutionPath, "--no-incremental", "-nodeReuse:false", "-nologo", "-v:q" };
             using var log = new StringWriter(CultureInfo.InvariantCulture);
-            var exit = await ProcessRunner.RunAsync("dotnet", args, log, CancellationToken.None, environment).ConfigureAwait(false);
+            _ = await ProcessRunner.RunAsync("dotnet", args, log, CancellationToken.None).ConfigureAwait(false);
+            var lines = log.ToString().Split('\n');
+            var built = new Dictionary<string, BuiltProject>(StringComparer.Ordinal);
+            foreach (var name in examples.Keys)
+            {
+                built[name] = await ReadAsync(Path.Combine(root, name), name, lines, log.ToString()).ConfigureAwait(false);
+            }
+
+            return built;
+        }
+
+        private static async Task<BuiltProject> ReadAsync(string folder, string name, string[] lines, string log)
+        {
+            var project = Path.Combine(folder, name + ".csproj");
+            var own = lines.Where(line => line.Contains(project, StringComparison.Ordinal)).ToList();
+
+            // A project that did not build has no assembly; an error line of its own fails it as well.
+            var failed = !File.Exists(Path.Combine(folder, "bin", "Debug", "net10.0", "App.dll")) || own.Exists(static line => line.Contains(": error ", StringComparison.Ordinal));
+            var sarif = Path.Combine(folder, "app.sarif");
             var findings = new List<BuiltFinding>();
             var compilerErrors = new List<string>();
             if (File.Exists(sarif))
@@ -120,7 +141,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
                 }
             }
 
-            return new BuiltProject(exit, log.ToString(), findings, compilerErrors);
+            return new BuiltProject(failed ? 1 : 0, own.Count == 0 ? log : string.Join("\n", own), findings, compilerErrors);
         }
 
         private static string SeverityWord(string level) => level switch
