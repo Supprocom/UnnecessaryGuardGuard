@@ -9,6 +9,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
@@ -110,13 +111,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 ExtraReferences = extraRefs,
             };
 
-            var compilation = CompileAndCheck(caseId, verdict, expectation, options, source);
+            var compilation = AnalyzerHarness.Compile(options, source);
+            var (compilerErrors, allDiagnostics) = await AnalyzerHarness
+                .CompileAndAnalyzeAsync(compilation, options, ImmutableArray.Create<DiagnosticAnalyzer>(new UggAnalyzer()))
+                .ConfigureAwait(false);
+            CheckCompiles(caseId, verdict, expectation, compilerErrors);
+            AnalyzerHarness.FailOnAnalyzerCrash(allDiagnostics);
             if (referencingProjectSource is not null)
             {
                 CompileReferencingProject(caseId, verdict, expectation, compilation, referencingProjectSource);
             }
 
-            var allDiagnostics = await AnalyzerHarness.RunOnAsync(compilation, options, new UggAnalyzer()).ConfigureAwait(false);
             var diagnostics = allDiagnostics
                 .Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
                 .ToImmutableArray();
@@ -185,17 +190,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             FailExpectation(caseId, verdict, expectation, failureReason, diagnostics, citedLines, mustFireLines, mustNotFireLines);
         }
 
-        private static CSharpCompilation CompileAndCheck(string caseId, Verdict verdict, Expectation expectation, HarnessOptions options, string source)
+        private static void CheckCompiles(string caseId, Verdict verdict, Expectation expectation, ImmutableArray<Diagnostic> compilerErrors)
         {
-            var compilation = AnalyzerHarness.Compile(options, source);
-            var compilerErrors = AnalyzerHarness.CompilerErrors(compilation);
             if (!compilerErrors.IsEmpty)
             {
                 var errorText = string.Join("\n", compilerErrors.Select(FormatCompilerError));
                 Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation}) COMPILE_ERROR:\n{errorText}"));
             }
-
-            return compilation;
         }
 
         private static void CompileReferencingProject(string caseId, Verdict verdict, Expectation expectation, CSharpCompilation compilationA, string sourceB)

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
@@ -48,6 +50,13 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
                 "System.Threading.Volatile.Write(ref stop, 1);"),
         };
 
+        // All rows run side by side, so that one that spins to its bound doesn't hold up the others: the first row asked for starts
+        // them, each on a thread of its own, and each test reports its own.
+        private static readonly Lazy<IReadOnlyDictionary<string, Task<string>>> Runs = new(() => Races.Keys.ToDictionary(
+            name => name,
+            name => Task.Factory.StartNew(() => Race(name), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default),
+            StringComparer.Ordinal));
+
         public static TheoryData<string> Names()
         {
             var names = new TheoryData<string>();
@@ -65,7 +74,14 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
 
         [Theory]
         [MemberData(nameof(Names))]
-        public void WriterAgainstCheckThenUse(string name)
+        public async Task WriterAgainstCheckThenUse(string name)
+        {
+            string counts = await Runs.Value[name].ConfigureAwait(true);
+            _output.WriteLine($"{name}: guard fired, per try (bound {Iterations} iterations): {counts}{(counts.Contains("returned 0;", StringComparison.Ordinal) && !counts.Contains("returned 1", StringComparison.Ordinal) && !counts.Contains("returned 100", StringComparison.Ordinal) ? " NOT SHOWN (0 fires; no evidence either way)" : string.Empty)}");
+            Assert.NotEmpty(counts);
+        }
+
+        private static string Race(string name)
         {
             RouteRow row = RouteRuleRows.All.Single(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal));
             string source = row.Source + "public static class RaceEntry\n{\n" + Races[name] + "}\n";
@@ -81,8 +97,7 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
                 }
             }
 
-            _output.WriteLine($"{name}: guard fired, per try (bound {Iterations} iterations): {counts}{(counts.ToString().Contains("returned 0;", StringComparison.Ordinal) && !counts.ToString().Contains("returned 1", StringComparison.Ordinal) && !counts.ToString().Contains("returned 100", StringComparison.Ordinal) ? " NOT SHOWN (0 fires; no evidence either way)" : string.Empty)}");
-            Assert.NotEmpty(counts.ToString());
+            return counts.ToString();
         }
     }
 }

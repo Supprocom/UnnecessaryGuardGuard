@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -26,6 +27,10 @@ namespace UnnecessaryGuardGuard.Tests.Harness
     {
         private static readonly Lazy<ImmutableArray<MetadataReference>> FrameworkReferences = new(LoadFrameworkReferences);
 
+        // One compilation per assembly name that binds the framework references once. Every test compilation derives from it, so its
+        // metadata symbols and what they have looked up are made once for the whole run, not once per test.
+        private static readonly ConcurrentDictionary<string, Lazy<CSharpCompilation>> Bases = new(StringComparer.Ordinal);
+
         private static readonly char[] OptionSeparators = { ';', ',' };
 
         public static CSharpCompilation Compile(HarnessOptions options, params string[] sources)
@@ -41,8 +46,23 @@ namespace UnnecessaryGuardGuard.Tests.Harness
                 .WithWarningLevel(options.WarningLevel)
                 .WithSpecificDiagnosticOptions(specific)
                 .WithSyntaxTreeOptionsProvider(new TestSyntaxTreeOptions(ParseConfig(options).TreeOptions));
-            return CSharpCompilation.Create(options.AssemblyName, trees, FrameworkReferences.Value.AddRange(options.ExtraReferences), compilationOptions);
+            if (options.OwnReferences)
+            {
+                return CSharpCompilation.Create(options.AssemblyName, trees, LoadFrameworkReferences().AddRange(options.ExtraReferences), compilationOptions);
+            }
+
+            var framework = BaseFor(options.AssemblyName).WithOptions(compilationOptions);
+            var referenced = options.ExtraReferences.Count == 0 ? framework : framework.AddReferences(options.ExtraReferences);
+            return referenced.AddSyntaxTrees(trees);
         }
+
+        private static CSharpCompilation BaseFor(string assemblyName) =>
+            Bases.GetOrAdd(assemblyName, static name => new Lazy<CSharpCompilation>(() =>
+            {
+                var compilation = CSharpCompilation.Create(name, null, FrameworkReferences.Value, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+                _ = compilation.GetSpecialType(SpecialType.System_Object);
+                return compilation;
+            })).Value;
 
         private static Dictionary<string, ReportDiagnostic> BuildSpecificOptions(HarnessOptions options, ReportDiagnostic generalOption)
         {
@@ -78,21 +98,38 @@ namespace UnnecessaryGuardGuard.Tests.Harness
 
         public static Task<ImmutableArray<Diagnostic>> RunAsync(params string[] sources) => RunAsync(HarnessOptions.Default, null, sources);
 
-        public static async Task<ImmutableArray<Diagnostic>> RunAsync(HarnessOptions options, DiagnosticAnalyzer? analyzer, params string[] sources)
-        {
-            var compilation = Compile(options, sources);
-            var errors = CompilerErrors(compilation);
-            Assert.True(errors.IsEmpty, "Test source does not compile:\n" + string.Join("\n", errors));
-            return await RunOnAsync(compilation, options, analyzer ?? new UggAnalyzer()).ConfigureAwait(false);
-        }
+        public static Task<ImmutableArray<Diagnostic>> RunAsync(HarnessOptions options, DiagnosticAnalyzer? analyzer, params string[] sources) =>
+            RunAsync(options, ImmutableArray.Create(analyzer ?? new UggAnalyzer()), sources);
 
         public static async Task<ImmutableArray<Diagnostic>> RunAsync(HarnessOptions options, ImmutableArray<DiagnosticAnalyzer> analyzers, params string[] sources)
         {
-            var compilation = Compile(options, sources);
-            var errors = CompilerErrors(compilation);
+            var (errors, diagnostics) = await CompileAndAnalyzeAsync(Compile(options, sources), options, analyzers).ConfigureAwait(false);
             Assert.True(errors.IsEmpty, "Test source does not compile:\n" + string.Join("\n", errors));
-            return await RunOnAsync(compilation, options, analyzers).ConfigureAwait(false);
+            FailOnAnalyzerCrash(diagnostics);
+            return diagnostics;
         }
+
+        /// <summary>
+        /// The compiler's errors and the analyzers' diagnostics from one pass, so that the error check binds nothing the analysis binds
+        /// again. The caller checks the errors first and then <see cref="FailOnAnalyzerCrash"/>.
+        /// </summary>
+        public static async Task<(ImmutableArray<Diagnostic> Errors, ImmutableArray<Diagnostic> Diagnostics)> CompileAndAnalyzeAsync(
+            Compilation compilation, HarnessOptions options, ImmutableArray<DiagnosticAnalyzer> analyzers)
+        {
+            var withAnalyzers = compilation.WithAnalyzers(analyzers, AnalyzerOptionsFor(compilation, options));
+            var all = await withAnalyzers.GetAllDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
+            var errors = all.Where(d => IsCompilers(d) && d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+            return (errors, InSourceOrder(all.Where(d => !IsCompilers(d))));
+        }
+
+        private static bool IsCompilers(Diagnostic diagnostic) => diagnostic.Id.StartsWith("CS", StringComparison.Ordinal);
+
+        private static ImmutableArray<Diagnostic> InSourceOrder(IEnumerable<Diagnostic> diagnostics) =>
+            diagnostics
+                .OrderBy(d => d.Location.SourceTree?.FilePath, StringComparer.Ordinal)
+                .ThenBy(d => d.Location.SourceSpan.Start)
+                .ThenBy(d => d.Id, StringComparer.Ordinal)
+                .ToImmutableArray();
 
         public static Task<ImmutableArray<Diagnostic>> RunOnAsync(Compilation compilation, HarnessOptions options, DiagnosticAnalyzer analyzer) =>
             RunOnAsync(compilation, options, ImmutableArray.Create(analyzer));
@@ -134,11 +171,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var withAnalyzers = compilation.WithAnalyzers(analyzers, analyzerOptions);
             var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
             FailOnAnalyzerCrash(diagnostics);
-            return diagnostics
-                .OrderBy(d => d.Location.SourceTree?.FilePath, StringComparer.Ordinal)
-                .ThenBy(d => d.Location.SourceSpan.Start)
-                .ThenBy(d => d.Id, StringComparer.Ordinal)
-                .ToImmutableArray();
+            return InSourceOrder(diagnostics);
         }
 
         /// <summary>

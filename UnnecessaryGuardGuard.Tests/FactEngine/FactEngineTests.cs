@@ -137,7 +137,8 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         /// Each boolean comparison of the nest is assumed both ways by its parent; without the per-state truth of each
         /// expression the work doubles with every level (20 levels took minutes), with it the nest is linear.
         /// </summary>
-        [Fact(Timeout = 60000)]
+        // It has a time limit on the clock: nothing runs beside it.
+        [Fact(Timeout = 60000, DisableParallelization = true)]
         public async Task SixtyNestedBooleanComparisonsAreAnalyzedInLinearWorkAsync()
         {
             string expression = "(x < 0)";

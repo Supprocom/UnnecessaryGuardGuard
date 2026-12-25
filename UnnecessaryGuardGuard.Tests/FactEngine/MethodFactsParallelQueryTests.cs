@@ -51,7 +51,8 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             {
                 MethodFacts facts = Assert.IsType<MethodFacts>(MethodFacts.Create(mSymbol, mRoot, isPackable: false, new ConcurrentStubSymbolFacts()));
                 using var barrier = new Barrier(16);
-                Task[] tasks = Enumerable.Range(0, 16).Select(worker => Task.Run(
+                // A thread for each: they wait for each other, and the pool's threads are busy with the tests running beside this one.
+                Task[] tasks = Enumerable.Range(0, 16).Select(worker => Task.Factory.StartNew(
                     () =>
                     {
                         barrier.SignalAndWait(ct);
@@ -62,7 +63,9 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                             _ = facts.Context.DefaultFor(elementKeys[idx]);
                         }
                     },
-                    ct)).ToArray();
+                    ct,
+                    TaskCreationOptions.LongRunning,
+                    TaskScheduler.Default)).ToArray();
 
                 await Task.WhenAll(tasks);
                 Assert.Equal(symbolCount * 2, facts.Queried.Facts.Count);

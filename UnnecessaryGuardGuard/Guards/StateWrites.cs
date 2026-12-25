@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static HashSet<ISymbol> Resolve(Compilation compilation, string[] members) =>
             new(
                 MutableCollectionTypes
-                    .Select(metadataName => compilation.GetTypeByMetadataName(metadataName))
+                    .Select(metadataName => UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, metadataName))
                     .OfType<INamedTypeSymbol>()
                     .SelectMany(type => members.SelectMany(member => type.GetMembers(member))),
                 SymbolEqualityComparer.Default);

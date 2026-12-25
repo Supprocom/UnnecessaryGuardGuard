@@ -45,7 +45,7 @@ namespace UnnecessaryGuardGuard.Analysis
             Policy = new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build);
             Sink = new UggDiagnosticSink(overrides, Policy);
             Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits) { ProofObserver = proofObserver };
-            HasBoundaryAttribute = Analysis.Boundaries.ExistsIn(compilation);
+            _hasBoundaryAttribute = new Lazy<bool>(() => Analysis.Boundaries.ExistsIn(compilation));
             HasContractAttributes = Contract.ExistsIn(compilation);
         }
 
@@ -54,7 +54,10 @@ namespace UnnecessaryGuardGuard.Analysis
         public SeverityPolicy Policy { get; }
 
         /// <summary>True when <see cref="Analysis.Boundaries.AttributeFullName"/> exists in this compilation or its referenced assemblies.</summary>
-        public bool HasBoundaryAttribute { get; }
+        public bool HasBoundaryAttribute => _hasBoundaryAttribute.Value;
+
+        // Looked up in every reference only when a rule first asks.
+        private readonly Lazy<bool> _hasBoundaryAttribute;
 
         /// <summary>True when any UGG contract attribute exists in this compilation or its referenced assemblies.</summary>
         public bool HasContractAttributes { get; }
