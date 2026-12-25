@@ -181,7 +181,7 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (conditional is null)
             {
-                return (IsHandedOn(read), null);
+                return (IsHandedOn(read, _symbols), null);
             }
 
             var side = ValidityTests.FailingSide(conditional.Condition);
@@ -208,17 +208,17 @@ namespace UnnecessaryGuardGuard.Typing
             return (directOnly ? IsDirectTrace(trace, failing) : TraceRule.IsTrace(trace), failing);
         }
 
-        // The method returns the Try read's own answer: the caller gets it with the value.
-        private static bool IsHandedOn(IOperation read)
+        // The method returns a Try read of bytes, alone or in an &&: a false answer reaches the caller. A JSON Try read throws on
+        // a value of another kind, so it needs its kind tested first.
+        private static bool IsHandedOn(IOperation read, TypingSymbols symbols)
         {
-            if (read is not IInvocationOperation)
+            if (read is not IInvocationOperation { TargetMethod: var method } || !symbols.IsByteRead(method))
             {
                 return false;
             }
 
             var current = read.Parent;
-            while (current is IParenthesizedOperation or IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }
-                or IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr })
+            while (current is IParenthesizedOperation or IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd })
             {
                 current = current.Parent;
             }
@@ -631,22 +631,24 @@ namespace UnnecessaryGuardGuard.Typing
         }
 
         // The side throws, logs, stores a reason, or goes on to look at the value again.
-        private static bool IsNoticed(IOperation side, ISymbol? subject, Compilation compilation, ISymbol containing, bool isValue)
+        private bool IsNoticed(IOperation side, ISymbol? subject, Compilation compilation, ISymbol containing, bool isValue)
         {
             var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
             return TraceRule.IsTrace(SiteColumnRules.TraceOf(compilation, GuardKind.Skip, SiteColumnRules.Branch(side), returnType, isValue))
                 || SiteColumnRules.Nodes(side).Any(node => node is IThrowOperation || (subject is not null && ReadsAgain(node, subject)));
         }
 
-        private static bool ReadsAgain(IOperation node, ISymbol subject)
+        // Only asking the kind again, or a read that needs one, looks at the value again: skipping it or taking its position doesn't.
+        private bool ReadsAgain(IOperation node, ISymbol subject)
         {
-            var instance = node switch
+            var (member, instance) = node switch
             {
-                IInvocationOperation call => call.Instance,
-                IMemberReferenceOperation member => member.Instance,
-                _ => null,
+                IInvocationOperation call => ((ISymbol?)call.TargetMethod, call.Instance),
+                IPropertyReferenceOperation property => (property.Property, property.Instance),
+                _ => (null, null),
             };
-            return instance is not null && SymbolEqualityComparer.Default.Equals(KindFacts.Subject(instance), subject);
+            return member is not null && instance is not null && (_kinds.IsKind(member) || _kinds.TryGetRequired(member, out _))
+                && SymbolEqualityComparer.Default.Equals(KindFacts.Subject(instance), subject);
         }
 
         // this.MemberwiseClone() is an object of this's own type, so a cast to that type can't fail.

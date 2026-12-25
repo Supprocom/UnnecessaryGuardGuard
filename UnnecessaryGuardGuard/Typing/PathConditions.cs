@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.Typing
                     case IWhileLoopOperation { ConditionIsTop: true, Condition: { } condition } loop when ReferenceEquals(loop.Body, child):
                         yield return (condition, !loop.ConditionIsUntil);
                         break;
-                    case IBlockOperation block:
+                    case IBlockOperation block when child is not ILabeledOperation:
                         foreach (var passed in Before(block, child))
                         {
                             yield return passed;
@@ -35,9 +35,12 @@ namespace UnnecessaryGuardGuard.Typing
             }
         }
 
-        // The earlier statements of the block that leave it on one side: the code after them runs on the other.
+        // The earlier statements of the block that leave it on one side: the code after them runs on the other. A label can be
+        // jumped to from anywhere, so nothing before the last one is sure to have run.
         private static IEnumerable<(IOperation Condition, bool Truth)> Before(IBlockOperation block, IOperation child) =>
             block.Operations.TakeWhile(statement => !ReferenceEquals(statement, child))
+                .Reverse()
+                .TakeWhile(statement => statement is not ILabeledOperation)
                 .OfType<IConditionalOperation>()
                 .Select(statement => (statement.Condition, Then: Leaves(statement.WhenTrue), Else: Leaves(statement.WhenFalse)))
                 .Where(statement => statement.Then != statement.Else)
@@ -46,7 +49,8 @@ namespace UnnecessaryGuardGuard.Typing
         private static bool Leaves(IOperation? branch) =>
             branch switch
             {
-                IReturnOperation or IBranchOperation or IThrowOperation => true,
+                IReturnOperation or IThrowOperation => true,
+                IBranchOperation { BranchKind: BranchKind.Break or BranchKind.Continue } => true,
                 IExpressionStatementOperation { Operation: IThrowOperation } => true,
                 IBlockOperation block => block.Operations.Any(Leaves),
                 _ => false,
@@ -54,7 +58,8 @@ namespace UnnecessaryGuardGuard.Typing
 
         /// <summary>
         /// True when nothing between <paramref name="condition"/> and <paramref name="read"/> writes the variable or moves it on: not in
-        /// the text between them, and not later in a loop that runs the read again without the condition.
+        /// the text between them, and not later in a loop that runs the read again without the condition. A field that isn't
+        /// read-only can also be changed by any call made in between.
         /// </summary>
         public static bool StillHolds(IOperation condition, IOperation read, ISymbol subject, KindFacts kinds)
         {
@@ -64,9 +69,51 @@ namespace UnnecessaryGuardGuard.Typing
                 root = parent;
             }
 
-            return !Guards.SiteColumnRules.Nodes(root).Any(node => Changes(node, subject, kinds)
-                && ((node.Syntax.SpanStart >= condition.Syntax.Span.End && node.Syntax.SpanStart < read.Syntax.SpanStart)
-                    || LoopsAround(read, node, condition)));
+            var mutable = subject is IFieldSymbol { IsReadOnly: false };
+            return !Guards.SiteColumnRules.Nodes(root).Any(node =>
+            {
+                var writes = Changes(node, subject, kinds);
+                if (!writes && !(mutable && Runs(node)))
+                {
+                    return false;
+                }
+
+                // A write counts from where it starts; a call only once it has finished, so that one around the read doesn't.
+                var between = node.Syntax.SpanStart >= condition.Syntax.Span.End
+                    && (writes ? node.Syntax.SpanStart < read.Syntax.SpanStart : node.Syntax.Span.End <= read.Syntax.SpanStart)
+                    && !LeavesBefore(node, read);
+                return between || (LoopsAround(read, node, condition) && !IsThrown(node));
+            });
+        }
+
+        private static bool Runs(IOperation node) => node is IInvocationOperation or IObjectCreationOperation or IAwaitOperation;
+
+        private static bool IsThrown(IOperation node)
+        {
+            for (var current = node; current is not null; current = current.Parent)
+            {
+                if (current is IThrowOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The change is on a branch that leaves before it could reach the read.
+        private static bool LeavesBefore(IOperation node, IOperation read)
+        {
+            for (var current = node; current.Parent is { } parent; current = parent)
+            {
+                if (parent is IConditionalOperation conditional && !ReferenceEquals(conditional.Condition, current)
+                    && Leaves(current) && !current.Syntax.Span.Contains(read.Syntax.Span))
+                {
+                    return true;
+                }
+            }
+
+            return IsThrown(node);
         }
 
         private static bool LoopsAround(IOperation read, IOperation change, IOperation condition)
@@ -87,7 +134,7 @@ namespace UnnecessaryGuardGuard.Typing
             var written = node switch
             {
                 IAssignmentOperation assignment => assignment.Target,
-                IArgumentOperation { Parameter.RefKind: RefKind.Out } argument => argument.Value,
+                IArgumentOperation { Parameter.RefKind: RefKind.Out or RefKind.Ref } argument => argument.Value,
                 IInvocationOperation call when kinds.Advances(call.TargetMethod) => call.Instance,
                 _ => null,
             };

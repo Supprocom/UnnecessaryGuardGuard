@@ -36,6 +36,14 @@ namespace UnnecessaryGuardGuard.Typing
                 _getBytes.Add(member);
             }
 
+            foreach (var wide in new[] { "System.Int128", "System.UInt128" })
+            {
+                if (compilation.GetTypeByMetadataName(wide) is { } integer)
+                {
+                    _wideIntegers.Add(integer);
+                }
+            }
+
             _binaryPrimitives = compilation.GetTypeByMetadataName("System.Buffers.Binary.BinaryPrimitives");
             _binaryReader = compilation.GetTypeByMetadataName("System.IO.BinaryReader");
             _marshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
@@ -196,15 +204,20 @@ namespace UnnecessaryGuardGuard.Typing
                 return false;
             }
 
-            var isNumber = method.ReturnType.SpecialType is >= SpecialType.System_SByte and <= SpecialType.System_Double;
             if (Same(owner, _memoryMarshal))
             {
-                return isNumber && string.Equals(method.Name, "Read", StringComparison.Ordinal);
+                return IsWholeNumber(method.ReturnType) && string.Equals(method.Name, "Read", StringComparison.Ordinal);
             }
 
-            return Same(owner, _binaryPrimitives)
-                || (Same(owner, _bitConverter) && method.ReturnType.SpecialType is not (SpecialType.System_Boolean or SpecialType.System_Char or SpecialType.System_String));
+            return (Same(owner, _binaryPrimitives) || Same(owner, _bitConverter)) && IsWholeNumber(method.ReturnType);
         }
+
+        // Every bit pattern is one of these. A float, a double, a Half or a decimal can be read from bytes that aren't a usable value.
+        private bool IsWholeNumber(ITypeSymbol type) =>
+            type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
+                or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
+                or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
+            || _wideIntegers.Contains(type);
 
         /// <summary>True for <c>MemoryMarshal.Cast</c>, which drops the bytes that don't fill a last element.</summary>
         public bool IsSpanCast(IMethodSymbol method) =>
@@ -297,6 +310,8 @@ namespace UnnecessaryGuardGuard.Typing
         };
 
         private readonly HashSet<ISymbol> _getBytes = new(SymbolEqualityComparer.Default);
+
+        private readonly HashSet<ISymbol> _wideIntegers = new(SymbolEqualityComparer.Default);
 
         private static readonly HashSet<string> MarshalReads = new(StringComparer.Ordinal)
         {
