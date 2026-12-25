@@ -72,13 +72,14 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // Carried: the product has been kept in a variable, a parameter or a member, or returned. Visits holds one set for each Reach.
-        private readonly record struct Walk(Reach Reach, bool Carried, Seen[] Visits);
+        // Flowed: the use looked at holds the constant after it was stored, passed or returned; it isn't the constant's own name.
+        private readonly record struct Walk(Reach Reach, bool Carried, Seen[] Visits, bool Flowed = false);
 
         private readonly Compilation _compilation;
         private readonly Func<SyntaxTree, SemanticModel> _modelOf;
         private readonly Func<Location, bool>? _isClassOneLocation;
         // Answers no cycle cut short, which hold wherever the symbol is reached from.
-        private readonly ConcurrentDictionary<(ISymbol Symbol, Reach Reach), BoundAnswer> _memo = new(new ReachedComparer());
+        private readonly ConcurrentDictionary<(ISymbol Symbol, Reach Reach, bool Flowed), BoundAnswer> _memo = new(new ReachedComparer());
 
         // Answers of a search that started at the symbol: a bounding answer past a cut depends on where the search started.
         private readonly ConcurrentDictionary<ISymbol, BoundAnswer> _asked = new(SymbolEqualityComparer.Default);
@@ -133,7 +134,7 @@ namespace UnnecessaryGuardGuard.Limits
             symbol = symbol.OriginalDefinition;
             walk = walk with { Carried = walk.Reach != Reach.Direct };
             var seen = walk.Visits[(int)walk.Reach];
-            if (_memo.TryGetValue((symbol, walk.Reach), out var known))
+            if (_memo.TryGetValue((symbol, walk.Reach, walk.Flowed), out var known))
             {
                 return known;
             }
@@ -154,7 +155,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (cuts == cutsBefore)
             {
-                _memo[(symbol, walk.Reach)] = result;
+                _memo[(symbol, walk.Reach, walk.Flowed)] = result;
             }
 
             return result;
@@ -389,7 +390,7 @@ namespace UnnecessaryGuardGuard.Limits
                     return model.GetDeclaredSymbol(arrowProperty) is { } bodyProperty ? FollowTarget(bodyProperty, walk, ref cuts, direct) : default;
                 case ReturnStatementSyntax:
                 case ArrowExpressionClauseSyntax { Parent: MethodDeclarationSyntax or LocalFunctionStatementSyntax }:
-                    return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol returningMethod ? Evaluate(returningMethod, walk, ref cuts) : default;
+                    return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol returningMethod ? Evaluate(returningMethod, walk with { Flowed = true }, ref cuts) : default;
                 case AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Right, node):
                     if (node is ExpressionSyntax stepExpr && IsLoopStep(stepExpr))
                     {
@@ -414,6 +415,8 @@ namespace UnnecessaryGuardGuard.Limits
         // that target's uses, and they decide; if every use is outside the analysed code, it isn't a site.
         private BoundAnswer FollowTarget(ISymbol target, Walk walk, ref int cuts, bool direct)
         {
+            walk = walk with { Flowed = true };
+
             if (CannotBeSetLater(target))
             {
                 return Evaluate(target, walk, ref cuts);
@@ -422,7 +425,14 @@ namespace UnnecessaryGuardGuard.Limits
             if (CanOtherCodeSetLater(target))
             {
                 // A kept term is part of a computed value, not the default of the member that holds it.
-                return walk is { Carried: true, Reach: Reach.Term } ? Evaluate(target, walk, ref cuts) : Bound("default");
+                if (walk is { Carried: true, Reach: Reach.Term })
+                {
+                    return Evaluate(target, walk, ref cuts);
+                }
+
+                // A member that is compared for equality with named constants holds a tag: a constant stored there is a default only
+                // where one of the member's uses bounds.
+                return HoldsATag(target) ? Evaluate(target, walk, ref cuts) : Bound("default");
             }
 
             if (!direct || walk.Carried)
@@ -444,6 +454,33 @@ namespace UnnecessaryGuardGuard.Limits
 
             return HasNonIdentityRead(target) ? Bound("default") : default;
         }
+
+        private bool HoldsATag(ISymbol target) =>
+            MatchingIdentifiers(target).Any(name =>
+            {
+                var model = _modelOf(name.SyntaxTree);
+                if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, target.OriginalDefinition))
+                {
+                    return false;
+                }
+
+                SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
+                return node.Parent switch
+                {
+                    BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression) =>
+                        IsNamedConstant(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model),
+                    IsPatternExpressionSyntax isPattern => isPattern.Pattern.DescendantNodesAndSelf().OfType<ConstantPatternSyntax>()
+                        .Any(pattern => IsNamedConstant(pattern.Expression, model)),
+                    SwitchExpressionSyntax choice => choice.Arms.SelectMany(static arm => arm.Pattern.DescendantNodesAndSelf().OfType<ConstantPatternSyntax>())
+                        .Any(pattern => IsNamedConstant(pattern.Expression, model)),
+                    SwitchStatementSyntax statement => statement.Sections.SelectMany(static section => section.Labels.OfType<CaseSwitchLabelSyntax>())
+                        .Any(label => IsNamedConstant(label.Value, model)),
+                    _ => false,
+                };
+            });
+
+        private static bool IsNamedConstant(ExpressionSyntax expression, SemanticModel model) =>
+            model.GetSymbolInfo(expression).Symbol is IFieldSymbol { IsConst: true } or ILocalSymbol { IsConst: true };
 
         private bool HasPlainReassignment(ISymbol local) =>
             MatchingIdentifiers(local).Any(name =>
@@ -511,12 +548,20 @@ namespace UnnecessaryGuardGuard.Limits
         // comparison ends a loop or refuses.
         private static bool IsBoundOfComparison(BinaryExpressionSyntax comparison, SyntaxNode node, SemanticModel model, Walk walk, string position)
         {
+            var other = ReferenceEquals(comparison.Left, node) ? comparison.Right : comparison.Left;
+
+            // A value the constant flowed into and that is tested against a constant is the measured side: the other one bounds it.
+            if (walk.Flowed && model.GetConstantValue(other).HasValue)
+            {
+                return false;
+            }
+
             if (walk.Reach == Reach.Direct)
             {
                 return true;
             }
 
-            var other = ReferenceEquals(comparison.Left, node) ? comparison.Right : comparison.Left;
+
             return !IsFixed(other, model) && (StandsAsALimit(walk) || position is "loop" or "refusal");
         }
 
@@ -658,7 +703,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return default;
             }
 
-            return Evaluate(parameter, walk, ref cuts);
+            return Evaluate(parameter, walk with { Flowed = true }, ref cuts);
         }
 
         // A product given to Math.Min, Math.Max or the value of Math.Clamp is what gets bounded. Only as the minimum or maximum
@@ -671,13 +716,13 @@ namespace UnnecessaryGuardGuard.Limits
         // Written where it is used, or still the product itself where it was kept.
         private static bool StandsAsALimit(Walk walk) => !walk.Carried || walk.Reach == Reach.Product;
 
-        private sealed class ReachedComparer : IEqualityComparer<(ISymbol Symbol, Reach Reach)>
+        private sealed class ReachedComparer : IEqualityComparer<(ISymbol Symbol, Reach Reach, bool Flowed)>
         {
-            public bool Equals((ISymbol Symbol, Reach Reach) x, (ISymbol Symbol, Reach Reach) y) =>
-                x.Reach == y.Reach && SymbolEqualityComparer.Default.Equals(x.Symbol, y.Symbol);
+            public bool Equals((ISymbol Symbol, Reach Reach, bool Flowed) x, (ISymbol Symbol, Reach Reach, bool Flowed) y) =>
+                x.Reach == y.Reach && x.Flowed == y.Flowed && SymbolEqualityComparer.Default.Equals(x.Symbol, y.Symbol);
 
             // The same symbol under another Reach is told apart by Equals.
-            public int GetHashCode((ISymbol Symbol, Reach Reach) key) => SymbolEqualityComparer.Default.GetHashCode(key.Symbol);
+            public int GetHashCode((ISymbol Symbol, Reach Reach, bool Flowed) key) => SymbolEqualityComparer.Default.GetHashCode(key.Symbol);
         }
     }
 }

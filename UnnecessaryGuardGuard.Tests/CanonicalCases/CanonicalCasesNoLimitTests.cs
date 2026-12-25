@@ -363,6 +363,108 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-2043: Four levels of a tree: three only flow into the level that is measured and are compared with == or switched on; the fourth is what the level is tested against. Rows O0736, O0737, O0739 (PR-8d); CellLevel is a right finding.
+        private const string Source2043 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2043
+            {
+                // BEGIN_CITED
+                internal readonly record struct GroupKey(int Level, string Name)
+                {
+                    internal const int ThemeLevel = 1; // <- MUST-NOT-FIRE here
+                    internal const int RegionLevel = 2; // <- MUST-NOT-FIRE here
+                    internal const int CellLevel = 3; // <- MUST-FIRE here
+                    internal const int FormulaLevel = 4; // <- MUST-NOT-FIRE here
+
+                    internal static GroupKey ForTheme(string name) => new(ThemeLevel, name);
+
+                    internal static GroupKey ForRegion(string name) => new(RegionLevel, name);
+
+                    internal static GroupKey ForCell(string name) => new(CellLevel, name);
+
+                    internal static GroupKey ForFormula(string name) => new(FormulaLevel, name);
+
+                    internal GroupKey Parent => Level switch
+                    {
+                        FormulaLevel => ForCell(Name),
+                        CellLevel => ForRegion(Name),
+                        RegionLevel => ForTheme(Name),
+                        _ => this,
+                    };
+                }
+
+                internal static class Tree
+                {
+                    internal static int Count(GroupKey key)
+                    {
+                        if (key.Level == GroupKey.ThemeLevel)
+                        {
+                            return 0;
+                        }
+
+                        if (key.Level < GroupKey.CellLevel)
+                        {
+                            return 2;
+                        }
+
+                        return key.Level >= GroupKey.CellLevel && key.Level == GroupKey.FormulaLevel ? 3 : 4;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2044: The swapped form: the constant flows into the side that bounds, against a count that varies.
+        private const string Source2044 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2044
+            {
+                // BEGIN_CITED
+                public static class Queue
+                {
+                    private const int Most = 64; // <- MUST-FIRE here
+
+                    public static bool Room(int count)
+                    {
+                        var limit = Most;
+                        return limit > count;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2045: Both sides hold constants of one family: neither is shown to be the measured one, so they stay reported.
+        private const string Source2045 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2045
+            {
+                // BEGIN_CITED
+                public static class Levels
+                {
+                    private const int Low = 1; // <- MUST-FIRE here
+                    private const int High = 2; // <- MUST-FIRE here
+
+                    public static bool Above(bool swap)
+                    {
+                        var first = swap ? Low : High;
+                        var second = swap ? High : Low;
+                        return first > second;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
         [Fact(DisplayName = "CC-2030")]
         public Task CC2030Async() => CanonicalCaseHarness.VerifyAsync("CC-2030", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2030);
 
@@ -401,5 +503,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2042")]
         public Task CC2042Async() => CanonicalCaseHarness.VerifyAsync("CC-2042", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2042);
+
+        [Fact(DisplayName = "CC-2043")]
+        public Task CC2043Async() => CanonicalCaseHarness.VerifyAsync("CC-2043", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2043);
+
+        [Fact(DisplayName = "CC-2044")]
+        public Task CC2044Async() => CanonicalCaseHarness.VerifyAsync("CC-2044", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2044);
+
+        [Fact(DisplayName = "CC-2045")]
+        public Task CC2045Async() => CanonicalCaseHarness.VerifyAsync("CC-2045", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2045);
     }
 }
