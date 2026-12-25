@@ -35,6 +35,7 @@ namespace UnnecessaryGuardGuard.Guards
         private bool _capReached;
         private int _exitStart = -1;
         private System.Collections.Generic.Dictionary<ILocalSymbol, System.Collections.Generic.List<(IOperation Operation, IOperation Value)>>? _writes;
+        private ILocalSymbol? _resultLocal;
 
         public GuardWalker(SemanticModel model, ISymbol containing, bool insideBoundary, ISymbolFacts? symbolFacts = null)
         {
@@ -75,9 +76,44 @@ namespace UnnecessaryGuardGuard.Guards
         public void Walk(IOperation body)
         {
             _body = body;
+            _resultLocal = TerminalResultLocal();
             Visit(body, ImmutableArray<LoopContext>.Empty);
             AddReplacedValues(body);
         }
+
+        // The local the method hands back on its terminal return (a single local reference), or null if the method does not end
+        // with `return <one local>;`. Used to recognise an early `return kept;` that only means "stop here" because it returns the
+        // same variable the method returns at the end (spec 2.3): such an early return is a silent skip, like `return;` in a void method.
+        private ILocalSymbol? TerminalResultLocal()
+        {
+            IBlockOperation? block = _body switch
+            {
+                IMethodBodyOperation m => m.BlockBody ?? m.ExpressionBody,
+                IConstructorBodyOperation c => c.BlockBody ?? c.ExpressionBody,
+                ILocalFunctionOperation l => l.Body,
+                IBlockOperation b => b,
+                _ => null,
+            };
+            if (block is null)
+            {
+                return null;
+            }
+
+            // block.Operations excludes the closing brace, so the last operation is the method's terminal statement.
+            var terminal = block.Operations.IsEmpty ? null : block.Operations.Last();
+            return terminal is IReturnOperation { ReturnedValue: ILocalReferenceOperation reference } ? reference.Local : null;
+        }
+
+        // The local a branch hands back on its terminal `return <local>;`, compared as a symbol against the method's own terminal local (spec 2.3).
+        // A return of that same local only means "stop here" and is a silent skip, like `return;` in a void method; anything else yields null.
+        private ILocalSymbol? LocalOfTerminalReturn(IOperation? branch) =>
+            branch switch
+            {
+                IReturnOperation { ReturnedValue: ILocalReferenceOperation reference } =>
+                    SymbolEqualityComparer.Default.Equals(reference.Local, _resultLocal) ? _resultLocal : null,
+                IBlockOperation block => block.Operations.IsEmpty ? null : LocalOfTerminalReturn(block.Operations[block.Operations.Length - 1]),
+                _ => null,
+            };
 
         // A constant that takes the place of a value (ReplacedValues). Where another rule already reports a replace, a reject or a clamp of the
         // same statement or expression, that report stands; what is only a skip, or not reported, gives way.
@@ -1083,6 +1119,12 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             exitingBranch = firesWhenConditionFalse ? conditional.WhenFalse : conditional.WhenTrue;
+            if (exitingBranch is not null && LocalOfTerminalReturn(exitingBranch) is not null)
+            {
+                // A branch that ends with `return kept;` where `kept` is the method's terminal local only means "stop here": it is a
+                // silent skip, like `return;` in a void method.
+                return SkipExit.Return;
+            }
             return exitingBranch is null ? null : SkipExitOf(exitingBranch);
         }
 
@@ -1246,6 +1288,14 @@ namespace UnnecessaryGuardGuard.Guards
                 return new ExitInfo(GuardKind.Skip, exceptionType: null);
             }
 
+            // An early `return kept;` that hands back the same local the method returns on its terminal return only means "stop here":
+            // it is the same as `return;` in a void method, so it is a silent skip, not a replace. Compare the locals as symbols, never
+            // by name or text. Anything else (a constant, another variable, a new object) stays Replace or Reject.
+            if (LocalOfTerminalReturn(returned) is not null)
+            {
+                return new ExitInfo(GuardKind.Skip, exceptionType: null);
+            }
+
             var targetReturnType = fromCatch ? _returnType : _effectiveReturnType;
             var returnsFalse = targetReturnType?.SpecialType == SpecialType.System_Boolean && ConstantReads.IsFalse(value);
             var returnsNothing = IsNullableType(targetReturnType) && (ValidityTests.IsNullConstant(value) || value is IDefaultValueOperation);
@@ -1303,7 +1353,10 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var region = BlockOperationsOf(conditional.WhenTrue);
-            if (!region.Any(statement => HandsInputOn(statement, conditional.Condition)) || TestsTheAmountHandedOn(conditional.Condition, region))
+            var handsAny = region.Any(statement => HandsInputOn(statement, conditional.Condition));
+            var testsAmount = TestsTheAmountHandedOn(conditional.Condition, region);
+            var gate = !handsAny || testsAmount;
+            if (gate)
             {
                 return;
             }
@@ -1349,8 +1402,7 @@ namespace UnnecessaryGuardGuard.Guards
             return expression is IInvocationOperation call
                 && !(call.Instance is { } instance && ReferencedSymbol(ValidityTests.StripConversions(instance) ?? instance) is ILocalSymbol local && IsLocallyAllocatedScratch(local))
                 && !(CollectionStores.IsStore(call) && !HasImpureNonSdkArgumentCall(call))
-                && call.Arguments.Any(argument => argument.Value.DescendantsAndSelf().Any(node => node is IParameterReferenceOperation || (node is ILocalReferenceOperation read && ReadsLoopElement(read, _loops))))
-                && SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(condition)), GuardKind.Skip, SiteColumnRules.Branch(statement), _returnType, value: null).Reported;
+                && call.Arguments.Any(argument => argument.Value.DescendantsAndSelf().Any(node => node is IParameterReferenceOperation || (node is ILocalReferenceOperation read && ReadsLoopElement(read, _loops))));
         }
 
         // `if (bytes.Length > 0) sink.Write(bytes)`: for a failing input the call would have had nothing to do.
