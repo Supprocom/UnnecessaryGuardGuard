@@ -24,6 +24,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, ReadList>> Reads = new();
 
+        private static readonly ConditionalWeakTable<IMethodSymbol, string> CalleeTexts = new();
+
         /// <summary>True when <paramref name="symbol"/> is read outside <paramref name="writingStatement"/> or is visible outside the assembly.</summary>
         public static bool IsObserved(Compilation compilation, ISymbol symbol, SyntaxNode writingStatement) =>
             IsVisibleOutside(symbol)
@@ -822,6 +824,10 @@ namespace UnnecessaryGuardGuard.Guards
         internal static LoudSinkOutcome Min(LoudSinkOutcome left, LoudSinkOutcome right) =>
             Compare(right, left) < 0 ? right : left;
 
+        // A callee as text, made once, and only when two answers differ in nothing but the callee.
+        private static string TextOf(IMethodSymbol? callee) =>
+            callee is null ? string.Empty : CalleeTexts.GetValue(callee, static method => method.ToDisplayString());
+
         // By level. Two unproven answers are told apart too, so that which one a message gives doesn't depend on which was found first.
         private static int Compare(LoudSinkOutcome left, LoudSinkOutcome right)
         {
@@ -837,7 +843,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return order;
             }
 
-            order = string.CompareOrdinal(left.CalleeText, right.CalleeText);
+            order = SymbolEqualityComparer.Default.Equals(left.Callee, right.Callee) ? 0 : string.CompareOrdinal(TextOf(left.Callee), TextOf(right.Callee));
             return order != 0 ? order : Nullable.Compare(left.Kind, right.Kind);
         }
 
