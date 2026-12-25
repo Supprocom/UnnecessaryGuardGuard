@@ -643,7 +643,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (writeOp is IIncrementOrDecrementOperation { OperatorMethod: null } inc)
             {
-                ValueFact one = FactTypes.TopOf(field.Type).WithRange(Interval.Point(sizeof(byte)));
+                ValueFact one = FactTypes.TopOf(field.Type).WithRange(Interval.Point(1));
                 BinaryOperatorKind op = inc.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract;
                 return FactArithmetic.Binary(op, before.Get(key), one, field.Type, inc.IsChecked);
             }
@@ -1080,7 +1080,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             IReadOnlyList<CallSite> creations = Index.SitesOf(ctor);
-            if (creations.Count != sizeof(byte) || _bodies.BodyOf(ctor)?.Root is not { } ctorBody)
+            if (creations.Count != 1 || _bodies.BodyOf(ctor)?.Root is not { } ctorBody)
             {
                 return ValueFact.Top;
             }
@@ -1395,7 +1395,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var builder = ImmutableArray.CreateBuilder<(int, int)>();
             for (int i = 0; i < method.Parameters.Length; i++)
             {
-                for (int j = i + sizeof(byte); j < method.Parameters.Length; j++)
+                for (int j = i + 1; j < method.Parameters.Length; j++)
                 {
                     if (FactContext.IsSpanType(method.Parameters[i].Type, _compilation)
                         && FactContext.IsSpanType(method.Parameters[j].Type, _compilation)
@@ -1475,12 +1475,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return null;
         }
 
+        // UGG override: UGG7001
+        // Why: the source of the 2 is the .NET signature: Span<T>.Slice(start, length) takes two arguments, and the length is the second.
         private static IOperation? TryExtractSpanSliceLength(IOperation expr) =>
             FactContext.Unwrap(expr) is IInvocationOperation sliceCall
             && string.Equals(sliceCall.TargetMethod.Name, "Slice", StringComparison.Ordinal)
-            && sliceCall.Arguments.Length == sizeof(short)
+            && sliceCall.Arguments.Length == 2
             && WellKnown.IsLibraryType(sliceCall.TargetMethod.ContainingType, "System.Span`1", "System.ReadOnlySpan`1")
-                ? FactContext.Unwrap(sliceCall.Arguments[sizeof(byte)].Value)
+                ? FactContext.Unwrap(sliceCall.Arguments[1].Value)
                 : null;
 
         private static bool StatementSafetySymbolEquals(IOperation first, IOperation second) =>
@@ -1497,12 +1499,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)> ComputeArrayIndexPostFacts(IMethodSymbol method)
         {
             bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the fact computed here: it relates an array parameter to an index parameter, so there are at least two.
             if (replaceable
                 || method.MethodKind != MethodKind.Ordinary
                 || method.IsAsync
                 || method.IsExtern
-                || method.Parameters.Length < sizeof(short)
-                || !method.Parameters.Any(static p => p.RefKind == RefKind.None && p.Type is IArrayTypeSymbol { Rank: var r } && r == sizeof(byte))
+                || method.Parameters.Length < 2
+                || !method.Parameters.Any(static p => p.RefKind == RefKind.None && p.Type is IArrayTypeSymbol { IsSZArray: true })
                 || _bodies.BodyOf(method)?.Root is not IMethodBodyOperation { BlockBody: { } block, ExpressionBody: null }
                 || block.DescendantsAndSelf().Any(static n => n.Kind is OperationKind.Try or OperationKind.YieldReturn or OperationKind.YieldBreak or OperationKind.Labeled))
             {
@@ -1535,9 +1539,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _ => null,
             };
             if (elem is null
-                || elem.Indices.Length != sizeof(byte)
-                || FactContext.Unwrap(elem.ArrayReference) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type: IArrayTypeSymbol { Rank: var rank } } arrParam }
-                || rank != sizeof(byte)
+                || FactContext.Unwrap(elem.ArrayReference) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type: IArrayTypeSymbol { IsSZArray: true } } arrParam }
                 || IsParameterWrittenInBody(body, arrParam)
                 || TryExtractParameterPlusNonNegativeOffset(elem.Indices[0]) is not { } indexAndOffset
                 || IsParameterWrittenInBody(body, indexAndOffset.Param))

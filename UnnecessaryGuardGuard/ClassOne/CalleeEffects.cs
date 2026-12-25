@@ -238,12 +238,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IArrayElementReferenceOperation el:
                     return IsSurelyInside(el, facts, state, localArrays);
                 case IArrayCreationOperation arrCreate:
-                    return arrCreate.DimensionSizes.Length == sizeof(byte)
+                    return arrCreate.Type is IArrayTypeSymbol { IsSZArray: true }
                         && facts.Evaluate(state, arrCreate.DimensionSizes[0]).Range.Lo is >= 0;
                 case IObjectCreationOperation objCreate:
                     return WellKnown.IsLibraryType(objCreate.Type, "System.Collections.Generic.List`1")
                         && (objCreate.Arguments.IsEmpty
-                            || (objCreate.Arguments.Length == sizeof(byte) && facts.Evaluate(state, objCreate.Arguments[0].Value).Range.Lo is >= 0));
+                            || (objCreate.Arguments.Length == 1 && facts.Evaluate(state, objCreate.Arguments[0].Value).Range.Lo is >= 0));
                 case IPropertyReferenceOperation prop:
                     return (FactContext.IsSpanIndexer(prop) && StatementSafety.SpanIndexIsInRange(prop, facts, state))
                         || (prop.Arguments.IsEmpty
@@ -268,7 +268,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IInvocationOperation inv:
                     return !StatementSafety.MayThrowInState(inv, facts, state)
                         || (facts.Context.Compilation is { } comp && IsSilent(comp, inv.TargetMethod))
-                        || IsSilentInStateAtDepth(inv, facts, state, depth + sizeof(byte));
+                        || IsSilentInStateAtDepth(inv, facts, state, depth + 1);
                 default:
                     return false;
             }

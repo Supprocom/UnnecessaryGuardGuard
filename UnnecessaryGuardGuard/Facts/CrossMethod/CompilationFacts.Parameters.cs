@@ -160,7 +160,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             try
             {
-                if (active.Count == sizeof(byte))
+                if (active.Count == 1)
                 {
                     MemberFactAnswer answer = Remembered(
                         _memberFacts,

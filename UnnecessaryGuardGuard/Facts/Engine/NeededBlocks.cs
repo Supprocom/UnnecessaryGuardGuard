@@ -42,7 +42,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 if (mask[i])
                 {
-                    hash = unchecked((hash * 31) + i + sizeof(byte));
+                    hash = unchecked((hash * 31) + i + 1);
                 }
             }
 

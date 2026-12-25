@@ -242,12 +242,10 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         public static string? OneSidedClamp(IOperation clamp)
         {
-            // UGG override: UGG7001
-            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
             switch (clamp)
             {
-                case IInvocationOperation { TargetMethod: { IsStatic: true } method, Arguments: [var first, var second] }
-                    when UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min", "Max"):
+                case IInvocationOperation { TargetMethod: { IsStatic: true } method } minMax
+                    when ClampCalls.TryGetMinMaxOperands(minMax, out var first, out var second):
                     var isMin = UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min");
                     var bound = first.Value.ConstantValue.HasValue ? first.Value : second.Value.ConstantValue.HasValue ? second.Value : null;
                     if (bound is null && (ProvenLoss.MeasuredMemberOf(first.Value) is not null) != (ProvenLoss.MeasuredMemberOf(second.Value) is not null))
@@ -289,20 +287,16 @@ namespace UnnecessaryGuardGuard.Guards
 
             // The member is System.Math or System.MathF Min or Max by the compilation's symbols (FactCalls.IsMathMember), as in OneSidedClamp: a lookalike gives no range.
             bool outerIsMin = UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min");
-            // UGG override: UGG7001
-            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
-            if (!method.IsStatic
-                || (!outerIsMin && !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Max"))
-                || arguments is not [var firstArgument, var secondArgument])
+            if (!ClampCalls.TryGetMinMaxOperands(invocation, out var firstArgument, out var secondArgument)
+                || (!outerIsMin && !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Max")))
             {
                 return null;
             }
 
             foreach (var (inner, outer) in new[] { (firstArgument, secondArgument), (secondArgument, firstArgument) })
             {
-                // UGG override: UGG7001
-                // Why: the source of the 2 is the .NET signatures of nested `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
-                if (ValidityTests.StripConversions(inner.Value) is IInvocationOperation { Arguments: [var nestedFirst, var nestedSecond] } nested
+                if (ValidityTests.StripConversions(inner.Value) is IInvocationOperation nested
+                    && ClampCalls.TryGetMinMaxOperands(nested, out var nestedFirst, out var nestedSecond)
                     && UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(nested.TargetMethod, outerIsMin ? "Max" : "Min")
                     && SymbolEqualityComparer.Default.Equals(nested.TargetMethod.ContainingType, method.ContainingType))
                 {

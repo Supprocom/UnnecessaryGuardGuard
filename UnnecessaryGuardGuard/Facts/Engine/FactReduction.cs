@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             Interval range = fact.Range;
             long first = values[0];
-            long last = values[count - sizeof(byte)];
+            long last = values[count - 1];
             if (range.Contains(first) && range.Contains(last))
             {
                 return fact.WithRange(range.Meet(Interval.Range(first, last)));
@@ -60,7 +60,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            Interval span = Interval.Range(kept[0], kept[kept.Length - sizeof(byte)]);
+            Interval span = Interval.Range(kept[0], kept[kept.Length - 1]);
             return fact.WithSet(SmallSet.OfPresorted(kept)).WithRange(range.Meet(span));
         }
 

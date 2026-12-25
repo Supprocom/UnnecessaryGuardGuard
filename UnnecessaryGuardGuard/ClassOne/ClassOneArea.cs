@@ -400,12 +400,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach (IInvocationOperation inv in block.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
-                if (inv.Arguments.Length == sizeof(short)
-                    && FactCalls.IsMathMember(inv.TargetMethod, "Min", "Max")
-                    && !inv.Arguments[0].Value.ConstantValue.HasValue
-                    && !inv.Arguments[sizeof(byte)].Value.ConstantValue.HasValue
-                    && IsSourcePropertyRead(inv.Arguments[0].Value)
-                    && IsSourcePropertyRead(inv.Arguments[sizeof(byte)].Value)
+                if (FactCalls.IsMathMember(inv.TargetMethod, "Min", "Max")
+                    && inv.Arguments.All(argument => !argument.Value.ConstantValue.HasValue && IsSourcePropertyRead(argument.Value))
                     && seenNodes.Add(inv.Syntax))
                 {
                     var clampSite = new GuardSite(
@@ -565,7 +561,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 includeInfoRoutes);
 
             Dictionary<GuardSite, (ImmutableArray<ClassOneFinding> Findings, Footprint Reads)>? initialResults = null;
-            Dictionary<IOperation, List<TextSpan>>? precommitted = analyzable.Count >= sizeof(short)
+            // UGG override: UGG7001
+            // Why: the source of the 2 is what an order is: it is between two things, so there is none to settle among fewer than two guards.
+            Dictionary<IOperation, List<TextSpan>>? precommitted = analyzable.Count >= 2
                 ? ResolveMutualGuardOrderIfNeeded(analyzable, context, out initialResults)
                 : null;
             foreach (AnalyzableGuard item in analyzable)
@@ -622,7 +620,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            if (initialWhole.Count < sizeof(short) || initialWhole.All(static item => item.AllNever))
+            // UGG override: UGG7001
+            // Why: the source of the 2 is what an order is: it is between two things, so there is none to settle among fewer than two removals.
+            if (initialWhole.Count < 2 || initialWhole.All(static item => item.AllNever))
             {
                 return null;
             }

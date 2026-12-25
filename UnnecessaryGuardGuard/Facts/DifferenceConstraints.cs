@@ -84,7 +84,7 @@ namespace UnnecessaryGuardGuard.Facts
         {
             int ix = IndexOf(x);
             int iy = y == x ? ix : IndexOf(y);
-            int needed = (ix < 0 ? sizeof(byte) : 0) + (y != x && iy < 0 ? sizeof(byte) : 0);
+            int needed = (ix < 0 ? 1 : 0) + (y != x && iy < 0 ? 1 : 0);
             if (_count + needed > _size)
             {
                 HasDroppedConstraints = true;
@@ -380,7 +380,7 @@ namespace UnnecessaryGuardGuard.Facts
 
         private void CompactWithout(int removedIndex)
         {
-            int last = _count - sizeof(byte);
+            int last = _count - 1;
             int ni = 0;
             for (int i = 0; i < _count; i++)
             {
@@ -415,7 +415,9 @@ namespace UnnecessaryGuardGuard.Facts
             first == Unknown || second == Unknown ? Unknown : Math.Max(first, second);
 
         // A bound this far from the ends of long can't saturate a sum of three, so the order the sums are taken in gives the same value.
-        private static bool IsFarFromOverflow(long bound) => bound > long.MinValue / sizeof(long) && bound < long.MaxValue / sizeof(long);
+        // UGG override: UGG7001
+        // Why: the source of the 3 is the sum it guards: at most three bounds are added, so each may be a third of a long.
+        private static bool IsFarFromOverflow(long bound) => bound > long.MinValue / 3 && bound < long.MaxValue / 3;
 
         // The store was closed before the bound from x to y got tighter, so every path that got shorter uses that one edge:
         // one pass over the pairs derives all of them, where Close would take a pass for every variable.

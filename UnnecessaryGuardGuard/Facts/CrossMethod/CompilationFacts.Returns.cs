@@ -190,7 +190,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         internal static void NoteHelperMargin(int cap)
         {
-            int margin = cap - sizeof(byte) - _helperEvalDepth;
+            int margin = cap - 1 - _helperEvalDepth;
             if (margin < _minHelperMargin)
             {
                 _minHelperMargin = margin;

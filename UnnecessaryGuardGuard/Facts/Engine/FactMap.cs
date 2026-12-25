@@ -67,7 +67,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             int insertAt = ~idx;
-            var grown = new Entry[entries.Length + sizeof(byte)];
+            var grown = new Entry[entries.Length + 1];
             if (insertAt > 0)
             {
                 Array.Copy(entries, 0, grown, 0, insertAt);
@@ -77,7 +77,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             int tail = entries.Length - insertAt;
             if (tail > 0)
             {
-                Array.Copy(entries, insertAt, grown, insertAt + sizeof(byte), tail);
+                Array.Copy(entries, insertAt, grown, insertAt + 1, tail);
             }
 
             return new FactMap<TValue>(grown);
@@ -96,21 +96,21 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return this;
             }
 
-            if (entries.Length == sizeof(byte))
+            if (entries.Length == 1)
             {
                 return Empty;
             }
 
-            var shrunk = new Entry[entries.Length - sizeof(byte)];
+            var shrunk = new Entry[entries.Length - 1];
             if (idx > 0)
             {
                 Array.Copy(entries, 0, shrunk, 0, idx);
             }
 
-            int tail = entries.Length - idx - sizeof(byte);
+            int tail = entries.Length - idx - 1;
             if (tail > 0)
             {
-                Array.Copy(entries, idx + sizeof(byte), shrunk, idx, tail);
+                Array.Copy(entries, idx + 1, shrunk, idx, tail);
             }
 
             return new FactMap<TValue>(shrunk);
@@ -130,7 +130,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 {
                     if (kept is null)
                     {
-                        kept = new List<Entry>(entries.Length - sizeof(byte));
+                        kept = new List<Entry>(entries.Length - 1);
                         for (int p = 0; p < i; p++)
                         {
                             kept.Add(entries[p]);
@@ -156,10 +156,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static int FindSlot(Entry[] entries, int slot)
         {
             int lo = 0;
-            int hi = entries.Length - sizeof(byte);
+            int hi = entries.Length - 1;
             while (lo <= hi)
             {
-                int mid = (int)((uint)(lo + hi) >> sizeof(byte));
+                int mid = (int)((uint)(lo + hi) >> 1);
                 int midSlot = entries[mid].Slot;
                 if (midSlot == slot)
                 {
@@ -168,11 +168,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
                 if (midSlot < slot)
                 {
-                    lo = mid + sizeof(byte);
+                    lo = mid + 1;
                 }
                 else
                 {
-                    hi = mid - sizeof(byte);
+                    hi = mid - 1;
                 }
             }
 
@@ -203,7 +203,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             public Enumerator(Entry[] entries)
             {
                 _entries = entries;
-                _index = -sizeof(byte);
+                _index = -1;
             }
 
             public KeyValuePair<TrackedValue, TValue> Current
@@ -219,7 +219,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             public bool MoveNext()
             {
-                int next = _index + sizeof(byte);
+                int next = _index + 1;
                 if (next < _entries.Length)
                 {
                     _index = next;
@@ -229,7 +229,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return false;
             }
 
-            public void Reset() => _index = -sizeof(byte);
+            public void Reset() => _index = -1;
 
             public void Dispose()
             {
