@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace UnnecessaryGuardGuard.Typing
+{
+    /// <summary>
+    /// What .NET's JSON types say about themselves, by symbol: the member that tells what kind a value is, the kinds each read is
+    /// valid for, and the members that claim no kind at all.
+    /// </summary>
+    internal sealed class KindFacts
+    {
+        private readonly Dictionary<ISymbol, long> _required = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ISymbol, long> _every = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _claimNothing = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _advances = new(SymbolEqualityComparer.Default);
+
+        public KindFacts(Compilation compilation)
+        {
+            var element = compilation.GetTypeByMetadataName("System.Text.Json.JsonElement");
+            var reader = compilation.GetTypeByMetadataName("System.Text.Json.Utf8JsonReader");
+            var document = compilation.GetTypeByMetadataName("System.Text.Json.JsonDocument");
+            AddElement(element, compilation.GetTypeByMetadataName("System.Text.Json.JsonValueKind"));
+            AddReader(reader, compilation.GetTypeByMetadataName("System.Text.Json.JsonTokenType"));
+            AddMembers(_claimNothing, element, "GetRawText", "Clone", "WriteTo", "ToString");
+            AddMembers(_claimNothing, document, "RootElement", "WriteTo");
+            AddMembers(_claimNothing, reader, "Read", "Skip", "TrySkip", "TokenStartIndex", "BytesConsumed", "CurrentState", "CurrentDepth", "ValueSpan",
+                "ValueSequence", "HasValueSequence", "ValueIsEscaped", "Position", "IsFinalBlock");
+            AddMembers(_advances, reader, "Read", "Skip", "TrySkip");
+        }
+
+        /// <summary>True for the property that tells a value's kind (<c>JsonElement.ValueKind</c>, <c>Utf8JsonReader.TokenType</c>).</summary>
+        public bool IsKind(ISymbol member) => _every.ContainsKey(member.OriginalDefinition);
+
+        public bool ClaimsNothing(ISymbol member) => _claimNothing.Contains(member.OriginalDefinition);
+
+        /// <summary>True for a call that moves a reader to another token.</summary>
+        public bool Advances(IMethodSymbol method) => _advances.Contains(method.OriginalDefinition);
+
+        /// <summary>The kinds a read is valid for, one bit for each; false where .NET says nothing about them.</summary>
+        public bool TryGetRequired(ISymbol member, out long kinds) => _required.TryGetValue(member.OriginalDefinition, out kinds);
+
+        /// <summary>
+        /// The kinds <paramref name="subject"/> can have where <paramref name="condition"/> is <paramref name="truth"/>. A condition that
+        /// says nothing about its kind leaves every bit set.
+        /// </summary>
+        public long Possible(IOperation condition, bool truth, ISymbol subject)
+        {
+            switch (condition)
+            {
+                case IParenthesizedOperation parenthesized:
+                    return Possible(parenthesized.Operand, truth, subject);
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
+                    return Possible(not.Operand, !truth, subject);
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical:
+                    var left = Possible(logical.LeftOperand, truth, subject);
+                    var right = Possible(logical.RightOperand, truth, subject);
+                    return (logical.OperatorKind == BinaryOperatorKind.ConditionalAnd) == truth ? left & right : left | right;
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } compare:
+                    return PossibleOfComparison(compare, truth, subject);
+                case IIsPatternOperation test:
+                    return PossibleOfPattern(test, truth, subject);
+                default:
+                    return ~0L;
+            }
+        }
+
+        /// <summary>The variable a read is made on: a local, a parameter or a field; null for any other expression.</summary>
+        public static ISymbol? Subject(IOperation? instance) =>
+            instance switch
+            {
+                ILocalReferenceOperation local => local.Local,
+                IParameterReferenceOperation parameter => parameter.Parameter,
+                IFieldReferenceOperation field => field.Field,
+                IParenthesizedOperation parenthesized => Subject(parenthesized.Operand),
+                IConversionOperation { IsImplicit: true } conversion => Subject(conversion.Operand),
+                _ => null,
+            };
+
+        private long PossibleOfComparison(IBinaryOperation compare, bool truth, ISymbol subject)
+        {
+            var kind = KindOf(compare.LeftOperand, subject) ?? KindOf(compare.RightOperand, subject);
+            var constant = compare.LeftOperand.ConstantValue.HasValue ? compare.LeftOperand : compare.RightOperand;
+            if (kind is null || Bit(constant) is not { } bit)
+            {
+                return ~0L;
+            }
+
+            return (compare.OperatorKind == BinaryOperatorKind.Equals) == truth ? bit : _every[kind] & ~bit;
+        }
+
+        private long PossibleOfPattern(IIsPatternOperation test, bool truth, ISymbol subject)
+        {
+            if (KindOf(test.Value, subject) is { } kind)
+            {
+                if (Matches(test.Pattern, _every[kind]) is not { } set)
+                {
+                    return ~0L;
+                }
+
+                return truth ? set : _every[kind] & ~set;
+            }
+
+            // value is { ValueKind: JsonValueKind.String }: only its success says what the kind is.
+            if (!truth || !SymbolEqualityComparer.Default.Equals(Subject(test.Value), subject) || test.Pattern is not IRecursivePatternOperation recursive)
+            {
+                return ~0L;
+            }
+
+            return recursive.PropertySubpatterns
+                .Select(part => part.Member is IPropertyReferenceOperation member && IsKind(member.Property)
+                    ? Matches(part.Pattern, _every[member.Property.OriginalDefinition]) ?? ~0L
+                    : ~0L)
+                .Aggregate(~0L, (kinds, next) => kinds & next);
+        }
+
+        // The kinds a pattern on the kind accepts, or null where it isn't made of constants.
+        private static long? Matches(IPatternOperation pattern, long every)
+        {
+            switch (pattern)
+            {
+                case IConstantPatternOperation constant:
+                    return Bit(constant.Value);
+                case INegatedPatternOperation negated:
+                    return Matches(negated.Pattern, every) is { } inner ? every & ~inner : null;
+                case IBinaryPatternOperation binary:
+                    var left = Matches(binary.LeftPattern, every);
+                    var right = Matches(binary.RightPattern, every);
+                    if (left is null || right is null)
+                    {
+                        return null;
+                    }
+
+                    return binary.OperatorKind == BinaryOperatorKind.Or ? left | right : left & right;
+                default:
+                    return null;
+            }
+        }
+
+        private ISymbol? KindOf(IOperation operand, ISymbol subject)
+        {
+            var current = operand;
+            while (current is IConversionOperation conversion)
+            {
+                current = conversion.Operand;
+            }
+
+            return current is IPropertyReferenceOperation read && IsKind(read.Property) && SymbolEqualityComparer.Default.Equals(Subject(read.Instance), subject)
+                ? read.Property.OriginalDefinition
+                : null;
+        }
+
+        // UGG override: UGG4002
+        // Why: a constant of one of the two JSON kind enums, whose type the caller fixed; its value is read as the number it is.
+        private static long? Bit(IOperation constant) =>
+            constant.ConstantValue is { HasValue: true, Value: { } value } ? Bit(value) : null;
+
+        private static long Bit(object value) => 1L << Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture);
+
+        private void AddElement(INamedTypeSymbol? element, INamedTypeSymbol? kinds)
+        {
+            if (element is null || kinds is null)
+            {
+                return;
+            }
+
+            var number = Named(kinds, "Number");
+            var text = Named(kinds, "String");
+            AddMembers(_every, element, Bits(kinds, _ => true), "ValueKind");
+            AddMembers(_required, element, Named(kinds, "Array"), "GetArrayLength", "EnumerateArray", "this[]");
+            AddMembers(_required, element, Named(kinds, "Object"), "EnumerateObject", "GetProperty", "TryGetProperty");
+            AddMembers(_required, element, text | Named(kinds, "Null"), "GetString");
+            AddMembers(_required, element, Named(kinds, "True") | Named(kinds, "False"), "GetBoolean");
+            AddByResult(element, number, text);
+        }
+
+        private void AddReader(INamedTypeSymbol? reader, INamedTypeSymbol? kinds)
+        {
+            if (reader is null || kinds is null)
+            {
+                return;
+            }
+
+            var number = Named(kinds, "Number");
+            var text = Named(kinds, "String") | Named(kinds, "PropertyName");
+            AddMembers(_every, reader, Bits(kinds, _ => true), "TokenType");
+            AddMembers(_required, reader, text | Named(kinds, "Null"), "GetString");
+            AddMembers(_required, reader, Named(kinds, "True") | Named(kinds, "False"), "GetBoolean");
+            AddByResult(reader, number, text);
+        }
+
+        // The Get* and TryGet* reads of a number need a number; those of a Guid, a date or base64 bytes need a string.
+        private void AddByResult(INamedTypeSymbol type, long number, long text)
+        {
+            foreach (var method in type.GetMembers().OfType<IMethodSymbol>().Where(method => !_required.ContainsKey(method)))
+            {
+                var result = method.Parameters is [{ RefKind: RefKind.Out } output] ? output.Type : method.ReturnType;
+                if (result.SpecialType is >= SpecialType.System_SByte and <= SpecialType.System_Double)
+                {
+                    _required[method] = number;
+                }
+                else if (method.Parameters.All(parameter => parameter.RefKind == RefKind.Out)
+                    && result is IArrayTypeSymbol or { TypeKind: TypeKind.Struct, SpecialType: SpecialType.None or SpecialType.System_DateTime }
+                    && method.DeclaredAccessibility == Accessibility.Public
+                    && method.MethodKind == MethodKind.Ordinary
+                    && !method.ReturnsVoid)
+                {
+                    _required[method] = text;
+                }
+            }
+        }
+
+        private static long Named(INamedTypeSymbol kinds, string name) => Bits(kinds, field => string.Equals(field.Name, name, StringComparison.Ordinal));
+
+        private static long Bits(INamedTypeSymbol kinds, Func<IFieldSymbol, bool> wanted) =>
+            kinds.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue && wanted(field))
+                .Aggregate(0L, (bits, field) => bits | Bit(field.ConstantValue!));
+
+        private static void AddMembers(HashSet<ISymbol> into, INamedTypeSymbol? type, params string[] names)
+        {
+            foreach (var member in names.SelectMany(name => type?.GetMembers(name) ?? System.Collections.Immutable.ImmutableArray<ISymbol>.Empty))
+            {
+                into.Add(member);
+            }
+        }
+
+        private static void AddMembers(Dictionary<ISymbol, long> into, INamedTypeSymbol type, long kinds, params string[] names)
+        {
+            foreach (var member in names.SelectMany(name => type.GetMembers(name)))
+            {
+                into[member] = kinds;
+            }
+        }
+    }
+}

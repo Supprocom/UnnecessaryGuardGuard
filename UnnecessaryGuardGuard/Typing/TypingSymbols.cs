@@ -18,7 +18,6 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly INamedTypeSymbol? _memoryMarshal;
         private readonly INamedTypeSymbol? _unsafe;
         private readonly INamedTypeSymbol? _bitConverter;
-        private readonly HashSet<ISymbol> _getBytes = new(SymbolEqualityComparer.Default);
         private readonly INamedTypeSymbol? _binaryPrimitives;
         private readonly INamedTypeSymbol? _binaryReader;
         private readonly INamedTypeSymbol? _marshal;
@@ -31,12 +30,6 @@ namespace UnnecessaryGuardGuard.Typing
             _memoryMarshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.MemoryMarshal");
             _unsafe = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe");
             _bitConverter = compilation.GetTypeByMetadataName("System.BitConverter");
-            // The overloads of System.BitConverter.GetBytes, identified as symbols.
-            foreach (var member in _bitConverter?.GetMembers("GetBytes") ?? System.Collections.Immutable.ImmutableArray<ISymbol>.Empty)
-            {
-                _getBytes.Add(member);
-            }
-
             _binaryPrimitives = compilation.GetTypeByMetadataName("System.Buffers.Binary.BinaryPrimitives");
             _binaryReader = compilation.GetTypeByMetadataName("System.IO.BinaryReader");
             _marshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
@@ -141,49 +134,48 @@ namespace UnnecessaryGuardGuard.Typing
                 return IsBinaryReaderRead(method, name);
             }
 
-            return Same(owner, _marshal) && string.Equals(name, "PtrToStructure", StringComparison.Ordinal);
+            return Same(owner, _marshal) && IsMarshalRead(name);
         }
 
         /// <summary>
-        /// True for a <c>BitConverter.To*</c> read whose bytes are made on the spot from a typed value of the same width by <c>BitConverter.GetBytes</c>,
-        /// read from the start: <c>BitConverter.ToInt32(BitConverter.GetBytes(aFloat), 0)</c>. The bytes are no outside input (UGG4002 flags a read
-        /// of bytes that came from outside), and every bit pattern of that width is a value of the type read, so there is nothing to check.
+        /// True for a read of bytes that .NET itself refuses, by throwing, when the bytes are not all there. Every pattern of that many
+        /// bytes is a value of the type read, so nothing wrong can go on unnoticed.
         /// </summary>
-        public bool IsRereadOfOwnBytes(IInvocationOperation read)
+        public bool ThrowsWhenBytesAreMissing(IMethodSymbol method)
         {
-            var bytes = read.Arguments.FirstOrDefault();
-            if (read.TargetMethod.ContainingType is not { } reader
-                || !Same(reader.OriginalDefinition, _bitConverter)
-                || Guards.ValidityTests.StripConversions(bytes?.Value) is not IInvocationOperation source
-                || !_getBytes.Contains(source.TargetMethod.OriginalDefinition)
-                || !read.Arguments.Where(argument => !ReferenceEquals(argument, bytes)).All(argument => ConstantReads.IsZero(argument.Value))
-                || source.Arguments is not [{ Parameter: { } written }])
+            var owner = method.ContainingType?.OriginalDefinition;
+            if (owner is null || (method.ReturnType.SpecialType == SpecialType.System_Boolean && method.Parameters.Any(parameter => parameter.RefKind == RefKind.Out)))
             {
                 return false;
             }
 
-            var width = WidthOf(written.Type);
-            return width is not null && width == WidthOf(read.TargetMethod.ReturnType);
-        }
-
-        private enum Width
-        {
-            Byte,
-            Short,
-            Int,
-            Long,
-        }
-
-        // The size classes of the types BitConverter.GetBytes takes and the To* methods return; any other type has none.
-        private static Width? WidthOf(ITypeSymbol? type) =>
-            type?.SpecialType switch
+            if (Same(owner, _bitConverter) || Same(owner, _binaryPrimitives))
             {
-                SpecialType.System_Boolean => Width.Byte,
-                SpecialType.System_Char or SpecialType.System_Int16 or SpecialType.System_UInt16 => Width.Short,
-                SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Single => Width.Int,
-                SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Double => Width.Long,
-                _ => null,
-            };
+                return true;
+            }
+
+            if (Same(owner, _memoryMarshal))
+            {
+                return string.Equals(method.Name, "Read", StringComparison.Ordinal)
+                    || (string.Equals(method.Name, "AsRef", StringComparison.Ordinal) && method.Parameters is not [{ Type: IPointerTypeSymbol }]);
+            }
+
+            // Read() answers -1 at the end and ReadChars returns fewer characters: both go on. The other reads throw.
+            return Same(owner, _binaryReader)
+                && !string.Equals(method.Name, "Read", StringComparison.Ordinal)
+                && !string.Equals(method.Name, "ReadChars", StringComparison.Ordinal);
+        }
+
+        /// <summary>True for <c>MemoryMarshal.Cast</c>, which drops the bytes that don't fill a last element.</summary>
+        public bool IsSpanCast(IMethodSymbol method) =>
+            method.ContainingType is { } owner && Same(owner.OriginalDefinition, _memoryMarshal) && string.Equals(method.Name, "Cast", StringComparison.Ordinal);
+
+        /// <summary>True for <c>object.MemberwiseClone</c>, whose result has the type of the object it copies.</summary>
+        public static bool IsMemberwiseClone(IMethodSymbol method) =>
+            method.ContainingType?.SpecialType == SpecialType.System_Object && string.Equals(method.Name, "MemberwiseClone", StringComparison.Ordinal);
+
+        // PtrToStructure, and the words Marshal reads at an address held as a number: the same words *(int*)address reads.
+        private static bool IsMarshalRead(string name) => MarshalReads.Contains(name);
 
         /// <summary>True for a Span or ReadOnlySpan constructor that takes a pointer (<c>new Span&lt;T&gt;(void*, n)</c>).</summary>
         public bool IsSpanFromPointer(IMethodSymbol? constructor)
@@ -262,6 +254,11 @@ namespace UnnecessaryGuardGuard.Typing
         private static readonly HashSet<string> BitConverterReads = new(StringComparer.Ordinal)
         {
             "ToBoolean", "ToChar", "ToDouble", "ToHalf", "ToInt16", "ToInt32", "ToInt64", "ToInt128", "ToSingle", "ToUInt16", "ToUInt32", "ToUInt64", "ToUInt128",
+        };
+
+        private static readonly HashSet<string> MarshalReads = new(StringComparer.Ordinal)
+        {
+            "PtrToStructure", "ReadInt16", "ReadInt32", "ReadInt64", "ReadIntPtr",
         };
 
         private static readonly HashSet<string> BinaryReaderReads = new(StringComparer.Ordinal)
