@@ -10,6 +10,7 @@
     <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --timeout 30m</TestingPlatformCommandLineArguments>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="CanonicalCases/RecordedMisses.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../UnnecessaryGuardGuard/build/UnnecessaryGuardGuard.targets" Link="Targets/UnnecessaryGuardGuard.targets" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
