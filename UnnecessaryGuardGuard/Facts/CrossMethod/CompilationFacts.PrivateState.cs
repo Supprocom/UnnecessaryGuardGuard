@@ -217,8 +217,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return init;
             }
 
+            // The rounds end when one changes nothing, or when the fact already holds everything the writers write (it is then a sound answer,
+            // and the narrower fact those writes give is used when it holds by itself). Each other round joins what they write into the fact and
+            // widens it: an end of a range that moved goes to its limit at once, so every end moves at most once, and the rest of a fact can
+            // grow only in the finitely many steps of its null state and float classes. So the rounds end on any field.
             ValueFact current = init;
-            for (int round = 0; round < sizeof(short); round++)
+            bool first = true;
+            while (true)
             {
                 ValueFact next = JoinMutatorWritesToField(field, writers, current, init);
                 if (next.SameAs(current))
@@ -226,19 +231,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return current;
                 }
 
-                current = round == 0 ? next : WidenPrivateFieldFact(current, next, field.Type);
-            }
+                ValueFact joined = current.Join(next);
+                if (!first && joined.SameAs(current))
+                {
+                    return JoinMutatorWritesToField(field, writers, next, init).SameAs(next) ? next : current;
+                }
 
-            ValueFact verify = JoinMutatorWritesToField(field, writers, current, init);
-            if (verify.SameAs(current))
-            {
-                return current;
+                current = first ? next : WidenPrivateFieldFact(current, joined, field.Type);
+                first = false;
             }
-
-            return verify.Join(current).SameAs(current)
-                && JoinMutatorWritesToField(field, writers, verify, init).SameAs(verify)
-                    ? verify
-                    : WidenPrivateFieldFact(current, verify, field.Type);
         }
 
         private ImmutableArray<(IMethodSymbol Method, ImmutableArray<ValueFact> Args)>? ReachableMutatorCallsOf(IMethodSymbol readerMethod, INamedTypeSymbol ownerType) =>
@@ -277,8 +278,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static ValueFact WidenPrivateFieldFact(ValueFact previous, ValueFact next, ITypeSymbol fieldType)
         {
             FactTypes.TryGetRange(fieldType, out Interval bounds);
-            long? lo = next.Range.Lo == previous.Range.Lo ? next.Range.Lo : bounds.Lo;
-            long? hi = next.Range.Hi == previous.Range.Hi ? next.Range.Hi : bounds.Hi;
+            long? floor = previous.Range.Hi is < 0
+                ? next.NonNegativeFloor
+                : (next.NonNegativeFloor == previous.NonNegativeFloor ? next.NonNegativeFloor : null);
+            double floatLo = next.FloatRange.Lo.Equals(previous.FloatRange.Lo) ? next.FloatRange.Lo : double.NegativeInfinity;
+            double floatHi = next.FloatRange.Hi.Equals(previous.FloatRange.Hi) ? next.FloatRange.Hi : double.PositiveInfinity;
+            FloatInterval floatRange = next.FloatRange.IsEmpty ? next.FloatRange : FloatInterval.Range(floatLo, floatHi);
+            return new ValueFact(next.Nullness, WidenEnds(previous.Range, next.Range, bounds), next.Floats, floatRange, SmallSet.Top, WidenEnds(previous.Length, next.Length, Interval.Top), floor);
+        }
+
+        // An end that did not move stays; an end that moved goes to the end of "bounds".
+        private static Interval WidenEnds(Interval previous, Interval next, Interval bounds)
+        {
+            long? lo = next.Lo == previous.Lo ? next.Lo : bounds.Lo;
+            long? hi = next.Hi == previous.Hi ? next.Hi : bounds.Hi;
             Interval widened = Interval.Top;
             if (lo is { } l)
             {
@@ -290,10 +303,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 widened = widened.Meet(Interval.AtMost(h));
             }
 
-            long? floor = previous.Range.Hi is < 0
-                ? next.NonNegativeFloor
-                : (next.NonNegativeFloor == previous.NonNegativeFloor ? next.NonNegativeFloor : null);
-            return new ValueFact(next.Nullness, widened, next.Floats, next.FloatRange, SmallSet.Top, next.Length, floor);
+            return widened;
         }
 
         private bool AllFieldReferencesAreThisOnly(INamedTypeSymbol ownerType, IFieldSymbol field) =>
@@ -646,7 +656,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (writeOp is IIncrementOrDecrementOperation { OperatorMethod: null } inc)
             {
-                ValueFact one = FactTypes.TopOf(field.Type).WithRange(Interval.Point(sizeof(byte)));
+                ValueFact one = FactTypes.TopOf(field.Type).WithRange(Interval.Point(1));
                 BinaryOperatorKind op = inc.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract;
                 return FactArithmetic.Binary(op, before.Get(key), one, field.Type, inc.IsChecked);
             }
@@ -737,11 +747,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             IMethodSymbol def = method.OriginalDefinition;
             bool replaceable = IsReplaceable(def);
-            NoteHelperMargin(sizeof(short));
-            if (_helperEvalDepth >= sizeof(short)
-                || replaceable
+            if (replaceable
                 || def.ReturnsVoid
-                || _bodies.BodyOf(def)?.Root is not { } body)
+                || _bodies.BodyOf(def)?.Root is not { } body
+                || DepthReached(def))
             {
                 return null;
             }
@@ -866,7 +875,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             HashSet<IFieldSymbol>? seen = null;
             ImmutableArray<IFieldSymbol>.Builder? builder = null;
-            foreach (IOperation op in OwnOperations(body))
+            foreach (IOperation op in OwnAndCalledOnThis(def, body))
             {
                 IFieldSymbol? candidate = op switch
                 {
@@ -886,6 +895,30 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             return builder is null ? ImmutableArray<IFieldSymbol>.Empty : builder.ToImmutable();
+        }
+
+        // What the body does, and what the helpers it calls on this object do: a field one of them reads is read for the body's caller.
+        private IEnumerable<IOperation> OwnAndCalledOnThis(IMethodSymbol def, IOperation body)
+        {
+            var seen = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default) { def };
+            var pending = new Queue<(IOperation Body, int Depth)>();
+            pending.Enqueue((body, 0));
+            while (pending.Count > 0)
+            {
+                var (next, depth) = pending.Dequeue();
+                foreach (IOperation op in OwnOperations(next))
+                {
+                    yield return op;
+                    if (depth < _limits.CrossMethodDepth
+                        && op is IInvocationOperation { Instance: IInstanceReferenceOperation } call
+                        && !IsReplaceable(call.TargetMethod.OriginalDefinition)
+                        && seen.Add(call.TargetMethod.OriginalDefinition)
+                        && _bodies.BodyOf(call.TargetMethod.OriginalDefinition)?.Root is { } called)
+                    {
+                        pending.Enqueue((called, depth + 1));
+                    }
+                }
+            }
         }
 
         private ValueFact? ComputeInstanceFieldBasedReturnFact(
@@ -1061,9 +1094,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ValueFact constrainedFact,
             IPropertySymbol queriedProp)
         {
-            NoteHelperMargin(sizeof(short));
             if (CurrentRequest is not null
-                || _helperEvalDepth >= sizeof(short)
                 || !AreSetOnlyByTheConstructors(closedType, constrainedProp, queriedProp)
                 || Routes.Uninvited.ContainsKey(closedType.OriginalDefinition)
                 || TrackedValue.BackingFieldOf(constrainedProp) is not { } constrainedBacking
@@ -1077,7 +1108,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (IMethodSymbol ctor in closedType.InstanceConstructors)
             {
                 // Reflection that writes what the constructor is given, or what it leaves.
-                if (!HasNoUnknownCallers(ctor)
+                if (DepthReached(ctor)
+                    || !HasNoUnknownCallers(ctor)
                     || ctor.Parameters.Cast<ISymbol>().Append(constrainedProp).Append(queriedProp).Append(constrainedBacking).Append(queriedBacking)
                         .Any(key => Routes.EdgesOf(key.OriginalDefinition).Count > 0 || HasUnresolvedRouteTo(key.OriginalDefinition)))
                 {
@@ -1207,16 +1239,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             IMethodSymbol def = method.OriginalDefinition;
             bool replaceable = def.IsAbstract || def.IsVirtual || (def.IsOverride && !def.IsSealed);
-            NoteHelperMargin(sizeof(short));
-            if (_helperEvalDepth >= sizeof(short)
-                || replaceable
+            if (replaceable
                 || def.DeclaredAccessibility != Accessibility.Private
                 || !def.ReturnsVoid
                 || def.MethodKind != MethodKind.Ordinary
                 || def.IsAsync || def.IsExtern
                 || !def.Parameters.Any(static p => p.RefKind == RefKind.None)
                 || !def.Parameters.Any(static p => p.RefKind == RefKind.Out)
-                || _bodies.BodyOf(def)?.Root is not { } body)
+                || _bodies.BodyOf(def)?.Root is not { } body
+                || DepthReached(def))
             {
                 return null;
             }
@@ -1412,7 +1443,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             var builder = ImmutableArray.CreateBuilder<(int, int)>();
             for (int i = 0; i < method.Parameters.Length; i++)
             {
-                for (int j = i + sizeof(byte); j < method.Parameters.Length; j++)
+                for (int j = i + 1; j < method.Parameters.Length; j++)
                 {
                     if (FactContext.IsSpanType(method.Parameters[i].Type, _compilation)
                         && FactContext.IsSpanType(method.Parameters[j].Type, _compilation)
@@ -1492,12 +1523,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return null;
         }
 
+        // UGG override: UGG7001
+        // Why: the source of the 2 is the .NET signature: Span<T>.Slice(start, length) takes two arguments, and the length is the second.
         private static IOperation? TryExtractSpanSliceLength(IOperation expr) =>
             FactContext.Unwrap(expr) is IInvocationOperation sliceCall
             && string.Equals(sliceCall.TargetMethod.Name, "Slice", StringComparison.Ordinal)
-            && sliceCall.Arguments.Length == sizeof(short)
+            && sliceCall.Arguments.Length == 2
             && WellKnown.IsLibraryType(sliceCall.TargetMethod.ContainingType, "System.Span`1", "System.ReadOnlySpan`1")
-                ? FactContext.Unwrap(sliceCall.Arguments[sizeof(byte)].Value)
+                ? FactContext.Unwrap(sliceCall.Arguments[1].Value)
                 : null;
 
         private static bool StatementSafetySymbolEquals(IOperation first, IOperation second) =>
@@ -1514,12 +1547,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private ImmutableArray<(int ArrayOrdinal, int IndexOrdinal, int Offset)> ComputeArrayIndexPostFacts(IMethodSymbol method)
         {
             bool replaceable = method.IsAbstract || method.IsVirtual || (method.IsOverride && !method.IsSealed);
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the fact computed here: it relates an array parameter to an index parameter, so there are at least two.
             if (replaceable
                 || method.MethodKind != MethodKind.Ordinary
                 || method.IsAsync
                 || method.IsExtern
-                || method.Parameters.Length < sizeof(short)
-                || !method.Parameters.Any(static p => p.RefKind == RefKind.None && p.Type is IArrayTypeSymbol { Rank: var r } && r == sizeof(byte))
+                || method.Parameters.Length < 2
+                || !method.Parameters.Any(static p => p.RefKind == RefKind.None && p.Type is IArrayTypeSymbol { IsSZArray: true })
                 || _bodies.BodyOf(method)?.Root is not IMethodBodyOperation { BlockBody: { } block, ExpressionBody: null }
                 || block.DescendantsAndSelf().Any(static n => n.Kind is OperationKind.Try or OperationKind.YieldReturn or OperationKind.YieldBreak or OperationKind.Labeled))
             {
@@ -1552,9 +1587,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _ => null,
             };
             if (elem is null
-                || elem.Indices.Length != sizeof(byte)
-                || FactContext.Unwrap(elem.ArrayReference) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type: IArrayTypeSymbol { Rank: var rank } } arrParam }
-                || rank != sizeof(byte)
+                || FactContext.Unwrap(elem.ArrayReference) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None, Type: IArrayTypeSymbol { IsSZArray: true } } arrParam }
                 || IsParameterWrittenInBody(body, arrParam)
                 || TryExtractParameterPlusNonNegativeOffset(elem.Indices[0]) is not { } indexAndOffset
                 || IsParameterWrittenInBody(body, indexAndOffset.Param))

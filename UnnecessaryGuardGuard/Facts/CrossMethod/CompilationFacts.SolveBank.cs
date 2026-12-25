@@ -232,7 +232,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private bool TryPeekCallReturn(IMethodSymbol definition, ImmutableArray<ValueFact> arguments, out ValueFact? returned)
         {
-            if (_helperEvalDepth >= sizeof(short) + sizeof(byte))
+            if (_helperEvalDepth >= _limits.CrossMethodDepth)
             {
                 returned = null;
                 return true;
@@ -272,7 +272,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ImmutableArray<ValueFact> arguments,
             out ImmutableDictionary<int, ValueFact>? outFacts)
         {
-            if (_helperEvalDepth >= sizeof(short))
+            if (_helperEvalDepth >= _limits.CrossMethodDepth)
             {
                 outFacts = null;
                 return true;
@@ -508,7 +508,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            if (IsProvablyTopSymbolFact(key) && _limits.CrossMethodSteps > sizeof(byte) && _limits.CrossMethodDepth > 0)
+            if (IsProvablyTopSymbolFact(key) && _limits.CrossMethodSteps > 1 && _limits.CrossMethodDepth > 0)
             {
                 fact = ValueFact.Top;
                 cuts = DialCuts.None;
@@ -602,11 +602,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             if (running.Depth < _limits.CrossMethodDepth
-                && projectedSteps + sizeof(byte) < _limits.CrossMethodSteps
+                && projectedSteps + 1 < _limits.CrossMethodSteps
                 && !running.Active.Contains(closureId)
                 && TryPeekImmediateRequestFact(key, out ValueFact immediateFact))
             {
-                projectedSteps += sizeof(byte);
+                projectedSteps += 1;
                 actualRaw = immediateFact;
                 actualCuts = DialCuts.None;
                 return true;

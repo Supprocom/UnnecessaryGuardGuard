@@ -65,7 +65,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         private static bool IsInteger(ITypeSymbol type) =>
-            type.SpecialType is >= SpecialType.System_SByte and <= SpecialType.System_UInt64;
+            type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
+                or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
 
         private static bool IsWrittenIn(IOperation body, IParameterSymbol parameter) =>
             body.Descendants()

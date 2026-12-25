@@ -677,7 +677,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 return string.Equals(target.Name, "Add", StringComparison.Ordinal)
-                    && call.Arguments.Length == sizeof(byte)
+                    && call.Arguments.Length == 1
                     && HasMatchingFinallyRemove(body, call.Instance, call.Arguments[0].Value);
             }
 
@@ -693,7 +693,7 @@ namespace UnnecessaryGuardGuard.Guards
                     string.Equals(rem.TargetMethod.Name, "Remove", StringComparison.Ordinal)
                     && rem.Instance is not null
                     && SymbolEqualityComparer.Default.Equals(ReferencedSymbol(rem.Instance), setSym)
-                    && rem.Arguments.Length == sizeof(byte)
+                    && rem.Arguments.Length == 1
                     && SyntaxFactory.AreEquivalent(rem.Arguments[0].Value.Syntax, addedArg.Syntax, topLevel: false)));
 
         private SiteColumns ApplyOwnMeaningGuardRules(SiteColumns applied, GuardKind kind, IOperation operation, bool firesWhenConditionFalse)
@@ -760,12 +760,10 @@ namespace UnnecessaryGuardGuard.Guards
                 && (IsBareBoolReturn(afterLoop, expected: true) || AlwaysThrows(afterLoop, depth: 0, out _));
         }
 
-        // UGG override: UGG7001
-        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement return unwraps to its lone statement.
         private static bool IsBareBoolReturn(IOperation operation, bool expected) =>
             operation switch
             {
-                IBlockOperation { Operations: [var only] } => IsBareBoolReturn(only, expected),
+                IBlockOperation when BlockShapes.LoneStatementOf(operation) is { } only => IsBareBoolReturn(only, expected),
                 IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } val } =>
                     ValidityTests.StripConversions(val) is { } stripped
                     && (expected ? ConstantReads.IsTrue(stripped) : ConstantReads.IsFalse(stripped)),
@@ -1624,20 +1622,16 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsSingleAssignment(IOperation? operation, ISymbol symbol)
         {
-            // UGG override: UGG7001
-            // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement lazy-initialization body or lock body unwraps to its lone statement.
             switch (operation)
             {
-                case IBlockOperation { Operations: [var only] }:
+                case IBlockOperation when BlockShapes.LoneStatementOf(operation) is { } only:
                     return IsSingleAssignment(only, symbol);
                 case IExpressionStatementOperation statement:
                     return statement.Operation is ISimpleAssignmentOperation assignment
                         && ReferencedSymbol(assignment.Target) is { } target
                         && SymbolEqualityComparer.Default.Equals(target, symbol);
                 case ILockOperation lockOperation:
-                    // UGG override: UGG7001
-                    // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement lock body unwraps to its lone statement.
-                    var body = lockOperation.Body is IBlockOperation { Operations: [var onlyInLock] } ? onlyInLock : lockOperation.Body;
+                    var body = BlockShapes.LoneStatementOf(lockOperation.Body) ?? lockOperation.Body;
                     return body is IConditionalOperation inner && IsExactLazyForm(inner, symbol);
                 default:
                     return false;
@@ -2920,11 +2914,9 @@ namespace UnnecessaryGuardGuard.Guards
             return true;
         }
 
-        // UGG override: UGG7001
-        // Why: the source of the 1 is the meaning of "a block of one statement": a braced single-statement `return false;` branch unwraps to its lone statement.
         private static bool IsBareReturnFalse(IOperation branch) => branch switch
         {
-            IBlockOperation { Operations: [var only] } => IsBareReturnFalse(only),
+            IBlockOperation when BlockShapes.LoneStatementOf(branch) is { } only => IsBareReturnFalse(only),
             IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } val } =>
                 ValidityTests.StripConversions(val) is { } stripped && ConstantReads.IsFalse(stripped),
             _ => false,
@@ -3416,7 +3408,7 @@ namespace UnnecessaryGuardGuard.Guards
         // UGG override: UGG7001
         // Why: the source of the 1 is the meaning of "additional": a bypassed statement beyond the first, so the question is "more than one"; the count is of this region's statements, and no symbol or API gives it.
         private static bool HasAdditionalBypassedStatements(System.Collections.Generic.List<IOperation> region) =>
-            region.Skip(1).Any();
+            region.Count > 1;
 
         private static bool IsIdempotentRelaxationShape(IOperation operation, bool firesWhenConditionFalse, out IConditionalOperation? matchedConditional)
         {
@@ -4653,12 +4645,10 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsStaticEmptyCollectionFallback(IOperation operation)
         {
             var stripped = ValidityTests.StripConversions(operation);
-            // UGG override: UGG7001
-            // Why: the source of the 1 is the dimensionality of a 1-D zero-length array creation (`new T[0]`).
             return stripped switch
             {
                 ICollectionExpressionOperation { Elements.IsEmpty: true } => true,
-                IArrayCreationOperation { DimensionSizes: [var sz] } when ConstantReads.IsZero(sz) => true,
+                IArrayCreationOperation { Type: IArrayTypeSymbol { IsSZArray: true } } creation when ConstantReads.IsZero(creation.DimensionSizes[0]) => true,
                 IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } field } =>
                     field.Type is IArrayTypeSymbol
                     && field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: var init }

@@ -858,7 +858,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static IOperation? ExtractSingleReturnedExpression(IOperation body)
         {
             var returns = body.DescendantsAndSelf().OfType<IReturnOperation>().ToList();
-            if (returns.Count == sizeof(byte))
+            if (returns.Count == 1)
             {
                 return returns[0].ReturnedValue;
             }

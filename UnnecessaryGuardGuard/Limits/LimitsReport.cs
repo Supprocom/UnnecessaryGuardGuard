@@ -214,6 +214,12 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
+            if (descriptor.Id == UggDescriptors.LiteralBound.Id && Literals.IsUnshownSizeAt(location, _state.Compilation))
+            {
+                EmitInfo(DiagnosticIds.LiteralBound, location, message, replaces);
+                return;
+            }
+
             var key = (location.SourceTree, location.SourceSpan.Start, descriptor.Id);
             if (!_covered.TryGetValue(key, out var covered))
             {

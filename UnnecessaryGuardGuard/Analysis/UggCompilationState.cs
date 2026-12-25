@@ -156,7 +156,7 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Registers the single operation-block recorder once per compilation, seeding <see cref="Facts"/> and storing analyzed batches.</summary>
         public void EnsureOperationBlocksRegistered(CompilationStartAnalysisContext context)
         {
-            if (System.Threading.Interlocked.Exchange(ref _operationBlocksRegistered, sizeof(byte)) == 0)
+            if (System.Threading.Interlocked.Exchange(ref _operationBlocksRegistered, 1) == 0)
             {
                 context.RegisterOperationBlockAction(RecordOperationBlocks);
             }
