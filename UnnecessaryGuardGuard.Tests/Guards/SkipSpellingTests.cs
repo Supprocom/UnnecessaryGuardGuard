@@ -52,7 +52,15 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         private static string Type(string method) =>
             "using System;\nusing System.Collections.Generic;\nusing System.Linq;\npublic sealed record Page(ulong Seq, int Kind);\n"
-            + "public sealed class Learner { public void Offer(ulong seq) => Console.WriteLine(seq); }\n"
+            + "public sealed class Learner { private readonly List<ulong> _seen = new(); public void Offer(ulong seq) { _seen.Add(seq); } }\n"
             + "public static class C\n{\n" + method + "\n}\n";
+
+        [Fact]
+        public async Task PlainIfThatOnlyPrintsIsNoSkipAsync()
+        {
+            var source = Type("public static void M(Page page) { if (page.Kind == 2) { Console.WriteLine(page.Seq); } }");
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            Assert.False(all.Any(d => d.Id.StartsWith("UGG3", System.StringComparison.Ordinal)));
+        }
     }
 }

@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public sealed class Host
                 {
                     private readonly Learner formulaSearch;
@@ -48,7 +48,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public sealed class Host
                 {
                     private readonly Learner formulaSearch;
@@ -83,7 +83,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public sealed class Host
                 {
                     private readonly Learner formulaSearch;
@@ -122,7 +122,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Segment(string PayloadFileName, Kind PayloadStorageKind, int ResultCount);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public sealed class Host
                 {
                     private readonly Learner? formulaSearch; private readonly Learner? burnout; private readonly string rawDirectory;
@@ -158,7 +158,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Segment(string PayloadFileName, Kind PayloadStorageKind, int ResultCount);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public sealed class Host
                 {
                     private readonly Learner? formulaSearch; private readonly Learner? burnout; private readonly string rawDirectory;
@@ -198,7 +198,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Segment(string PayloadFileName, Kind PayloadStorageKind, int ResultCount);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public sealed class Host
                 {
                     private readonly Learner? formulaSearch; private readonly Learner? burnout; private readonly string rawDirectory;
@@ -240,7 +240,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class Loop
                 {
                     public static void Observe(IReadOnlyList<Page> pages, Learner learner)
@@ -293,7 +293,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class Loop
                 {
                     public static void Observe(IReadOnlyList<Page> pages, Learner learner)
@@ -332,7 +332,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class Loop
                 {
                     private static int skipped;
@@ -394,7 +394,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class X
                 {
                     public static void Observe(IReadOnlyList<Page> pages, Learner learner)
@@ -444,7 +444,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class X
                 {
                     public static void Observe(IReadOnlyList<Page> pages, Learner learner)
@@ -477,7 +477,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class X
                 {
                     private static int skipped;
@@ -526,7 +526,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class X
                 {
                     public static void Observe(Page page, Learner learner)
@@ -555,7 +555,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class X
                 {
                     public static void Observe(Page page, Learner learner)
@@ -584,7 +584,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class X
                 {
                     private static int skipped;
@@ -617,7 +617,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class X
                 {
                     public static void Observe(IReadOnlyList<Page> pages, Learner learner)
@@ -661,7 +661,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class X
                 {
                     public static void Observe(IReadOnlyList<Page> pages, Learner learner)
@@ -693,7 +693,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public enum Kind { Raw = 1, QualificationProjection = 2 }
                 public sealed record Page(ulong Seq, Kind Kind, byte[] Payload);
-                public sealed class Learner { public void Offer(ulong seq, byte[] page) => Console.WriteLine(seq + ":" + page.Length); }
+                public sealed class Learner { private readonly System.Collections.Generic.List<ulong> kept = new(); public void Offer(ulong seq, byte[] page) => kept.Add(seq); }
                 public static class X
                 {
                     private static int skipped;
