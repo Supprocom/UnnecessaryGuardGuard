@@ -84,7 +84,7 @@ namespace UnnecessaryGuardGuard.Guards
             return hasNonRecursiveCaller ? calls : null;
         }
 
-        private static bool IsTheCalledName(InvocationExpressionSyntax invocation, IdentifierNameSyntax identifier) =>
+        private static bool IsTheCalledName(InvocationExpressionSyntax invocation, SimpleNameSyntax identifier) =>
             invocation.Expression == identifier
             || (invocation.Expression is MemberAccessExpressionSyntax member && member.Name == identifier);
 

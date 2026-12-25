@@ -21,7 +21,6 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Dictionary<ISymbol, Step> _reads = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, Step> _writes = new(SymbolEqualityComparer.Default);
         private ILookup<ISymbol, ISymbol>? _implementations;
-        private ILookup<string, SimpleNameSyntax>? _genericNames;
         private ILookup<ISymbol, IArgumentOperation>? _constructions;
 
         public TimeLimitSearch(Compilation compilation, Func<SyntaxTree, SemanticModel> modelOf)
@@ -366,10 +365,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
             else
             {
-                names = index.Names.TryGetValue(symbol.Name, out var all) ? all : Enumerable.Empty<IdentifierNameSyntax>();
-
-                // A call or a use written with type arguments is a name of its own kind, which the program index doesn't list.
-                names = names.Concat(GenericNames()[symbol.Name]);
+                names = index.Names.TryGetValue(symbol.Name, out var all) ? all : Enumerable.Empty<SimpleNameSyntax>();
             }
 
             foreach (var name in names)
@@ -388,11 +384,6 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
         }
-
-        private ILookup<string, SimpleNameSyntax> GenericNames() =>
-            _genericNames ??= _compilation.SyntaxTrees
-                .SelectMany(tree => tree.GetRoot().DescendantNodes().OfType<GenericNameSyntax>())
-                .ToLookup<GenericNameSyntax, string, SimpleNameSyntax>(name => name.Identifier.ValueText, name => name, StringComparer.Ordinal);
 
         // What is handed to a method's parameters: the arguments of its calls, or of what constructs through it. A constructor is named by
         // no call: `new T(...)`, `new(...)`, `: this(...)`, `: base(...)` and a primary constructor's base arguments are read as they stand.
