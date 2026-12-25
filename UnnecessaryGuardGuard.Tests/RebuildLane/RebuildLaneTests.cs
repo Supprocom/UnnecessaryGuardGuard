@@ -18,26 +18,28 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
     /// </summary>
     [Trait("Lane", "Rebuild")]
     [Trait("Slow", "true")]
-    public sealed class RebuildLaneTests
+    public sealed class RebuildLaneTests : IClassFixture<PreparedSolutions>
     {
         private const int TimedRebuilds = 2;
 
         // A target that starts a process on every build: what the comparison of the two builds must report.
         private const string PlantedProcess = "<Target Name=\"PlantedProcess\" BeforeTargets=\"CoreCompile\"><Exec Command=\"dotnet --version\" /></Target>";
 
+        private readonly PreparedSolutions _prepared;
+
+        public RebuildLaneTests(PreparedSolutions prepared) => _prepared = prepared;
+
         [Fact]
         public async Task AnUnchangedRebuildSkipsCoreCompileEverywhereAndCostsNothingAsync()
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
-            using var without = new RebuildSolution(withUgg: false);
-            using var with = new RebuildSolution(withUgg: true);
-            using var planted = new RebuildSolution(withUgg: true, PlantedProcess);
+            var preparing = new[] { _prepared.GetAsync(withUgg: false), _prepared.GetAsync(withUgg: true), _prepared.GetAsync(withUgg: true, PlantedProcess) };
+            var solutions = await Task.WhenAll(preparing).ConfigureAwait(true);
+            var (without, with) = (solutions[0], solutions[1]);
             var steps = new List<BuildStepLog>();
-            foreach (var solution in new[] { without, with, planted })
+            foreach (var solution in solutions)
             {
-                await solution.RestoreAsync(cancellation).ConfigureAwait(true);
-                await solution.BuildAsync(null, cancellation).ConfigureAwait(true);
                 if (solution.WithUgg)
                 {
                     // The targets file took effect: the analyzer's build inputs are in every project's generated editorconfig.
@@ -106,13 +108,12 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             }
         }
 
-        private static async Task<CoreCompileLog> EditAndBuildAsync(bool withUgg, Action<RebuildSolution> edit)
+        private async Task<CoreCompileLog> EditAndBuildAsync(bool withUgg, Action<RebuildSolution> edit)
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
-            using var solution = new RebuildSolution(withUgg);
-            await solution.RestoreAsync(cancellation).ConfigureAwait(true);
-            await solution.BuildAsync(null, cancellation).ConfigureAwait(true);
+            // The solution the other scenarios of this class use too, as its last build left it.
+            var solution = await _prepared.GetAsync(withUgg).ConfigureAwait(true);
 
             // File timestamps have a resolution; make sure the edit is newer than the first build's outputs.
             await Task.Delay(TimeSpan.FromSeconds(1.1), cancellation).ConfigureAwait(true);
