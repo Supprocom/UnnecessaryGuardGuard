@@ -54,7 +54,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
             public Row M()
             {
                 var x = new Row();
-                return x ?? new Row();
+                return {|UGG1001:x ?? new Row()|};
             }
             """);
 
@@ -83,7 +83,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
             public string M()
             {
                 string x = "a";
-                return {|UGG3103:x ?? "fallback"|};
+                return {|UGG1001:x ?? "fallback"|};
             }
             """);
 
@@ -115,7 +115,26 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
             {
                 if (x is null) throw new InvalidOperationException();
                 Use();
+                return {|UGG1001:x ?? "fallback"|};
+            }
+            """);
+
+        // The twin of the three: where the left side can be null, the default replaces a value and the check is needed.
+        [Fact]
+        public Task CoalesceOnAValueThatCanBeNullIsAReplaceAndNoClassOneFormAsync() => VerifyAsync("""
+            public string M(string? x)
+            {
                 return {|UGG3103:x ?? "fallback"|};
+            }
+            """);
+
+        [Fact]
+        public Task CoalesceAssignmentOnALiteralIsOneFindingAsync() => VerifyAsync("""
+            public string M()
+            {
+                string x = "a";
+                {|UGG1001:x ??= "fallback"|};
+                return x;
             }
             """);
 

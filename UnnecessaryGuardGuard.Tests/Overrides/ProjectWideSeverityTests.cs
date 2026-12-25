@@ -47,15 +47,15 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         public async Task AGeneratedFileSaysNothingAboutTheProject(string path, string header, string second) =>
             Assert.Empty(await SeveritiesAsync("UGG4003", EditorConfig(Category + "none", second), path, header).ConfigureAwait(true));
 
-        // The summary is no finding: only its own ID's line raises it.
+        // The summary is a developer's to set like every other ID: its own line, its category and the line for all analyzers.
         [Theory]
-        [InlineData("dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.severity = error", false, DiagnosticSeverity.Info)]
-        [InlineData("dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.severity = error", true, DiagnosticSeverity.Info)]
-        [InlineData("dotnet_analyzer_diagnostic.severity = error", false, DiagnosticSeverity.Info)]
-        [InlineData("dotnet_analyzer_diagnostic.severity = error", true, DiagnosticSeverity.Info)]
+        [InlineData("dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.severity = error", false, DiagnosticSeverity.Error)]
+        [InlineData("dotnet_analyzer_diagnostic.category-UnnecessaryGuardGuard.severity = error", true, DiagnosticSeverity.Error)]
+        [InlineData("dotnet_analyzer_diagnostic.severity = error", false, DiagnosticSeverity.Error)]
+        [InlineData("dotnet_analyzer_diagnostic.severity = error", true, DiagnosticSeverity.Error)]
         [InlineData("dotnet_diagnostic.UGG0001.severity = error", false, DiagnosticSeverity.Error)]
         [InlineData("dotnet_diagnostic.UGG0001.severity = error", true, DiagnosticSeverity.Error)]
-        public async Task OnlyItsOwnLineRaisesTheSummary(string line, bool global, DiagnosticSeverity expected)
+        public async Task ALineForTheSummaryItsCategoryOrAllAnalyzersRaisesIt(string line, bool global, DiagnosticSeverity expected)
         {
             var config = global
                 ? AnalyzerConfig.Parse("is_global = true\n" + line + "\n", "/src/.globalconfig")
