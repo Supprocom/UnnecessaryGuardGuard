@@ -3,7 +3,6 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
-using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Limits;
 using UnnecessaryGuardGuard.Tests.Harness;
 using UnnecessaryGuardGuard.Tests.Typing;
@@ -12,8 +11,8 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.Limits
 {
     /// <summary>
-    /// A project declares UGG's configuration attribute itself, so several referenced libraries may each hold one, and a library may
-    /// bring its own copy of a .NET type. Which type is meant is read from the assembly that holds it, never from the name alone.
+    /// A project declares UGG's configuration attribute itself, or takes it from a referenced library. Two libraries that each
+    /// declare it, and a library with its own copy of a .NET type, are the canonical cases CC-2298 to CC-2301.
     /// </summary>
     public sealed class OwnAttributeCopiesTests
     {
@@ -50,16 +49,6 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             return all.Where(d => string.Equals(d.Id, "UGG7001", StringComparison.Ordinal)).ToImmutableArray();
         }
 
-        private static ImmutableArray<MetadataReference> TwoLibraries() => ImmutableArray.Create(Library("First", shared: true), Library("Second", shared: false));
-
-        [Fact]
-        public async Task ATypeMarkedWithOneOfTwoLibrariesCopiesIsConfigurationAsync() =>
-            Assert.Empty(await LimitsAsync("[UnnecessaryGuardGuard.Configuration]", TwoLibraries()).ConfigureAwait(true));
-
-        [Fact]
-        public async Task TheSameTypeWithoutTheMarkKeepsItsLimitFindingAsync() =>
-            Assert.NotEmpty(await LimitsAsync(string.Empty, TwoLibraries()).ConfigureAwait(true));
-
         [Fact]
         public async Task ATypeMarkedWithTheProjectsOwnDeclarationIsConfigurationAsync() =>
             Assert.Empty(await LimitsAsync("[UnnecessaryGuardGuard.Configuration]", ImmutableArray<MetadataReference>.Empty, Declaration).ConfigureAwait(true));
@@ -78,20 +67,6 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var found = ConfigurationTypes.Resolve(compilation, [], []);
 
             Assert.Equal("Settings", Assert.Single(found).Name);
-        }
-
-        [Fact]
-        public void ADotNetTypeALibraryBringsACopyOfIsStillTheOneThatShipsWithTheSdk()
-        {
-            const string name = "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute";
-            var copy = InMemoryLibrary.Build("Copy", "namespace System.Diagnostics.CodeAnalysis { public sealed class DoesNotReturnAttribute : System.Attribute { } }");
-            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default with { ExtraReferences = new[] { copy } }, "class C { }");
-
-            var found = WellKnown.ResolveSdkType(compilation, name);
-
-            Assert.NotNull(found);
-            Assert.NotEqual("Copy", found.ContainingAssembly.Name);
-            Assert.NotNull(WellKnown.ResolveType(compilation, name));
         }
     }
 }

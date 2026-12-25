@@ -11,6 +11,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Tests.Harness;
+using UnnecessaryGuardGuard.Tests.Typing;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
@@ -89,7 +90,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             bool isPackable = false,
             bool roslynReferences = false,
             bool eitherMarkedLine = false,
-            bool isExecutable = false)
+            bool isExecutable = false,
+            string[]? libraries = null)
         {
             CheckNeededGuard(caseId, verdict, expectation);
             var extraRefs = new List<MetadataReference>();
@@ -101,6 +103,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             if (roslynReferences)
             {
                 extraRefs.AddRange(RoslynReferences.Value);
+            }
+
+            // Referenced assemblies of the case's own, one for each source; "CanonicalCaseAssembly" is the name they may share internals with.
+            foreach (var (library, index) in (libraries ?? Array.Empty<string>()).Select((library, index) => (library, index)))
+            {
+                extraRefs.Add(InMemoryLibrary.Build(string.Create(CultureInfo.InvariantCulture, $"Library{index}"), library));
             }
 
             var options = HarnessOptions.Default with
