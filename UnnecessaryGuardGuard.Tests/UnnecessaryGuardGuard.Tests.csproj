@@ -6,6 +6,8 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Every test of every lane, the slow ones among them, is through in 30 minutes: a `dotnet test` run that takes longer ends as failed. -->
+    <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --timeout 30m</TestingPlatformCommandLineArguments>
   </PropertyGroup>
   <ItemGroup>
     <None Include="CanonicalCases/RecordedMisses.txt" CopyToOutputDirectory="PreserveNewest" />
