@@ -157,10 +157,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 bool generated = accessor.Body is null && accessor.ExpressionBody is null;
                 if (accessor.IsKind(SyntaxKind.GetAccessorDeclaration))
                 {
-                    // UGG override: UGG7001
-                    // Why: the 1 is a getter that only returns its field. A getter with another statement before the return, even a harmless one, is not read yet, a limit of UGG.
-                    handsOut = generated || IsFieldKeyword(accessor.ExpressionBody?.Expression
-                        ?? (accessor.Body?.Statements is [ReturnStatementSyntax returned] ? returned.Expression : null));
+                    handsOut = generated || IsFieldKeyword(accessor.ExpressionBody?.Expression) || EndsByHandingOutTheField(accessor.Body);
                 }
                 else
                 {
@@ -170,6 +167,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return new Held(field, handsOut, stores);
         }
+
+        // The block's one return is its last statement and hands out the field, and nothing before it can write the field: no call, no
+        // assignment or step, no member of another object. Creating what is thrown is no write.
+        private static bool EndsByHandingOutTheField(BlockSyntax? body) =>
+            body?.Statements.LastOrDefault() is ReturnStatementSyntax last
+            && IsFieldKeyword(last.Expression)
+            && body.Statements.TakeWhile(statement => statement != last).All(static statement => !statement.DescendantNodesAndSelf().Any(static node =>
+                node is ReturnStatementSyntax or AssignmentExpressionSyntax or InvocationExpressionSyntax or MemberAccessExpressionSyntax or RefExpressionSyntax
+                || (node is BaseObjectCreationExpressionSyntax && node.Parent is not ThrowStatementSyntax)
+                || node.IsKind(SyntaxKind.PreIncrementExpression) || node.IsKind(SyntaxKind.PostIncrementExpression)
+                || node.IsKind(SyntaxKind.PreDecrementExpression) || node.IsKind(SyntaxKind.PostDecrementExpression)));
 
         private static bool IsFieldKeyword(ExpressionSyntax? expression)
         {
