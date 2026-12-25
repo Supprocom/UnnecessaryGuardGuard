@@ -179,18 +179,32 @@ namespace UnnecessaryGuardGuard.Typing
                 return Fate.Settled;
             }
 
-            // A method of the source that only reads the number leaves it to the caller's next place.
-            return FollowName(parameter.OriginalDefinition, member, member.SpanStart, _state.GetSemanticModel(member.SyntaxTree), entered);
+            // What the method hands back is not followed from here to its other callers. A method that only reads the number leaves it to
+            // the caller's next place.
+            bool added = entered.Add(method.OriginalDefinition);
+            Fate fate = FollowName(parameter.OriginalDefinition, member, member.SpanStart, _state.GetSemanticModel(member.SyntaxTree), entered);
+            if (added)
+            {
+                entered.Remove(method.OriginalDefinition);
+            }
+
+            return fate;
         }
 
         private Fate FollowReturn(IMethodSymbol method, HashSet<ISymbol> entered)
         {
-            if (!entered.Add(method.OriginalDefinition) || _state.Facts.AnalyzedCallersOf(method) is not { } sites)
+            if (!entered.Add(method.OriginalDefinition))
+            {
+                return Fate.Passes;
+            }
+
+            if (_state.Facts.AnalyzedCallersOf(method) is not { } sites)
             {
                 return Fate.Settled;
             }
 
-            Fate worst = Fate.Settled;
+            // The worst of the callers: one that uses the number unchecked is enough.
+            Fate worst = Fate.Passes;
             foreach (ExpressionSyntax call in sites.Select(site => site.Call.Syntax).OfType<ExpressionSyntax>())
             {
                 Fate fate = Follow(call, _state.GetSemanticModel(call.SyntaxTree), entered);
