@@ -30,6 +30,12 @@ namespace UnnecessaryGuardGuard.Typing
             _memoryMarshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.MemoryMarshal");
             _unsafe = compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe");
             _bitConverter = compilation.GetTypeByMetadataName("System.BitConverter");
+            // The overloads of System.BitConverter.GetBytes, identified as symbols.
+            foreach (var member in _bitConverter?.GetMembers("GetBytes") ?? System.Collections.Immutable.ImmutableArray<ISymbol>.Empty)
+            {
+                _getBytes.Add(member);
+            }
+
             _binaryPrimitives = compilation.GetTypeByMetadataName("System.Buffers.Binary.BinaryPrimitives");
             _binaryReader = compilation.GetTypeByMetadataName("System.IO.BinaryReader");
             _marshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
@@ -138,8 +144,49 @@ namespace UnnecessaryGuardGuard.Typing
         }
 
         /// <summary>
-        /// True for a read of bytes that .NET itself refuses, by throwing, when the bytes are not all there. Every pattern of that many
-        /// bytes is a value of the type read, so nothing wrong can go on unnoticed.
+        /// True for a <c>BitConverter.To*</c> read whose bytes are made on the spot from a typed value of the same width by <c>BitConverter.GetBytes</c>,
+        /// read from the start: <c>BitConverter.ToInt32(BitConverter.GetBytes(aFloat), 0)</c>. The bytes are no outside input (UGG4002 flags a read
+        /// of bytes that came from outside), and every bit pattern of that width is a value of the type read, so there is nothing to check.
+        /// </summary>
+        public bool IsRereadOfOwnBytes(IInvocationOperation read)
+        {
+            var bytes = read.Arguments.FirstOrDefault();
+            if (read.TargetMethod.ContainingType is not { } reader
+                || !Same(reader.OriginalDefinition, _bitConverter)
+                || Guards.ValidityTests.StripConversions(bytes?.Value) is not IInvocationOperation source
+                || !_getBytes.Contains(source.TargetMethod.OriginalDefinition)
+                || !read.Arguments.Where(argument => !ReferenceEquals(argument, bytes)).All(argument => ConstantReads.IsZero(argument.Value))
+                || source.Arguments is not [{ Parameter: { } written }])
+            {
+                return false;
+            }
+
+            var width = WidthOf(written.Type);
+            return width is not null && width == WidthOf(read.TargetMethod.ReturnType);
+        }
+
+        private enum Width
+        {
+            Byte,
+            Short,
+            Int,
+            Long,
+        }
+
+        // The size classes of the types BitConverter.GetBytes takes and the To* methods return; any other type has none.
+        private static Width? WidthOf(ITypeSymbol? type) =>
+            type?.SpecialType switch
+            {
+                SpecialType.System_Boolean => Width.Byte,
+                SpecialType.System_Char or SpecialType.System_Int16 or SpecialType.System_UInt16 => Width.Short,
+                SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Single => Width.Int,
+                SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Double => Width.Long,
+                _ => null,
+            };
+
+        /// <summary>
+        /// True for a read of a number from bytes that .NET itself refuses, by throwing, when the bytes are not all there. Every
+        /// pattern of that many bytes is such a number, so nothing wrong can go on unnoticed.
         /// </summary>
         public bool ThrowsWhenBytesAreMissing(IMethodSymbol method)
         {
@@ -149,21 +196,14 @@ namespace UnnecessaryGuardGuard.Typing
                 return false;
             }
 
-            if (Same(owner, _bitConverter) || Same(owner, _binaryPrimitives))
-            {
-                return true;
-            }
-
+            var isNumber = method.ReturnType.SpecialType is >= SpecialType.System_SByte and <= SpecialType.System_Double;
             if (Same(owner, _memoryMarshal))
             {
-                return string.Equals(method.Name, "Read", StringComparison.Ordinal)
-                    || (string.Equals(method.Name, "AsRef", StringComparison.Ordinal) && method.Parameters is not [{ Type: IPointerTypeSymbol }]);
+                return isNumber && string.Equals(method.Name, "Read", StringComparison.Ordinal);
             }
 
-            // Read() answers -1 at the end and ReadChars returns fewer characters: both go on. The other reads throw.
-            return Same(owner, _binaryReader)
-                && !string.Equals(method.Name, "Read", StringComparison.Ordinal)
-                && !string.Equals(method.Name, "ReadChars", StringComparison.Ordinal);
+            return Same(owner, _binaryPrimitives)
+                || (Same(owner, _bitConverter) && method.ReturnType.SpecialType is not (SpecialType.System_Boolean or SpecialType.System_Char or SpecialType.System_String));
         }
 
         /// <summary>True for <c>MemoryMarshal.Cast</c>, which drops the bytes that don't fill a last element.</summary>
@@ -255,6 +295,8 @@ namespace UnnecessaryGuardGuard.Typing
         {
             "ToBoolean", "ToChar", "ToDouble", "ToHalf", "ToInt16", "ToInt32", "ToInt64", "ToInt128", "ToSingle", "ToUInt16", "ToUInt32", "ToUInt64", "ToUInt128",
         };
+
+        private readonly HashSet<ISymbol> _getBytes = new(SymbolEqualityComparer.Default);
 
         private static readonly HashSet<string> MarshalReads = new(StringComparer.Ordinal)
         {

@@ -16,6 +16,10 @@ namespace UnnecessaryGuardGuard.Typing
     {
         private static readonly ImmutableArray<OperationKind> Kinds = ImmutableArray.Create(
             OperationKind.Conversion,
+            OperationKind.IsType,
+            OperationKind.IsPattern,
+            OperationKind.Switch,
+            OperationKind.SwitchExpression,
             OperationKind.Invocation,
             OperationKind.PropertyReference,
             OperationKind.FieldReference,
@@ -28,6 +32,8 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly Carriers _carriers;
         private readonly ForeignSignatures _foreign;
         private readonly KindFacts _kinds;
+        private readonly INamedTypeSymbol? _dictionary;
+        private readonly INamedTypeSymbol? _entry;
 
         public UntypedReadRules(UggCompilationState state, TypingSymbols symbols, Carriers carriers, ForeignSignatures foreign)
         {
@@ -36,6 +42,8 @@ namespace UnnecessaryGuardGuard.Typing
             _carriers = carriers;
             _foreign = foreign;
             _kinds = new KindFacts(state.Compilation);
+            _dictionary = state.Compilation.GetTypeByMetadataName("System.Collections.IDictionary");
+            _entry = state.Compilation.GetTypeByMetadataName("System.Collections.DictionaryEntry");
         }
 
         public void Register(CompilationStartAnalysisContext context)
@@ -52,19 +60,9 @@ namespace UnnecessaryGuardGuard.Typing
                 return;
             }
 
-            if (operation is IPropertyReferenceOperation kind && _kinds.IsKind(kind.Property))
+            if (IsRead(operation) && !IsDocumentWrite(operation) && !IsAnswered(operation, context.Compilation, context.ContainingSymbol) && CheckedReadTrace(operation, context.Compilation, context.ContainingSymbol) is var trace and not ReadTrace.Traced)
             {
-                if (IsDocumentValue(kind.Instance) && IsSilentKindTest(kind, context.Compilation, context.ContainingSymbol))
-                {
-                    Report(context.ReportDiagnostic, kind.Syntax, unproven: false);
-                }
-
-                return;
-            }
-
-            if (IsRead(operation) && !IsDocumentWrite(operation) && !IsAnswered(operation) && CheckedReadTrace(operation, context.Compilation, context.ContainingSymbol) is var trace and not ReadTrace.Traced)
-            {
-                Report(context.ReportDiagnostic, operation.Syntax, trace == ReadTrace.Unproven);
+                Report(context.ReportDiagnostic, ReportedNode(operation), trace == ReadTrace.Unproven);
             }
         }
 
@@ -79,140 +77,41 @@ namespace UnnecessaryGuardGuard.Typing
             var model = context.SemanticModel;
             var collection = model.GetTypeInfo(loop.Expression, context.CancellationToken).Type;
             var variable = model.GetTypeInfo(loop.Type, context.CancellationToken).Type;
-            if (_carriers.Classify(collection) == CarrierKind.ObjectLike && _carriers.Classify(variable) != CarrierKind.ObjectLike)
+            if (!IsEntryOfDictionary(collection, variable) && _carriers.Classify(collection) == CarrierKind.ObjectLike && _carriers.Classify(variable) != CarrierKind.ObjectLike)
             {
                 // The loop variable's type is an explicit conversion of every untyped element.
                 Report(context.ReportDiagnostic, loop.Expression, unproven: false);
             }
         }
 
-        // A test (is, a pattern, a switch) makes no claim: it can't fail. A read takes the value as something.
+        private static SyntaxNode ReportedNode(IOperation operation) =>
+            operation switch
+            {
+                ISwitchOperation s => s.Value.Syntax,
+                ISwitchExpressionOperation s => s.Value.Syntax,
+                _ => operation.Syntax,
+            };
+
+        // IDictionary's own contract: its enumerator yields DictionaryEntry.
+        private bool IsEntryOfDictionary(ITypeSymbol? collection, ITypeSymbol? variable) =>
+            SymbolEqualityComparer.Default.Equals(variable, _entry)
+            && collection is not null
+            && (SymbolEqualityComparer.Default.Equals(collection, _dictionary)
+                || (collection.TypeKind == TypeKind.Interface && collection.AllInterfaces.Contains(_dictionary!, SymbolEqualityComparer.Default)));
+
         private bool IsRead(IOperation operation) =>
             operation switch
             {
                 IConversionOperation conversion => IsConversionRead(conversion),
+                IIsTypeOperation isType => IsObjectLike(isType.ValueOperand) && !IsOwnTypeOfArrayClone(isType.ValueOperand, isType.TypeOperand, isType),
+                IIsPatternOperation isPattern => IsObjectLike(isPattern.Value) && !IsOwnTypeOfArrayClone(isPattern.Value, TestedType(isPattern.Pattern), isPattern),
+                ISwitchOperation statement => IsObjectLike(statement.Value),
+                ISwitchExpressionOperation expression => IsObjectLike(expression.Value),
                 IInvocationOperation invocation => IsInvocationRead(invocation),
-                IMemberReferenceOperation reference => IsDocumentValue(reference.Instance) && !_kinds.ClaimsNothing(reference.Member),
+                IMemberReferenceOperation reference => IsDocumentValue(reference.Instance),
                 IObjectCreationOperation creation => _symbols.IsSpanFromPointer(creation.Constructor),
                 _ => false,
             };
-
-        // The code has already made sure of what the read claims: the kind of the JSON value, or that the bytes fill whole elements.
-        private bool IsAnswered(IOperation read)
-        {
-            var (member, instance) = read switch
-            {
-                IInvocationOperation call => ((ISymbol?)call.TargetMethod, call.Instance),
-                IPropertyReferenceOperation property => (property.Property, property.Instance),
-                _ => (null, null),
-            };
-            if (member is not null && _kinds.TryGetRequired(member, out var required) && KindFacts.Subject(instance) is { } subject)
-            {
-                var possible = PathConditions.Of(read)
-                    .Where(passed => PathConditions.StillHolds(passed.Condition, read, subject, _kinds))
-                    .Aggregate(~0L, (kinds, passed) => kinds & _kinds.Possible(passed.Condition, passed.Truth, subject));
-                return (possible & ~required) == 0;
-            }
-
-            return read is IInvocationOperation cast && _symbols.IsSpanCast(cast.TargetMethod) && IsOfWholeElements(cast);
-        }
-
-        // source.Length % size == 0 on every path to MemoryMarshal.Cast(source).
-        private bool IsOfWholeElements(IInvocationOperation cast) =>
-            KindFacts.Subject(cast.Arguments.FirstOrDefault()?.Value) is { } source
-            && PathConditions.Of(cast).Any(passed =>
-                passed.Condition is IBinaryOperation
-                {
-                    OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals,
-                    LeftOperand: IBinaryOperation { OperatorKind: BinaryOperatorKind.Remainder, LeftOperand: IPropertyReferenceOperation length },
-                } compare
-                && (compare.OperatorKind == BinaryOperatorKind.Equals) == passed.Truth
-                && ConstantReads.IsZero(compare.RightOperand)
-                && SymbolEqualityComparer.Default.Equals(KindFacts.Subject(length.Instance), source)
-                && PathConditions.StillHolds(passed.Condition, cast, source, _kinds));
-
-        /// <summary>
-        /// A kind read that decides a branch whose other side goes on with nothing said. Reading the kind for a value, a message or a
-        /// loop, or to choose between ways that each look at the value again, claims nothing.
-        /// </summary>
-        private bool IsSilentKindTest(IPropertyReferenceOperation kind, Compilation compilation, ISymbol containing)
-        {
-            if (KindFacts.Subject(kind.Instance) is not { } subject)
-            {
-                return false;
-            }
-
-            IOperation child = kind;
-            while (child.Parent is IBinaryOperation or IUnaryOperation or IParenthesizedOperation or IConversionOperation or IIsPatternOperation
-                or IPatternOperation or IPropertySubpatternOperation)
-            {
-                child = child.Parent;
-            }
-
-            return child.Parent switch
-            {
-                IConditionalOperation conditional when ReferenceEquals(conditional.Condition, child) => IsSilentBranch(conditional, subject, compilation, containing),
-                ISwitchExpressionOperation expression when ReferenceEquals(expression.Value, child) =>
-                    !expression.Arms.Any(arm => arm.Pattern is IDiscardPatternOperation && IsNoticed(arm.Value, subject, compilation, containing, isValue: true)),
-                ISwitchOperation statement when ReferenceEquals(statement.Value, child) =>
-                    !statement.Cases.Any(section => section.Clauses.Any(clause => clause.CaseKind == CaseKind.Default)
-                        && section.Body.Any(body => IsNoticed(body, subject, compilation, containing, isValue: false))),
-                _ => false,
-            };
-        }
-
-        // The failing side is the one where the value may be of another kind: the side with more kinds left.
-        private bool IsSilentBranch(IConditionalOperation conditional, ISymbol subject, Compilation compilation, ISymbol containing)
-        {
-            var whenTrue = Count(_kinds.Possible(conditional.Condition, truth: true, subject));
-            var whenFalse = Count(_kinds.Possible(conditional.Condition, truth: false, subject));
-            if (whenTrue == whenFalse)
-            {
-                return false;
-            }
-
-            var failing = FailingBranchOf(whenTrue > whenFalse ? FailSide.WhenTrue : FailSide.WhenFalse, conditional);
-            return failing is null || !IsNoticed(failing, subject, compilation, containing, conditional.Syntax is not StatementSyntax);
-        }
-
-        private static int Count(long kinds)
-        {
-            var count = 0;
-            for (var rest = kinds; rest != 0; rest &= rest - 1)
-            {
-                count++;
-            }
-
-            return count;
-        }
-
-        // The side throws, logs, stores a reason, returns nothing usable, or goes on to look at the value again.
-        private static bool IsNoticed(IOperation side, ISymbol subject, Compilation compilation, ISymbol containing, bool isValue) =>
-            TraceRule.IsTrace(TraceOfSide(side, compilation, containing, isValue))
-            || SiteColumnRules.Nodes(side).Any(node => node is IThrowOperation || ReadsAgain(node, subject));
-
-        private static bool ReadsAgain(IOperation node, ISymbol subject)
-        {
-            var instance = node switch
-            {
-                IInvocationOperation call => call.Instance,
-                IMemberReferenceOperation member => member.Instance,
-                _ => null,
-            };
-            return instance is not null && SymbolEqualityComparer.Default.Equals(KindFacts.Subject(instance), subject);
-        }
-
-        private static string TraceOfSide(IOperation side, Compilation compilation, ISymbol containing, bool isValue)
-        {
-            var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
-            var returnedValue = ValidityTests.StripConversions(isValue ? side : SiteColumnRules.ReturnedValueOf(side));
-            var failingKind = returnedValue is not null
-                && ((returnType?.SpecialType == SpecialType.System_Boolean && ConstantReads.IsFalse(returnedValue))
-                    || (GuardWalker.IsNullableReturnType(returnType) && (ValidityTests.IsNullConstant(returnedValue) || returnedValue is IDefaultValueOperation)))
-                ? GuardKind.Reject
-                : GuardKind.Skip;
-            return SiteColumnRules.TraceOf(compilation, failingKind, SiteColumnRules.Branch(side), returnType, isValue);
-        }
 
         private static bool IsDocumentWriteCall(IMethodSymbol method) =>
             string.Equals(method.Name, "Add", StringComparison.Ordinal) || string.Equals(method.Name, "ToJsonString", StringComparison.Ordinal);
@@ -262,9 +161,10 @@ namespace UnnecessaryGuardGuard.Typing
                 return IsTryCastWithTracedNullSide(read, compilation, containing);
             }
 
-            if (read is not IInvocationOperation { TargetMethod: { ReturnType.SpecialType: SpecialType.System_Boolean } tryMethod } tried
-                || !tryMethod.Parameters.Any(parameter => parameter.RefKind == RefKind.Out)
-                || !(_symbols.IsByteRead(tryMethod) || _carriers.Classify(Unwrap(tried.Instance)?.Type) == CarrierKind.Document))
+            if (!(read is IIsPatternOperation or IIsTypeOperation
+                || read is IInvocationOperation { TargetMethod: { ReturnType.SpecialType: SpecialType.System_Boolean } tryMethod } tried
+                    && tryMethod.Parameters.Any(parameter => parameter.RefKind == RefKind.Out)
+                    && (_symbols.IsByteRead(tryMethod) || _carriers.Classify(Unwrap(tried.Instance)?.Type) == CarrierKind.Document)))
             {
                 return (false, null);
             }
@@ -297,13 +197,25 @@ namespace UnnecessaryGuardGuard.Typing
                 return (false, null);
             }
 
-            var trace = TraceOfSide(failing, compilation, containing, conditional.Syntax is not StatementSyntax);
+            var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
+            var returnedValue = ValidityTests.StripConversions(SiteColumnRules.ReturnedValueOf(failing));
+            var failingKind = returnedValue is not null
+                && ((returnType?.SpecialType == SpecialType.System_Boolean && ConstantReads.IsFalse(returnedValue))
+                    || (GuardWalker.IsNullableReturnType(returnType) && (ValidityTests.IsNullConstant(returnedValue) || returnedValue is IDefaultValueOperation)))
+                ? GuardKind.Reject
+                : GuardKind.Skip;
+            var trace = SiteColumnRules.TraceOf(compilation, failingKind, SiteColumnRules.Branch(failing), returnType, branchIsValue: conditional.Syntax is not StatementSyntax);
             return (directOnly ? IsDirectTrace(trace, failing) : TraceRule.IsTrace(trace), failing);
         }
 
         // The method returns the Try read's own answer: the caller gets it with the value.
         private static bool IsHandedOn(IOperation read)
         {
+            if (read is not IInvocationOperation)
+            {
+                return false;
+            }
+
             var current = read.Parent;
             while (current is IParenthesizedOperation or IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }
                 or IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr })
@@ -478,20 +390,270 @@ namespace UnnecessaryGuardGuard.Typing
             return conversion.IsIdentity || (conversion is { IsImplicit: true, IsUserDefined: false } && tested.IsReferenceType);
         }
 
-        // this.MemberwiseClone() is an object of this's own type: a cast to that type, or to one it converts to, can't fail.
+        // The type a pattern asks the value to be, where it names one; a negation asks the same question.
+        private static ITypeSymbol? TestedType(IPatternOperation pattern) =>
+            pattern switch
+            {
+                IDeclarationPatternOperation declaration => declaration.MatchedType,
+                ITypePatternOperation type => type.MatchedType,
+                IRecursivePatternOperation recursive => recursive.MatchedType,
+                INegatedPatternOperation negated => TestedType(negated.Pattern),
+                _ => null,
+            };
+
+        // The code has already made sure of what the read claims, or the read cannot go wrong unnoticed.
+        private bool IsAnswered(IOperation read, Compilation compilation, ISymbol containing)
+        {
+            var (member, instance) = read switch
+            {
+                IInvocationOperation call => ((ISymbol?)call.TargetMethod, call.Instance),
+                IPropertyReferenceOperation property => (property.Property, property.Instance),
+                _ => (null, null),
+            };
+            if (member is null)
+            {
+                return false;
+            }
+
+            if (read is IInvocationOperation invocation)
+            {
+                if (_symbols.ThrowsWhenBytesAreMissing(invocation.TargetMethod))
+                {
+                    return !IsSilentlyRejected(invocation, compilation, containing);
+                }
+
+                if (_symbols.IsSpanCast(invocation.TargetMethod))
+                {
+                    return IsOfWholeElements(invocation);
+                }
+            }
+
+            if (_kinds.TellsPosition(member))
+            {
+                return true;
+            }
+
+            if (KindFacts.Subject(instance) is not { } subject)
+            {
+                return false;
+            }
+
+            if (_kinds.IsKind(member))
+            {
+                return IsNoticedTest(read, subject, compilation, containing);
+            }
+
+            if (_kinds.IsNextToken(member))
+            {
+                return IsNoticedAnswer(read, subject, compilation, containing);
+            }
+
+            if (!_kinds.TryGetRequired(member, out var required))
+            {
+                return false;
+            }
+
+            var possible = PathConditions.Of(read)
+                .Where(passed => PathConditions.StillHolds(passed.Condition, read, subject, _kinds))
+                .Aggregate(~0L, (kinds, passed) => kinds & _kinds.Possible(passed.Condition, passed.Truth, subject));
+            return (possible & ~required) == 0;
+        }
+
+        // source.Length % size == 0 on every path to MemoryMarshal.Cast(source).
+        private bool IsOfWholeElements(IInvocationOperation cast) =>
+            KindFacts.Subject(cast.Arguments.FirstOrDefault()?.Value) is { } source
+            && PathConditions.Of(cast).Any(passed =>
+                passed.Condition is IBinaryOperation
+                {
+                    OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals,
+                    LeftOperand: IBinaryOperation { OperatorKind: BinaryOperatorKind.Remainder, LeftOperand: IPropertyReferenceOperation length },
+                } compare
+                && (compare.OperatorKind == BinaryOperatorKind.Equals) == passed.Truth
+                && ConstantReads.IsZero(compare.RightOperand)
+                && SymbolEqualityComparer.Default.Equals(KindFacts.Subject(length.Instance), source)
+                && PathConditions.StillHolds(passed.Condition, cast, source, _kinds));
+
+        // The read is compared with a constant, and the unequal side leaves the method with nothing said: a wrong value goes unnoticed.
+        private bool IsSilentlyRejected(IOperation read, Compilation compilation, ISymbol containing)
+        {
+            var child = read;
+            while (child.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                child = child.Parent;
+            }
+
+            if (child.Parent is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } compare
+                || !(compare.LeftOperand.ConstantValue.HasValue || compare.RightOperand.ConstantValue.HasValue))
+            {
+                return false;
+            }
+
+            var unequalWhenTrue = compare.OperatorKind == BinaryOperatorKind.NotEquals;
+            IOperation test = compare;
+            while (test.Parent is IBinaryOperation or IUnaryOperation or IParenthesizedOperation)
+            {
+                unequalWhenTrue ^= test.Parent is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not };
+                test = test.Parent;
+            }
+
+            if (test.Parent is not IConditionalOperation conditional || !ReferenceEquals(conditional.Condition, test))
+            {
+                return false;
+            }
+
+            var unequal = unequalWhenTrue ? conditional.WhenTrue : conditional.WhenFalse;
+            return unequal is not null
+                && SiteColumnRules.Nodes(unequal).Any(node => node is IReturnOperation)
+                && !IsNoticed(unequal, subject: null, compilation, containing, conditional.Syntax is not StatementSyntax);
+        }
+
+        // A kind test whose other side is noticed, one that only steers a loop, or a kind written into a thrown message.
+        private bool IsNoticedTest(IOperation read, ISymbol subject, Compilation compilation, ISymbol containing)
+        {
+            if (IsInThrow(read))
+            {
+                return true;
+            }
+
+            var child = Condition(read);
+            return child.Parent switch
+            {
+                ILoopOperation loop => IsConditionOf(loop, child),
+                IConditionalOperation conditional when ReferenceEquals(conditional.Condition, child) => IsNoticedBranch(conditional, subject, compilation, containing),
+                ISwitchExpressionOperation expression when ReferenceEquals(expression.Value, child) =>
+                    expression.Arms.Any(arm => arm.Pattern is IDiscardPatternOperation && IsNoticed(arm.Value, subject, compilation, containing, isValue: true)),
+                ISwitchOperation statement when ReferenceEquals(statement.Value, child) =>
+                    statement.Cases.Any(section => section.Clauses.Any(clause => clause.CaseKind == CaseKind.Default)
+                        && section.Body.Any(body => IsNoticed(body, subject, compilation, containing, isValue: false))),
+                _ => false,
+            };
+        }
+
+        // Read() steering a loop, or one whose false answer is noticed; with a kind test beside it, the finding belongs to that test.
+        private bool IsNoticedAnswer(IOperation read, ISymbol subject, Compilation compilation, ISymbol containing)
+        {
+            var child = Condition(read);
+            if (child.Parent is ILoopOperation loop)
+            {
+                return IsConditionOf(loop, child);
+            }
+
+            if (child.Parent is not IConditionalOperation conditional || !ReferenceEquals(conditional.Condition, child))
+            {
+                return false;
+            }
+
+            if (SiteColumnRules.Nodes(child).Any(node => node is IPropertyReferenceOperation property && _kinds.IsKind(property.Property)))
+            {
+                return true;
+            }
+
+            var failing = read.Parent is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } ? conditional.WhenTrue : conditional.WhenFalse;
+            return failing is not null && IsNoticed(failing, subject, compilation, containing, conditional.Syntax is not StatementSyntax);
+        }
+
+        private static bool IsInThrow(IOperation read)
+        {
+            for (var current = read.Parent; current is not null; current = current.Parent)
+            {
+                if (current is IThrowOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The whole condition or switch value the read is part of.
+        private static IOperation Condition(IOperation read)
+        {
+            var child = read;
+            while (child.Parent is IBinaryOperation or IUnaryOperation or IParenthesizedOperation or IConversionOperation or IIsPatternOperation
+                or IPatternOperation or IPropertySubpatternOperation)
+            {
+                child = child.Parent;
+            }
+
+            return child;
+        }
+
+        private static bool IsConditionOf(ILoopOperation loop, IOperation child) =>
+            loop switch
+            {
+                IWhileLoopOperation whileLoop => ReferenceEquals(whileLoop.Condition, child),
+                IForLoopOperation forLoop => ReferenceEquals(forLoop.Condition, child),
+                _ => false,
+            };
+
+        // The failing side is the one where the value may be of another kind: the side with more kinds left.
+        private bool IsNoticedBranch(IConditionalOperation conditional, ISymbol subject, Compilation compilation, ISymbol containing)
+        {
+            var whenTrue = Count(_kinds.Possible(conditional.Condition, truth: true, subject));
+            var whenFalse = Count(_kinds.Possible(conditional.Condition, truth: false, subject));
+            if (whenTrue == whenFalse)
+            {
+                return false;
+            }
+
+            var side = whenTrue > whenFalse ? FailSide.WhenTrue : FailSide.WhenFalse;
+            var isValue = conditional.Syntax is not StatementSyntax;
+            if (FailingBranchOf(side, conditional) is { } failing)
+            {
+                return IsNoticed(failing, subject, compilation, containing, isValue);
+            }
+
+            // No else: where the branch leaves, the other kinds go on with the statements after it.
+            return conditional.WhenFalse is null
+                && conditional.Parent is IBlockOperation block
+                && SiteColumnRules.Nodes(conditional.WhenTrue).Any(node => node is IReturnOperation or IBranchOperation)
+                && block.Operations.SkipWhile(statement => !ReferenceEquals(statement, conditional)).Skip(1)
+                    .SelectMany(SiteColumnRules.Nodes)
+                    .Any(node => node is IThrowOperation || ReadsAgain(node, subject));
+        }
+
+        private static int Count(long kinds)
+        {
+            var count = 0;
+            for (var rest = kinds; rest != 0; rest &= rest - 1)
+            {
+                count++;
+            }
+
+            return count;
+        }
+
+        // The side throws, logs, stores a reason, or goes on to look at the value again.
+        private static bool IsNoticed(IOperation side, ISymbol? subject, Compilation compilation, ISymbol containing, bool isValue)
+        {
+            var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
+            return TraceRule.IsTrace(SiteColumnRules.TraceOf(compilation, GuardKind.Skip, SiteColumnRules.Branch(side), returnType, isValue))
+                || SiteColumnRules.Nodes(side).Any(node => node is IThrowOperation || (subject is not null && ReadsAgain(node, subject)));
+        }
+
+        private static bool ReadsAgain(IOperation node, ISymbol subject)
+        {
+            var instance = node switch
+            {
+                IInvocationOperation call => call.Instance,
+                IMemberReferenceOperation member => member.Instance,
+                _ => null,
+            };
+            return instance is not null && SymbolEqualityComparer.Default.Equals(KindFacts.Subject(instance), subject);
+        }
+
+        // this.MemberwiseClone() is an object of this's own type, so a cast to that type can't fail.
         private static bool IsOwnTypeOfMemberwiseClone(IOperation value, IConversionOperation read) =>
             value is IInvocationOperation { Instance: { } instance, TargetMethod: var method }
             && TypingSymbols.IsMemberwiseClone(method)
             && Unwrap(instance) is IInstanceReferenceOperation { Type: { } type }
-            && read.Type is { } target
-            && read.SemanticModel is { } model
-            && model.Compilation.ClassifyCommonConversion(type, target) is { IsImplicit: true, IsUserDefined: false };
+            && SymbolEqualityComparer.Default.Equals(type, read.Type);
 
         private bool IsInvocationRead(IInvocationOperation invocation)
         {
             if (_symbols.IsByteRead(invocation.TargetMethod))
             {
-                return !_symbols.ThrowsWhenBytesAreMissing(invocation.TargetMethod);
+                return !_symbols.IsRereadOfOwnBytes(invocation);
             }
 
             var instance = Unwrap(invocation.Instance);
@@ -504,7 +666,7 @@ namespace UnnecessaryGuardGuard.Typing
             if (kind == CarrierKind.Document)
             {
                 // Spec 6, 5.1: typed data written into a document is the mirror of typed data written out as bytes.
-                return !IsDocumentWriteCall(invocation.TargetMethod) && !_kinds.ClaimsNothing(invocation.TargetMethod);
+                return !IsDocumentWriteCall(invocation.TargetMethod);
             }
 
             var method = invocation.TargetMethod;
@@ -524,6 +686,12 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             return false;
+        }
+
+        private bool IsObjectLike(IOperation? value)
+        {
+            var unwrapped = Unwrap(value);
+            return _carriers.Classify(unwrapped?.Type) == CarrierKind.ObjectLike && !_foreign.IsForeignParameter(unwrapped);
         }
 
         private bool IsDocumentValue(IOperation? value)

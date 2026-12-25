@@ -8,33 +8,34 @@ namespace UnnecessaryGuardGuard.Typing
 {
     /// <summary>
     /// What .NET's JSON types say about themselves, by symbol: the member that tells what kind a value is, the kinds each read is
-    /// valid for, and the members that claim no kind at all.
+    /// valid for, and the members that only tell where a reader is or move it past a value.
     /// </summary>
     internal sealed class KindFacts
     {
         private readonly Dictionary<ISymbol, long> _required = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, long> _every = new(SymbolEqualityComparer.Default);
-        private readonly HashSet<ISymbol> _claimNothing = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _position = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _reads = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _advances = new(SymbolEqualityComparer.Default);
 
         public KindFacts(Compilation compilation)
         {
             var element = compilation.GetTypeByMetadataName("System.Text.Json.JsonElement");
             var reader = compilation.GetTypeByMetadataName("System.Text.Json.Utf8JsonReader");
-            var document = compilation.GetTypeByMetadataName("System.Text.Json.JsonDocument");
             AddElement(element, compilation.GetTypeByMetadataName("System.Text.Json.JsonValueKind"));
             AddReader(reader, compilation.GetTypeByMetadataName("System.Text.Json.JsonTokenType"));
-            AddMembers(_claimNothing, element, "GetRawText", "Clone", "WriteTo", "ToString");
-            AddMembers(_claimNothing, document, "RootElement", "WriteTo");
-            AddMembers(_claimNothing, reader, "Read", "Skip", "TrySkip", "TokenStartIndex", "BytesConsumed", "CurrentState", "CurrentDepth", "ValueSpan",
-                "ValueSequence", "HasValueSequence", "ValueIsEscaped", "Position", "IsFinalBlock");
+            AddMembers(_position, reader, "Skip", "TrySkip", "TokenStartIndex", "BytesConsumed", "CurrentDepth");
+            AddMembers(_reads, reader, "Read");
             AddMembers(_advances, reader, "Read", "Skip", "TrySkip");
         }
 
         /// <summary>True for the property that tells a value's kind (<c>JsonElement.ValueKind</c>, <c>Utf8JsonReader.TokenType</c>).</summary>
         public bool IsKind(ISymbol member) => _every.ContainsKey(member.OriginalDefinition);
 
-        public bool ClaimsNothing(ISymbol member) => _claimNothing.Contains(member.OriginalDefinition);
+        public bool TellsPosition(ISymbol member) => _position.Contains(member.OriginalDefinition);
+
+        /// <summary>True for <c>Utf8JsonReader.Read</c>, whose false answer says there was no token.</summary>
+        public bool IsNextToken(ISymbol member) => _reads.Contains(member.OriginalDefinition);
 
         /// <summary>True for a call that moves a reader to another token.</summary>
         public bool Advances(IMethodSymbol method) => _advances.Contains(method.OriginalDefinition);

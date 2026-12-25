@@ -8,18 +8,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesCheckedReadTests
     {
-        // CC-1920: a BinaryReader read throws when the bytes are missing.
+        // CC-1920: O1167: an IDictionary yields DictionaryEntry.
         private const string Source1920 =
             """"
             #nullable enable
             using System;
-            using System.IO;
+            using System.Collections;
             namespace CanonicalCase_1920
             {
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static int Count(BinaryReader reader) => reader.Read7BitEncodedInt();   // <- MUST-NOT-FIRE here
+                    public static int Count(IDictionary data) { var count = 0; foreach (DictionaryEntry entry in data) count++; return count; }   // <- MUST-NOT-FIRE here
                 }
                 // END_CITED
             }
@@ -29,18 +29,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1920Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1920", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source1920);
 
-        // CC-1921: twin: Read() answers -1 at the end and the code goes on.
+        // CC-1921: twin: a plain sequence is claimed to hold entries.
         private const string Source1921 =
             """"
             #nullable enable
             using System;
-            using System.IO;
+            using System.Collections;
             namespace CanonicalCase_1921
             {
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static int Next(BinaryReader reader) => reader.Read();   // <- MUST-FIRE here
+                    public static int Count(IEnumerable data) { var count = 0; foreach (DictionaryEntry entry in data) count++; return count; }   // <- MUST-FIRE here
                 }
                 // END_CITED
             }
@@ -50,7 +50,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1921Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1921", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1921);
 
-        // CC-1922: a BinaryPrimitives read throws on a short span.
+        // CC-1922: O0238-O0257, O0259, O0337, O0362, O0371-O0390, O0501, O0503, O0889, O0892, O0895-O0897, O0905: a BinaryPrimitives read throws on a short span.
         private const string Source1922 =
             """"
             #nullable enable
@@ -61,7 +61,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static ulong Epoch(ReadOnlySpan<byte> record) => BinaryPrimitives.ReadUInt64LittleEndian(record);   // <- MUST-NOT-FIRE here
+                    public static ulong Epoch(ReadOnlySpan<byte> record) => BinaryPrimitives.ReadUInt64LittleEndian(record[8..]);   // <- MUST-NOT-FIRE here
                 }
                 // END_CITED
             }
@@ -92,7 +92,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1923Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1923", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1923);
 
-        // CC-1924: a BitConverter read throws on a short array.
+        // CC-1924: O0465: a BitConverter read throws on a short array.
         private const string Source1924 =
             """"
             #nullable enable
@@ -112,7 +112,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1924Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1924", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source1924);
 
-        // CC-1925: a Try read whose false side throws.
+        // CC-1925: O0040, O0044, O0046, O0048, O0050, O0053, O0054: a Try read whose false side throws.
         private const string Source1925 =
             """"
             #nullable enable
@@ -154,7 +154,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1926Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1926", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1926);
 
-        // CC-1927: a span cast after the length was found whole.
+        // CC-1927: O0062-O0065: a span cast after the length was found whole.
         private const string Source1927 =
             """"
             #nullable enable
@@ -196,7 +196,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1928Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1928", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1928);
 
-        // CC-1929: a JSON read after the test of its kind.
+        // CC-1929: O0090-O0093: a JSON read after the test of its kind.
         private const string Source1929 =
             """"
             #nullable enable
@@ -259,7 +259,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1931Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1931", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1931);
 
-        // CC-1932: a reader's token tested in an earlier statement.
+        // CC-1932: O0104, O0106-O0108: a reader's token tested, the read made, anything else thrown.
         private const string Source1932 =
             """"
             #nullable enable
@@ -270,13 +270,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static bool Text(ref Utf8JsonReader reader, out string? text)
-                    {
-                        text = null;
-                        if (reader.TokenType is not (JsonTokenType.String or JsonTokenType.Null)) return false;
-                        text = reader.TokenType == JsonTokenType.Null ? null : reader.GetString();   // <- MUST-NOT-FIRE here
-                        return true;
-                    }
+                    public static int Read(ref Utf8JsonReader reader) => reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var value) ? value : throw new JsonException();   // <- MUST-NOT-FIRE here
                 }
                 // END_CITED
             }
@@ -297,13 +291,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static bool Text(ref Utf8JsonReader reader, out string? text)
+                    public static string? Text(ref Utf8JsonReader reader)
                     {
-                        text = null;
-                        if (reader.TokenType != JsonTokenType.String) return false;
+                        if (reader.TokenType != JsonTokenType.String) throw new JsonException();
                         reader.Read();
-                        text = reader.GetString();   // <- MUST-FIRE here
-                        return true;
+                        return reader.GetString();   // <- MUST-FIRE here
                     }
                 }
                 // END_CITED
@@ -314,18 +306,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1933Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1933", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1933);
 
-        // CC-1934: an is test claims nothing.
+        // CC-1934: O0105: a string, a null, or a throw.
         private const string Source1934 =
             """"
             #nullable enable
             using System;
-            using System.Collections.Generic;
+            using System.Text.Json;
             namespace CanonicalCase_1934
             {
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static int Count(object holder) => holder is SortedSet<int> whole ? whole.Count : 0;   // <- MUST-NOT-FIRE here
+                    public static string? Text(ref Utf8JsonReader reader) => reader.TokenType == JsonTokenType.String ? reader.GetString() : reader.TokenType == JsonTokenType.Null ? null : throw new JsonException();   // <- MUST-NOT-FIRE here
                 }
                 // END_CITED
             }
@@ -335,18 +327,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1934Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1934", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source1934);
 
-        // CC-1935: twin: a cast claims the type.
+        // CC-1935: an untested cast from an object parameter.
         private const string Source1935 =
             """"
             #nullable enable
             using System;
-            using System.Collections.Generic;
             namespace CanonicalCase_1935
             {
                 // BEGIN_CITED
+                public sealed class Export { public string Id = ""; }
                 public static class Host
                 {
-                    public static int Count(object holder) => ((SortedSet<int>)holder).Count;   // <- MUST-FIRE here
+                    public static string Id(object instance) => ((Export)instance).Id;   // <- MUST-FIRE here
                 }
                 // END_CITED
             }
@@ -356,7 +348,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1935Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1935", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1935);
 
-        // CC-1936: members that claim no type.
+        // CC-1936: O0957, O0961: a null first, the rest after it.
         private const string Source1936 =
             """"
             #nullable enable
@@ -367,7 +359,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static string Raw(JsonDocument document) => document.RootElement.Clone().GetRawText();   // <- MUST-NOT-FIRE here
+                    public static bool Text(ref Utf8JsonReader reader, out string? text)
+                    {
+                        text = null;
+                        if (reader.TokenType == JsonTokenType.Null) return true;   // <- MUST-NOT-FIRE here
+                        if (reader.TokenType != JsonTokenType.String) throw new JsonException();
+                        text = reader.GetString();
+                        return true;
+                    }
                 }
                 // END_CITED
             }
@@ -377,7 +376,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1936Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1936", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source1936);
 
-        // CC-1937: twin: a property taken out of untyped data.
+        // CC-1937: a mismatch gives up without a word.
         private const string Source1937 =
             """"
             #nullable enable
@@ -388,7 +387,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static string Name(JsonDocument document) => document.RootElement.GetProperty("name").GetRawText();   // <- MUST-FIRE here
+                    public static bool Start(ref Utf8JsonReader reader)
+                    {
+                        if (!reader.Read() || reader.TokenType != JsonTokenType.StartArray) return false;   // <- MUST-FIRE here
+                        return true;
+                    }
                 }
                 // END_CITED
             }
@@ -467,7 +470,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1980Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1980", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source1980);
 
-        // CC-1981: a copy of this cast to its own type.
+        // CC-1981: O0500, O0871-O0874: a copy of this cast to its own type.
         private const string Source1981 =
             """"
             #nullable enable
@@ -508,18 +511,28 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1982Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1982", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1982);
 
-        // CC-1983: the kind handed on as a value.
+        // CC-1983: O0937, O0945, O0947-O0950, O0952-O0954, O0959: a reader walked, its position taken, a value skipped.
         private const string Source1983 =
             """"
             #nullable enable
             using System;
+            using System.Collections.Generic;
             using System.Text.Json;
             namespace CanonicalCase_1983
             {
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static bool IsNull(JsonElement element) => element.ValueKind == JsonValueKind.Null;   // <- MUST-NOT-FIRE here
+                    public static int Spans(ref Utf8JsonReader reader, List<(long, long)> spans)
+                    {
+                        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+                        {
+                            var start = reader.TokenStartIndex;
+                            reader.Skip();
+                            spans.Add((start, reader.BytesConsumed));   // <- MUST-NOT-FIRE here
+                        }
+                        return spans.Count;
+                    }
                 }
                 // END_CITED
             }
@@ -528,5 +541,55 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-1983")]
         public Task CC1983Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1983", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source1983);
+
+        // CC-1984: twin: no token, and nothing said.
+        private const string Source1984 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_1984
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static bool Next(ref Utf8JsonReader reader)
+                    {
+                        if (!reader.Read()) return false;   // <- MUST-FIRE here
+                        return true;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1984")]
+        public Task CC1984Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-1984", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1984);
+
+        // CC-1985: a wrong header counts as none, without a word.
+        private const string Source1985 =
+            """"
+            #nullable enable
+            using System;
+            using System.Buffers.Binary;
+            namespace CanonicalCase_1985
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static ulong Sequence(byte[] bytes)
+                    {
+                        if (bytes.Length < 16 || BinaryPrimitives.ReadUInt64LittleEndian(bytes) != 0x5547475F48454144UL) return 0;   // <- MUST-FIRE here
+                        return BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(8));
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-1985")]
+        public Task CC1985Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-1985", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1985);
     }
 }

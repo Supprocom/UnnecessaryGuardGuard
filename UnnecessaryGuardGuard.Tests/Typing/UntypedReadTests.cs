@@ -16,14 +16,14 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                 {
                     static int Unbox(object payload) => {|UGG4002:(int)payload|};
                     static string? Safe(object payload) => {|UGG4002:payload as string|};
-                    static bool IsText(object payload) => payload is string;
-                    static bool IsNull(object payload) => payload is null;
+                    static bool IsText(object payload) => {|UGG4002:payload is string|};
+                    static bool IsNull(object payload) => {|UGG4002:payload is null|};
 
-                    static bool Pattern(object payload) => payload is int i && i > 0;
+                    static bool Pattern(object payload) => {|UGG4002:payload is int i|} && i > 0;
 
                     static int Switch(object payload)
                     {
-                        switch (payload)
+                        switch ({|UGG4002:payload|})
                         {
                             case int i:
                                 return i;
@@ -32,7 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                         }
                     }
 
-                    static int SwitchExpression(object payload) => payload switch { int i => i, {|UGG3103:_ => 0|} };
+                    static int SwitchExpression(object payload) => {|UGG4002:payload|} switch { int i => i, {|UGG3103:_ => 0|} };
 
                     static Type TypeOf(object payload) => {|UGG4002:payload.GetType()|};
 
@@ -91,13 +91,13 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                 class Documents
                 {
                     static int Count(JsonElement element) => {|UGG4002:element.GetArrayLength()|};
-                    static JsonValueKind Kind(JsonElement element) => element.ValueKind;
-                    static JsonElement Root(JsonDocument document) => document.RootElement;
+                    static JsonValueKind Kind(JsonElement element) => {|UGG4002:element.ValueKind|};
+                    static JsonElement Root(JsonDocument document) => {|UGG4002:document.RootElement|};
                     static JsonNode? Child(JsonNode node) => {|UGG4002:node["a"]|};
-                    static bool Advance(ref Utf8JsonReader reader) => reader.Read();
+                    static bool Advance(ref Utf8JsonReader reader) => {|UGG4002:reader.Read()|};
                     static string Inner(XmlNode node) => {|UGG4002:node.InnerText|};
                     static string Text(XElement element) => {|UGG4002:element.Value|};
-                    static string Chained(JsonElement element) => {|UGG4002:element.GetProperty("a")|}.GetRawText();
+                    static string Chained(JsonElement element) => {|UGG4002:{|UGG4002:element.GetProperty("a")|}.GetRawText()|};
                 }
                 """).ConfigureAwait(true);
         }
@@ -165,14 +165,13 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                 {
                     static int Read(ReadOnlySpan<byte> bytes) => MemoryMarshal.Read<int>(bytes);
                     static ReadOnlySpan<int> Cast(ReadOnlySpan<byte> bytes) => {|UGG4002:MemoryMarshal.Cast<byte, int>(bytes)|};
-                    static ref int AsRef(Span<byte> bytes) => ref MemoryMarshal.AsRef<int>(bytes);
+                    static ref int AsRef(Span<byte> bytes) => ref {|UGG4002:MemoryMarshal.AsRef<int>(bytes)|};
                     static int Unaligned(byte[] bytes) => {|UGG4002:Unsafe.ReadUnaligned<int>(ref bytes[0])|};
                     static int ReadPointer(void* pointer) => {|UGG4002:Unsafe.Read<int>(pointer)|};
                     static int Convert(byte[] bytes) => BitConverter.ToInt32(bytes, 0);
                     static int Word(IntPtr pointer) => {|UGG4002:Marshal.ReadInt32(pointer)|};
-                    static int CharAtEnd(BinaryReader reader) => {|UGG4002:reader.Read()|};
                     static int Primitive(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadInt32LittleEndian(bytes);
-                    static int Reader(BinaryReader reader) => reader.ReadInt32();
+                    static int Reader(BinaryReader reader) => {|UGG4002:reader.ReadInt32()|};
                     static object? Structure(IntPtr pointer) => {|UGG4002:Marshal.PtrToStructure(pointer, typeof(int))|};
                     static uint Reinterpret(ref int value) => {|UGG4002:Unsafe.As<int, uint>(ref value)|};
                     static ReadOnlySpan<uint> CastTyped(ReadOnlySpan<int> values) => {|UGG4002:MemoryMarshal.Cast<int, uint>(values)|};
@@ -220,6 +219,36 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                     static Span<byte> SpanOfBytes(void* pointer) => new Span<byte>(pointer, 4);
                     static ReadOnlySpan<byte> ReadOnlySpanOfBytes(void* pointer) => new ReadOnlySpan<byte>(pointer, 4);
                     static string Hex(byte[] bytes) => BitConverter.ToString(bytes);
+                }
+                """).ConfigureAwait(true);
+        }
+
+        [Fact]
+        public async Task BytesMadeOnTheSpotFromATypedValueOfTheSameWidthAreNotFlagged()
+        {
+            // No outside input: BitConverter.GetBytes(x) is exactly the bytes of x, and every bit pattern of that width is a value of the type read.
+            await CheckAsync("""
+                class OwnBits
+                {
+                    static int FloatBits(float value) => BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
+                    static float BitsFloat(int bits) => BitConverter.ToSingle(BitConverter.GetBytes(bits), 0);
+                    static long DoubleBits(double value) => BitConverter.ToInt64(BitConverter.GetBytes(value));
+                    static ushort CharBits(char value) => BitConverter.ToUInt16(BitConverter.GetBytes(value), 0);
+                    static bool Flag(bool value) => BitConverter.ToBoolean(BitConverter.GetBytes(value), 0);
+                }
+                """).ConfigureAwait(true);
+        }
+
+        [Fact]
+        public async Task NumbersThatThrowOnShortBytesAreNotFlaggedAndOtherReadsAre()
+        {
+            await CheckAsync("""
+                class NotOwnBits
+                {
+                    static byte[] Stored(float value) => BitConverter.GetBytes(value);
+                    static int FromLocal(float value) { var bytes = BitConverter.GetBytes(value); return BitConverter.ToInt32(bytes, 0); }
+                    static int FromParameter(byte[] bytes) => BitConverter.ToInt32(bytes, 0);
+                    static bool AnyByte(byte[] bytes) => {|UGG4002:BitConverter.ToBoolean(bytes, 0)|};
                 }
                 """).ConfigureAwait(true);
         }
