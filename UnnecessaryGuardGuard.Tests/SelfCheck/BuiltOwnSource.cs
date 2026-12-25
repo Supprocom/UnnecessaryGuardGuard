@@ -41,7 +41,8 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
         }
 
         // Both checks judge only what UGG reports; the strict build judges what every other analyzer does. In the copy the other
-        // analyzer packages, the SDK's analyzers and the code style are off: they cost more than UGG and nothing here reads them.
+        // analyzer packages, the SDK's analyzers and the code style are off: they cost more than UGG and nothing here reads them. Nothing here runs the copy's tests,
+        // so they are not compiled ahead either.
         private static void TakeOutOtherAnalyzers(string root)
         {
             var projects = new List<string>(Directory.GetFiles(root, "*.csproj", SearchOption.AllDirectories));
@@ -54,7 +55,7 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
                 removed += AnalyzerPackage.Matches(text).Count;
                 text = AnalyzerPackage.Replace(text, string.Empty);
                 text = BannedList.Replace(text, string.Empty);
-                File.WriteAllText(file, text.Replace("<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>", "<EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild><EnableNETAnalyzers>false</EnableNETAnalyzers>", StringComparison.Ordinal));
+                File.WriteAllText(file, text.Replace("<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>", "<EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild><EnableNETAnalyzers>false</EnableNETAnalyzers><TestReadyToRun>false</TestReadyToRun>", StringComparison.Ordinal));
             }
 
             Assert.True(removed > 0 && File.ReadAllText(properties).Contains("<EnableNETAnalyzers>false</EnableNETAnalyzers>", StringComparison.Ordinal),
