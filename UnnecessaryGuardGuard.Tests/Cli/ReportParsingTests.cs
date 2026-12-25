@@ -151,6 +151,21 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             Assert.Contains("UnnecessaryGuardGuard share of compile time: 200.0% (target: at most 100%) - over the target", lines, StringComparer.Ordinal);
         }
 
+        // --inject helps a project that doesn't reference UGG, and no other: the hint is printed for that reason only.
+        [Theory]
+        [InlineData(nameof(UncheckedReason.NotReferenced), true)]
+        [InlineData(nameof(UncheckedReason.AssetsNotImported), false)]
+        [InlineData(nameof(UncheckedReason.AnalyzersOff), false)]
+        public void TheInjectHintIsPrintedOnlyForAProjectThatDoesNotReferenceUgg(string reason, bool hinted)
+        {
+            var notChecked = new UncheckedProjects([("App", Enum.Parse<UncheckedReason>(reason))], AnyChecked: false);
+
+            var lines = ReportFormatter.Format(new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal), [], 500, notChecked: notChecked);
+
+            Assert.Contains(ReportFormatter.UncheckedHeading, lines, StringComparer.Ordinal);
+            Assert.Equal(hinted, lines.Contains(ReportFormatter.InjectHint, StringComparer.Ordinal));
+        }
+
         [Fact]
         public void MissingTimingSourcesAreSaidAndNoShareIsPrinted()
         {

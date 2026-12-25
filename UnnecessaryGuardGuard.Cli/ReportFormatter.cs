@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Cli
 
             lines.Add(UncheckedHeading);
             lines.AddRange(notChecked.Projects.Select(pair => "  " + pair.Project + ": " + WhyUnchecked(pair.Reason)));
-            if (notChecked.Projects.Any(pair => pair.Reason is UncheckedReason.NotReferenced or UncheckedReason.AssetsNotImported))
+            if (notChecked.Projects.Any(pair => pair.Reason is UncheckedReason.NotReferenced))
             {
                 lines.Add(InjectHint);
             }
