@@ -48,7 +48,8 @@ namespace UnnecessaryGuardGuard.Guards
                     var steps = StepsBack(method, parameter, call, parameter, bodyOf, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
                     if (steps.Count > 0)
                     {
-                        if (!bounds.Any(bound => steps.All(step => step.Step == bound.Towards && bound.Fixed.All(step.Keeps.Contains))))
+                        // A bound on a count cuts off whatever travels along with it, so under one nothing may.
+                        if (!bounds.Any(bound => steps.All(step => step.Step == bound.Towards && bound.Fixed.All(step.Keeps.Contains) && (bound.Towards == Step.Into || step.Alone))))
                         {
                             return false;
                         }
@@ -94,11 +95,21 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        // Each way the call leads back to `method`, as how its argument for `target` stands to `from`, and which parameters it hands back unchanged.
-        private static List<(Step Step, HashSet<IParameterSymbol> Keeps)> StepsBack(
+        // Nothing but the counted parameter changes from call to call: every other argument is a parameter handed on or a constant, and the call
+        // is on no other object.
+        private static bool NothingTravels(IInvocationOperation call, int? counted) =>
+            call.Instance is null or IInstanceReferenceOperation
+            && call.Arguments.All(passed => passed.Parameter?.Ordinal == counted
+                || passed.Value.ConstantValue.HasValue
+                || ValidityTests.StripConversions(passed.Value) is IParameterReferenceOperation handed
+                    && (counted is null || handed.Parameter.Ordinal == passed.Parameter?.Ordinal));
+
+        // Each way the call leads back to `method`, as how its argument for `target` stands to `from`, which parameters it hands back unchanged,
+        // and whether that argument is all that changes.
+        private static List<(Step Step, HashSet<IParameterSymbol> Keeps, bool Alone)> StepsBack(
             IMethodSymbol method, IParameterSymbol target, IInvocationOperation call, IParameterSymbol from, System.Func<IMethodSymbol, IOperation?> bodyOf, HashSet<IMethodSymbol> visited)
         {
-            var found = new List<(Step, HashSet<IParameterSymbol>)>();
+            var found = new List<(Step, HashSet<IParameterSymbol>, bool)>();
             var callee = (call.TargetMethod.ReducedFrom ?? call.TargetMethod).OriginalDefinition;
             var caller = from.ContainingSymbol.OriginalDefinition;
             if (SymbolEqualityComparer.Default.Equals(callee, method.OriginalDefinition))
@@ -114,7 +125,8 @@ namespace UnnecessaryGuardGuard.Guards
                     }
                 }
 
-                found.Add((argument is null ? Step.Other : StepOf(argument, from), kept));
+                var counted = SymbolEqualityComparer.Default.Equals(caller, method.OriginalDefinition) ? target.Ordinal : (int?)null;
+                found.Add((argument is null ? Step.Other : StepOf(argument, from), kept, NothingTravels(call, counted ?? target.Ordinal)));
                 return found;
             }
 
@@ -138,9 +150,9 @@ namespace UnnecessaryGuardGuard.Guards
 
                 foreach (var next in body.DescendantsAndSelf().OfType<IInvocationOperation>())
                 {
-                    foreach (var (second, keeps) in StepsBack(method, target, next, middle, bodyOf, visited))
+                    foreach (var (second, keeps, alone) in StepsBack(method, target, next, middle, bodyOf, visited))
                     {
-                        found.Add((first == Step.Same ? second : second == Step.Same || second == first ? first : Step.Other, keeps));
+                        found.Add((first == Step.Same ? second : second == Step.Same || second == first ? first : Step.Other, keeps, alone && NothingTravels(call, middle.Ordinal)));
                     }
                 }
             }

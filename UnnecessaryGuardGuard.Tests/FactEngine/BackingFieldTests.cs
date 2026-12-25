@@ -14,6 +14,8 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [Theory]
         [InlineData("internal int Position { get; } internal R() { Position = 0; }", true)]
         [InlineData("internal int Position { get => field; } internal R() { Position = 0; }", true)]
+        [InlineData("internal int Position { get { var spare = 0; return field; } } internal R() { Position = 0; }", true)]
+        [InlineData("internal int Position { get { field++; return field; } } internal R() { Position = 0; }", false)]
         [InlineData("internal int Position { get => System.Environment.TickCount + field; } internal R() { Position = 0; }", false)]
         [InlineData("internal int Position { get; init => field = System.Environment.TickCount + value; } internal R() { Position = 0; }", false)]
         public async Task APropertyIsItsFieldOnlyWhereItsAccessorsAddNothing(string members, bool unneeded)
