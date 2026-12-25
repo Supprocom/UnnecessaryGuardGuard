@@ -563,5 +563,154 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoLimit,
                 Source2014);
+
+        // CC-2015: PR-8b: the check throws in the same condition, the bound left of && (rows O0066, O0198, O0808, O1160).
+        private const string Source2015 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+            using System.Numerics;
+
+            namespace CanonicalCase_2015
+            {
+                public static class Projection
+                {
+                    // BEGIN_CITED
+                    public static double Exact(long value, ulong selections, int region, int fallbacks)
+                    {
+                        var projected = (double)value;
+                        if ((value < -4_096 || value > 4_096) && new BigInteger(projected) != new BigInteger(value))   // <- MUST-NOT-FIRE here
+                            throw new InvalidDataException("not exact");
+                        if (selections != 7UL && region >= fallbacks)   // <- MUST-NOT-FIRE here
+                            throw new InvalidDataException("region");
+                        return projected;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2015")]
+        public Task CC2015Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2015",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2015);
+
+        // CC-2016: PR-8b: the answer of a switch is kept in a local and thrown on (rows O0319, O0392).
+        private const string Source2016 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+            using System.Numerics;
+
+            namespace CanonicalCase_2016
+            {
+                public static class Operands
+                {
+                    // BEGIN_CITED
+                    public static void Check(int kind, int index, ulong band)
+                    {
+                        var valid = kind switch
+                        {
+                            0 => index >= 0 && index < 4_096,   // <- MUST-NOT-FIRE here
+                            1 => band < 9_000UL,   // <- MUST-NOT-FIRE here
+                            _ => throw new InvalidDataException("kind"),
+                        };
+                        if (!valid)
+                            throw new InvalidDataException("operand");
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2016")]
+        public Task CC2016Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2016",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2016);
+
+        // CC-2017: PR-8b: a yes-or-no helper is the guard of a switch whose arm for all else throws (row O0554).
+        private const string Source2017 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+            using System.Numerics;
+
+            namespace CanonicalCase_2017
+            {
+                public sealed class Bands
+                {
+                    private readonly List<ulong>? _constants;
+
+                    public Bands(List<ulong>? constants) => _constants = constants;
+
+                    public int Read(int kind, ulong band) => kind switch
+                    {
+                        0 when IsAvailable(band) => 1,
+                        _ => throw new InvalidDataException("reference"),
+                    };
+
+                    // BEGIN_CITED
+                    private bool IsAvailable(ulong band) => _constants is null
+                        ? band < 9_000UL   // <- MUST-NOT-FIRE here
+                        : band < (ulong)_constants.Count;
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2017")]
+        public Task CC2017Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2017",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2017);
+
+        // CC-2018: PR-8b: the other side of a ?: throws, or the predicate is asked by a check that throws (rows O1061, O1089).
+        private const string Source2018 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+            using System.Numerics;
+
+            namespace CanonicalCase_2018
+            {
+                public static class Terms
+                {
+                    // BEGIN_CITED
+                    public static (string, string)[] Read(string text, string name)
+                    {
+                        if (name.Any(character => character < ' '))   // <- MUST-NOT-FIRE here
+                            throw new ArgumentException("name");
+                        return text.Split(',').Select(pair => pair.Split('/'))
+                            .Select(parts => parts.Length == 2 ? (parts[0], parts[1]) : throw new ArgumentException("pairs"))   // <- MUST-NOT-FIRE here
+                            .ToArray();
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2018")]
+        public Task CC2018Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2018",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2018);
     }
 }

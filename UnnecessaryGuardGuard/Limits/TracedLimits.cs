@@ -236,6 +236,8 @@ namespace UnnecessaryGuardGuard.Limits
         {
             var (current, asked, sufficient, necessary) = ConditionOf(test, kind);
             (sufficient, necessary) = (sufficient || anyPlace, necessary || anyPlace);
+            // A part of a condition that throws takes part in a refusal (PatternResearcher PR-8b), whatever is asked after it.
+            sufficient |= current.Parent is IConditionalOperation refusing && ReferenceEquals(refusing.Condition, current) && ThrowExits.EndsInThrow(refusing.WhenTrue);
             return current.Parent switch
             {
                 IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) =>
