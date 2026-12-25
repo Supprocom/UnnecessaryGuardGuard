@@ -33,6 +33,9 @@ namespace UnnecessaryGuardGuard.Typing
         }
 
         /// <summary>What a call or a property read passes on and the value it passes it of; null when it isn't a wrapper.</summary>
+        /// <summary>True when every use of the member is a call this compilation shows.</summary>
+        public bool IsCalledHere(ISymbol member) => _seen.GetOrAdd(member.OriginalDefinition, IsSeen);
+
         public (PassedRead Read, IOperation? Instance)? Passed(IOperation operation)
         {
             var (member, instance) = operation switch
@@ -57,7 +60,7 @@ namespace UnnecessaryGuardGuard.Typing
         {
             var member = containing is IMethodSymbol { AssociatedSymbol: IPropertySymbol property } ? property : containing;
             return Of(member.OriginalDefinition, new HashSet<ISymbol>(SymbolEqualityComparer.Default)) is not null
-                && _seen.GetOrAdd(member.OriginalDefinition, IsSeen);
+                && IsCalledHere(member);
         }
 
         private static IOperation? Argument(IOperation call, int ordinal)
@@ -93,7 +96,9 @@ namespace UnnecessaryGuardGuard.Typing
         private IOperation? Body(ISymbol member)
         {
             var method = member is IPropertySymbol property ? property.GetMethod : member as IMethodSymbol;
+            // Only a member written in source can be one, and asking about the others costs.
             if (method is null
+                || method.DeclaringSyntaxReferences.IsEmpty
                 || method.ReturnsVoid || method.IsVirtual || method.IsAbstract || method.IsOverride || method.IsAsync
                 || method.ContainingType.TypeKind == TypeKind.Interface
                 || method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet)
@@ -120,7 +125,7 @@ namespace UnnecessaryGuardGuard.Typing
         private static ExpressionSyntax? Returned(BlockSyntax? body) =>
             body?.Statements is [ReturnStatementSyntax single] ? single.Expression : null;
 
-        private static bool ImplementsAnInterface(ISymbol member) =>
+        internal static bool ImplementsAnInterface(ISymbol member) =>
             member.ContainingType.AllInterfaces.SelectMany(static type => type.GetMembers())
                 .Any(wanted => SymbolEqualityComparer.Default.Equals(member.ContainingType.FindImplementationForInterfaceMember(wanted), member));
 
