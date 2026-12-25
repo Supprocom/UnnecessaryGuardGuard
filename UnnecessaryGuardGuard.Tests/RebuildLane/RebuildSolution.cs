@@ -181,6 +181,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                     <TargetFramework>net10.0</TargetFramework>
                     <Nullable>enable</Nullable>
                     <ImplicitUsings>disable</ImplicitUsings>
+                    <EnableNETAnalyzers>false</EnableNETAnalyzers>
                   </PropertyGroup>
                 {references}{ugg}</Project>
                 """;

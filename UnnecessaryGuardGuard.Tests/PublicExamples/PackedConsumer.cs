@@ -19,6 +19,12 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
     {
         public const string PackageId = "Supprocom.UnnecessaryGuardGuard";
 
+#if DEBUG
+        private const string Configuration = "Debug";
+#else
+        private const string Configuration = "Release";
+#endif
+
         private static readonly SemaphoreSlim FeedGate = new(1, 1);
 
         private static string? _feed;
@@ -44,10 +50,9 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             var feed = Path.Combine(Root, "feed");
             Directory.CreateDirectory(feed);
             var project = Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard", "UnnecessaryGuardGuard.csproj");
-            // RunAnalyzers=false leaves out the analyzers that judge this repository's own code while it compiles. They only report: what is
-            // compiled, and so what the package holds, is the same without them; the repository's own build runs them.
+            // The analyzer the tests run on is built already, in the configuration of this assembly: it is packed as it is, not compiled again.
             using var log = new StringWriter(CultureInfo.InvariantCulture);
-            var exit = await ProcessRunner.RunAsync("dotnet", new[] { "pack", project, "-c", "Release", "-o", feed, "-p:RunAnalyzers=false", "-nodeReuse:false", "-nologo" }, log, CancellationToken.None).ConfigureAwait(false);
+            var exit = await ProcessRunner.RunAsync("dotnet", new[] { "pack", project, "--no-build", "-c", Configuration, "-o", feed, "-nologo" }, log, CancellationToken.None).ConfigureAwait(false);
             if (exit != 0)
             {
                 throw new InvalidOperationException("dotnet pack failed:\n" + log);
@@ -72,7 +77,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
                 Directory.CreateDirectory(folder);
                 await File.WriteAllTextAsync(
                     Path.Combine(folder, name + ".csproj"),
-                    "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <OutputType>Library</OutputType>\n    <AssemblyName>App</AssemblyName>\n    <Nullable>" + example.Nullable + "</Nullable>\n    <ImplicitUsings>disable</ImplicitUsings>\n    <IsPackable>false</IsPackable>\n"
+                    "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <OutputType>Library</OutputType>\n    <AssemblyName>App</AssemblyName>\n    <Nullable>" + example.Nullable + "</Nullable>\n    <ImplicitUsings>disable</ImplicitUsings>\n    <IsPackable>false</IsPackable>\n    <EnableNETAnalyzers>false</EnableNETAnalyzers>\n"
                     + "    <NuGetAudit>false</NuGetAudit>\n    <RestoreSources>" + feed + "</RestoreSources>\n    <RestorePackagesPath>" + packages + "</RestorePackagesPath>\n    <ErrorLog>" + Path.Combine(folder, "app.sarif") + ",version=2.1</ErrorLog>\n  </PropertyGroup>\n"
                     + "  <ItemGroup>\n    <PackageReference Include=\"" + PackageId + "\" Version=\"0.1.2\" PrivateAssets=\"all\" />\n  </ItemGroup>\n" + example.Extra + "</Project>\n").ConfigureAwait(false);
                 foreach (var file in example.Files)

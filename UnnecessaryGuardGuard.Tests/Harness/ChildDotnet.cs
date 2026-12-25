@@ -40,6 +40,12 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             Environment.SetEnvironmentVariable("DOTNET_CLI_USE_MSBUILD_SERVER", "0");
             Environment.SetEnvironmentVariable("MSBUILDDISABLENODEREUSE", "1");
             TestCompilerServer.Claim();
+
+            // What every dotnet start and restore would do over the network or on the side, and no test is about.
+            Environment.SetEnvironmentVariable("DOTNET_CLI_TELEMETRY_OPTOUT", "1");
+            Environment.SetEnvironmentVariable("DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE", "1");
+            Environment.SetEnvironmentVariable("DOTNET_NOLOGO", "1");
+            Environment.SetEnvironmentVariable("NuGetAudit", "false");
         }
 
         /// <summary>
