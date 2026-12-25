@@ -2925,5 +2925,128 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-2236")]
         public Task CC2236Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2236", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2236);
+
+        // CC-2247: a property given the value and tested on the same object.
+        private const string Source2247 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2247
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    public sealed class Box { public Settings? Settings { get; set; } }
+                
+                    public static void Run(string text, Box a, Box b)
+                    {
+                        a.Settings = JsonSerializer.Deserialize<Settings>(text);   // <- MUST-NOT-FIRE here
+                        if (a.Settings is null) throw new JsonException();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2247")]
+        public Task CC2247Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2247", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2247);
+
+        // CC-2248: twin: the test reads the property of another object.
+        private const string Source2248 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2248
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    public sealed class Box { public Settings? Settings { get; set; } }
+                
+                    public static void Run(string text, Box a, Box b)
+                    {
+                        a.Settings = JsonSerializer.Deserialize<Settings>(text);   // <- MUST-FIRE here
+                        if (b.Settings is null) throw new JsonException();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2248")]
+        public Task CC2248Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2248", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2248);
+
+        // CC-2249: assigned and tested inside a lambda.
+        private const string Source2249 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2249
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    public static void Run(string text)
+                    {
+                        Settings? s = null;
+                        Action load = () =>
+                        {
+                            s = JsonSerializer.Deserialize<Settings>(text);   // <- MUST-NOT-FIRE here
+                            if (s is null) throw new JsonException();
+                        };
+                        load();
+                        s?.Apply();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2249")]
+        public Task CC2249Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2249", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2249);
+
+        // CC-2250: twin: tested only after the lambda, which may run later or never.
+        private const string Source2250 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            using System.Text.Json;
+            namespace CanonicalCase_2250
+            {
+                // BEGIN_CITED
+                public sealed class Settings { public int Id { get; set; } public void Apply() { } }
+                public static class Host
+                {
+                    public static void Run(string text)
+                    {
+                        Settings? s = null;
+                        Action load = () =>
+                        {
+                            s = JsonSerializer.Deserialize<Settings>(text);   // <- MUST-FIRE here
+                        };
+                        load();
+                        if (s is null) throw new JsonException();
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2250")]
+        public Task CC2250Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2250", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2250);
     }
 }

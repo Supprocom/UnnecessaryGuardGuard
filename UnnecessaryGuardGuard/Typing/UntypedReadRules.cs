@@ -564,7 +564,7 @@ namespace UnnecessaryGuardGuard.Typing
                     IsNoticed(coalesce.WhenNull, subject: null, compilation, containing, isValue: true),
                 IIsPatternOperation or IBinaryOperation => IsNoticedNullTest(child.Parent, compilation, containing),
                 IArgumentOperation { Parent: IInvocationOperation thrower } => _throwIfNull.Contains(thrower.TargetMethod.OriginalDefinition),
-                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => IsTestedFirst(declarator.Symbol, declarator, compilation, containing),
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => IsTestedFirst((declarator.Symbol, null), declarator, compilation, containing),
                 ISimpleAssignmentOperation assignment when NamedBy(assignment.Target) is { } target => IsTestedFirst(target, assignment, compilation, containing),
                 _ => false,
             };
@@ -618,15 +618,45 @@ namespace UnnecessaryGuardGuard.Typing
                 _ => false,
             };
 
-        private static ISymbol? NamedBy(IOperation operation) =>
-            operation is IPropertyReferenceOperation property ? property.Property : KindFacts.Subject(operation);
+        // A local or a parameter; a field or a property of this, of a local, of a parameter or of its type. Whose it is belongs to
+        // the name: another object's member of the same name is another value.
+        private static (ISymbol Given, ISymbol? Owner)? NamedBy(IOperation operation)
+        {
+            if (operation is not IMemberReferenceOperation member)
+            {
+                return KindFacts.Subject(operation) is { } variable ? (variable, null) : null;
+            }
+
+            var owner = member.Instance switch
+            {
+                null => null,
+                IInstanceReferenceOperation => (ISymbol)member.Member.ContainingType,
+                ILocalReferenceOperation local => local.Local,
+                IParameterReferenceOperation parameter => parameter.Parameter,
+                _ => member.Member,
+            };
+
+            // Any other owner can't be told apart from the next one, so no use counts as the same value.
+            return SymbolEqualityComparer.Default.Equals(owner, member.Member) ? null : (member.Member, owner);
+        }
+
+        private static bool IsSame((ISymbol Given, ISymbol? Owner)? named, (ISymbol Given, ISymbol? Owner) given) =>
+            named is { } other
+            && SymbolEqualityComparer.Default.Equals(other.Given, given.Given)
+            && SymbolEqualityComparer.Default.Equals(other.Owner, given.Owner);
 
         // The first later statement that uses what was given the value, in its block or in one around it, tests it, and does so
         // whenever that statement runs; any other use lets null go on.
-        private bool IsTestedFirst(ISymbol given, IOperation from, Compilation compilation, ISymbol containing)
+        private bool IsTestedFirst((ISymbol Given, ISymbol? Owner) given, IOperation from, Compilation compilation, ISymbol containing)
         {
             for (var statement = from; statement.Parent is not null; statement = statement.Parent)
             {
+                // A lambda or a local function may run later or never: what stands after it says nothing about what it did.
+                if (statement.Parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return false;
+                }
+
                 if (statement.Parent is not IBlockOperation block)
                 {
                     continue;
@@ -635,7 +665,7 @@ namespace UnnecessaryGuardGuard.Typing
                 foreach (var later in block.Operations.SkipWhile(other => !ReferenceEquals(other, statement)).Skip(1))
                 {
                     var use = SiteColumnRules.Nodes(later)
-                        .Where(node => SymbolEqualityComparer.Default.Equals(NamedBy(node), given))
+                        .Where(node => IsSame(NamedBy(node), given))
                         .OrderBy(static node => node.Syntax.SpanStart)
                         .FirstOrDefault();
                     if (use is null)

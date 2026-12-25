@@ -32,10 +32,10 @@ namespace UnnecessaryGuardGuard.Typing
             _kinds = kinds;
         }
 
-        /// <summary>What a call or a property read passes on and the value it passes it of; null when it isn't a wrapper.</summary>
         /// <summary>True when every use of the member is a call this compilation shows.</summary>
         public bool IsCalledHere(ISymbol member) => _seen.GetOrAdd(member.OriginalDefinition, IsSeen);
 
+        /// <summary>What a call or a property read passes on and the value it passes it of; null when it isn't a wrapper.</summary>
         public (PassedRead Read, IOperation? Instance)? Passed(IOperation operation)
         {
             var (member, instance) = operation switch
