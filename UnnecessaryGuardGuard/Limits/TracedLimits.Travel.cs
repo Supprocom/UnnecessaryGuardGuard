@@ -27,10 +27,57 @@ namespace UnnecessaryGuardGuard.Limits
 
             // A collection that holds something only when the limit was passed.
             Filled,
+
+            // A collection that is filled for whoever handed it in.
+            Given,
         }
 
         // Past: for an answer, its value when the limit was passed; null where one comparison alone doesn't say which that is.
-        private readonly record struct Signal(Sign Sign, bool? Past = null, BinaryOperatorKind Kind = BinaryOperatorKind.Equals);
+        // Kept: the answer is about a list or a returned value that stays behind when it is not thrown, logged or printed.
+        private readonly record struct Signal(Sign Sign, bool? Past = null, BinaryOperatorKind Kind = BinaryOperatorKind.Equals, bool Kept = false);
+
+        // One answer for each method, parameter or variable and signal; null while it is being worked out.
+        private readonly Dictionary<ISymbol, Dictionary<Signal, bool?>> _told = new(SymbolEqualityComparer.Default);
+
+        // The calls of each method, or null when it is also used in another way.
+        private readonly Dictionary<ISymbol, List<IInvocationOperation>?> _calls = new(SymbolEqualityComparer.Default);
+
+        private int _asked;
+        private bool _wentRound;
+
+        // Answered once for the compilation. A question that comes back to itself adds nothing to it, and a "no" reached that way
+        // is kept only for the question that started the walk.
+        private bool Once(ISymbol symbol, Signal signal, System.Func<bool> ask)
+        {
+            if (!_told.TryGetValue(symbol, out var answers))
+            {
+                _told[symbol] = answers = new Dictionary<Signal, bool?>();
+            }
+
+            if (answers.TryGetValue(signal, out var known))
+            {
+                _wentRound |= known is null;
+                return known ?? false;
+            }
+
+            var around = _wentRound;
+            _wentRound = false;
+            answers[signal] = null;
+            _asked++;
+            var answer = ask();
+            _asked--;
+            if (answer || !_wentRound || _asked == 0)
+            {
+                answers[signal] = answer;
+            }
+            else
+            {
+                answers.Remove(signal);
+            }
+
+            _wentRound = _asked > 0 && (_wentRound || around);
+            return answer;
+        }
 
         // The value of a test made of an upper and a lower bound, past them: false for "and" (inside), true for "or" (outside).
         private static bool? PastOf(IOperation limit, IOperation test)
@@ -50,7 +97,7 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // Follows a value that says the limit was passed, to a throw, a log or a print.
-        private bool Tells(IOperation value, Signal signal, HashSet<ISymbol> followed)
+        private bool Tells(IOperation value, Signal signal)
         {
             var current = value;
             while (current.Parent is { } parent)
@@ -74,6 +121,13 @@ namespace UnnecessaryGuardGuard.Limits
                         break;
                     case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical
                         when signal.Sign == Sign.Answer:
+                        // `strict && violations.Count > 0`: where the other side says no, what was kept is lost, unless it records that itself.
+                        if (signal.Kept && signal.Past == (logical.OperatorKind == BinaryOperatorKind.ConditionalAnd)
+                            && !Traces(ImmutableArray.Create(ReferenceEquals(logical.LeftOperand, current) ? logical.RightOperand : logical.LeftOperand)))
+                        {
+                            return false;
+                        }
+
                         if (signal.Past is null && logical.LeftOperand is IBinaryOperation left && logical.RightOperand is IBinaryOperation right
                             && IsComparison(left.OperatorKind) && IsComparison(right.OperatorKind))
                         {
@@ -84,21 +138,25 @@ namespace UnnecessaryGuardGuard.Limits
                     case IBinaryOperation comparison when signal.Sign == Sign.Present && IsComparison(comparison.OperatorKind)
                         && (ConstantReads.IsNull(ValidityTests.StripConversions(comparison.LeftOperand) ?? comparison.LeftOperand)
                             || ConstantReads.IsNull(ValidityTests.StripConversions(comparison.RightOperand) ?? comparison.RightOperand)):
-                        signal = new Signal(Sign.Answer, comparison.OperatorKind == BinaryOperatorKind.NotEquals);
+                        signal = new Signal(Sign.Answer, comparison.OperatorKind == BinaryOperatorKind.NotEquals, Kept: true);
                         break;
                     case IBinaryOperation text when signal.Sign != Sign.Answer && text.Type?.SpecialType == SpecialType.System_String:
                         break;
-                    // How many it holds, compared with none.
-                    case IPropertyReferenceOperation { Parent: IBinaryOperation counted } when signal.Sign == Sign.Filled
-                        && counted.RightOperand.ConstantValue is { HasValue: true, Value: 0 }:
-                        signal = new Signal(Sign.Answer, counted.OperatorKind != BinaryOperatorKind.Equals);
+                    // How many it holds, compared with a number: what the comparison says of a filled collection and not of an empty one.
+                    case IPropertyReferenceOperation { Parent: IBinaryOperation counted } count when signal.Sign == Sign.Filled && IsCount(count.Property):
+                        if (WhenFilled(counted, ReferenceEquals(counted.LeftOperand, count)) is not { } filled)
+                        {
+                            return false;
+                        }
+
+                        signal = new Signal(Sign.Answer, filled, Kept: true);
                         current = counted;
                         continue;
                     case IIsPatternOperation test when signal.Sign != Sign.Answer:
-                        signal = new Signal(Sign.Answer, !IsNullPattern(test.Pattern));
+                        signal = new Signal(Sign.Answer, !IsNullPattern(test.Pattern), Kept: true);
                         break;
                     case IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current):
-                        return signal.Sign == Sign.Answer && ArmTells(conditional, signal, followed);
+                        return signal.Sign == Sign.Answer && ArmTells(conditional, signal);
                     case IConditionalOperation:
                         break;
                     case IThrowOperation:
@@ -106,18 +164,18 @@ namespace UnnecessaryGuardGuard.Limits
                     case IForEachLoopOperation each when signal.Sign == Sign.Filled && ReferenceEquals(each.Collection, current):
                         return Traces(ImmutableArray.Create(each.Body));
                     case IReturnOperation { Kind: OperationKind.Return }:
-                        return CallersTell(current, signal, followed);
+                        return CallersTell(current, signal);
                     case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:
-                        return ReadsTell(declarator.Symbol, signal, followed);
+                        return ReadsTell(declarator.Symbol, signal);
                     case ISimpleAssignmentOperation write when ReferenceEquals(write.Value, current):
                         return write.Target switch
                         {
-                            ILocalReferenceOperation local => ReadsTell(local.Local, signal, followed),
-                            IFieldReferenceOperation field => ReadsTell(field.Field, signal, followed),
+                            ILocalReferenceOperation local => ReadsTell(local.Local, signal),
+                            IFieldReferenceOperation field => ReadsTell(field.Field, signal),
                             _ => false,
                         };
                     case IArgumentOperation argument:
-                        return ArgumentTells(argument, signal, followed);
+                        return ArgumentTells(argument, signal);
                     case IObjectCreationOperation when signal.Sign != Sign.Answer:
                         break;
                     default:
@@ -130,6 +188,29 @@ namespace UnnecessaryGuardGuard.Limits
             return false;
         }
 
+        private bool IsCount(IPropertySymbol property) =>
+            property.GetMethod is { } read
+            && WellKnown.ImplementsSdkInterface(Compilation, read, "System.Collections.Generic.ICollection`1", "System.Collections.Generic.IReadOnlyCollection`1");
+
+        private static bool? WhenFilled(IBinaryOperation comparison, bool countOnTheLeft)
+        {
+            var other = countOnTheLeft ? comparison.RightOperand : comparison.LeftOperand;
+            if (other.ConstantValue is not { HasValue: true, Value: int number } || !IsComparison(comparison.OperatorKind))
+            {
+                return null;
+            }
+
+            // Only the comparisons that part an empty collection from every filled one.
+            return (countOnTheLeft ? comparison.OperatorKind : Turned(comparison.OperatorKind), number) switch
+            {
+                (BinaryOperatorKind.NotEquals or BinaryOperatorKind.GreaterThan, 0) => true,
+                (BinaryOperatorKind.Equals or BinaryOperatorKind.LessThanOrEqual, 0) => false,
+                (BinaryOperatorKind.GreaterThanOrEqual, 1) => true,
+                (BinaryOperatorKind.LessThan, 1) => false,
+                _ => null,
+            };
+        }
+
         private static bool IsNullPattern(IPatternOperation pattern) => pattern switch
         {
             IConstantPatternOperation constant => ConstantReads.IsNull(ValidityTests.StripConversions(constant.Value) ?? constant.Value),
@@ -137,7 +218,7 @@ namespace UnnecessaryGuardGuard.Limits
             _ => false,
         };
 
-        private bool ArgumentTells(IArgumentOperation argument, Signal signal, HashSet<ISymbol> followed)
+        private bool ArgumentTells(IArgumentOperation argument, Signal signal)
         {
             var (call, method) = argument.Parent switch
             {
@@ -159,18 +240,18 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (!method.DeclaringSyntaxReferences.IsEmpty)
             {
-                return argument.Parameter is { } held && ReadsTell(held.OriginalDefinition, signal, followed);
+                return argument.Parameter is { } held && ReadsTell(held.OriginalDefinition, signal);
             }
 
             // A library call or an exception that takes the value in hands it on in what it makes.
-            return signal.Sign != Sign.Answer && Tells(call, signal, followed);
+            return signal.Sign != Sign.Answer && Tells(call, signal);
         }
 
-        private bool ReadsTell(ISymbol symbol, Signal signal, HashSet<ISymbol> followed) =>
-            followed.Add(symbol) && UsesOf(symbol.OriginalDefinition).Any(use => Tells(use.Use, signal, followed));
+        private bool ReadsTell(ISymbol symbol, Signal signal) =>
+            Once(symbol, signal, () => UsesOf(symbol.OriginalDefinition).Any(use => Tells(use.Use, signal)));
 
         // The method hands the value to whoever calls it: each caller has to test it, and there has to be one.
-        private bool CallersTell(IOperation returned, Signal signal, HashSet<ISymbol> followed)
+        private bool CallersTell(IOperation returned, Signal signal)
         {
             for (var up = returned.Parent; up is not null; up = up.Parent)
             {
@@ -180,42 +261,54 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
 
-            if (MethodOf(returned) is not { } method || !followed.Add(method))
-            {
-                return false;
-            }
-
-            var calls = CallsOf(method).ToList();
-            return calls.Count > 0 && calls.TrueForAll(call => Tells(call, signal, followed));
+            return MethodOf(returned) is { } method
+                && Once(method, signal, () => CallsOf(method) is { Count: > 0 } calls && calls.TrueForAll(call => Tells(call, signal)));
         }
 
         private IMethodSymbol? MethodOf(IOperation operation) =>
             _state.GetSemanticModel(operation.Syntax.SyntaxTree).GetEnclosingSymbol(operation.Syntax.SpanStart) as IMethodSymbol;
 
-        private IEnumerable<IInvocationOperation> CallsOf(IMethodSymbol method)
+        // Every use has to be a call: a method handed on as a value is asked by code that can't be followed. `nameof` asks nothing.
+        private List<IInvocationOperation>? CallsOf(IMethodSymbol method)
         {
-            if (!ProgramIndex.Of(Compilation).Names.TryGetValue(method.Name, out var names))
+            if (_calls.TryGetValue(method.OriginalDefinition, out var known))
             {
-                yield break;
+                return known;
             }
 
-            foreach (var name in names.Where(name => _state.IsAnalyzed(name.SyntaxTree)))
+            List<IInvocationOperation>? calls = new();
+            var names = ProgramIndex.Of(Compilation).Names.TryGetValue(method.Name, out var found) ? found : Enumerable.Empty<IdentifierNameSyntax>();
+            foreach (var name in names.Where(name => _state.IsAnalyzed(name.SyntaxTree) && !name.IsPartOfStructuredTrivia()))
             {
+                var model = _state.GetSemanticModel(name.SyntaxTree);
+                var info = model.GetSymbolInfo(name);
+                var named = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+                if (!SymbolEqualityComparer.Default.Equals(named?.OriginalDefinition, method.OriginalDefinition))
+                {
+                    continue;
+                }
+
                 SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
                 if (node.Parent is InvocationExpressionSyntax invocation && ReferenceEquals(invocation.Expression, node)
-                    && _state.GetSemanticModel(name.SyntaxTree).GetOperation(invocation) is IInvocationOperation call
-                    && SymbolEqualityComparer.Default.Equals(call.TargetMethod.OriginalDefinition, method.OriginalDefinition))
+                    && model.GetOperation(invocation) is IInvocationOperation call)
                 {
-                    yield return call;
+                    calls.Add(call);
+                }
+                else if (!node.Ancestors().OfType<InvocationExpressionSyntax>().Any(outer => model.GetOperation(outer) is INameOfOperation))
+                {
+                    calls = null;
+                    break;
                 }
             }
+
+            return _calls[method.OriginalDefinition] = calls;
         }
 
         // The tested side: it throws, logs or prints, or it leaves an entry or a value that says so to whoever reads it.
-        private bool ArmTells(IConditionalOperation conditional, Signal signal, HashSet<ISymbol> followed)
+        private bool ArmTells(IConditionalOperation conditional, Signal signal)
         {
             var arm = ArmOf(conditional, signal.Past);
-            return TracesBranch(conditional, arm) || Carries(conditional, arm, followed);
+            return TracesBranch(conditional, arm) || Carries(conditional, arm);
         }
 
         // `x when bound => ..`: the arm traces, or the bound is what keeps the value in the arm and the arm for all else traces.
@@ -228,7 +321,7 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool ArmOf(IConditionalOperation conditional, bool? past) =>
             past ?? (conditional.WhenFalse is null || Diverts(conditional.WhenTrue) || !Diverts(conditional.WhenFalse));
 
-        private bool Carries(IConditionalOperation conditional, bool arm, HashSet<ISymbol> followed)
+        private bool Carries(IConditionalOperation conditional, bool arm)
         {
             if ((arm ? conditional.WhenTrue : conditional.WhenFalse) is not { } branch)
             {
@@ -240,7 +333,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 var other = arm ? conditional.WhenFalse : conditional.WhenTrue;
                 return other is not null && ConstantReads.IsNull(ValidityTests.StripConversions(other) ?? other)
-                    && Tells(conditional, new Signal(Sign.Present), followed);
+                    && Tells(conditional, new Signal(Sign.Present));
             }
 
             foreach (var node in branch.DescendantsAndSelf())
@@ -248,12 +341,12 @@ namespace UnnecessaryGuardGuard.Limits
                 if (node is IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } value }
                     && !ConstantReads.IsNull(ValidityTests.StripConversions(value) ?? value)
                     && ReturnsNullElsewhere(node)
-                    && CallersTell(node, new Signal(Sign.Present), followed))
+                    && CallersTell(node, new Signal(Sign.Present)))
                 {
                     return true;
                 }
 
-                if (node is IInvocationOperation call && (AddedTo(call) is { } list ? Holds(list, call, followed) : AddsThrough(call, followed)))
+                if (node is IInvocationOperation call && (AddedTo(call) is { } list ? Holds(list) : AddsThrough(call)))
                 {
                     return true;
                 }
@@ -281,28 +374,29 @@ namespace UnnecessaryGuardGuard.Limits
                 ? list
                 : null;
 
-        private bool Holds(IOperation list, IOperation at, HashSet<ISymbol> followed)
+        private bool Holds(IOperation list)
         {
             switch (list)
             {
+                // A list handed in: every caller has to tell of what it holds.
                 case IParameterReferenceOperation { Parameter: { ContainingSymbol: IMethodSymbol owner } parameter }:
-                    return followed.Add(parameter) && CallsOf(owner).Any(call =>
-                        call.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal) is { } given
-                        && Holds(given.Value, call, followed));
+                    return Once(parameter, new Signal(Sign.Given), () => CallsOf(owner) is { Count: > 0 } calls
+                        && calls.TrueForAll(call => call.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal) is { } given
+                            && Holds(given.Value)));
                 case ILocalReferenceOperation local:
-                    return ReadsTell(local.Local, new Signal(Sign.Filled), followed);
+                    return ReadsTell(local.Local, new Signal(Sign.Filled));
                 case IFieldReferenceOperation field:
-                    return ReadsTell(field.Field, new Signal(Sign.Filled), followed);
+                    return ReadsTell(field.Field, new Signal(Sign.Filled));
                 default:
                     return false;
             }
         }
 
         // A helper of this source that adds to a list: its own, one it captured, or one it was given here.
-        private bool AddsThrough(IInvocationOperation call, HashSet<ISymbol> followed)
+        private bool AddsThrough(IInvocationOperation call)
         {
             var method = call.TargetMethod.OriginalDefinition;
-            if (!SiteColumnRules.CanInspectHelperBody(Compilation, method, out var body) || body is null || !followed.Add(method))
+            if (!SiteColumnRules.CanInspectHelperBody(Compilation, method, out var body) || body is null)
             {
                 return false;
             }
@@ -318,7 +412,7 @@ namespace UnnecessaryGuardGuard.Limits
                     && SymbolEqualityComparer.Default.Equals(parameter.ContainingSymbol.OriginalDefinition, method)
                         ? call.Arguments.FirstOrDefault(argument => argument.Parameter?.Ordinal == parameter.Ordinal)?.Value
                         : list;
-                if (target is not null && Holds(target, call, followed))
+                if (target is not null && Holds(target))
                 {
                     return true;
                 }

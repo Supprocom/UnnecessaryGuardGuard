@@ -712,5 +712,202 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoLimit,
                 Source2018);
+
+        // CC-2019: a list that is a parameter: one caller throws it, another ignores it, so the limit is not on record.
+        private const string Source2019 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2019
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    public void Validate()
+                    {
+                        var violations = new List<string>();
+                        Collect(violations);
+                        if (violations.Count > 0)
+                            throw new InvalidDataException(violations[0]);
+                    }
+
+                    public void Lax()
+                    {
+                        var ignored = new List<string>();
+                        Collect(ignored);
+                    }
+
+                    // BEGIN_CITED
+                    private void Collect(List<string> violations)
+                    {
+                        if (Operands is < 1)   // <- MUST-FIRE here
+                            violations.Add("Operands");
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2019")]
+        public Task CC2019Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2019",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2019);
+
+        // CC-2100: the list is thrown only together with another condition: without it the violation is lost.
+        private const string Source2100 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2100
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    // BEGIN_CITED
+                    public void Validate(bool strict)
+                    {
+                        var violations = new List<string>();
+                        if (Operands is < 1)   // <- MUST-FIRE here
+                            violations.Add("Operands");
+                        if (strict && violations.Count > 0)
+                            throw new InvalidDataException(violations[0]);
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2100")]
+        public Task CC2100Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2100",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2100);
+
+        // CC-2101: the yes-or-no method is also handed on as a value, and nobody knows what is done with its answer.
+        private const string Source2101 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2101
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    public Func<int, bool> Hand() => IsInRange;
+
+                    public void Validate()
+                    {
+                        if (!IsInRange(Operands))
+                            throw new InvalidDataException("Operands");
+                    }
+
+                    // BEGIN_CITED
+                    private static bool IsInRange(int value) => value is >= 1 and <= 1_000;   // <- MUST-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2101")]
+        public Task CC2101Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2101",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2101);
+
+        // CC-2102: the same method is asked twice in one check, and both answers are thrown.
+        private const string Source2102 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2102
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    public void Validate(int first, int second)
+                    {
+                        ThrowIf(FirstViolation(first));
+                        ThrowIf(FirstViolation(second));
+                    }
+
+                    private static void ThrowIf(string? violation)
+                    {
+                        if (violation is not null)
+                            throw new InvalidDataException(violation);
+                    }
+
+                    // BEGIN_CITED
+                    private static string? FirstViolation(int operands)
+                    {
+                        if (operands is < 1)   // <- MUST-NOT-FIRE here
+                            return "Operands";
+                        return null;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2102")]
+        public Task CC2102Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2102",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2102);
+
+        // CC-2103: the check throws when the list is EMPTY, so a violation passes silently.
+        private const string Source2103 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2103
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    // BEGIN_CITED
+                    public void Validate()
+                    {
+                        var violations = new List<string>();
+                        if (Operands is < 1)   // <- MUST-FIRE here
+                            violations.Add("Operands");
+                        if (violations.Count <= 0)
+                            throw new InvalidDataException("nothing to report");
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2103")]
+        public Task CC2103Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2103",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2103);
     }
 }

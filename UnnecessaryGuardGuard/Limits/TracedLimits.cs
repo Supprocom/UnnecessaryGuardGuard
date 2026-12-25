@@ -242,13 +242,13 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) =>
                     Sided(conditional, asked, compared, sufficient, necessary)
-                        || Carries(conditional, ArmOf(conditional, past), new HashSet<ISymbol>(SymbolEqualityComparer.Default))
+                        || Carries(conditional, ArmOf(conditional, past))
                         ? LimitReach.Traced : ChoosesAComputation(conditional) ? LimitReach.NoMoment : LimitReach.Silent,
                 IWhileLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached((anyPlace || ReferenceEquals(test, current)) && EndsTraced(loop)),
                 IForLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached((anyPlace || ReferenceEquals(test, current)) && EndsTraced(loop)),
                 ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Guard, current) => Reached(GuardTells(arm, past)),
                 // The result travels first: handed on, returned or kept.
-                _ => Reached(Tells(current, new Signal(Sign.Answer, past, asked), new HashSet<ISymbol>(SymbolEqualityComparer.Default))),
+                _ => Reached(Tells(current, new Signal(Sign.Answer, past, asked))),
             };
         }
 
