@@ -45,11 +45,12 @@ namespace UnnecessaryGuardGuard.Guards
                 var recursive = false;
                 foreach (var call in calls)
                 {
-                    var steps = StepsBack(method, parameter, call, parameter, bodyOf, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
+                    var steps = StepsBack(method, parameter, call, parameter, null, bodyOf, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default));
                     if (steps.Count > 0)
                     {
                         // A bound on a count cuts off whatever travels along with it, so under one nothing may.
-                        if (!bounds.Any(bound => steps.All(step => step.Step == bound.Towards && bound.Fixed.All(step.Keeps.Contains) && (bound.Towards == Step.Into || step.Alone))))
+                        if (!bounds.Any(bound => steps.All(step => step.Step == bound.Towards && bound.Fixed.All(step.Keeps.Contains)
+                            && (bound.Towards == Step.Into ? Covers(bound.Tested, step.Passed) : step.Alone))))
                         {
                             return false;
                         }
@@ -105,11 +106,12 @@ namespace UnnecessaryGuardGuard.Guards
                     && (counted is null || handed.Parameter.Ordinal == passed.Parameter?.Ordinal));
 
         // Each way the call leads back to `method`, as how its argument for `target` stands to `from`, which parameters it hands back unchanged,
-        // and whether that argument is all that changes.
-        private static List<(Step Step, HashSet<IParameterSymbol> Keeps, bool Alone)> StepsBack(
-            IMethodSymbol method, IParameterSymbol target, IInvocationOperation call, IParameterSymbol from, System.Func<IMethodSymbol, IOperation?> bodyOf, HashSet<IMethodSymbol> visited)
+        // whether that argument is all that changes, and what the call in the region passes on that way (`inRegion` once below that call).
+        private static List<(Step Step, HashSet<IParameterSymbol> Keeps, bool Alone, IOperation? Passed)> StepsBack(
+            IMethodSymbol method, IParameterSymbol target, IInvocationOperation call, IParameterSymbol from, IOperation? inRegion,
+            System.Func<IMethodSymbol, IOperation?> bodyOf, HashSet<IMethodSymbol> visited)
         {
-            var found = new List<(Step, HashSet<IParameterSymbol>, bool)>();
+            var found = new List<(Step, HashSet<IParameterSymbol>, bool, IOperation?)>();
             var callee = (call.TargetMethod.ReducedFrom ?? call.TargetMethod).OriginalDefinition;
             var caller = from.ContainingSymbol.OriginalDefinition;
             if (SymbolEqualityComparer.Default.Equals(callee, method.OriginalDefinition))
@@ -126,7 +128,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var counted = SymbolEqualityComparer.Default.Equals(caller, method.OriginalDefinition) ? target.Ordinal : (int?)null;
-                found.Add((argument is null ? Step.Other : StepOf(argument, from), kept, NothingTravels(call, counted ?? target.Ordinal)));
+                found.Add((argument is null ? Step.Other : StepOf(argument, from), kept, NothingTravels(call, counted ?? target.Ordinal), inRegion ?? argument));
                 return found;
             }
 
@@ -150,9 +152,9 @@ namespace UnnecessaryGuardGuard.Guards
 
                 foreach (var next in body.DescendantsAndSelf().OfType<IInvocationOperation>())
                 {
-                    foreach (var (second, keeps, alone) in StepsBack(method, target, next, middle, bodyOf, visited))
+                    foreach (var (second, keeps, alone, top) in StepsBack(method, target, next, middle, inRegion ?? passed.Value, bodyOf, visited))
                     {
-                        found.Add((first == Step.Same ? second : second == Step.Same || second == first ? first : Step.Other, keeps, alone && NothingTravels(call, middle.Ordinal)));
+                        found.Add((first == Step.Same ? second : second == Step.Same || second == first ? first : Step.Other, keeps, alone && NothingTravels(call, middle.Ordinal), top));
                     }
                 }
             }
@@ -210,13 +212,80 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
+        // Whether `value` is the tested expression itself or a part of it: only then does the test say something about what is passed.
+        private static bool Covers(IOperation? tested, IOperation? value)
+        {
+            if (tested is null || value is null)
+            {
+                return false;
+            }
+
+            if (SameValue(tested, value))
+            {
+                return true;
+            }
+
+            switch (ValidityTests.StripConversions(value))
+            {
+                case IMemberReferenceOperation { Instance: { } instance }:
+                    return Covers(tested, instance);
+                case IArrayElementReferenceOperation element:
+                    return Covers(tested, element.ArrayReference);
+                case ILocalReferenceOperation local:
+                    for (var parent = local.Parent; parent is not null; parent = parent.Parent)
+                    {
+                        if (parent is IForEachLoopOperation loop && loop.Locals.Contains(local.Local, SymbolEqualityComparer.Default))
+                        {
+                            return Covers(tested, loop.Collection);
+                        }
+                    }
+
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        // The same place, by the symbols along the member path; an element only at the same constant, local or parameter.
+        private static bool SameValue(IOperation? first, IOperation? second)
+        {
+            switch ((ValidityTests.StripConversions(first), ValidityTests.StripConversions(second)))
+            {
+                case (IParameterReferenceOperation a, IParameterReferenceOperation b):
+                    return SymbolEqualityComparer.Default.Equals(a.Parameter.OriginalDefinition, b.Parameter.OriginalDefinition);
+                case (ILocalReferenceOperation a, ILocalReferenceOperation b):
+                    return SymbolEqualityComparer.Default.Equals(a.Local, b.Local);
+                case (IInstanceReferenceOperation, IInstanceReferenceOperation):
+                    return true;
+                case (IPropertyReferenceOperation a, IPropertyReferenceOperation b):
+                    return SameMember(a, b) && a.Arguments.Length == b.Arguments.Length
+                        && a.Arguments.Zip(b.Arguments, (x, y) => SameIndex(x.Value, y.Value)).All(same => same);
+                case (IMemberReferenceOperation a, IMemberReferenceOperation b):
+                    return SameMember(a, b);
+                case (IArrayElementReferenceOperation a, IArrayElementReferenceOperation b):
+                    return SameValue(a.ArrayReference, b.ArrayReference) && a.Indices.Length == b.Indices.Length
+                        && a.Indices.Zip(b.Indices, SameIndex).All(same => same);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool SameMember(IMemberReferenceOperation first, IMemberReferenceOperation second) =>
+            SymbolEqualityComparer.Default.Equals(first.Member, second.Member)
+            && (first.Instance is null ? second.Instance is null : SameValue(first.Instance, second.Instance));
+
+        private static bool SameIndex(IOperation first, IOperation second) =>
+            first.ConstantValue.HasValue
+                ? second.ConstantValue.HasValue && Equals(first.ConstantValue.Value, second.ConstantValue.Value)
+                : ValidityTests.StripConversions(first) is ILocalReferenceOperation or IParameterReferenceOperation && SameValue(first, second);
+
         private static bool Reads(IOperation value, IParameterSymbol parameter) =>
             IsPartOf(value, parameter)
             || value.DescendantsAndSelf().Any(node => node is IParameterReferenceOperation read && SymbolEqualityComparer.Default.Equals(read.Parameter.OriginalDefinition, parameter.OriginalDefinition));
 
         // The bounds on `parameter` that hold while the recursion goes on: which way a step must go to reach them, and the other parameters
         // the bound reads, which every call has to hand back unchanged.
-        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed)> Bounds(IOperation condition, bool negated, IParameterSymbol parameter)
+        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, IOperation? Tested)> Bounds(IOperation condition, bool negated, IParameterSymbol parameter)
         {
             switch (ValidityTests.StripConversions(condition))
             {
@@ -237,30 +306,36 @@ namespace UnnecessaryGuardGuard.Guards
 
                     var testsNull = pattern is IConstantPatternOperation { Value: { } constant } && ValidityTests.IsNullConstant(ValidityTests.StripConversions(constant));
                     var testsPresent = pattern is IRecursivePatternOperation or ITypePatternOperation or IDeclarationPatternOperation;
-                    return (testsNull && !present) || (testsPresent && present) ? NotNull(test.Value, parameter) : Enumerable.Empty<(Step, List<IParameterSymbol>)>();
+                    return (testsNull && !present) || (testsPresent && present) ? NotNull(test.Value, parameter) : Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
                 case IBinaryOperation comparison:
                     return Comparison(comparison, negated, parameter);
                 default:
-                    return Enumerable.Empty<(Step, List<IParameterSymbol>)>();
+                    return Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
             }
         }
 
-        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed)> NotNull(IOperation? tested, IParameterSymbol parameter)
+        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, IOperation? Tested)> NotNull(IOperation? tested, IParameterSymbol parameter)
         {
             if (tested is not null && (IsItself(tested, parameter) || IsPartOf(tested, parameter)))
             {
-                yield return (Step.Into, new List<IParameterSymbol>());
+                yield return (Step.Into, new List<IParameterSymbol>(), tested);
             }
         }
 
-        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed)> Comparison(IBinaryOperation comparison, bool negated, IParameterSymbol parameter)
+        // What a size read from the parameter is the size of, or null.
+        private static IOperation? SizeOf(IOperation? value, IParameterSymbol parameter) =>
+            ValidityTests.StripConversions(value) is IPropertyReferenceOperation { Property.Type.SpecialType: SpecialType.System_Int32, Instance: { } sized } && IsItself(sized, parameter)
+                ? sized
+                : null;
+
+        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, IOperation? Tested)> Comparison(IBinaryOperation comparison, bool negated, IParameterSymbol parameter)
         {
             var kind = comparison.OperatorKind;
             if (kind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals)
             {
                 if ((kind == BinaryOperatorKind.NotEquals) == negated)
                 {
-                    return Enumerable.Empty<(Step, List<IParameterSymbol>)>();
+                    return Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
                 }
 
                 if (ValidityTests.IsNullConstant(ValidityTests.StripConversions(comparison.RightOperand)))
@@ -268,23 +343,31 @@ namespace UnnecessaryGuardGuard.Guards
                     return NotNull(comparison.LeftOperand, parameter);
                 }
 
+                // `size != 0`: there is something in it.
+                var zeroOnTheRight = comparison.RightOperand.ConstantValue is { HasValue: true, Value: 0 };
+                var other = zeroOnTheRight ? comparison.LeftOperand : comparison.RightOperand;
+                if ((zeroOnTheRight || comparison.LeftOperand.ConstantValue is { HasValue: true, Value: 0 }) && SizeOf(other, parameter) is { } counted)
+                {
+                    return new[] { (Step.Into, new List<IParameterSymbol>(), (IOperation?)counted) };
+                }
+
                 // `n != 0` on a number counted down to it.
-                return IsItself(comparison.LeftOperand, parameter) && parameter.Type.SpecialType != SpecialType.None && comparison.RightOperand.ConstantValue is { HasValue: true, Value: 0 }
-                    ? new[] { (Step.Down, new List<IParameterSymbol>()) }
-                    : Enumerable.Empty<(Step, List<IParameterSymbol>)>();
+                return IsItself(comparison.LeftOperand, parameter) && parameter.Type.SpecialType != SpecialType.None && zeroOnTheRight
+                    ? new[] { (Step.Down, new List<IParameterSymbol>(), (IOperation?)null) }
+                    : Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
             }
 
             var above = kind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual;
             if (!above && kind is not (BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual))
             {
-                return Enumerable.Empty<(Step, List<IParameterSymbol>)>();
+                return Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
             }
 
             above = above != negated;
             var leftReads = Reads(comparison.LeftOperand, parameter);
             if (leftReads == Reads(comparison.RightOperand, parameter))
             {
-                return Enumerable.Empty<(Step, List<IParameterSymbol>)>();
+                return Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
             }
 
             var measured = ValidityTests.StripConversions(leftReads ? comparison.LeftOperand : comparison.RightOperand);
@@ -293,13 +376,15 @@ namespace UnnecessaryGuardGuard.Guards
             var down = leftReads ? above : !above;
             if (measured is not null && IsItself(measured, parameter))
             {
-                return new[] { (down ? Step.Down : Step.Up, others) };
+                return new[] { (down ? Step.Down : Step.Up, others, (IOperation?)null) };
             }
 
-            // The size of what is passed, with every call passing a part of it.
-            return down && measured is IPropertyReferenceOperation { Property.Type.SpecialType: SpecialType.System_Int32 } size && size.Instance is { } sized && IsItself(sized, parameter)
-                ? new[] { (Step.Into, others) }
-                : Enumerable.Empty<(Step, List<IParameterSymbol>)>();
+            // The size of what is passed, with every call passing a part of it. Only "not empty" ends there: above any other limit, what lies
+            // under it is cut off.
+            var strict = (kind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.LessThan) != negated;
+            return down && limit.ConstantValue is { HasValue: true, Value: int least } && least == (strict ? 0 : 1) && SizeOf(measured, parameter) is { } sized
+                ? new[] { (Step.Into, others, (IOperation?)sized) }
+                : Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
         }
     }
 }
