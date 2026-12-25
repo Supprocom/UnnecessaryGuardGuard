@@ -338,7 +338,7 @@ namespace UnnecessaryGuardGuard.Guards
                     best = Max(best, FollowAll(compilation, stored.Members, call.Syntax, state, depth));
                 }
 
-                if (SiteColumnRules.CanInspectHelperBody(compilation, call.TargetMethod, out _))
+                if (SiteColumnRules.HasInspectableBody(compilation, call.TargetMethod))
                 {
                     return Max(best, FollowSymbol(compilation, parameter.OriginalDefinition, call.Syntax, state, depth + 1));
                 }
@@ -710,6 +710,7 @@ namespace UnnecessaryGuardGuard.Guards
                 PostfixUnaryExpressionSyntax postfix => postfix.IsKind(SyntaxKind.PostIncrementExpression) || postfix.IsKind(SyntaxKind.PostDecrementExpression),
                 ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || IsDiscardedInterlockedMutation(compilation, argument),
                 MemberAccessExpressionSyntax receiver => receiver.Expression == node
+                    && CollectionStores.MayBeStore(receiver.Name.Identifier.ValueText)
                     && UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, receiver.SyntaxTree).GetSymbolInfo(receiver).Symbol is IMethodSymbol stores
                     && CollectionStores.IsStore(compilation, stores),
                 null => false,
@@ -723,6 +724,8 @@ namespace UnnecessaryGuardGuard.Guards
             && list.Arguments.Count > 0
             && list.Arguments[0] == argument
             && list.Parent is InvocationExpressionSyntax { Parent: ExpressionStatementSyntax, Expression: MemberAccessExpressionSyntax member }
+            // Only these names can be the members asked for below, so no other needs binding.
+            && member.Name.Identifier.ValueText is "Increment" or "Decrement" or "Add" or "Exchange" or "CompareExchange"
             && UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, member.SyntaxTree).GetSymbolInfo(member).Symbol is IMethodSymbol mutation
                 && WellKnown.IsSdkType(compilation, mutation.ContainingType, "System.Threading.Interlocked")
                 && mutation.Name is "Increment" or "Decrement" or "Add" or "Exchange" or "CompareExchange";

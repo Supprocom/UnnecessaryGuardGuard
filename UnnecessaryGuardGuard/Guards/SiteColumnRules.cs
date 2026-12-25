@@ -815,6 +815,29 @@ namespace UnnecessaryGuardGuard.Guards
             return UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, syntax.SyntaxTree).GetOperation(syntax) is null ? "no operation for its declaration (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(syntax) + ")" : null;
         }
 
+        /// <summary>
+        /// <see cref="CanInspectHelperBody"/> for a caller that does not read the body. A declaration with a body of its own says so
+        /// in its syntax, so nothing is bound for it; every other declaration is asked as before.
+        /// </summary>
+        internal static bool HasInspectableBody(Compilation compilation, IMethodSymbol method)
+        {
+            var definition = method.OriginalDefinition;
+            var written = !definition.IsAbstract && !definition.IsVirtual && !(definition.IsOverride && !definition.IsSealed)
+                && definition.ContainingType?.TypeKind != TypeKind.Interface
+                && SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, compilation.Assembly)
+                && !definition.DeclaringSyntaxReferences.IsEmpty
+                ? definition.DeclaringSyntaxReferences[0].GetSyntax()
+                : null;
+            var hasBody = written switch
+            {
+                BaseMethodDeclarationSyntax declared => declared.Body is not null || declared.ExpressionBody is not null,
+                LocalFunctionStatementSyntax local => local.Body is not null || local.ExpressionBody is not null,
+                AccessorDeclarationSyntax accessor => accessor.Body is not null || accessor.ExpressionBody is not null,
+                _ => false,
+            };
+            return (written is not null && hasBody && compilation.ContainsSyntaxTree(written.SyntaxTree)) || CanInspectHelperBody(compilation, method, out _);
+        }
+
         internal static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)
         {
             var definition = method.OriginalDefinition;
@@ -1181,7 +1204,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return IsBelowInformation(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, new ChainLink(PlaceOf(call.Syntax.GetLocation()), null));
             }
 
-            return CanInspectHelperBody(compilation, call.TargetMethod, out _)
+            return HasInspectableBody(compilation, call.TargetMethod)
                 ? LogReach.Of(compilation).Answer(call.TargetMethod)
                 : CallSinkResult.None;
         }
@@ -1280,7 +1303,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || IsKnownLoggingApi(compilation, call)
                 || IsCompiledOut(compilation, call)
                 || IsSdkOperationWalkerDispatch(compilation, method)
-                || CanInspectHelperBody(compilation, method, out _))
+                || HasInspectableBody(compilation, method))
             {
                 return null;
             }

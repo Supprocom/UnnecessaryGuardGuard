@@ -294,7 +294,7 @@ namespace UnnecessaryGuardGuard.Guards
                         calls.Add(new Call(block, null, CallSink.Every, new ChainLink(SiteColumnRules.PlaceOf(inner.Syntax.GetLocation()), null)));
                     }
                 }
-                else if (SiteColumnRules.CanInspectHelperBody(_compilation, inner.TargetMethod, out _))
+                else if (SiteColumnRules.HasInspectableBody(_compilation, inner.TargetMethod))
                 {
                     calls.Add(new Call(block, inner.TargetMethod.OriginalDefinition, CallSink.None, null));
                 }

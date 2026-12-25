@@ -274,7 +274,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return new Flow(FlowEnd.Silent);
                 }
 
-                if (SiteColumnRules.CanInspectHelperBody(_compilation, method, out _))
+                if (SiteColumnRules.HasInspectableBody(_compilation, method))
                 {
                     return Through(Symbol(parameter.OriginalDefinition, call.Syntax, depth + 1), method.Name + "(" + parameter.Name + ")");
                 }
@@ -349,7 +349,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return Loud("throw", creation.Syntax);
                 }
 
-                if (creation.Constructor is { } constructor && SiteColumnRules.CanInspectHelperBody(_compilation, constructor, out _))
+                if (creation.Constructor is { } constructor && SiteColumnRules.HasInspectableBody(_compilation, constructor))
                 {
                     return Through(Symbol(parameter.OriginalDefinition, creation.Syntax, depth + 1), constructor.ContainingType.Name + "(" + parameter.Name + ")");
                 }

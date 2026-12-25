@@ -61,6 +61,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Method = source.Method;
             SymbolFacts = symbolFacts;
             _untracked = source._untracked;
+            _isIterator = source._isIterator;
             _ids = source._ids;
             _keys = source._keys;
             _derived = source._derived;
@@ -516,9 +517,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private bool? _isIterator;
 
+        // A yield is a statement, and the only statements inside an expression are a lambda's, which are not this method's: no
+        // expression has to be entered.
         private static bool Yields(SyntaxNode declaration) =>
             declaration
-                .DescendantNodes(node => node == declaration || node is not (LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax))
+                .DescendantNodes(node => node == declaration || node is not (LocalFunctionStatementSyntax or ExpressionSyntax))
                 .Any(static node => node is YieldStatementSyntax);
 
         /// <summary>
