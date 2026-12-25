@@ -53,6 +53,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// True when any of the four contract attributes exists in <paramref name="compilation"/> or its referenced assemblies.
         /// </summary>
         public static bool ExistsIn(Compilation compilation) =>
+            Searched.GetValue(compilation, static key => new System.Runtime.CompilerServices.StrongBox<bool>(Search(key))).Value;
+
+        // Asked for by more than one holder of the compilation; each lookup goes through every reference.
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Compilation, System.Runtime.CompilerServices.StrongBox<bool>> Searched = new();
+
+        private static bool Search(Compilation compilation) =>
             !compilation.GetTypesByMetadataName(Namespace + "FiniteAttribute").IsEmpty
             || !compilation.GetTypesByMetadataName(Namespace + "InRangeAttribute").IsEmpty
             || !compilation.GetTypesByMetadataName(Namespace + "NotEmptyAttribute").IsEmpty
