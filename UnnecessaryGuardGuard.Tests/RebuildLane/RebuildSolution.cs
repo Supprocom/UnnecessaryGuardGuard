@@ -72,6 +72,22 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             Write("Other/Thing.cs", OtherSource);
         }
 
+        /// <summary>A copy of <paramref name="source"/> in a fresh folder: every file, its outputs included, with its write time.</summary>
+        private RebuildSolution(RebuildSolution source)
+        {
+            Root = Directory.CreateTempSubdirectory("ugg-rebuild-").FullName;
+            _runner = new DotnetProcess(_log);
+            WithUgg = source.WithUgg;
+            foreach (var file in Directory.EnumerateFiles(source.Root, "*", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(Root, Path.GetRelativePath(source.Root, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target) ?? Root);
+                File.Copy(file, target);
+            }
+        }
+
+        public RebuildSolution Copy() => new(this);
+
         public string Root { get; }
 
         public bool WithUgg { get; }
