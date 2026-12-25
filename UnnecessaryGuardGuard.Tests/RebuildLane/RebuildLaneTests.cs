@@ -21,8 +21,6 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
     [Trait("Slow", "true")]
     public sealed class RebuildLaneTests : IClassFixture<PreparedSolutions>
     {
-        private const int TimedRebuilds = 2;
-
         // A target that starts a process on every build: what the comparison of the two builds must report.
         private const string PlantedProcess = "<Target Name=\"PlantedProcess\" BeforeTargets=\"CoreCompile\"><Exec Command=\"dotnet --version\" /></Target>";
 
@@ -35,13 +33,11 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
-            var copying = new[] { _prepared.CopyAsync(withUgg: false), _prepared.CopyAsync(withUgg: true), _prepared.CopyAsync(withUgg: true, PlantedProcess) };
-            var solutions = await Task.WhenAll(copying).ConfigureAwait(true);
-            using var without = solutions[0];
-            using var with = solutions[1];
-            using var planted = solutions[2];
-            // The three solutions have folders of their own, so their builds run side by side.
-            var steps = await Task.WhenAll(solutions.Select(solution => UnchangedRebuildAsync(solution, cancellation))).ConfigureAwait(true);
+            // The solutions with and without UGG one after the other, so that their two rebuilds are timed as a pair; the planted one beside them.
+            var planted = UnchangedRebuildAsync(withUgg: true, PlantedProcess, cancellation);
+            var without = await UnchangedRebuildAsync(withUgg: false, string.Empty, cancellation).ConfigureAwait(true);
+            var with = await UnchangedRebuildAsync(withUgg: true, string.Empty, cancellation).ConfigureAwait(true);
+            var steps = new[] { without.Steps, with.Steps, (await planted.ConfigureAwait(true)).Steps };
 
             // An unchanged rebuild with UGG runs what one without it runs, and beyond that only UGG's own targets, which start nothing.
             var declared = BuildStepLog.DeclaredTargets(RebuildSolution.TargetsPath());
@@ -50,22 +46,19 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             Assert.Contains(steps[1].Targets, step => declared.Contains(step.Target));
             Assert.Contains("added by UGG's build: task Exec in PlantedProcess of Lib", BuildStepLog.Violations(steps[0], steps[2], declared), StringComparer.Ordinal);
 
-            // No-change builds of the two solutions in rotation (without, with, without, with, ...), compared pair by pair.
-            var pairs = new TimedPairs();
-            for (var i = 0; i < TimedRebuilds; i++)
-            {
-                var (withoutWall, withoutCpu) = await TimeBuildAsync(without, cancellation).ConfigureAwait(true);
-                var (withWall, withCpu) = await TimeBuildAsync(with, cancellation).ConfigureAwait(true);
-                pairs.Add(withoutWall, withWall, withoutCpu, withCpu);
-            }
-
             // Printed, not judged: on a loaded machine the wall time of two builds that run the same steps differs by more than any
             // bound that would mean something.
+            var pairs = new TimedPairs();
+            pairs.Add(without.Wall, with.Wall, without.Cpu, with.Cpu);
             TestContext.Current.SendDiagnosticMessage(pairs.Describe("without UGG", "with UGG"));
         }
 
-        private static async Task<BuildStepLog> UnchangedRebuildAsync(RebuildSolution solution, CancellationToken cancellation)
+        // An unchanged rebuild of a built solution: what it ran, and its wall time and the CPU time of its process (the build runs in one
+        // process: -m:1, no build servers).
+        private async Task<(BuildStepLog Steps, double Wall, double? Cpu)> UnchangedRebuildAsync(bool withUgg, string libExtra, CancellationToken cancellation)
         {
+            using var turn = await _prepared.TakeAsync(withUgg, libExtra).ConfigureAwait(true);
+            var solution = turn.Solution;
             if (solution.WithUgg)
             {
                 // The targets file took effect: the analyzer's build inputs are in every project's generated editorconfig.
@@ -77,14 +70,18 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             }
 
             var log = Path.Combine(solution.Root, "second.binlog");
+            var cpuBefore = TimedPairs.ChildCpuSeconds();
+            var watch = Stopwatch.StartNew();
             await solution.BuildAsync(log, cancellation, oneProcess: true).ConfigureAwait(true);
+            var wall = watch.Elapsed.TotalSeconds;
+            var cpu = TimedPairs.ChildCpuSeconds() - cpuBefore;
             var outcome = CoreCompileLog.Read(log);
             foreach (var project in RebuildSolution.ProjectNames)
             {
                 Assert.True(outcome.SkippedAsUpToDate(project), $"{project} (UGG: {solution.WithUgg}) did not skip CoreCompile: {outcome}\n{solution.Log}");
             }
 
-            return BuildStepLog.Read(log);
+            return (BuildStepLog.Read(log), wall, cpu);
         }
 
         [Fact]
@@ -117,7 +114,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
-            using var solution = await _prepared.CopyAsync(withUgg).ConfigureAwait(true);
+            using var turn = await _prepared.TakeAsync(withUgg).ConfigureAwait(true);
+            var solution = turn.Solution;
 
             // File timestamps have a resolution; make sure the edit is newer than the first build's outputs.
             await Task.Delay(TimeSpan.FromSeconds(1.1), cancellation).ConfigureAwait(true);
@@ -125,17 +123,6 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var log = Path.Combine(solution.Root, "edit.binlog");
             await solution.BuildAsync(log, cancellation).ConfigureAwait(true);
             return CoreCompileLog.Read(log);
-        }
-
-        // Wall time and the CPU time of the build process (the build runs in one process: -m:1, no build servers).
-        private static async Task<(double Wall, double? Cpu)> TimeBuildAsync(RebuildSolution solution, CancellationToken cancellation)
-        {
-            var cpuBefore = TimedPairs.ChildCpuSeconds();
-            var watch = Stopwatch.StartNew();
-            await solution.BuildAsync(null, cancellation, oneProcess: true).ConfigureAwait(true);
-            var wall = watch.Elapsed.TotalSeconds;
-            var cpuAfter = TimedPairs.ChildCpuSeconds();
-            return (wall, cpuAfter - cpuBefore);
         }
     }
 }

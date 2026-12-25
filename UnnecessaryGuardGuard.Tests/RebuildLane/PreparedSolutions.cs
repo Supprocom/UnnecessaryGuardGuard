@@ -7,48 +7,75 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.RebuildLane
 {
     /// <summary>
-    /// The solutions of <see cref="RebuildLaneTests"/>: each shape restored and built once, and every scenario works on a copy of its own, so
-    /// that the scenarios run side by side. A copy is at another path, so MSBuild does not take its outputs as up to date: it is built once, without
-    /// a restore, before the scenario has it.
+    /// The solutions of <see cref="RebuildLaneTests"/>, one of each shape, restored and built by one <c>dotnet build</c> and shared by the
+    /// scenarios. The scenarios take turns on a solution; the solutions among themselves are built side by side. No two edits replace the same text.
     /// </summary>
 #pragma warning disable CA1515 // xUnit hands it to a public test class, so it has to be public.
     public sealed class PreparedSolutions : IDisposable
 #pragma warning restore CA1515
     {
-        private readonly ConcurrentDictionary<(bool WithUgg, string LibExtra), Lazy<Task<RebuildSolution>>> _solutions = new();
+        private readonly ConcurrentDictionary<(bool WithUgg, string LibExtra), Shape> _shapes = new();
 
         public void Dispose()
         {
-            foreach (var prepared in _solutions.Values)
+            foreach (var shape in _shapes.Values)
             {
-                // Every test has ended, so what was asked for is there, or its failure has been reported.
-                if (prepared.Value.IsCompletedSuccessfully)
-                {
-#pragma warning disable VSTHRD002 // The task has completed.
-                    prepared.Value.Result.Dispose();
-#pragma warning restore VSTHRD002
-                }
+                shape.Dispose();
             }
         }
 
-        /// <summary>A built solution of the shape that is the caller's alone, to dispose of.</summary>
-        internal async Task<RebuildSolution> CopyAsync(bool withUgg, string libExtra = "")
+        /// <summary>The solution of a shape, built, and the caller's alone until the turn is disposed of.</summary>
+        internal async Task<Turn> TakeAsync(bool withUgg, string libExtra = "")
         {
             var cancellation = TestContext.Current.CancellationToken;
-            var prepared = _solutions.GetOrAdd(
-                (withUgg, libExtra),
-                shape => new Lazy<Task<RebuildSolution>>(() => PrepareAsync(shape.WithUgg, shape.LibExtra, cancellation), LazyThreadSafetyMode.ExecutionAndPublication));
-            var copy = (await prepared.Value.ConfigureAwait(false)).Copy();
-            await copy.BuildAsync(null, cancellation).ConfigureAwait(false);
-            return copy;
+            var shape = _shapes.GetOrAdd((withUgg, libExtra), static _ => new Shape());
+            await shape.Gate.WaitAsync(cancellation).ConfigureAwait(false);
+            var turn = new Turn(shape);
+            try
+            {
+                if (shape.Solution is null)
+                {
+                    shape.Solution = new RebuildSolution(withUgg, libExtra);
+                    await shape.Solution.BuildAsync(null, cancellation, restore: true).ConfigureAwait(false);
+                }
+                else if (!shape.Solution.IsBuilt)
+                {
+                    throw new InvalidOperationException(
+                        "Not run: the shared solution (with UGG: " + withUgg + ") is not in a built state at the start of this scenario. An earlier scenario's "
+                        + "first build or edit failed to build; its failure is the one to read.");
+                }
+
+                return turn;
+            }
+            catch
+            {
+                turn.Dispose();
+                throw;
+            }
         }
 
-        private static async Task<RebuildSolution> PrepareAsync(bool withUgg, string libExtra, CancellationToken cancellation)
+        internal sealed class Shape : IDisposable
         {
-            var solution = new RebuildSolution(withUgg, libExtra);
-            await solution.RestoreAsync(cancellation).ConfigureAwait(false);
-            await solution.BuildAsync(null, cancellation).ConfigureAwait(false);
-            return solution;
+            public SemaphoreSlim Gate { get; } = new(1, 1);
+
+            public RebuildSolution? Solution { get; set; }
+
+            public void Dispose()
+            {
+                Solution?.Dispose();
+                Gate.Dispose();
+            }
+        }
+
+        internal readonly struct Turn : IDisposable
+        {
+            private readonly Shape _shape;
+
+            public Turn(Shape shape) => _shape = shape;
+
+            public RebuildSolution Solution => _shape.Solution!;
+
+            public void Dispose() => _shape.Gate.Release();
         }
     }
 }
