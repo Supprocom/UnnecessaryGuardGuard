@@ -200,15 +200,37 @@ namespace UnnecessaryGuardGuard.Limits
             IOperation? operation,
             Compilation? compilation = null,
             Func<SyntaxTree, SemanticModel>? modelProvider = null,
-            bool dotNetNamedClears = true) =>
-            ContainsNamedSource(operation, compilation, modelProvider, visitedSymbols: null, dotNetNamedClears);
+            bool dotNetNamedClears = true)
+        {
+            // A member of an enum as a number, or the length of a written string, is a source only where the bound counts that.
+            if (compilation is not null && operation is not null && (SizeofBound.CastEnum(operation) is not null || SizeofBound.IsTextLength(operation)))
+            {
+                return SizeofBound.Of(operation, compilation) == SizeofVerdict.Connected;
+            }
+
+            if (!ContainsNamedSource(operation, compilation, modelProvider, visitedSymbols: null, dotNetNamedClears, sizes: true))
+            {
+                return false;
+            }
+
+            var bound = ValidityTests.StripConversions(operation);
+
+            // A size is a source only of a bound about the bytes or bits of its type, alone or beside a variable.
+            return compilation is null
+                || bound is null
+                || ContainsNamedSource(operation, compilation, modelProvider, visitedSymbols: null, dotNetNamedClears, sizes: false)
+                || (SizeofBound.IsFixed(bound)
+                    ? SizeofBound.Of(bound, compilation) == SizeofVerdict.Connected
+                    : SizeofBound.FixedSizes(bound).All(size => SizeofBound.Of(size, compilation) == SizeofVerdict.Connected));
+        }
 
         private static bool ContainsNamedSource(
             IOperation? operation,
             Compilation? compilation,
             Func<SyntaxTree, SemanticModel>? modelProvider,
             HashSet<ISymbol>? visitedSymbols,
-            bool dotNetNamedClears)
+            bool dotNetNamedClears,
+            bool sizes)
         {
             var stripped = ValidityTests.StripConversions(operation);
             if (stripped is null)
@@ -218,7 +240,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             foreach (var node in stripped.DescendantsAndSelf())
             {
-                if (IsDirectNamedSource(node))
+                if (IsDirectNamedSource(node) && (sizes || !SizeofBound.IsSize(node)))
                 {
                     return true;
                 }
@@ -226,14 +248,14 @@ namespace UnnecessaryGuardGuard.Limits
                 if (compilation is not null
                     && node is IFieldReferenceOperation { Field: { IsStatic: true } staticField }
                     && (staticField.IsConst || staticField.IsReadOnly)
-                    && FieldInitializerHasNamedSource(staticField, compilation, modelProvider, ref visitedSymbols, dotNetNamedClears))
+                    && FieldInitializerHasNamedSource(staticField, compilation, modelProvider, ref visitedSymbols, dotNetNamedClears, sizes))
                 {
                     return true;
                 }
 
                 if (compilation is not null
                     && node is IPropertyReferenceOperation { Property: { IsStatic: true } staticProp }
-                    && PropertyExpressionHasNamedSource(staticProp, compilation, modelProvider, ref visitedSymbols, dotNetNamedClears))
+                    && PropertyExpressionHasNamedSource(staticProp, compilation, modelProvider, ref visitedSymbols, dotNetNamedClears, sizes))
                 {
                     return true;
                 }
@@ -280,17 +302,44 @@ namespace UnnecessaryGuardGuard.Limits
                 case IPropertyReferenceOperation property:
                     return IdentityUse.PropertyFact(property.Property, property.Instance?.Type, compilation) is not null
                         || ConfigurationTypes.IsMemberOf(property.Property, ConfigurationTypes.Of(compilation))
-                        || (property.Property.IsStatic && PropertyExpressionHasNamedSource(property.Property, compilation, modelProvider, ref visitedSymbols, dotNetNamedClears: true));
+                        || (property.Property.IsStatic && PropertyExpressionHasNamedSource(property.Property, compilation, modelProvider, ref visitedSymbols, dotNetNamedClears: true, sizes: true));
                 case IInvocationOperation { TargetMethod: { Name: "Count" or "LongCount", ContainingType: { } owner } }:
                     return UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Linq.Enumerable", "System.Linq.Queryable");
                 case IFieldReferenceOperation { Field: { } field }:
                     return ConfigurationTypes.IsMemberOf(field, ConfigurationTypes.Of(compilation))
                         || (field.IsConst && IdentityUse.For(compilation).IsIdentityOnlyConstant(operand))
                         || (field.IsStatic && (field.IsConst || field.IsReadOnly)
-                            && FieldInitializerHasNamedSource(field, compilation, modelProvider, ref visitedSymbols, dotNetNamedClears: true));
+                            && FieldInitializerHasNamedSource(field, compilation, modelProvider, ref visitedSymbols, dotNetNamedClears: true, sizes: true));
                 default:
                     return false;
             }
+        }
+
+        /// <summary>True when the bound written here is a size whose use doesn't show what it counts.</summary>
+        internal static bool IsUnshownSizeAt(Location location, Compilation compilation)
+        {
+            if (location.SourceTree is not { } tree)
+            {
+                return false;
+            }
+
+            var node = tree.GetRoot().FindNode(location.SourceSpan, getInnermostNodeForTie: true);
+            if (node is VariableDeclaratorSyntax { Initializer.Value: { } initial })
+            {
+                node = initial;
+            }
+
+            var written = Analysis.CompilationModels.Of(compilation, tree).GetOperation(node);
+            if (written is not null && (SizeofBound.CastEnum(written) is not null || SizeofBound.IsTextLength(written)))
+            {
+                return SizeofBound.Of(written, compilation) == SizeofVerdict.Unshown;
+            }
+
+            return ValidityTests.StripConversions(written) is { } bound
+                && SizeofBound.IsFixed(bound)
+                && ContainsNamedSource(bound, compilation, null, visitedSymbols: null, dotNetNamedClears: true, sizes: true)
+                && !ContainsNamedSource(bound, compilation, null, visitedSymbols: null, dotNetNamedClears: true, sizes: false)
+                && SizeofBound.Of(bound, compilation) == SizeofVerdict.Unshown;
         }
 
         private static bool IsDirectNamedSource(IOperation node) =>
@@ -341,7 +390,8 @@ namespace UnnecessaryGuardGuard.Limits
             Compilation compilation,
             Func<SyntaxTree, SemanticModel>? modelProvider,
             ref HashSet<ISymbol>? visited,
-            bool dotNetNamedClears)
+            bool dotNetNamedClears,
+            bool sizes)
         {
             var definition = constField.OriginalDefinition;
             visited ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -358,7 +408,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             SemanticModel model = modelProvider is not null ? modelProvider(initSyntax.SyntaxTree) : Analysis.CompilationModels.Of(compilation, initSyntax.SyntaxTree);
             var initOperation = model.GetOperation(initSyntax);
-            return ContainsNamedSource(initOperation, compilation, modelProvider, visited, dotNetNamedClears);
+            return ContainsNamedSource(initOperation, compilation, modelProvider, visited, dotNetNamedClears, sizes);
         }
 
         private static bool PropertyExpressionHasNamedSource(
@@ -366,7 +416,8 @@ namespace UnnecessaryGuardGuard.Limits
             Compilation compilation,
             Func<SyntaxTree, SemanticModel>? modelProvider,
             ref HashSet<ISymbol>? visited,
-            bool dotNetNamedClears)
+            bool dotNetNamedClears,
+            bool sizes)
         {
             var definition = property.OriginalDefinition;
             visited ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -382,11 +433,11 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (propSyntax.ExpressionBody is { } arrow)
             {
-                return ExpressionSyntaxHasNamedSource(arrow.Expression, compilation, modelProvider, visited, dotNetNamedClears);
+                return ExpressionSyntaxHasNamedSource(arrow.Expression, compilation, modelProvider, visited, dotNetNamedClears, sizes);
             }
 
             return propSyntax.Initializer is { } initializer
-                && ExpressionSyntaxHasNamedSource(initializer.Value, compilation, modelProvider, visited, dotNetNamedClears);
+                && ExpressionSyntaxHasNamedSource(initializer.Value, compilation, modelProvider, visited, dotNetNamedClears, sizes);
         }
 
         private static bool ExpressionSyntaxHasNamedSource(
@@ -394,7 +445,8 @@ namespace UnnecessaryGuardGuard.Limits
             Compilation compilation,
             Func<SyntaxTree, SemanticModel>? modelProvider,
             HashSet<ISymbol> visited,
-            bool dotNetNamedClears)
+            bool dotNetNamedClears,
+            bool sizes)
         {
             if (!compilation.ContainsSyntaxTree(expr.SyntaxTree))
             {
@@ -402,7 +454,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             SemanticModel model = modelProvider is not null ? modelProvider(expr.SyntaxTree) : Analysis.CompilationModels.Of(compilation, expr.SyntaxTree);
-            return ContainsNamedSource(model.GetOperation(expr), compilation, modelProvider, visited, dotNetNamedClears);
+            return ContainsNamedSource(model.GetOperation(expr), compilation, modelProvider, visited, dotNetNamedClears, sizes);
         }
 
         private static bool IsSystemExtremeOwner(INamedTypeSymbol? owner) =>
