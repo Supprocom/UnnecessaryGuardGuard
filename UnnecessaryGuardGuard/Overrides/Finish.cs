@@ -148,6 +148,11 @@ namespace UnnecessaryGuardGuard.Overrides
                 return string.Format(CultureInfo.InvariantCulture, "The override names {0}, an ID that can't be overridden. Delete that ID from the comment.", id);
             }
 
+            if (block.Misplaced)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "This override for {0} covers nothing, because it isn't the first line of its comment. Make it the first line, directly above the code, or delete it.", id);
+            }
+
             return block.IsUsed(id)
                 ? null
                 : string.Format(CultureInfo.InvariantCulture, "The override names {0}, but no {0} is reported at this statement. Delete the override. If the code now leaves a trace or the guard is gone, the override is no longer needed.", id);

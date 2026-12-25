@@ -58,6 +58,22 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             ProbeAnalyzer.OnIfConditions("UGG1002"));
 
         [Fact]
+        public Task AHeaderThatIsNotTheFirstLineAndNamesAnUnknownIdIsReported() => ProbeRun.VerifyAsync(
+            """
+            class C
+            {
+                void M(int x)
+                {
+                    // note
+                    {|UGG3004:// UGG override: UGG0099|}
+                    // Why: fast-math build
+                    if ({|UGG1002:x > 0|}) { }
+                }
+            }
+            """,
+            ProbeAnalyzer.OnIfConditions("UGG1002"));
+
+        [Fact]
         public Task ABlockSeparatedByABlankLineCoversNothing() => ProbeRun.VerifyAsync(
             """
             class C

@@ -128,9 +128,7 @@ namespace UnnecessaryGuardGuard.Overrides
             // A header under another comment line is in the wrong place: it covers nothing, and is reported for that.
             if (!IsHeader(lines[0]))
             {
-                builder.AddRange(lines.Where(IsHeader)
-                    .Select(line => Block(tree, line, ImmutableArray<string>.Empty, null))
-                    .Where(block => block.Ids.All(id => UggDescriptors.Find(id) is not null)));
+                builder.AddRange(lines.Where(IsHeader).Select(line => Block(tree, line, ImmutableArray<string>.Empty, null, misplaced: true)));
                 return;
             }
 
@@ -154,7 +152,7 @@ namespace UnnecessaryGuardGuard.Overrides
                     rest.Clear();
                 }
 
-                blocks.Add(Block(tree, line, shared, target));
+                blocks.Add(Block(tree, line, shared, target, misplaced: false));
             }
 
             builder.AddRange(Enumerable.Reverse(blocks));
@@ -162,7 +160,7 @@ namespace UnnecessaryGuardGuard.Overrides
 
         private static bool IsHeader(SyntaxTrivia line) => line.ToString().StartsWith(HeaderPrefix, StringComparison.Ordinal);
 
-        private static OverrideBlock Block(SyntaxTree tree, SyntaxTrivia header, ImmutableArray<string> rest, TargetKey? target)
+        private static OverrideBlock Block(SyntaxTree tree, SyntaxTrivia header, ImmutableArray<string> rest, TargetKey? target, bool misplaced)
         {
             var ids = new List<string>();
             foreach (var part in header.ToString().Substring(HeaderPrefix.Length).Split(IdSeparator))
@@ -174,7 +172,7 @@ namespace UnnecessaryGuardGuard.Overrides
                 }
             }
 
-            return new OverrideBlock(tree, header.Span, ids.ToImmutableArray(), rest, target);
+            return new OverrideBlock(tree, header.Span, ids.ToImmutableArray(), rest, target, misplaced);
         }
 
         /// <summary>The outermost statement or member declaration whose first token is <paramref name="token"/>.</summary>
