@@ -260,15 +260,23 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             GC.KeepAlive(x);
         }
 
+        // The inputs are the same for every run by definition, so they are read and parsed once. A run's compilation, and with it
+        // everything the analyzer keeps, is its own.
+        private static readonly Lazy<ImmutableArray<SyntaxTree>> OwnTrees = new(ParseOwnSource);
+
+        private static readonly Lazy<ImmutableArray<MetadataReference>> References = new(LoadReferences);
+
         // The analyzer project's own source, compiled in memory against the assemblies this test process runs on.
-        private static CSharpCompilation OwnSource()
+        private static CSharpCompilation OwnSource() => Compile(OwnTrees.Value);
+
+        private static ImmutableArray<SyntaxTree> ParseOwnSource()
         {
             var root = SourceRoot();
             var skipped = new[] { Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar };
             var sources = Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories)
                 .Where(path => !skipped.Any(part => path.Contains(part, StringComparison.Ordinal)))
                 .OrderBy(path => path, StringComparer.Ordinal);
-            return Compile(sources.Select(path => Parse(root, path)).ToList());
+            return sources.Select(path => Parse(root, path)).ToImmutableArray();
         }
 
         private static CSharpCompilation CutSource()
@@ -284,15 +292,18 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         private static SyntaxTree Parse(string root, string path)
             => CSharpSyntaxTree.ParseText(File.ReadAllText(path), new CSharpParseOptions(LanguageVersion.Latest), path.Substring(root.Length + 1).Replace('\\', '/'), encoding: null, TestContext.Current.CancellationToken);
 
-        private static CSharpCompilation Compile(List<SyntaxTree> trees)
-        {
-            var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty)
+        private static ImmutableArray<MetadataReference> LoadReferences()
+            => ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty)
                 .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
                 .Where(path => !string.Equals(Path.GetFileNameWithoutExtension(path), "UnnecessaryGuardGuard", StringComparison.Ordinal))
                 .OrderBy(path => path, StringComparer.Ordinal)
-                .Select(path => MetadataReference.CreateFromFile(path));
+                .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+                .ToImmutableArray();
+
+        private static CSharpCompilation Compile(IEnumerable<SyntaxTree> trees)
+        {
             var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, allowUnsafe: true);
-            return CSharpCompilation.Create("UnnecessaryGuardGuard", trees, references, options);
+            return CSharpCompilation.Create("UnnecessaryGuardGuard", trees, References.Value, options);
         }
     }
 }
