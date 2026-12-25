@@ -20,9 +20,9 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
     /// Spec 14 and the determinism gate: the same source gives the same findings on every build, whatever the thread count or
     /// the load. UGG's own analyzer source is analyzed in memory five times, with concurrent and sequential analysis, with
     /// more pool threads, and with busy threads competing for the cores; the findings, their messages, the UGG0001 summary
-    /// (which carries the dial hits) and the places that hit a dial must be identical. The same five variations run with both
-    /// dials forced to cut, on a probe and a few real files of UGG, where a forced cut-off also adds no Class 1 or Class 2
-    /// report and every UGG6001-6003 report it adds names the dial that cut it. Each run has a compilation of its own, which
+    /// (which carries the dial hits) and the places that hit a dial must be identical. On the whole source, each dial forced to
+    /// cut also adds no Class 1 or Class 2 report. The same five variations run with both dials forced to cut, on a probe and a
+    /// few real files of UGG, where every UGG6001-6003 report a cut adds names the dial that cut it. Each run has a compilation of its own, which
     /// is free to be collected before the next run starts. Run alone with <c>--filter-trait "Lane=Determinism"</c>.
     /// </summary>
     [Trait("Lane", "Determinism")]
@@ -125,6 +125,8 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             var first = runs[0];
             Assert.Contains(first.Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
             AssertAllRunsIdentical(runs);
+            await VerifyForcedCutAsync(OwnSource, first.Findings, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null), "cut by cross-method budget", expectAddedContracts: false).ConfigureAwait(true);
+            await VerifyForcedCutAsync(OwnSource, first.Findings, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1), "cut by refinement depth", expectAddedContracts: false).ConfigureAwait(true);
 
             TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Determinism lane: {runs.Count} runs, {first.Findings.Count} lines each, identical."));
         }
@@ -148,16 +150,18 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         {
             Assert.Empty(AnalyzerHarness.CompilerErrors(CutSource()));
             var full = await RunAsync(CutSource(), concurrent: true, busyThreads: 0, minimumThreads: null).ConfigureAwait(true);
-            await VerifyForcedCutAsync(full, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null), "cut by cross-method budget").ConfigureAwait(true);
-            await VerifyForcedCutAsync(full, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1), "cut by refinement depth").ConfigureAwait(true);
+            await VerifyForcedCutAsync(CutSource, full, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null), "cut by cross-method budget", expectAddedContracts: true).ConfigureAwait(true);
+            await VerifyForcedCutAsync(CutSource, full, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1), "cut by refinement depth", expectAddedContracts: true).ConfigureAwait(true);
         }
 
         private static async Task VerifyForcedCutAsync(
+            Func<CSharpCompilation> source,
             IReadOnlyList<string> full,
             DiagnosticAnalyzer cutAnalyzer,
-            string expectedDialReason)
+            string expectedDialReason,
+            bool expectAddedContracts)
         {
-            var cut = await RunAsync(CutSource(), concurrent: true, busyThreads: 0, minimumThreads: null, cutAnalyzer).ConfigureAwait(true);
+            var cut = await RunAsync(source(), concurrent: true, busyThreads: 0, minimumThreads: null, cutAnalyzer).ConfigureAwait(true);
             var added = cut.Where(line => !line.StartsWith("UGG0001 ", StringComparison.Ordinal)).Except(full, StringComparer.Ordinal).ToList();
             var addedClassOneOrTwo = added
                 .Where(line => line.StartsWith("UGG100", StringComparison.Ordinal) || line.StartsWith("UGG200", StringComparison.Ordinal))
@@ -165,7 +169,10 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             Assert.True(addedClassOneOrTwo.Count == 0, "Class 1 or Class 2 reports added by forced cut (" + expectedDialReason + "):\n" + string.Join("\n", addedClassOneOrTwo.Take(20)));
 
             var addedContracts = added.Where(line => line.StartsWith("UGG600", StringComparison.Ordinal)).ToList();
-            Assert.NotEmpty(addedContracts);
+            if (expectAddedContracts)
+            {
+                Assert.NotEmpty(addedContracts);
+            }
 
             var unnamedContracts = addedContracts.Where(line => !line.Contains(expectedDialReason, StringComparison.Ordinal)).ToList();
             Assert.True(unnamedContracts.Count == 0, "Added UGG600x reports without dial reason '" + expectedDialReason + "':\n" + string.Join("\n", unnamedContracts));
