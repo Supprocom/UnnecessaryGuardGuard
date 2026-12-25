@@ -22,12 +22,14 @@ namespace UnnecessaryGuardGuard.Typing
     {
         private const string AllocationText = "This count comes straight from bytes, and nothing checks its range before it sizes an allocation: a damaged or hostile input makes this allocate whatever it says. Check it where it is read, and throw or log when it is outside the range. Only if neither is possible, explain it with '// UGG override: UGG4002' and Why:.";
 
-        private const string IndexText = "This index comes straight from bytes with no range check. An index outside the data throws here, but a wrong one inside it reads other data without a sign. Consider checking it where it is read, and on a value outside the range throw or log it.";
+        private const string IndexText = "This number comes straight from bytes with no range check, and is then used as an index, a length or a loop bound. Far outside the range it may throw, but a wrong value inside it goes unnoticed. Consider checking it where it is read, and on a value outside the range throw or log it.";
 
         private readonly UggCompilationState _state;
         private readonly TypingSymbols _symbols;
         private readonly HashSet<ISymbol> _cuts = new(SymbolEqualityComparer.Default);
         private readonly HashSet<INamedTypeSymbol> _sized = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<INamedTypeSymbol> _spans = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<INamedTypeSymbol> _lists = new(SymbolEqualityComparer.Default);
 
         public ByteNumberFlow(UggCompilationState state, TypingSymbols symbols)
         {
@@ -41,6 +43,12 @@ namespace UnnecessaryGuardGuard.Typing
             AddMembers(compilation, "System.MemoryExtensions", "AsSpan");
             AddMembers(compilation, "System.MemoryExtensions", "AsMemory");
             AddMembers(compilation, "System.String", "Substring");
+            AddType(compilation, _spans, "System.Span`1");
+            AddType(compilation, _spans, "System.ReadOnlySpan`1");
+            AddType(compilation, _spans, "System.Memory`1");
+            AddType(compilation, _spans, "System.ReadOnlyMemory`1");
+            AddType(compilation, _lists, "System.Collections.Generic.IList`1");
+            AddType(compilation, _lists, "System.Collections.Generic.IReadOnlyList`1");
             AddSized(compilation, "System.Collections.Generic.List`1");
             AddSized(compilation, "System.Collections.Generic.Dictionary`2");
             AddSized(compilation, "System.Collections.Generic.HashSet`1");
@@ -64,19 +72,21 @@ namespace UnnecessaryGuardGuard.Typing
             Sizes,
         }
 
-        /// <summary>Reports <paramref name="read"/> when it is such a read and its number goes on unchecked.</summary>
-        public void Judge(OperationAnalysisContext context, IOperation read)
+        /// <summary>
+        /// Reports the call when <paramref name="read"/>, the read it is or passes on, is such a read and the number goes on unchecked.
+        /// </summary>
+        public void Judge(OperationAnalysisContext context, IOperation call, IMethodSymbol read)
         {
-            if (read is not IInvocationOperation call
-                || !_symbols.ThrowsWhenBytesAreMissing(call.TargetMethod)
-                || !_symbols.IsByteRead(call.TargetMethod)
-                || _symbols.IsRereadOfOwnBytes(call)
-                || call.Syntax is not ExpressionSyntax written)
+            if (!_symbols.ThrowsWhenBytesAreMissing(read)
+                || !_symbols.IsByteRead(read)
+                || call is not IInvocationOperation
+                || call.Syntax is not ExpressionSyntax written
+                || call.SemanticModel is not { } model)
             {
                 return;
             }
 
-            Fate fate = Follow(written, call.SemanticModel!, new HashSet<ISymbol>(SymbolEqualityComparer.Default));
+            Fate fate = Follow(written, model, new HashSet<ISymbol>(SymbolEqualityComparer.Default));
             if (fate is Fate.Sizes)
             {
                 _state.Sink.Report(
@@ -100,13 +110,27 @@ namespace UnnecessaryGuardGuard.Typing
             }
         }
 
-        private void AddSized(Compilation compilation, string name)
+        private void AddSized(Compilation compilation, string name) => AddType(compilation, _sized, name);
+
+        private static void AddType(Compilation compilation, HashSet<INamedTypeSymbol> into, string name)
         {
             if (compilation.GetTypeByMetadataName(name) is { } type)
             {
-                _sized.Add(type);
+                into.Add(type);
             }
         }
+
+        // An index counts where it says which element: on an array, a pointer, a string, a span or memory, or a list by its interface.
+        // Anything else that takes it in brackets takes it as a key.
+        private bool IsByPosition(ITypeSymbol? indexed) => indexed switch
+        {
+            IArrayTypeSymbol or IPointerTypeSymbol => true,
+            INamedTypeSymbol named => named.SpecialType == SpecialType.System_String
+                || _spans.Contains(named.OriginalDefinition)
+                || _lists.Contains(named.OriginalDefinition)
+                || named.AllInterfaces.Any(implemented => _lists.Contains(implemented.OriginalDefinition)),
+            _ => false,
+        };
 
         // Where the value of this expression goes. Each local, parameter and method is followed once on one way.
         private Fate Follow(ExpressionSyntax value, SemanticModel model, HashSet<ISymbol> entered)
@@ -126,12 +150,16 @@ namespace UnnecessaryGuardGuard.Typing
                     case ArrayRankSpecifierSyntax { Parent: ArrayTypeSyntax { Parent: ArrayCreationExpressionSyntax or StackAllocArrayCreationExpressionSyntax } }:
                     case ArrayTypeSyntax { Parent: StackAllocArrayCreationExpressionSyntax }:
                         return Fate.Sizes;
-                    case ArgumentSyntax { Parent: BracketedArgumentListSyntax }:
-                        return Fate.Indexes;
+                    case ArgumentSyntax { Parent: BracketedArgumentListSyntax { Parent: ElementAccessExpressionSyntax access } }:
+                        return IsByPosition(model.GetTypeInfo(access.Expression).Type) ? Fate.Indexes : Fate.Passes;
                     case ArgumentSyntax argument:
                         return FollowArgument(argument, model, entered);
                     case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
                         return model.GetDeclaredSymbol(declarator) is ILocalSymbol local ? FollowName(local, declarator, declarator.Span.End, model, entered) : Fate.Settled;
+                    case AssignmentExpressionSyntax { Left: ElementAccessExpressionSyntax element } filled
+                        when filled.IsKind(SyntaxKind.SimpleAssignmentExpression) && filled.Right == node
+                        && model.GetSymbolInfo(element.Expression).Symbol is ILocalSymbol { Type: IArrayTypeSymbol } array:
+                        return FollowArray(array, filled, filled.Span.End, model, entered);
                     case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Right == node:
                         return model.GetSymbolInfo(assignment.Left).Symbol is ILocalSymbol target ? FollowName(target, assignment, assignment.Span.End, model, entered) : Fate.Settled;
                     case ReturnStatementSyntax or ArrowExpressionClauseSyntax:
@@ -243,6 +271,88 @@ namespace UnnecessaryGuardGuard.Typing
 
             entered.Remove(number);
             return fate;
+        }
+
+        // An array the reads are put into: what matters is what happens to an element of it. A test that runs over its elements and
+        // throws, logs or prints checks them. Where the array goes anywhere but to a local of a caller or a method of the source,
+        // nothing is said.
+        private Fate FollowArray(ISymbol array, SyntaxNode start, int from, SemanticModel model, HashSet<ISymbol> entered)
+        {
+            if (!entered.Add(array) || start.FirstAncestorOrSelf<MemberDeclarationSyntax>() is not { } member)
+            {
+                return Fate.Settled;
+            }
+
+            Fate fate = Fate.Passes;
+            foreach (IdentifierNameSyntax name in member.DescendantNodes().OfType<IdentifierNameSyntax>())
+            {
+                if (name.SpanStart < from || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, array))
+                {
+                    continue;
+                }
+
+                fate = IsTested(name, member, array, model) ? Fate.Settled : FollowUseOfArray(name, model, entered);
+                if (fate != Fate.Passes)
+                {
+                    break;
+                }
+            }
+
+            entered.Remove(array);
+            return fate;
+        }
+
+        private Fate FollowUseOfArray(IdentifierNameSyntax name, SemanticModel model, HashSet<ISymbol> entered) => name.Parent switch
+        {
+            ElementAccessExpressionSyntax element when element.Expression == name =>
+                element.Parent is AssignmentExpressionSyntax written && written.Left == element ? Fate.Passes : Follow(element, model, entered),
+            MemberAccessExpressionSyntax member when member.Parent is not InvocationExpressionSyntax => Fate.Passes,
+            ForEachStatementSyntax loop when loop.Expression == name => Speaks(loop.Statement, model) ? Fate.Settled : Fate.Passes,
+            ReturnStatementSyntax or ArrowExpressionClauseSyntax =>
+                model.GetEnclosingSymbol(name.SpanStart) is IMethodSymbol method ? FollowReturnedArray(method, entered) : Fate.Settled,
+            ArgumentSyntax { Parent: ArgumentListSyntax } argument => FollowArrayArgument(argument, model, entered),
+            _ => Fate.Settled,
+        };
+
+        private Fate FollowReturnedArray(IMethodSymbol method, HashSet<ISymbol> entered)
+        {
+            if (!entered.Add(method.OriginalDefinition))
+            {
+                return Fate.Passes;
+            }
+
+            Fate worst = Fate.Settled;
+            if (_state.Facts.AnalyzedCallersOf(method) is { } sites)
+            {
+                worst = Fate.Passes;
+                foreach (ExpressionSyntax call in sites.Select(site => site.Call.Syntax).OfType<ExpressionSyntax>())
+                {
+                    SemanticModel model = _state.GetSemanticModel(call.SyntaxTree);
+                    Fate fate = call.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }
+                        && model.GetDeclaredSymbol(declarator) is ILocalSymbol local
+                            ? FollowArray(local, declarator, declarator.Span.End, model, entered)
+                            : Fate.Settled;
+                    if (fate > worst)
+                    {
+                        worst = fate;
+                    }
+                }
+            }
+
+            entered.Remove(method.OriginalDefinition);
+            return worst;
+        }
+
+        private Fate FollowArrayArgument(ArgumentSyntax argument, SemanticModel model, HashSet<ISymbol> entered)
+        {
+            if (model.GetOperation(argument) is not IArgumentOperation { Parameter: { Type: IArrayTypeSymbol } parameter }
+                || parameter.OriginalDefinition.DeclaringSyntaxReferences is not [var declared]
+                || declared.GetSyntax().FirstAncestorOrSelf<MemberDeclarationSyntax>() is not { } member)
+            {
+                return Fate.Settled;
+            }
+
+            return FollowArray(parameter.OriginalDefinition, member, member.SpanStart, _state.GetSemanticModel(member.SyntaxTree), entered);
         }
 
         private static bool IsWritten(IdentifierNameSyntax name) =>

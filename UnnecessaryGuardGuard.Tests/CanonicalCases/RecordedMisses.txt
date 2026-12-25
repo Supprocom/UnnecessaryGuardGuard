@@ -1,2 +1,3 @@
 # Recorded misses: MUST-FIRE cases whose finding UGG does not yet make. They pass as expected misses; a listed case that fires fails (remove it here).
 # All 0.1.0 recorded misses have been resolved (0 active recorded misses).
+CC-2246

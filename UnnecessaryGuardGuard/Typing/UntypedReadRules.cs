@@ -84,6 +84,10 @@ namespace UnnecessaryGuardGuard.Typing
                 {
                     Report(context.ReportDiagnostic, operation.Syntax, checkedTrace == ReadTrace.Unproven);
                 }
+                else if (passed.Read.Member is IMethodSymbol passedRead)
+                {
+                    _numbers.Judge(context, operation, passedRead);
+                }
 
                 return;
             }
@@ -107,7 +111,10 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (IsAnswered(operation, context.Compilation, context.ContainingSymbol))
             {
-                _numbers.Judge(context, operation);
+                if (operation is IInvocationOperation answered && !_symbols.IsRereadOfOwnBytes(answered))
+                {
+                    _numbers.Judge(context, answered, answered.TargetMethod);
+                }
             }
             else if (CheckedReadTrace(operation, context.Compilation, context.ContainingSymbol) is var trace and not ReadTrace.Traced)
             {
