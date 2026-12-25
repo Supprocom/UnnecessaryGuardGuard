@@ -645,9 +645,10 @@ namespace UnnecessaryGuardGuard.Typing
 
             var side = whenTrue > whenFalse ? FailSide.WhenTrue : FailSide.WhenFalse;
             var isValue = conditional.Syntax is not StatementSyntax;
-            if (PathConditions.StoresAReasonThatStops(conditional))
+            // A stored reason is noticed where the code that stops on it says so, not by being stored.
+            if (side == FailSide.WhenTrue && PathConditions.LaterStop(conditional) is { } later)
             {
-                return true;
+                return IsToldOf(later.Reason, later.Stop, compilation, containing);
             }
 
             if (FailingBranchOf(side, conditional) is { } failing)
@@ -662,6 +663,24 @@ namespace UnnecessaryGuardGuard.Typing
                 && block.Operations.SkipWhile(statement => !ReferenceEquals(statement, conditional)).Skip(1)
                     .SelectMany(SiteColumnRules.Nodes)
                     .Any(node => node is IThrowOperation || ReadsAgain(node, subject));
+        }
+
+        // The side that stops throws, logs or prints, or hands the reasons themselves on.
+        private bool IsToldOf(ILocalSymbol reason, IConditionalOperation stop, Compilation compilation, ISymbol containing) =>
+            IsNoticed(stop.WhenTrue, subject: null, compilation, containing, isValue: false)
+            || SiteColumnRules.Nodes(stop.WhenTrue).Any(node => node is ILocalReferenceOperation local
+                && SymbolEqualityComparer.Default.Equals(local.Local, reason)
+                && Given(local) is IReturnOperation or IArgumentOperation);
+
+        private static IOperation? Given(IOperation value)
+        {
+            var parent = value.Parent;
+            while (parent is IConversionOperation or IParenthesizedOperation)
+            {
+                parent = parent.Parent;
+            }
+
+            return parent;
         }
 
         private static int Count(long kinds)

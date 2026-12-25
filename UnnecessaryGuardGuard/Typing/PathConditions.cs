@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -40,41 +41,112 @@ namespace UnnecessaryGuardGuard.Typing
         private static IEnumerable<(IOperation Condition, bool Truth)> Before(IBlockOperation block, IOperation child) =>
             Left(block, child).Concat(StoredThenThrown(block, child));
 
-        /// <summary>True when the if only stores a reason, and a later statement of its block throws or returns once there is one.</summary>
-        public static bool StoresAReasonThatStops(IConditionalOperation test) =>
-            test is { WhenFalse: null, WhenTrue: { } body, Parent: IBlockOperation block }
-            && Stored(body) is { } reason
-            && block.Operations.SkipWhile(statement => !ReferenceEquals(statement, test)).Skip(1)
-                .OfType<IConditionalOperation>()
-                .Any(later => Leaves(later.WhenTrue) && IsFilled(later.Condition, reason));
+        /// <summary>
+        /// For an if that only stores a reason: the reason and the later if of its block that leaves once there is one. Null where the
+        /// if leaves itself, where a path through it stores nothing, or where the reason may be gone before it is asked for.
+        /// </summary>
+        public static (ILocalSymbol Reason, IConditionalOperation Stop)? LaterStop(IConditionalOperation test) =>
+            test.Parent is IBlockOperation block ? Stop(block.Operations, block.Operations.IndexOf(test)) : null;
 
-        // if (bad) reasons.Add(...); ... if (reasons.Count > 0) throw ...; the code after both runs where bad was false.
+        // if (bad) reasons.Add(...); ... if (reasons.Count > 0) return ...; the code after both runs where bad was false.
         private static IEnumerable<(IOperation Condition, bool Truth)> StoredThenThrown(IBlockOperation block, IOperation child)
         {
-            var statements = block.Operations.TakeWhile(statement => !ReferenceEquals(statement, child)).ToList();
-            for (var index = 0; index < statements.Count; index++)
+            // The stop has to lie before the code that is asked about.
+            var statements = block.Operations.TakeWhile(statement => !ReferenceEquals(statement, child)).ToImmutableArray();
+            for (var index = 0; index < statements.Length; index++)
             {
-                // The throw has to lie before the code that is asked about.
-                if (statements[index] is IConditionalOperation { WhenFalse: null, WhenTrue: { } body } test
-                    && Stored(body) is { } reason
-                    && statements.Skip(index + 1).OfType<IConditionalOperation>().Any(later => Leaves(later.WhenTrue) && IsFilled(later.Condition, reason)))
+                if (statements[index] is IConditionalOperation test && Stop(statements, index) is not null)
                 {
                     yield return (test.Condition, false);
                 }
             }
         }
 
-        // The local a reason is put into: added to a collection, or assigned as a value that isn't null.
-        private static ILocalSymbol? Stored(IOperation body) =>
-            Guards.SiteColumnRules.Nodes(body)
-                .Select(static node => node switch
+        private static (ILocalSymbol Reason, IConditionalOperation Stop)? Stop(ImmutableArray<IOperation> statements, int index)
+        {
+            if (statements[index] is not IConditionalOperation { WhenFalse: null, WhenTrue: { } body } || Leaves(body) || Stored(body) is not { } reason)
+            {
+                return null;
+            }
+
+            foreach (var later in statements.Skip(index + 1))
+            {
+                if (later is IConditionalOperation stop && IsFilled(stop.Condition, reason) && Leaves(stop.WhenTrue))
                 {
-                    IInvocationOperation { Instance: ILocalReferenceOperation list, Arguments.Length: 1 } call when IsAdd(call.TargetMethod) => list.Local,
-                    ISimpleAssignmentOperation { Target: ILocalReferenceOperation target, Value.ConstantValue.HasValue: false } => target.Local,
-                    ISimpleAssignmentOperation { Target: ILocalReferenceOperation target, Value.ConstantValue: { HasValue: true, Value: not null } } => target.Local,
-                    _ => null,
-                })
-                .FirstOrDefault(static local => local is not null);
+                    return (reason, stop);
+                }
+
+                if (Touches(later, reason))
+                {
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
+        // The local that every path through the body leaves a reason in: added to a collection, or given a text.
+        private static ILocalSymbol? Stored(IOperation body)
+        {
+            switch (body)
+            {
+                case IBlockOperation block:
+                    return StoredByAll(block);
+                case IConditionalOperation { WhenFalse: { } other } both:
+                    var first = Stored(both.WhenTrue);
+                    return first is not null && SymbolEqualityComparer.Default.Equals(first, Stored(other)) ? first : null;
+                case IExpressionStatementOperation statement:
+                    return Stored(statement.Operation);
+                case IInvocationOperation { Instance: ILocalReferenceOperation list, Arguments.Length: 1 } call when IsAdd(call.TargetMethod):
+                    return list.Local;
+                case ISimpleAssignmentOperation { Target: ILocalReferenceOperation target } assignment when IsText(assignment.Value):
+                    return target.Local;
+                default:
+                    return null;
+            }
+        }
+
+        private static ILocalSymbol? StoredByAll(IBlockOperation block)
+        {
+            ILocalSymbol? held = null;
+            foreach (var statement in block.Operations)
+            {
+                if (held is null)
+                {
+                    held = Stored(statement);
+
+                    // A break or a continue ahead of the store is a path without it.
+                    if (held is null && Guards.SiteColumnRules.Nodes(statement).Any(static node => node is IBranchOperation))
+                    {
+                        return null;
+                    }
+                }
+                else if (Touches(statement, held))
+                {
+                    return null;
+                }
+            }
+
+            return held;
+        }
+
+        // A value that can't be null.
+        private static bool IsText(IOperation value) =>
+            value.ConstantValue is { HasValue: true, Value: not null }
+            || value is IInterpolatedStringOperation or IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, Type.SpecialType: SpecialType.System_String };
+
+        // Anything that may empty the reason or replace it: an assignment, another call on it than Add, or handing it away.
+        private static bool Touches(IOperation statement, ILocalSymbol reason) =>
+            Guards.SiteColumnRules.Nodes(statement).Any(node => node switch
+            {
+                ISimpleAssignmentOperation assignment => Is(assignment.Target, reason) && !IsText(assignment.Value),
+                IAssignmentOperation assignment => Is(assignment.Target, reason),
+                IInvocationOperation call => Is(call.Instance, reason) && !IsAdd(call.TargetMethod),
+                IArgumentOperation argument => Is(argument.Value, reason),
+                _ => false,
+            });
+
+        private static bool Is(IOperation? operation, ILocalSymbol local) => SymbolEqualityComparer.Default.Equals(KindFacts.Subject(operation), local);
 
         // ICollection<T>.Add, or the method that implements it.
         private static bool IsAdd(IMethodSymbol method) =>

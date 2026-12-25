@@ -92,17 +92,20 @@ namespace UnnecessaryGuardGuard.Typing
         {
             if (!section.Clauses.Any(static clause => clause.CaseKind == CaseKind.Default))
             {
-                return Named(section, every);
+                return Named(section, every, sure: false);
             }
 
             var others = statement.Cases.Where(other => !ReferenceEquals(other, section))
-                .Aggregate(0L, (named, other) => named | Named(other, every));
-            return every & (~others | Named(section, every));
+                .Aggregate(0L, (named, other) => named | Named(other, every, sure: true));
+            return every & (~others | Named(section, every, sure: false));
         }
 
-        private static long Named(ISwitchCaseOperation section, long every) =>
+        // The kinds a section's labels name. Where only the sure ones count, a label with a when names nothing: a value of its kind
+        // goes on where the when is false.
+        private static long Named(ISwitchCaseOperation section, long every, bool sure) =>
             section.Clauses.Aggregate(0L, (named, clause) => named | clause switch
             {
+                IPatternCaseClauseOperation { Guard: not null } when sure => 0L,
                 ISingleValueCaseClauseOperation single => Bit(single.Value) ?? every,
                 IPatternCaseClauseOperation pattern => Matches(pattern.Pattern, every) ?? every,
                 _ => 0L,
@@ -111,23 +114,17 @@ namespace UnnecessaryGuardGuard.Typing
         // The kinds that get past a switch statement: those of the sections that don't leave, and without a default those no section names.
         private static long After(ISwitchOperation statement, long every)
         {
-            var through = statement.Cases.Where(static section => !section.Body.Any(LeavesSwitch))
+            var through = statement.Cases.Where(section => CanFinish(statement, section))
                 .Aggregate(0L, (kinds, section) => kinds | InSection(statement, section, every));
             return statement.Cases.Any(static section => section.Clauses.Any(static clause => clause.CaseKind == CaseKind.Default))
                 ? through
-                : through | (every & ~statement.Cases.Aggregate(0L, (named, section) => named | Named(section, every)));
+                : through | (every & ~statement.Cases.Aggregate(0L, (named, section) => named | Named(section, every, sure: true)));
         }
 
-        // A break only leaves the switch.
-        private static bool LeavesSwitch(IOperation operation) =>
-            operation switch
-            {
-                IReturnOperation or IThrowOperation => true,
-                IBranchOperation { BranchKind: BranchKind.Continue } => true,
-                IExpressionStatementOperation { Operation: IThrowOperation } => true,
-                IBlockOperation block => block.Operations.Any(LeavesSwitch),
-                _ => false,
-            };
+        // A section goes on behind its switch where a break of that switch is in it. A goto may lead to one.
+        private static bool CanFinish(ISwitchOperation statement, ISwitchCaseOperation section) =>
+            section.Body.SelectMany(Guards.SiteColumnRules.Nodes).Any(node => node is IBranchOperation branch
+                && (branch.BranchKind == BranchKind.GoTo || SymbolEqualityComparer.Default.Equals(branch.Target, statement.ExitLabel)));
 
         /// <summary>True for the property that tells a value's kind (<c>JsonElement.ValueKind</c>, <c>Utf8JsonReader.TokenType</c>).</summary>
         public bool IsKind(ISymbol member) => _every.ContainsKey(member.OriginalDefinition);
