@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -379,24 +381,41 @@ namespace UnnecessaryGuardGuard.Guards
             private List<IMethodSymbol> ImplementationsOf(IMethodSymbol interfaceMethod)
             {
                 var found = new List<IMethodSymbol>();
+                foreach (var type in Implementers.GetValue(_compilation, static key => new Lazy<ILookup<ISymbol, INamedTypeSymbol>>(() => ReadImplementers(key))).Value[interfaceMethod.ContainingType.OriginalDefinition])
+                {
+                    if (type.FindImplementationForInterfaceMember(interfaceMethod) is IMethodSymbol implementation
+                        && !implementation.DeclaringSyntaxReferences.IsEmpty)
+                    {
+                        found.Add(implementation.OriginalDefinition);
+                    }
+                }
+
+                return found;
+            }
+
+            private static readonly ConditionalWeakTable<Compilation, Lazy<ILookup<ISymbol, INamedTypeSymbol>>> Implementers = new();
+
+            // The classes and structs of the analysed code by the interfaces they have, read once per compilation.
+            private static ILookup<ISymbol, INamedTypeSymbol> ReadImplementers(Compilation compilation)
+            {
+                var types = new List<INamedTypeSymbol>();
                 var pending = new Stack<INamespaceOrTypeSymbol>();
-                pending.Push(_compilation.Assembly.GlobalNamespace);
+                pending.Push(compilation.Assembly.GlobalNamespace);
                 while (pending.Count > 0)
                 {
                     foreach (var member in pending.Pop().GetMembers().OfType<INamespaceOrTypeSymbol>())
                     {
                         pending.Push(member);
-                        if (member is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } type
-                            && type.AllInterfaces.Any(candidate => SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, interfaceMethod.ContainingType.OriginalDefinition))
-                            && type.FindImplementationForInterfaceMember(interfaceMethod) is IMethodSymbol implementation
-                            && !implementation.DeclaringSyntaxReferences.IsEmpty)
+                        if (member is INamedTypeSymbol { TypeKind: TypeKind.Class or TypeKind.Struct } type)
                         {
-                            found.Add(implementation.OriginalDefinition);
+                            types.Add(type);
                         }
                     }
                 }
 
-                return found;
+                return types
+                    .SelectMany(type => type.AllInterfaces.Select(contract => contract.OriginalDefinition).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).Select(contract => (Contract: contract, Type: type)))
+                    .ToLookup(pair => (ISymbol)pair.Contract, pair => pair.Type, SymbolEqualityComparer.Default);
             }
 
             private static IFieldSymbol? StripToField(IOperation operation)
