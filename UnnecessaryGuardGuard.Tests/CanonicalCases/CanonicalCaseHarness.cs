@@ -80,6 +80,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             ThrownAwayWorkAlone,
             NoThrownAwayWork,
             NoThrownAwayWorkOrSkip,
+
+            /// <summary>UGG3004 on the cited lines: an override there covers nothing.</summary>
+            StaleOverride,
+
+            /// <summary>No UGG3004 on the cited lines: every override there covers a finding.</summary>
+            NoStaleOverride,
         }
 
         private static readonly Lazy<PortableExecutableReference> AliasHelperReference = new(BuildAliasHelperReference);
@@ -390,6 +396,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.ThrownAwayWorkAlone => EvaluateThrownAway(diagnostics, exactFireLines),
                 Expectation.NoThrownAwayWork => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG8001")) ? "Expected no UGG8001 on target line." : null,
                 Expectation.NoThrownAwayWorkOrSkip => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG8001") || IsId(d, "UGG3105")) ? "Expected no UGG8001 and no UGG3105 on target line." : null,
+                Expectation.StaleOverride => HasId(diagnostics, exactFireLines, "UGG3004", includeIfBody) ? null : "Expected UGG3004 on the cited lines.",
+                Expectation.NoStaleOverride => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3004")) ? "Expected no UGG3004 on the cited lines." : null,
                 _ => throw new InvalidOperationException("Unhandled expectation."),
             };
 

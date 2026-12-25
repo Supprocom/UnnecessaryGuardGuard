@@ -58,6 +58,22 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             Assert.True(probe.At(0).Range.Lo is not { } low || low < 600, probe.At(0).Range.ToString());
         }
 
+        private const string LeastOfThree = "static long Least(long a, long b, long c) => a < b ? (a < c ? a : c) : (b < c ? b : c); ";
+
+        [Fact]
+        public void APickAmongThreeValuesThatAreAllWithinTheTotalKeepsTheBound()
+        {
+            var probe = FactProbe.Create(LeastOfThree + "static void M(int k, long n) { if (k < 0 || k > n) return; k = (int)Least(k, n - k, n); if (k < 1 || k >= 600) return; for (var i = 1; i <= k; i++) { Probe(n - k + i); } }");
+            Assert.True(probe.At(0).Range.Lo >= 1, probe.At(0).Range.ToString());
+        }
+
+        [Fact]
+        public void APickAmongThreeValuesOneOfWhichIsNotWithinTheTotalKeepsNoBound()
+        {
+            var probe = FactProbe.Create(LeastOfThree + "static void M(int k, long m, long n) { if (k < 0 || k > n) return; k = (int)Least(k, n - k, m); if (k < 1 || k >= 600) return; for (var i = 1; i <= k; i++) { Probe(n - k + i); } }");
+            Assert.True(probe.At(0).Range.Lo is not { } low || low < 1, probe.At(0).Range.ToString());
+        }
+
         [Fact]
         public void ADifferenceOfOtherValuesIsNotRaised()
         {
