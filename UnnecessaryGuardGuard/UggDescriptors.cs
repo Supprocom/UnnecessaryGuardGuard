@@ -92,6 +92,7 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor DynamicDispatch = Reported(DiagnosticIds.DynamicDispatch, "Dynamic dispatch", "{0}");
         public static readonly DiagnosticDescriptor UntypedRead = Reported(DiagnosticIds.UntypedRead, "An untyped value is read outside a boundary", "{0}");
         public static readonly DiagnosticDescriptor TypeCheckingOff = Reported(DiagnosticIds.TypeCheckingOff, "Type checking is switched off", "{0}");
+        public static readonly DiagnosticDescriptor NumberFromBytesUnchecked = Reported(DiagnosticIds.NumberFromBytesUnchecked, "A number read from bytes is used without a range check", "{0}");
 
         public static readonly DiagnosticDescriptor MaybeNullDereference = Reported(DiagnosticIds.MaybeNullDereference, "A value that may be null is dereferenced", "{0}");
         public static readonly DiagnosticDescriptor MaybeNullWrite = Reported(DiagnosticIds.MaybeNullWrite, "A value that may be null is written into a non-null declaration", "{0}");

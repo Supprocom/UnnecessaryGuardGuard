@@ -33,6 +33,9 @@ namespace UnnecessaryGuardGuard
         public const string UntypedRead = "UGG4002";
         public const string TypeCheckingOff = "UGG4003";
 
+        /// <summary>A whole number read from bytes is used as an index, offset, count or length without a check.</summary>
+        public const string NumberFromBytesUnchecked = "UGG4004";
+
         public const string MaybeNullDereference = "UGG5001";
         public const string MaybeNullWrite = "UGG5002";
         public const string NonNullMemberUnset = "UGG5003";
