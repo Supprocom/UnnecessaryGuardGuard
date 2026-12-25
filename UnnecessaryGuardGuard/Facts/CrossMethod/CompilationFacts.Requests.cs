@@ -148,13 +148,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            using (Footprint.Recording rec = Footprint.Record(out _))
+            using (DialHits.Holding held = DialHits.Hold())
             {
+                using Footprint.Recording rec = Footprint.Record(out _);
                 if (!ExecuteReceiptReplay(backingFacts, receipt))
                 {
                     rec.Discard();
                     return false;
                 }
+
+                held.List();
             }
 
             _activeReceipt?.Merge(receipt);
