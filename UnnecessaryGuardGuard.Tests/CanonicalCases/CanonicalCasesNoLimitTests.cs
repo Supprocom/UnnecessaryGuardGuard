@@ -594,6 +594,198 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-2150: CC-2034 with one fact changed: the loop ends at the enum member.
+        private const string Source2150 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2150
+            {
+                // BEGIN_CITED
+                public enum Locus { Operation, Window, OrderedStructure }
+
+                public static class Effects
+                {
+                    public const int LociPerGene = sizeof(int);
+
+                    public static int Sum(int[] values)
+                    {
+                        var sum = 0;
+                        for (var locus = 0; locus < (int)Locus.OrderedStructure; locus++) // <- MUST-FIRE here
+                        {
+                            if (locus == (int)Locus.OrderedStructure) continue; 
+                            sum += values[locus];
+                        }
+
+                        return sum;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2151: CC-2036 with one fact changed: one mode byte is also the size of an array.
+        private const string Source2151 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2151
+            {
+                // BEGIN_CITED
+                public sealed class Bitmap
+                {
+                    internal const byte WordsMode = 0;
+                    internal const byte RunsMode = 1; 
+                    internal const byte PositionsMode = 2; // <- MUST-FIRE here 
+
+                    private readonly byte _mode;
+
+                    public Bitmap(bool runs, bool positions)
+                    {
+                        var mode = WordsMode;
+                        if (runs)
+                        {
+                            mode = RunsMode;
+                        }
+                        else if (positions)
+                        {
+                            mode = PositionsMode;
+                        }
+
+                        if (mode is not (WordsMode or RunsMode or PositionsMode))
+                        {
+                            throw new ArgumentException("mode");
+                        }
+
+                        _mode = mode;
+                        Marks = new byte[PositionsMode];
+                    }
+
+                    public string Name => _mode switch { RunsMode => "runs", PositionsMode => "positions", _ => "words" };
+
+                    public bool IsPositions => _mode == PositionsMode;
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2152: CC-2037 with one fact changed: the number is what the value is tested against.
+        private const string Source2152 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2152
+            {
+                // BEGIN_CITED
+                public static class Dovetail
+                {
+                    public static ulong OrdinalOf(double value)
+                    {
+                        var bits = unchecked((ulong)BitConverter.DoubleToInt64Bits(value));
+                        var exponent = (bits >> 52) & 0x7ffUL; 
+                        var mantissa = bits & 0x000fffffffffffffUL; 
+                        return mantissa > 0x000fffffffffffffUL ? exponent : mantissa; // <- MUST-FIRE here
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2153: CC-2038 with one fact changed: the number is the most words kept.
+        private const string Source2153 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2153
+            {
+                // BEGIN_CITED
+                public sealed class Window
+                {
+                    private readonly ulong[] _bits;
+
+                    public Window(int size)
+                    {
+                        _bits = new ulong[Math.Min(size, 64)]; // <- MUST-FIRE here 
+                    }
+
+                    public int Words => _bits.Length;
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2154: CC-2039 with one fact changed: the unit is also the most a score may be.
+        private const string Source2154 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2154
+            {
+                // BEGIN_CITED
+                public static class Scores
+                {
+                    internal const long ScoreSumScale = 1_000_000_000L; // <- MUST-FIRE here 
+
+                    public static long Scale(double score) => score > ScoreSumScale ? ScoreSumScale : checked((long)score);
+
+                    public static double Mean(long sum, int count) => sum / (double)ScoreSumScale / count;
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2155: CC-2040 with one fact changed: the named number also cuts the list.
+        private const string Source2155 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2155
+            {
+                // BEGIN_CITED
+                public sealed class Field
+                {
+                    private const int AbsentFingerprintSentinel = -1; // <- MUST-FIRE here 
+
+                    public void Fingerprint(List<int> builder, List<int>? lags, int? grace)
+                    {
+                        builder.Add(lags is null ? AbsentFingerprintSentinel : lags.Count);
+                        builder.Add(grace ?? (lags?.Count > AbsentFingerprintSentinel ? lags[0] : 0));
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2156: CC-2041 with one fact changed: the place in the gene is where a loop ends.
+        private const string Source2156 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2156
+            {
+                // BEGIN_CITED
+                public enum Locus { Operation, Window, OrderedStructure }
+
+                public static class Genome
+                {
+                    public const int LociPerGene = sizeof(int);
+
+                    public static void Add(Action<int> mutate, int geneIndex)
+                    {
+                        for (var at = 0; at < (int)Locus.OrderedStructure; at++) mutate(at + geneIndex); // <- MUST-FIRE here 
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
         [Fact(DisplayName = "CC-2030")]
         public Task CC2030Async() => CanonicalCaseHarness.VerifyAsync("CC-2030", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2030);
 
@@ -656,5 +848,26 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2052")]
         public Task CC2052Async() => CanonicalCaseHarness.VerifyAsync("CC-2052", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2052);
+
+        [Fact(DisplayName = "CC-2150")]
+        public Task CC2150Async() => CanonicalCaseHarness.VerifyAsync("CC-2150", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2150);
+
+        [Fact(DisplayName = "CC-2151")]
+        public Task CC2151Async() => CanonicalCaseHarness.VerifyAsync("CC-2151", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2151);
+
+        [Fact(DisplayName = "CC-2152")]
+        public Task CC2152Async() => CanonicalCaseHarness.VerifyAsync("CC-2152", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2152);
+
+        [Fact(DisplayName = "CC-2153")]
+        public Task CC2153Async() => CanonicalCaseHarness.VerifyAsync("CC-2153", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2153);
+
+        [Fact(DisplayName = "CC-2154")]
+        public Task CC2154Async() => CanonicalCaseHarness.VerifyAsync("CC-2154", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2154);
+
+        [Fact(DisplayName = "CC-2155")]
+        public Task CC2155Async() => CanonicalCaseHarness.VerifyAsync("CC-2155", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2155);
+
+        [Fact(DisplayName = "CC-2156")]
+        public Task CC2156Async() => CanonicalCaseHarness.VerifyAsync("CC-2156", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2156);
     }
 }
