@@ -121,6 +121,11 @@ namespace UnnecessaryGuardGuard.Guards
         {
             foreach (var found in ReplacedValues.Find(_model.Compilation, body, IsRecording))
             {
+                if (RuledAnswers.AnswersNotMine(_model.Compilation, _containing, found.Choice, found.Constant))
+                {
+                    continue;
+                }
+
                 bool Same(GuardSite site) => site.Node == found.Node;
                 if (_guards.Concat(_narrowingOnly).Any(site => Same(site) && site.Columns.Reported && site.Kind is GuardKind.Replace or GuardKind.Reject or GuardKind.Clamp))
                 {
@@ -708,9 +713,21 @@ namespace UnnecessaryGuardGuard.Guards
                 return applied with { Rule = TraceRule.OwnMeaningPrefix + "answer-itself", Reported = false };
             }
 
+            if (kind is GuardKind.Replace or GuardKind.Reject && operation is IConditionalOperation answering
+                && ReturnedBy(firesWhenConditionFalse ? answering.WhenFalse : answering.WhenTrue) is { } answered
+                && RuledAnswers.AnswersNotMine(_model.Compilation, _containing, answering, answered))
+            {
+                return applied with { Rule = TraceRule.OwnMeaningPrefix + "not-mine", Reported = false };
+            }
+
             if (kind != GuardKind.Skip)
             {
                 return applied;
+            }
+
+            if (operation is IConditionalOperation passing && RuledAnswers.SkipsOnlyWhatWasRecorded(_model.Compilation, passing, firesWhenConditionFalse, IsRecording))
+            {
+                return applied with { Rule = TraceRule.OwnMeaningPrefix + "recorded-at-source", Reported = false };
             }
 
             // The bypassed code only reports diagnostics built from the element (owner rule, 21 Dec): the filter shape of an analyzer callback.
@@ -733,6 +750,13 @@ namespace UnnecessaryGuardGuard.Guards
 
             return applied;
         }
+
+        private static IOperation? ReturnedBy(IOperation? branch) => branch switch
+        {
+            IBlockOperation { Operations.IsEmpty: false } block => ReturnedBy(block.Operations[^1]),
+            IReturnOperation exit => exit.ReturnedValue,
+            _ => null,
+        };
 
         private bool IsRejectAnswerItself(IOperation operation, bool firesWhenConditionFalse)
         {
@@ -2593,7 +2617,7 @@ namespace UnnecessaryGuardGuard.Guards
                         SiteColumnRules.TraceOf(_model.Compilation, GuardKind.Replace, SiteColumnRules.Branch(value), switchExpression.Type, branchIsValue: true),
                         SiteColumnRules.ValueOf(GuardKind.Replace, value));
                 }
-                else if (value is not null)
+                else if (value is not null && !RuledAnswers.AnswersNotMine(_model.Compilation, _containing, switchExpression, value))
                 {
                     var returnsNothing = ConstantReads.IsNull(value);
                     var kind = returnsNothing && IsNullableType(switchExpression.Type) ? GuardKind.Reject : GuardKind.Replace;
@@ -2616,6 +2640,12 @@ namespace UnnecessaryGuardGuard.Guards
         private void VisitCoalesce(ICoalesceOperation coalesce)
         {
             var whenNull = ValidityTests.StripConversions(coalesce.WhenNull);
+            if (whenNull is not null
+                && (RuledAnswers.KeepsEveryItem(_model.Compilation, coalesce) || RuledAnswers.AnswersNotMine(_model.Compilation, _containing, coalesce, whenNull)))
+            {
+                return;
+            }
+
             if (whenNull is IThrowOperation loud && IsLoudException(_model.Compilation, ThrownType(loud)))
             {
                 AddListed(coalesce.Syntax, loud.Syntax.GetLocation(), coalesce.Syntax.ToString(), GuardKind.Refuse, "known", TraceRule.Assertion, trace: "throws");
