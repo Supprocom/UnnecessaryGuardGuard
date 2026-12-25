@@ -15,7 +15,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             namespace CanonicalCase_2271
             {
-                public sealed class OutputTask
+                public sealed class OutputTask : Microsoft.Build.Utilities.Task
                 {
                     // BEGIN_CITED
                     public void Publish(string outputRoot, string relativePath, string source)
@@ -54,9 +54,38 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     private string ReportInvalidOutputPath(string relativePath)
                     {
-                        Console.Error.WriteLine($"error: '{relativePath}' is no output path");
+                        Log.LogError(
+                            subcategory: null,
+                            errorCode: "CS2CUDA021",
+                            helpKeyword: null,
+                            file: null,
+                            lineNumber: 0,
+                            columnNumber: 0,
+                            endLineNumber: 0,
+                            endColumnNumber: 0,
+                            message: $"error: '{relativePath}' is no output path");
                         return string.Empty;
                     }
+                }
+            }
+
+            namespace Microsoft.Build.Framework
+            {
+                public enum MessageImportance { High, Normal, Low }
+            }
+
+            namespace Microsoft.Build.Utilities
+            {
+                public class TaskLoggingHelper
+                {
+                    public void LogError(string? subcategory, string? errorCode, string? helpKeyword, string? file, int lineNumber, int columnNumber, int endLineNumber, int endColumnNumber, string message, params object[] messageArgs) { }
+
+                    public void LogMessage(Microsoft.Build.Framework.MessageImportance importance, string message, params object[] messageArgs) { }
+                }
+
+                public abstract class Task
+                {
+                    protected TaskLoggingHelper Log { get; } = new TaskLoggingHelper();
                 }
             }
             """";
@@ -78,7 +107,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             namespace CanonicalCase_2272
             {
-                public sealed class OutputTask
+                public sealed class OutputTask : Microsoft.Build.Utilities.Task
                 {
                     // BEGIN_CITED
                     public void Publish(string outputRoot, string relativePath, string source)
@@ -117,9 +146,38 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     private string ReportInvalidOutputPath(string relativePath)
                     {
-                        Console.Error.WriteLine($"error: '{relativePath}' is no output path");
+                        Log.LogError(
+                            subcategory: null,
+                            errorCode: "CS2CUDA021",
+                            helpKeyword: null,
+                            file: null,
+                            lineNumber: 0,
+                            columnNumber: 0,
+                            endLineNumber: 0,
+                            endColumnNumber: 0,
+                            message: $"error: '{relativePath}' is no output path");
                         return string.Empty;
                     }
+                }
+            }
+
+            namespace Microsoft.Build.Framework
+            {
+                public enum MessageImportance { High, Normal, Low }
+            }
+
+            namespace Microsoft.Build.Utilities
+            {
+                public class TaskLoggingHelper
+                {
+                    public void LogError(string? subcategory, string? errorCode, string? helpKeyword, string? file, int lineNumber, int columnNumber, int endLineNumber, int endColumnNumber, string message, params object[] messageArgs) { }
+
+                    public void LogMessage(Microsoft.Build.Framework.MessageImportance importance, string message, params object[] messageArgs) { }
+                }
+
+                public abstract class Task
+                {
+                    protected TaskLoggingHelper Log { get; } = new TaskLoggingHelper();
                 }
             }
             """";
@@ -141,7 +199,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             namespace CanonicalCase_2273
             {
-                public sealed class OutputTask
+                public sealed class OutputTask : Microsoft.Build.Utilities.Task
                 {
                     // BEGIN_CITED
                     public void Publish(string outputRoot, string relativePath, string source)
@@ -160,9 +218,38 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     private string ReportInvalidOutputPath(string relativePath)
                     {
-                        Console.Error.WriteLine($"error: '{relativePath}' is no output path under the root");
+                        Log.LogError(
+                            subcategory: null,
+                            errorCode: "CS2CUDA021",
+                            helpKeyword: null,
+                            file: null,
+                            lineNumber: 0,
+                            columnNumber: 0,
+                            endLineNumber: 0,
+                            endColumnNumber: 0,
+                            message: $"error: '{relativePath}' is no output path under the root");
                         return string.Empty;
                     }
+                }
+            }
+
+            namespace Microsoft.Build.Framework
+            {
+                public enum MessageImportance { High, Normal, Low }
+            }
+
+            namespace Microsoft.Build.Utilities
+            {
+                public class TaskLoggingHelper
+                {
+                    public void LogError(string? subcategory, string? errorCode, string? helpKeyword, string? file, int lineNumber, int columnNumber, int endLineNumber, int endColumnNumber, string message, params object[] messageArgs) { }
+
+                    public void LogMessage(Microsoft.Build.Framework.MessageImportance importance, string message, params object[] messageArgs) { }
+                }
+
+                public abstract class Task
+                {
+                    protected TaskLoggingHelper Log { get; } = new TaskLoggingHelper();
                 }
             }
             """";
@@ -174,6 +261,89 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.SilentSkip,
                 Source2273);
+
+        // CC-2283: CSHARP2CUDA-1, the twin of CC-2271: the same code writes a message of low importance, which a build does not show.
+        private const string Source2283 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+
+            namespace CanonicalCase_2283
+            {
+                public sealed class OutputTask : Microsoft.Build.Utilities.Task
+                {
+                    // BEGIN_CITED
+                    public void Publish(string outputRoot, string relativePath, string source)
+                    {
+                        var outputPath = ResolveOutputPath(outputRoot, relativePath);
+                        if (string.IsNullOrEmpty(outputPath))   // <- MUST-FIRE here
+                            return;
+
+                        File.WriteAllText(outputPath, source);
+                        Console.WriteLine(outputPath);
+                    }
+                    // END_CITED
+
+                    private string ResolveOutputPath(string outputRoot, string relativePath)
+                    {
+                        if (relativePath.Contains("..", StringComparison.Ordinal))
+                            return ReportInvalidOutputPath(relativePath);
+
+                        string outputPath;
+                        try
+                        {
+                            outputPath = Path.GetFullPath(Path.Combine(outputRoot, relativePath));
+                        }
+                        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+                        {
+                            return ReportInvalidOutputPath(relativePath);
+                        }
+
+                        if (!string.Equals(Path.GetExtension(outputPath), ".cu", StringComparison.Ordinal))
+                        {
+                            return ReportInvalidOutputPath(relativePath);
+                        }
+
+                        return outputPath;
+                    }
+
+                    private string ReportInvalidOutputPath(string relativePath)
+                    {
+                        Log.LogMessage(Microsoft.Build.Framework.MessageImportance.Low, $"error: '{relativePath}' is no output path");
+                        return string.Empty;
+                    }
+                }
+            }
+
+            namespace Microsoft.Build.Framework
+            {
+                public enum MessageImportance { High, Normal, Low }
+            }
+
+            namespace Microsoft.Build.Utilities
+            {
+                public class TaskLoggingHelper
+                {
+                    public void LogError(string? subcategory, string? errorCode, string? helpKeyword, string? file, int lineNumber, int columnNumber, int endLineNumber, int endColumnNumber, string message, params object[] messageArgs) { }
+
+                    public void LogMessage(Microsoft.Build.Framework.MessageImportance importance, string message, params object[] messageArgs) { }
+                }
+
+                public abstract class Task
+                {
+                    protected TaskLoggingHelper Log { get; } = new TaskLoggingHelper();
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2283")]
+        public Task CC2283Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2283",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentSkip,
+                Source2283);
 
         // CC-2274: CSHARP2CUDA-2: the method is only ever made a DllImportResolver; against CC-2276 the delegate it becomes is that one.
         private const string Source2274 =
