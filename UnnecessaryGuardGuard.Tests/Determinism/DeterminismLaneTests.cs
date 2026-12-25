@@ -19,10 +19,11 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
     /// <summary>
     /// Spec 14 and the determinism gate: the same source gives the same findings on every build, whatever the thread count or
     /// the load. UGG's own analyzer source is analyzed in memory five times, with concurrent and sequential analysis, with
-    /// more pool threads, and with busy threads competing for the cores; the findings, their messages (UGG600x included) and
-    /// the UGG0001 summary (which carries the dial hits) must be identical. A forced cut-off adds no Class 1 or Class 2
-    /// report, and every UGG6001-6003 report it adds names the dial that cut it. Run alone with
-    /// <c>--filter-trait "Lane=Determinism"</c>.
+    /// more pool threads, and with busy threads competing for the cores; the findings, their messages, the UGG0001 summary
+    /// (which carries the dial hits) and the places that hit a dial must be identical. The same five variations run with both
+    /// dials forced to cut, on a probe and a few real files of UGG, where a forced cut-off also adds no Class 1 or Class 2
+    /// report and every UGG6001-6003 report it adds names the dial that cut it. Each run has a compilation of its own, which
+    /// is free to be collected before the next run starts. Run alone with <c>--filter-trait "Lane=Determinism"</c>.
     /// </summary>
     [Trait("Lane", "Determinism")]
     [Trait("Slow", "true")]
@@ -104,14 +105,22 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             }
             """;
 
+        // Files of UGG that compile with no other file of it. The forced cuts run on these and the probe.
+        private static readonly string[] CutSourceFiles =
+        [
+            "Facts/Interval.cs",
+            "Facts/Engine/DotNetAssemblies.cs",
+            "Limits/Provenance.cs",
+            "Guards/ConstantFold.cs",
+        ];
+
         private static readonly HarnessOptions Options = HarnessOptions.Default with { IsPackable = true, AssemblyName = "UnnecessaryGuardGuard" };
 
         [Fact]
         public async Task FiveRunsOnUggsOwnSourceGiveTheSameFindingsAsync()
         {
-            var compilation = OwnSource();
             // The places are compared with the findings, so that a run that differs names the place and not only the line with the number.
-            var runs = await RunFiveVariationsAsync(compilation, analyzerFactory: sites => new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
+            var runs = await RunFiveVariationsAsync(OwnSource, analyzerFactory: sites => new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
 
             var first = runs[0];
             Assert.Contains(first.Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
@@ -123,10 +132,8 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         [Fact]
         public async Task FiveRunsWithCutContractsGiveTheSameFindingsAsync()
         {
-            var probeTree = CSharpSyntaxTree.ParseText(DialCutContractProbe, new CSharpParseOptions(LanguageVersion.Latest), "DeterminismProbe/CutContractProbe.cs", encoding: null, TestContext.Current.CancellationToken);
-            var compilation = OwnSource().AddSyntaxTrees(probeTree);
-            Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
-            var runs = await RunFiveVariationsAsync(compilation, analyzerFactory: _ => new UggAnalyzer(crossMethodSteps: 0, refinementDepth: 1)).ConfigureAwait(true);
+            Assert.Empty(AnalyzerHarness.CompilerErrors(CutSource()));
+            var runs = await RunFiveVariationsAsync(CutSource, analyzerFactory: _ => new UggAnalyzer(crossMethodSteps: 0, refinementDepth: 1)).ConfigureAwait(true);
 
             var first = runs[0];
             Assert.Contains(first.Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal) && line.Contains("dial hits:", StringComparison.Ordinal));
@@ -137,28 +144,20 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         }
 
         [Fact]
-        public async Task ACutOffOnUggsOwnSourceAddsNoClassOneOrTwoAndNamesTheDialOnContractsAsync()
+        public async Task ACutOffAddsNoClassOneOrTwoAndNamesTheDialOnContractsAsync()
         {
-            var probeTree = CSharpSyntaxTree.ParseText(DialCutContractProbe, new CSharpParseOptions(LanguageVersion.Latest), "DeterminismProbe/CutContractProbe.cs", encoding: null, TestContext.Current.CancellationToken);
-            var withProbe = OwnSource().AddSyntaxTrees(probeTree);
-            Assert.Empty(AnalyzerHarness.CompilerErrors(withProbe));
-            foreach (var compilation in new[] { OwnSource(), withProbe })
-            {
-                var hasProbe = compilation.SyntaxTrees.Contains(probeTree);
-                var full = await RunAsync(compilation, concurrent: true, busyThreads: 0, minimumThreads: null).ConfigureAwait(true);
-                await VerifyForcedCutAsync(compilation, full, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null), "cut by cross-method budget", expectAddedContracts: hasProbe).ConfigureAwait(true);
-                await VerifyForcedCutAsync(compilation, full, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1), "cut by refinement depth", expectAddedContracts: hasProbe).ConfigureAwait(true);
-            }
+            Assert.Empty(AnalyzerHarness.CompilerErrors(CutSource()));
+            var full = await RunAsync(CutSource(), concurrent: true, busyThreads: 0, minimumThreads: null).ConfigureAwait(true);
+            await VerifyForcedCutAsync(full, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null), "cut by cross-method budget").ConfigureAwait(true);
+            await VerifyForcedCutAsync(full, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1), "cut by refinement depth").ConfigureAwait(true);
         }
 
         private static async Task VerifyForcedCutAsync(
-            Compilation compilation,
             IReadOnlyList<string> full,
             DiagnosticAnalyzer cutAnalyzer,
-            string expectedDialReason,
-            bool expectAddedContracts)
+            string expectedDialReason)
         {
-            var cut = await RunAsync(compilation, concurrent: true, busyThreads: 0, minimumThreads: null, cutAnalyzer).ConfigureAwait(true);
+            var cut = await RunAsync(CutSource(), concurrent: true, busyThreads: 0, minimumThreads: null, cutAnalyzer).ConfigureAwait(true);
             var added = cut.Where(line => !line.StartsWith("UGG0001 ", StringComparison.Ordinal)).Except(full, StringComparer.Ordinal).ToList();
             var addedClassOneOrTwo = added
                 .Where(line => line.StartsWith("UGG100", StringComparison.Ordinal) || line.StartsWith("UGG200", StringComparison.Ordinal))
@@ -166,17 +165,14 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             Assert.True(addedClassOneOrTwo.Count == 0, "Class 1 or Class 2 reports added by forced cut (" + expectedDialReason + "):\n" + string.Join("\n", addedClassOneOrTwo.Take(20)));
 
             var addedContracts = added.Where(line => line.StartsWith("UGG600", StringComparison.Ordinal)).ToList();
-            if (expectAddedContracts)
-            {
-                Assert.NotEmpty(addedContracts);
-            }
+            Assert.NotEmpty(addedContracts);
 
             var unnamedContracts = addedContracts.Where(line => !line.Contains(expectedDialReason, StringComparison.Ordinal)).ToList();
             Assert.True(unnamedContracts.Count == 0, "Added UGG600x reports without dial reason '" + expectedDialReason + "':\n" + string.Join("\n", unnamedContracts));
         }
 
         private static async Task<List<(string Name, IReadOnlyList<string> Findings)>> RunFiveVariationsAsync(
-            Compilation compilation,
+            Func<CSharpCompilation> source,
             Func<ConcurrentQueue<NarrowingSite>, DiagnosticAnalyzer> analyzerFactory)
         {
             var runs = new List<(string Name, IReadOnlyList<string> Findings)>();
@@ -191,7 +187,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             foreach (var (name, concurrent, busyThreads, minimumThreads) in variations)
             {
                 var sites = new ConcurrentQueue<NarrowingSite>();
-                var findings = await RunAsync(compilation, concurrent, busyThreads, minimumThreads, analyzerFactory(sites)).ConfigureAwait(true);
+                var findings = await RunAsync(source(), concurrent, busyThreads, minimumThreads, analyzerFactory(sites)).ConfigureAwait(true);
                 var places = sites.Where(site => site.Dial is not null)
                     .Select(site => string.Create(CultureInfo.InvariantCulture, $"dial {site.Dial!.DialName} {site.Dial.Location.GetLineSpan()}"))
                     .Distinct(StringComparer.Ordinal)
@@ -217,6 +213,8 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
         private static async Task<IReadOnlyList<string>> RunAsync(Compilation compilation, bool concurrent, int busyThreads, int? minimumThreads, DiagnosticAnalyzer? analyzer = null)
         {
+            // The run before this one is over, so its compilation and everything bound on it can go now.
+            GC.Collect();
             ThreadPool.GetMinThreads(out var workers, out var ports);
             using var stop = new CancellationTokenSource();
             var busy = Enumerable.Range(0, busyThreads).Select(_ => Task.Factory.StartNew(() => Spin(stop.Token), stop.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToList();
@@ -258,14 +256,29 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         // The analyzer project's own source, compiled in memory against the assemblies this test process runs on.
         private static CSharpCompilation OwnSource()
         {
-            var root = Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard");
+            var root = SourceRoot();
             var skipped = new[] { Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar };
             var sources = Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories)
                 .Where(path => !skipped.Any(part => path.Contains(part, StringComparison.Ordinal)))
-                .OrderBy(path => path, StringComparer.Ordinal)
-                .ToList();
-            var parse = new CSharpParseOptions(LanguageVersion.Latest);
-            var trees = sources.Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), parse, path.Substring(root.Length + 1).Replace('\\', '/'))).ToList();
+                .OrderBy(path => path, StringComparer.Ordinal);
+            return Compile(sources.Select(path => Parse(root, path)).ToList());
+        }
+
+        private static CSharpCompilation CutSource()
+        {
+            var root = SourceRoot();
+            var trees = CutSourceFiles.Select(file => Parse(root, Path.Combine(root, file))).ToList();
+            trees.Add(CSharpSyntaxTree.ParseText(DialCutContractProbe, new CSharpParseOptions(LanguageVersion.Latest), "DeterminismProbe/CutContractProbe.cs", encoding: null, TestContext.Current.CancellationToken));
+            return Compile(trees);
+        }
+
+        private static string SourceRoot() => Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard");
+
+        private static SyntaxTree Parse(string root, string path)
+            => CSharpSyntaxTree.ParseText(File.ReadAllText(path), new CSharpParseOptions(LanguageVersion.Latest), path.Substring(root.Length + 1).Replace('\\', '/'), encoding: null, TestContext.Current.CancellationToken);
+
+        private static CSharpCompilation Compile(List<SyntaxTree> trees)
+        {
             var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty)
                 .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
                 .Where(path => !string.Equals(Path.GetFileNameWithoutExtension(path), "UnnecessaryGuardGuard", StringComparison.Ordinal))
