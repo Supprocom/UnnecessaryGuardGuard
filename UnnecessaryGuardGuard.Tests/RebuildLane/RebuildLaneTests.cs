@@ -35,9 +35,11 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
-            var preparing = new[] { _prepared.GetAsync(withUgg: false), _prepared.GetAsync(withUgg: true), _prepared.GetAsync(withUgg: true, PlantedProcess) };
-            var solutions = await Task.WhenAll(preparing).ConfigureAwait(true);
-            var (without, with) = (solutions[0], solutions[1]);
+            var copying = new[] { _prepared.CopyAsync(withUgg: false), _prepared.CopyAsync(withUgg: true), _prepared.CopyAsync(withUgg: true, PlantedProcess) };
+            var solutions = await Task.WhenAll(copying).ConfigureAwait(true);
+            using var without = solutions[0];
+            using var with = solutions[1];
+            using var planted = solutions[2];
             // The three solutions have folders of their own, so their builds run side by side.
             var steps = await Task.WhenAll(solutions.Select(solution => UnchangedRebuildAsync(solution, cancellation))).ConfigureAwait(true);
 
@@ -115,8 +117,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
-            // The solution the other scenarios of this class use too, as its last build left it.
-            var solution = await _prepared.GetAsync(withUgg).ConfigureAwait(true);
+            using var solution = await _prepared.CopyAsync(withUgg).ConfigureAwait(true);
 
             // File timestamps have a resolution; make sure the edit is newer than the first build's outputs.
             await Task.Delay(TimeSpan.FromSeconds(1.1), cancellation).ConfigureAwait(true);

@@ -44,6 +44,8 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             var feed = Path.Combine(Root, "feed");
             Directory.CreateDirectory(feed);
             var project = Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard", "UnnecessaryGuardGuard.csproj");
+            // RunAnalyzers=false leaves out the analyzers that judge this repository's own code while it compiles. They only report: what is
+            // compiled, and so what the package holds, is the same without them; the repository's own build runs them.
             using var log = new StringWriter(CultureInfo.InvariantCulture);
             var exit = await ProcessRunner.RunAsync("dotnet", new[] { "pack", project, "-c", "Release", "-o", feed, "-p:RunAnalyzers=false", "-nodeReuse:false", "-nologo" }, log, CancellationToken.None).ConfigureAwait(false);
             if (exit != 0)
