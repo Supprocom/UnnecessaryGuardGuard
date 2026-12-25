@@ -1,0 +1,46 @@
+using System;
+using System.Collections.Generic;
+using UnnecessaryGuardGuard.Cli;
+using UnnecessaryGuardGuard.Tests.Harness;
+using UnnecessaryGuardGuard.Tests.Targets;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.Cli
+{
+    /// <summary>
+    /// A child dotnet must not inherit where MSBuildLocator pointed this process: it picks its own SDK, and with another one's
+    /// MSBUILD_EXE_PATH its restore fails without an error (six Rebuild tests on GitHub, SDK 10.0.405).
+    /// </summary>
+    public sealed class ChildProcessTests
+    {
+        [Fact]
+        public void TheLocatorsVariablesStayInThisProcess()
+        {
+            MsBuildRegistration.EnsureRegistered();
+            Assert.NotNull(Environment.GetEnvironmentVariable("MSBUILD_EXE_PATH"));
+            var info = ProcessRunner.StartInfo("dotnet", new[] { "--version" }, environment: null);
+            Assert.False(info.Environment.ContainsKey("MSBUILD_EXE_PATH"));
+            Assert.False(info.Environment.ContainsKey("MSBuildSDKsPath"));
+            Assert.False(info.Environment.ContainsKey("MSBuildExtensionsPath"));
+        }
+
+        [Fact]
+        public void WhatTheCallerSetsAndEverythingElseReachTheChild()
+        {
+            MsBuildRegistration.EnsureRegistered();
+            var environment = new Dictionary<string, string>(StringComparer.Ordinal) { ["MSBuildSDKsPath"] = "asked for" };
+            var info = ProcessRunner.StartInfo("dotnet", new[] { "--version" }, environment);
+            Assert.Equal("asked for", info.Environment["MSBuildSDKsPath"]);
+            Assert.True(info.Environment.ContainsKey("PATH"));
+        }
+
+        [Fact]
+        public void AFailedRestoreShowsTheLineWithItsReason()
+        {
+            var output = "start\n   Errors: MSB4276: the reason\n" + new string('x', 20000) + "\nBuild FAILED.";
+            var shown = ChildDotnet.FailureOf(output);
+            Assert.Contains("MSB4276: the reason", shown, StringComparison.Ordinal);
+            Assert.EndsWith("Build FAILED.", shown, StringComparison.Ordinal);
+        }
+    }
+}

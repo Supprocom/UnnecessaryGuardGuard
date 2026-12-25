@@ -53,7 +53,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             </Solution>
             """;
 
-        private static readonly string[] RestoreArguments = { "restore", "Rebuild.slnx", "-v:normal" };
+        private static readonly string[] RestoreArguments = { "restore", "Rebuild.slnx", "-v:diag" };
 
         private readonly DotnetProcess _runner;
         private readonly StringWriter _log = new(CultureInfo.InvariantCulture);
@@ -128,11 +128,9 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var exit = await _runner.RunAsync(Root, arguments, cancellation).ConfigureAwait(false);
             if (exit != 0)
             {
-                throw new InvalidOperationException("dotnet " + string.Join(' ', arguments) + " exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + Tail(Log));
+                throw new InvalidOperationException("dotnet " + string.Join(' ', arguments) + " exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + Harness.ChildDotnet.FailureOf(Log));
             }
         }
-
-        private static string Tail(string text) => text.Length <= 6000 ? text : text.Substring(text.Length - 6000);
 
         private string Project(string? reference)
         {
