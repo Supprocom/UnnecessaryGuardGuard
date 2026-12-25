@@ -1,7 +1,10 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Limits;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -19,6 +22,20 @@ namespace UnnecessaryGuardGuard.Guards
             Up,
             Into,
             Other,
+        }
+
+        /// <summary>What a test says something about: an expression, and the members a pattern reads from it.</summary>
+        private sealed class Place
+        {
+            public Place(IOperation root, ImmutableArray<ISymbol> path)
+            {
+                Root = root;
+                Path = path;
+            }
+
+            public IOperation Root { get; }
+
+            public ImmutableArray<ISymbol> Path { get; }
         }
 
         /// <param name="method">The method that holds the condition.</param>
@@ -213,14 +230,14 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // Whether `value` is the tested expression itself or a part of it: only then does the test say something about what is passed.
-        private static bool Covers(IOperation? tested, IOperation? value)
+        private static bool Covers(Place? tested, IOperation? value)
         {
             if (tested is null || value is null)
             {
                 return false;
             }
 
-            if (SameValue(tested, value))
+            if (IsAt(tested.Root, tested.Path, tested.Path.Length, value))
             {
                 return true;
             }
@@ -244,6 +261,20 @@ namespace UnnecessaryGuardGuard.Guards
                 default:
                     return false;
             }
+        }
+
+        // Whether `value` reads the first `length` members of `path` from `root`.
+        private static bool IsAt(IOperation root, ImmutableArray<ISymbol> path, int length, IOperation value)
+        {
+            if (length == 0)
+            {
+                return SameValue(root, value);
+            }
+
+            return ValidityTests.StripConversions(value) is IMemberReferenceOperation { Instance: { } instance } member
+                && member is not IPropertyReferenceOperation { Arguments.IsEmpty: false }
+                && SymbolEqualityComparer.Default.Equals(member.Member, path[length - 1])
+                && IsAt(root, path, length - 1, instance);
         }
 
         // The same place, by the symbols along the member path; an element only at the same constant, local or parameter.
@@ -285,7 +316,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The bounds on `parameter` that hold while the recursion goes on: which way a step must go to reach them, and the other parameters
         // the bound reads, which every call has to hand back unchanged.
-        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, IOperation? Tested)> Bounds(IOperation condition, bool negated, IParameterSymbol parameter)
+        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> Bounds(IOperation condition, bool negated, IParameterSymbol parameter)
         {
             switch (ValidityTests.StripConversions(condition))
             {
@@ -296,46 +327,168 @@ namespace UnnecessaryGuardGuard.Guards
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } either when negated:
                     return Bounds(either.LeftOperand, negated, parameter).Concat(Bounds(either.RightOperand, negated, parameter));
                 case IIsPatternOperation test:
-                    var pattern = test.Pattern;
-                    var present = !negated;
-                    if (pattern is INegatedPatternOperation inverted)
+                    if (SizeOf(test.Value, parameter) is { } counted)
                     {
-                        pattern = inverted.Pattern;
-                        present = negated;
+                        return LeavesOnlyNonEmpty(test.Pattern, !negated) ? Ends(counted) : Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
                     }
 
-                    var testsNull = pattern is IConstantPatternOperation { Value: { } constant } && ValidityTests.IsNullConstant(ValidityTests.StripConversions(constant));
-                    var testsPresent = pattern is IRecursivePatternOperation or ITypePatternOperation or IDeclarationPatternOperation;
-                    return (testsNull && !present) || (testsPresent && present) ? NotNull(test.Value, parameter) : Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
+                    return Tests(test.Value, ImmutableArray<ISymbol>.Empty, test.Pattern, !negated, parameter);
+                case IIsTypeOperation test:
+                    return test.IsNegated == negated && EveryValuePasses(test.SemanticModel?.Compilation, ValidityTests.StripConversions(test.ValueOperand)?.Type, test.TypeOperand)
+                        ? NotNull(test.ValueOperand, parameter)
+                        : Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
                 case IBinaryOperation comparison:
                     return Comparison(comparison, negated, parameter);
                 default:
-                    return Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
+                    return Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
             }
         }
 
-        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, IOperation? Tested)> NotNull(IOperation? tested, IParameterSymbol parameter)
+        // What a pattern says while it holds (or while it doesn't), read as the tests it consists of: about the value, or about the member
+        // `path` of it. A part of a pattern that says something else leaves no bound.
+        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> Tests(
+            IOperation value, ImmutableArray<ISymbol> path, IPatternOperation pattern, bool present, IParameterSymbol parameter)
         {
-            if (tested is not null && (IsItself(tested, parameter) || IsPartOf(tested, parameter)))
+            while (pattern is INegatedPatternOperation inverted)
             {
-                yield return (Step.Into, new List<IParameterSymbol>(), tested);
+                pattern = inverted.Pattern;
+                present = !present;
+            }
+
+            var none = Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
+            var compilation = pattern.SemanticModel?.Compilation;
+            switch (pattern)
+            {
+                case IConstantPatternOperation { Value: { } constant } when ValidityTests.IsNullConstant(ValidityTests.StripConversions(constant)):
+                    return present ? none : Present(value, path, parameter);
+                case ITypePatternOperation type when present && EveryValuePasses(compilation, type.InputType, type.MatchedType):
+                    return Present(value, path, parameter);
+                case IDeclarationPatternOperation declared when present && !declared.MatchesNull && EveryValuePasses(compilation, declared.InputType, declared.MatchedType):
+                    return Present(value, path, parameter);
+                case IRecursivePatternOperation recursive when present && EveryValuePasses(compilation, recursive.InputType, recursive.MatchedType) && recursive.DeconstructionSubpatterns.IsEmpty:
+                    if (recursive.PropertySubpatterns.IsEmpty)
+                    {
+                        return Present(value, path, parameter);
+                    }
+
+                    var found = new List<(Step, List<IParameterSymbol>, Place?)>();
+                    foreach (var subpattern in recursive.PropertySubpatterns)
+                    {
+                        if (subpattern.Member is not IMemberReferenceOperation member)
+                        {
+                            return none;
+                        }
+
+                        List<(Step, List<IParameterSymbol>, Place?)> says;
+                        if (member is IPropertyReferenceOperation property && IsSize(property))
+                        {
+                            // As with the size read in an expression, it is the size of what is passed itself.
+                            says = path.IsEmpty && IsItself(value, parameter) && LeavesOnlyNonEmpty(subpattern.Pattern, true) ? Ends(value).ToList() : none.ToList();
+                        }
+                        else
+                        {
+                            says = Tests(value, path.Add(member.Member), subpattern.Pattern, true, parameter).ToList();
+                        }
+
+                        if (says.Count == 0)
+                        {
+                            return none;
+                        }
+
+                        found.AddRange(says);
+                    }
+
+                    return found;
+                default:
+                    return none;
             }
         }
+
+        // Whether what is left of a size by the pattern is every size but 0.
+        private static bool LeavesOnlyNonEmpty(IPatternOperation pattern, bool present)
+        {
+            while (pattern is INegatedPatternOperation inverted)
+            {
+                pattern = inverted.Pattern;
+                present = !present;
+            }
+
+            return pattern switch
+            {
+                IConstantPatternOperation { Value.ConstantValue: { HasValue: true, Value: 0 } } => !present,
+                IRelationalPatternOperation { Value.ConstantValue: { HasValue: true, Value: int limit } } relational => relational.OperatorKind switch
+                {
+                    BinaryOperatorKind.GreaterThan => present && limit == 0,
+                    BinaryOperatorKind.GreaterThanOrEqual => present && limit == 1,
+                    BinaryOperatorKind.LessThan => !present && limit == 1,
+                    BinaryOperatorKind.LessThanOrEqual => !present && limit == 0,
+                    _ => false,
+                },
+                _ => false,
+            };
+        }
+
+        // A type test passes nothing over only where every value of the declared type, null aside, is of the tested one.
+        private static bool EveryValuePasses(Compilation? compilation, ITypeSymbol? declared, ITypeSymbol? tested)
+        {
+            if (compilation is null || declared is null || tested is null)
+            {
+                return false;
+            }
+
+            if (declared is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
+            {
+                declared = nullable.TypeArguments[0];
+            }
+
+            var conversion = compilation.ClassifyCommonConversion(declared, tested);
+            return conversion.IsIdentity || (conversion.IsImplicit && !conversion.IsNumeric && !conversion.IsUserDefined && !conversion.IsNullable);
+        }
+
+        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> NotNull(IOperation? tested, IParameterSymbol parameter)
+        {
+            // `value as T` is null for every value that is no T.
+            for (var inner = tested; inner is IConversionOperation or IParenthesizedOperation; inner = inner is IConversionOperation around ? around.Operand : ((IParenthesizedOperation)inner).Operand)
+            {
+                if (inner is IConversionOperation { IsTryCast: true } tried && !EveryValuePasses(tried.SemanticModel?.Compilation, tried.Operand.Type, tried.Type))
+                {
+                    return Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
+                }
+            }
+
+            return tested is null ? Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>() : Present(tested, ImmutableArray<ISymbol>.Empty, parameter);
+        }
+
+        // There is something at the tested place, so there may be a part of it to go into.
+        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> Present(IOperation value, ImmutableArray<ISymbol> path, IParameterSymbol parameter) =>
+            IsItself(value, parameter) || IsPartOf(value, parameter)
+                ? new[] { (Step.Into, new List<IParameterSymbol>(), (Place?)new Place(value, path)) }
+                : Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
+
+        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> Ends(IOperation sized) =>
+            new[] { (Step.Into, new List<IParameterSymbol>(), (Place?)new Place(sized, ImmutableArray<ISymbol>.Empty)) };
+
+        // The number of elements of an array, a string, a span or a collection, told by the member's symbol.
+        private static bool IsSize(IPropertyReferenceOperation read) =>
+            read.Property.Type.SpecialType == SpecialType.System_Int32
+            && read.SemanticModel?.Compilation is { } compilation
+            && (WellKnown.IsMeasure(read.Property, read.Instance?.Type, compilation)
+                || IdentityUse.ImplementsCollectionCount(read.Property, read.Instance?.Type ?? read.Property.ContainingType, compilation));
 
         // What a size read from the parameter is the size of, or null.
         private static IOperation? SizeOf(IOperation? value, IParameterSymbol parameter) =>
-            ValidityTests.StripConversions(value) is IPropertyReferenceOperation { Property.Type.SpecialType: SpecialType.System_Int32, Instance: { } sized } && IsItself(sized, parameter)
+            ValidityTests.StripConversions(value) is IPropertyReferenceOperation { Instance: { } sized } read && IsSize(read) && IsItself(sized, parameter)
                 ? sized
                 : null;
 
-        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, IOperation? Tested)> Comparison(IBinaryOperation comparison, bool negated, IParameterSymbol parameter)
+        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> Comparison(IBinaryOperation comparison, bool negated, IParameterSymbol parameter)
         {
             var kind = comparison.OperatorKind;
             if (kind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals)
             {
                 if ((kind == BinaryOperatorKind.NotEquals) == negated)
                 {
-                    return Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
+                    return Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
                 }
 
                 if (ValidityTests.IsNullConstant(ValidityTests.StripConversions(comparison.RightOperand)))
@@ -348,26 +501,26 @@ namespace UnnecessaryGuardGuard.Guards
                 var other = zeroOnTheRight ? comparison.LeftOperand : comparison.RightOperand;
                 if ((zeroOnTheRight || comparison.LeftOperand.ConstantValue is { HasValue: true, Value: 0 }) && SizeOf(other, parameter) is { } counted)
                 {
-                    return new[] { (Step.Into, new List<IParameterSymbol>(), (IOperation?)counted) };
+                    return Ends(counted);
                 }
 
                 // `n != 0` on a number counted down to it.
                 return IsItself(comparison.LeftOperand, parameter) && parameter.Type.SpecialType != SpecialType.None && zeroOnTheRight
-                    ? new[] { (Step.Down, new List<IParameterSymbol>(), (IOperation?)null) }
-                    : Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
+                    ? new[] { (Step.Down, new List<IParameterSymbol>(), (Place?)null) }
+                    : Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
             }
 
             var above = kind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual;
             if (!above && kind is not (BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual))
             {
-                return Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
+                return Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
             }
 
             above = above != negated;
             var leftReads = Reads(comparison.LeftOperand, parameter);
             if (leftReads == Reads(comparison.RightOperand, parameter))
             {
-                return Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
+                return Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
             }
 
             var measured = ValidityTests.StripConversions(leftReads ? comparison.LeftOperand : comparison.RightOperand);
@@ -376,15 +529,15 @@ namespace UnnecessaryGuardGuard.Guards
             var down = leftReads ? above : !above;
             if (measured is not null && IsItself(measured, parameter))
             {
-                return new[] { (down ? Step.Down : Step.Up, others, (IOperation?)null) };
+                return new[] { (down ? Step.Down : Step.Up, others, (Place?)null) };
             }
 
             // The size of what is passed, with every call passing a part of it. Only "not empty" ends there: above any other limit, what lies
             // under it is cut off.
             var strict = (kind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.LessThan) != negated;
             return down && limit.ConstantValue is { HasValue: true, Value: int least } && least == (strict ? 0 : 1) && SizeOf(measured, parameter) is { } sized
-                ? new[] { (Step.Into, others, (IOperation?)sized) }
-                : Enumerable.Empty<(Step, List<IParameterSymbol>, IOperation?)>();
+                ? new[] { (Step.Into, others, (Place?)new Place(sized, ImmutableArray<ISymbol>.Empty)) }
+                : Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
         }
     }
 }

@@ -62,6 +62,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public static void Walk(Node node) { if (node is null) return; Walk(node.Left); }")]
         [InlineData("public static void Even(int n) { if (n > 0) { Odd(n - 1); } } private static void Odd(int n) { Even(n - 1); }")]
         [InlineData("public static void Walk(Node node, List<Node> found) { found.Add(node); if (node.Left is not null) Walk(node.Left, found); }")]
+        [InlineData("public static void Walk(List<Node> nodes) { if (nodes is { Count: > 0 }) { foreach (var node in nodes) { Walk(node.Children); } } }")]
         public async Task TheEndOfARecursionIsNoSkipAsync(string method) =>
             Assert.Empty(await NarrowingsAsync(method).ConfigureAwait(true));
 
@@ -70,6 +71,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public static void Walk(Node node) { if (node.Kind == 2) return; Walk(node.Left); }")]
         [InlineData("public static void Loop(int n, int x, Sink sink) { if (n > 0) { sink.Offer(x); Loop(n - 1, x, sink); } }")]
         [InlineData("public static void Walk(Node node, int depth, int most, List<Node> found) { found.Add(node); if (depth < most) foreach (var child in node.Children) Walk(child, depth + 1, most, found); }")]
+        [InlineData("public static void Walk(List<Node> nodes) { if (nodes is { Count: > 3 }) { foreach (var node in nodes) { Walk(node.Children); } } }")]
         public async Task ARecursionThatPassesAnInputOverIsASkipAsync(string method) =>
             Assert.NotEmpty(await NarrowingsAsync(method).ConfigureAwait(true));
 

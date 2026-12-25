@@ -164,6 +164,131 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2285Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2285", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2285);
 
+        // CC-2286: a number that is no size says nothing about what lies under the node.
+        private const string Source2286 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2286
+            {
+                // BEGIN_CITED
+                public sealed class Node { public Node? Left { get; init; } public int Weight { get; init; } }
+                public static class C
+                {
+                    public static void Walk(Node node, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(node);
+                        ArgumentNullException.ThrowIfNull(found);
+                        found.Add(node);
+                        if (node.Weight > 0)   // <- MUST-FIRE here
+                        {
+                            Walk(node.Left, found);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2286")]
+        public Task CC2286Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2286", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2286);
+
+        // CC-2287: CC-2195 written as a pattern.
+        private const string Source2287 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2287
+            {
+                // BEGIN_CITED
+                public sealed class Node { public Node? Left { get; init; } public Node? Right { get; init; } }
+                public static class C
+                {
+                    public static void Walk(Node node, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(node);
+                        ArgumentNullException.ThrowIfNull(found);
+                        found.Add(node);
+                        if (node is { Left: not null })   // <- MUST-NOT-FIRE here
+                        {
+                            Walk(node.Left, found);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2287")]
+        public Task CC2287Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2287", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source2287);
+
+        // CC-2288: CC-2284 written as a pattern.
+        private const string Source2288 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2288
+            {
+                // BEGIN_CITED
+                public sealed class Node { public Node? Left { get; init; } public Node? Right { get; init; } }
+                public static class C
+                {
+                    public static void Walk(Node node, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(node);
+                        ArgumentNullException.ThrowIfNull(found);
+                        found.Add(node);
+                        if (node is { Left: not null })   // <- MUST-FIRE here
+                        {
+                            Walk(node.Right, found);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2288")]
+        public Task CC2288Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2288", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2288);
+
+        // CC-2289: only some nodes are branches, so the left part of every other node is passed over.
+        private const string Source2289 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2289
+            {
+                // BEGIN_CITED
+                public class Node { public Node? Left { get; init; } }
+                public sealed class Branch : Node { }
+                public static class C
+                {
+                    public static void Walk(Node node, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(node);
+                        ArgumentNullException.ThrowIfNull(found);
+                        found.Add(node);
+                        if (node is Branch)   // <- MUST-FIRE here
+                        {
+                            Walk(node.Left, found);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2289")]
+        public Task CC2289Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2289", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2289);
+
         // CC-1996: the sink works and prints: on the skipping side neither happens.
         private const string Source1996 =
             """"
