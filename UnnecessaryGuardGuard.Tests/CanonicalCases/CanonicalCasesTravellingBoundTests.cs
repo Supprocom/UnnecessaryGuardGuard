@@ -1,0 +1,567 @@
+using System.Threading.Tasks;
+using Xunit;
+
+namespace UnnecessaryGuardGuard.Tests.CanonicalCases
+{
+    /// <summary>
+    /// The answer of a comparison with a limit travels before it is tested (PatternResearcher, PR-7 and PR-8b; owner, 23 December: a limit
+    /// whose check throws is no finding, also when a helper throws).
+    /// </summary>
+    [Trait("Lane", "Canonical")]
+    public sealed class CanonicalCasesTravellingBoundTests
+    {
+        // CC-2000: PR-7: the helper throws when the range does not hold.
+        private const string Source2000 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2000
+            {
+                public sealed class Settings
+                {
+                    public int UploadCycles { get; init; } = 1;
+
+                    // BEGIN_CITED
+                    public void Validate() => Require(UploadCycles is >= 1 and <= 1_000, "UploadCycles", "1 through 1,000");   // <- MUST-NOT-FIRE here
+                    // END_CITED
+
+                    private static void Require(bool holds, string key, string range)
+                    {
+                        if (!holds)
+                            throw new InvalidDataException($"{key} is out of range: {range}.");
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2000")]
+        public Task CC2000Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2000",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2000);
+
+        // CC-2001: the helper does nothing with a range that does not hold.
+        private const string Source2001 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2001
+            {
+                public sealed class Settings
+                {
+                    public int UploadCycles { get; init; } = 1;
+
+                    // BEGIN_CITED
+                    public void Validate() => Require(UploadCycles is >= 1 and <= 1_000, "UploadCycles", "1 through 1,000");   // <- MUST-FIRE here
+                    // END_CITED
+
+                    private static void Require(bool holds, string key, string range)
+                    {
+                        if (!holds)
+                        {
+                        }
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2001")]
+        public Task CC2001Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2001",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2001);
+
+        // CC-2002: the helper throws when the range HOLDS, so passing the limit is silent.
+        private const string Source2002 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2002
+            {
+                public sealed class Settings
+                {
+                    public int UploadCycles { get; init; } = 1;
+
+                    // BEGIN_CITED
+                    public void Validate() => Require(UploadCycles is >= 1 and <= 1_000, "UploadCycles", "1 through 1,000");   // <- MUST-FIRE here
+                    // END_CITED
+
+                    private static void Require(bool holds, string key, string range)
+                    {
+                        if (holds)
+                            throw new InvalidDataException($"{key} is out of range: {range}.");
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2002")]
+        public Task CC2002Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2002",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2002);
+
+        // CC-2003: PR-7: the helper lists the violation and Validate throws if the list has any.
+        private const string Source2003 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2003
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    // BEGIN_CITED
+                    public void Validate()
+                    {
+                        var violations = new List<string>();
+                        Add(violations, Operands is >= 1 and <= 1_000, "Operands");   // <- MUST-NOT-FIRE here
+                        if (violations.Count > 0)
+                            throw new InvalidDataException(string.Join(", ", violations));
+                    }
+                    // END_CITED
+
+                    private static void Add(List<string> violations, bool holds, string key)
+                    {
+                        if (!holds)
+                            violations.Add(key);
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2003")]
+        public Task CC2003Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2003",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2003);
+
+        // CC-2004: the list of violations is read by nobody.
+        private const string Source2004 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2004
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    // BEGIN_CITED
+                    public void Validate()
+                    {
+                        var violations = new List<string>();
+                        Add(violations, Operands is >= 1 and <= 1_000, "Operands");   // <- MUST-FIRE here
+
+                    }
+                    // END_CITED
+
+                    private static void Add(List<string> violations, bool holds, string key)
+                    {
+                        if (!holds)
+                            violations.Add(key);
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2004")]
+        public Task CC2004Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2004",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2004);
+
+        // CC-2005: the list of violations is only returned from a public method.
+        private const string Source2005 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2005
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    // BEGIN_CITED
+                    public List<string> Validate()
+                    {
+                        var violations = new List<string>();
+                        Add(violations, Operands is >= 1 and <= 1_000, "Operands");   // <- MUST-FIRE here
+                        return violations;
+                    }
+                    // END_CITED
+
+                    private static void Add(List<string> violations, bool holds, string key)
+                    {
+                        if (!holds)
+                            violations.Add(key);
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2005")]
+        public Task CC2005Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2005",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2005);
+
+        // CC-2006: PR-7: the first violation is returned and Validate throws it.
+        private const string Source2006 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2006
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    public void Validate()
+                    {
+                        if (FirstViolation() is { } violation)
+                            throw new ArgumentOutOfRangeException(violation);
+                    }
+
+                    // BEGIN_CITED
+                    private string? FirstViolation()
+                    {
+                        if (Operands is < 1)   // <- MUST-NOT-FIRE here
+                            return "Operands";
+                        return null;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2006")]
+        public Task CC2006Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2006",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2006);
+
+        // CC-2007: the first violation is ignored.
+        private const string Source2007 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2007
+            {
+                public sealed class Limits
+                {
+                    public int Operands { get; init; } = 1;
+
+                    public void Validate() => FirstViolation();
+
+                    // BEGIN_CITED
+                    private string? FirstViolation()
+                    {
+                        if (Operands is < 1)   // <- MUST-FIRE here
+                            return "Operands";
+                        return null;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2007")]
+        public Task CC2007Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2007",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2007);
+
+        // CC-2008: PR-7 as in ResearchGuidanceLimits: a local function lists the violations, their method returns an exception only when there are some, Validate throws it.
+        private const string Source2008 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2008
+            {
+                public sealed class Limits
+                {
+                    public int Regions { get; init; } = 1;
+
+                    public void Validate()
+                    {
+                        if (Refusal() is { } refusal)
+                            throw refusal;
+                    }
+
+                    private Exception? Refusal() =>
+                        Violations() is { Count: > 0 } violations ? new InvalidDataException(violations[0]) : null;
+
+                    // BEGIN_CITED
+                    private List<string> Violations()
+                    {
+                        var list = new List<string>();
+                        void Add(string key) => list.Add(key);
+                        if (Regions is < 1)   // <- MUST-NOT-FIRE here
+                            Add("Regions");
+                        return list;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2008")]
+        public Task CC2008Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2008",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2008);
+
+        // CC-2009: PR-8b: the answer of the range is returned, or kept in a local, and the caller throws on it.
+        private const string Source2009 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2009
+            {
+                public static class Scores
+                {
+                    // BEGIN_CITED
+                    private static bool PrecisionIsValid(double value) => double.IsFinite(value) && value is >= 0.0 and <= 100.0;   // <- MUST-NOT-FIRE here
+                    // END_CITED
+
+                    public static void Check(double value, int count)
+                    {
+                        var valid = count is >= 1 and <= 64;   // <- MUST-NOT-FIRE here
+                        if (!valid || !PrecisionIsValid(value))
+                            throw new InvalidDataException("out of range");
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2009")]
+        public Task CC2009Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2009",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2009);
+
+        // CC-2010: kept firing (PatternResearcher): a value silently too small above 2^30.
+        private const string Source2010 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+
+            namespace CanonicalCase_2010
+            {
+                public static class Sizes
+                {
+                    // BEGIN_CITED
+                    public static int RoundUp(int value)
+                    {
+                        var r = 1;
+                        while (r < value && r < 1 << 30) r <<= 1;   // <- MUST-FIRE here
+                        return r;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2010")]
+        public Task CC2010Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2010",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2010);
+
+        // CC-2011: kept firing: a bound that cuts a value to fit, handed on through a helper, with no trace there.
+        private const string Source2011 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+
+            namespace CanonicalCase_2011
+            {
+                public static class Sizes
+                {
+                    // BEGIN_CITED
+                    public static int Fit(int count) => Choose(count <= 4_096, count);   // <- MUST-FIRE here
+                    // END_CITED
+
+                    private static int Choose(bool fits, int count)
+                    {
+                        if (fits)
+                            return count;
+                        return 4_096;
+                    }
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2011")]
+        public Task CC2011Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2011",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2011);
+
+        // CC-2012: PR-8b: a switch guard holds the bound and the arm for all else throws (TypeFor, row O0461).
+        private const string Source2012 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+
+            namespace CanonicalCase_2012
+            {
+                public sealed class Kinds
+                {
+                    private readonly string[] _terminals;
+
+                    public Kinds(string[] terminals) => _terminals = terminals;
+
+                    // BEGIN_CITED
+                    public string TypeFor(int kind, int index) => kind switch
+                    {
+                        0 when index >= 0 && index < 4_096 => _terminals[index],   // <- MUST-NOT-FIRE here
+                        _ => throw new InvalidDataException("invalid reference"),
+                    };
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2012")]
+        public Task CC2012Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2012",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2012);
+
+        // CC-2013: PR-8b: a yes-or-no helper asked by a predicate, and the caller throws (PrecisionIsValid and IsSha, rows O0762 and O0794).
+        private const string Source2013 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+
+            namespace CanonicalCase_2013
+            {
+                public static class Receipts
+                {
+                    public static void Validate(double[] values, string fingerprint)
+                    {
+                        if (values.Any(value => !PrecisionIsValid(value)) || !IsSha(fingerprint))
+                            throw new InvalidDataException("invalid receipt");
+                    }
+
+                    // BEGIN_CITED
+                    private static bool PrecisionIsValid(double value) => double.IsFinite(value) && value is >= 0.0 and <= 100.0;   // <- MUST-NOT-FIRE here
+                    private static bool IsSha(string value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);   // <- MUST-NOT-FIRE here
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2013")]
+        public Task CC2013Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2013",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2013);
+
+        // CC-2014: PR-8b: the throw after the last attempt, with a loop of its own inside (ReadManifestUncached, row O1144).
+        private const string Source2014 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+
+            namespace CanonicalCase_2014
+            {
+                public static class Manifests
+                {
+                    // BEGIN_CITED
+                    public static string Read(Func<string[]> list, string wanted)
+                    {
+                        for (var attempt = 0; attempt < 3; attempt++)   // <- MUST-NOT-FIRE here
+                        {
+                            var paths = list();
+                            var position = -1;
+                            for (var index = 0; index < paths.Length; index++)
+                            {
+                                if (paths[index] == wanted)
+                                {
+                                    position = index;
+                                    break;
+                                }
+                            }
+                            if (position >= 0)
+                            {
+                                return paths[position];
+                            }
+                        }
+                        throw new InvalidDataException("no manifest " + wanted);
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2014")]
+        public Task CC2014Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2014",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2014);
+    }
+}
