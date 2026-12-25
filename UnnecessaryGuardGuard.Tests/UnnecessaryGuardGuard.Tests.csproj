@@ -31,6 +31,33 @@
     <PackageReference Include="xunit.v3" Version="[4.0.3]" />
     <PackageReference Include="xunit.runner.visualstudio" Version="[3.1.5]" PrivateAssets="all" />
   </ItemGroup>
+  <!--
+    The test process lives for one run and spends much of it compiling to machine code. UGG, the compiler and the tests are compiled
+    ahead for this machine, into this project's output only: the package and the projects it is built from are not touched. Each
+    assembly is compiled again only when it changes. -p:TestReadyToRun=false leaves it out.
+  -->
+  <PropertyGroup>
+    <TestReadyToRun Condition="'$(TestReadyToRun)' == ''">true</TestReadyToRun>
+    <_Crossgen>$(NuGetPackageRoot)microsoft.netcore.app.crossgen2.$(NETCoreSdkRuntimeIdentifier)/$(BundledNETCoreAppPackageVersion)/tools/crossgen2</_Crossgen>
+    <_Crossgen Condition="$(NETCoreSdkRuntimeIdentifier.StartsWith('win'))">$(_Crossgen).exe</_Crossgen>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TestReadyToRun)' == 'true'">
+    <PackageDownload Include="microsoft.netcore.app.crossgen2.$(NETCoreSdkRuntimeIdentifier)" Version="[$(BundledNETCoreAppPackageVersion)]" />
+  </ItemGroup>
+  <Target Name="CollectPrecompileInputs" Condition="'$(TestReadyToRun)' == 'true'" DependsOnTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <_Precompile Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'Microsoft.CodeAnalysis.dll' Or '%(Filename)%(Extension)' == 'Microsoft.CodeAnalysis.CSharp.dll' Or '%(Filename)%(Extension)' == 'UnnecessaryGuardGuard.dll'" />
+      <_Precompile Include="@(IntermediateAssembly->'%(FullPath)')" />
+    </ItemGroup>
+  </Target>
+  <Target Name="PrecompileTestAssemblies" Condition="'$(TestReadyToRun)' == 'true'" DependsOnTargets="CollectPrecompileInputs" Inputs="@(_Precompile)" Outputs="@(_Precompile->'$(IntermediateOutputPath)precompiled/%(Filename)%(Extension)')">
+    <MakeDir Directories="$(IntermediateOutputPath)precompiled" />
+    <Exec Command="&quot;$(_Crossgen)&quot; &quot;%(_Precompile.FullPath)&quot; -o &quot;$(IntermediateOutputPath)precompiled/%(_Precompile.Filename)%(_Precompile.Extension)&quot; -r &quot;$(NetCoreRoot)shared/Microsoft.NETCore.App/$(BundledNETCoreAppPackageVersion)/*.dll&quot; -r &quot;@(ReferenceCopyLocalPaths->WithMetadataValue('Extension', '.dll')->'%(FullPath)', '&quot; -r &quot;')&quot; --targetos $(NETCoreSdkRuntimeIdentifier.Split('-')[0].Replace('win', 'windows')) --targetarch $(NETCoreSdkRuntimeIdentifier.Split('-')[1]) -O" StandardOutputImportance="Low" />
+  </Target>
+  <!-- After every copy to the output, which may have brought the plain assemblies back. -->
+  <Target Name="UsePrecompiledTestAssemblies" Condition="'$(TestReadyToRun)' == 'true'" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="PrecompileTestAssemblies">
+    <Copy SourceFiles="@(_Precompile->'$(IntermediateOutputPath)precompiled/%(Filename)%(Extension)')" DestinationFolder="$(OutDir)" />
+  </Target>
   <!-- ExcludeAssets="analyzers" above is not honoured for this package's analyzers (they still reach the compiler), so remove them here. -->
   <Target Name="RemoveAnalyzerAuthoringRules" AfterTargets="ResolveLockFileAnalyzers">
     <ItemGroup>
