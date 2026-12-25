@@ -1399,12 +1399,11 @@ namespace UnnecessaryGuardGuard.Guards
 
             expression = expression is IAwaitOperation awaited ? awaited.Operation : expression;
             expression = expression is IConditionalAccessOperation access ? access.WhenNotNull : expression;
-            var traceValue = TraceRule.IsTrace(SiteColumnRules.Of(_model.Compilation, condition.ToString(), GuardKind.Skip, System.Collections.Immutable.ImmutableArray.Create(statement), _returnType, null).Trace);
             return expression is IInvocationOperation call
                 && !(call.Instance is { } instance && ReferencedSymbol(ValidityTests.StripConversions(instance) ?? instance) is ILocalSymbol local && IsLocallyAllocatedScratch(local))
                 && !(CollectionStores.IsStore(call) && !HasImpureNonSdkArgumentCall(call))
                 && call.Arguments.Any(argument => argument.Value.DescendantsAndSelf().Any(node => node is IParameterReferenceOperation || (node is ILocalReferenceOperation read && ReadsLoopElement(read, _loops))))
-                && !traceValue;
+                && !TraceRule.IsTrace(SiteColumnRules.Of(_model.Compilation, condition.ToString(), GuardKind.Skip, System.Collections.Immutable.ImmutableArray.Create(statement), _returnType, null).Trace);
         }
 
         // `if (bytes.Length > 0) sink.Write(bytes)`: for a failing input the call would have had nothing to do.
