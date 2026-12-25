@@ -124,6 +124,11 @@ namespace UnnecessaryGuardGuard.Limits
             var cuts = 0;
             var visits = new[] { Seen.New(), Seen.New(), Seen.New() };
             var result = Evaluate(root, new Walk(Reach.Direct, Carried: false, visits), ref cuts);
+            if (result.Kind != BoundKind.Bound && IsStartOfARange(root))
+            {
+                result = Bound("default");
+            }
+
             return _asked.GetOrAdd(root, result);
         }
 
@@ -455,6 +460,71 @@ namespace UnnecessaryGuardGuard.Limits
             return HasNonIdentityRead(target) ? Bound("default") : default;
         }
 
+        // A constant that names something and is also computed with a value that varies (Family = Lifted, Index = Lifted + n) is
+        // the start of a range and not only a name. What it is stored into holds it too. An enum member stays a name.
+        private bool IsStartOfARange(ISymbol constant)
+        {
+            if (constant is not (IFieldSymbol { IsConst: true, ContainingType.TypeKind: not TypeKind.Enum } or ILocalSymbol { IsConst: true }))
+            {
+                return false;
+            }
+
+            var named = false;
+            var computed = false;
+            var held = new HashSet<ISymbol>(SymbolEqualityComparer.Default) { constant };
+            var next = new Queue<ISymbol>(held);
+            while (next.Count > 0)
+            {
+                var symbol = next.Dequeue();
+                foreach (var use in UsesOf(symbol))
+                {
+                    var node = Read(use.Node);
+                    named |= ReferenceEquals(symbol, constant)
+                        && (node.Parent is BinaryExpressionSyntax test && IsEquality(test)
+                            || node.Parent is ConstantPatternSyntax or CaseSwitchLabelSyntax
+                            || StoredInto(node, use.Model) is not null);
+                    computed |= IsComputedWithAVaryingValue(node, use.Model);
+                    if (StoredInto(node, use.Model) is { } holder && held.Add(holder.OriginalDefinition))
+                    {
+                        next.Enqueue(holder.OriginalDefinition);
+                    }
+                }
+            }
+
+            return named && computed;
+        }
+
+        // The variable or member the value is stored into unchanged.
+        private static ISymbol? StoredInto(SyntaxNode node, SemanticModel model) => node.Parent switch
+        {
+            AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && ReferenceEquals(assignment.Right, node) =>
+                model.GetSymbolInfo(assignment.Left).Symbol,
+            EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } => model.GetDeclaredSymbol(declarator),
+            EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax property } => model.GetDeclaredSymbol(property),
+            _ => null,
+        };
+
+        // An operand of +, -, * or << (or of their assignments) whose other side is not a constant; a constant added on the way
+        // doesn't end the search.
+        private static bool IsComputedWithAVaryingValue(SyntaxNode node, SemanticModel model)
+        {
+            while (node.Parent is BinaryExpressionSyntax binary
+                && (binary.IsKind(SyntaxKind.AddExpression) || binary.IsKind(SyntaxKind.SubtractExpression)
+                    || binary.IsKind(SyntaxKind.MultiplyExpression) || binary.IsKind(SyntaxKind.LeftShiftExpression)))
+            {
+                if (!model.GetConstantValue(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left).HasValue)
+                {
+                    return true;
+                }
+
+                node = Read(binary);
+            }
+
+            return node.Parent is AssignmentExpressionSyntax compound && ReferenceEquals(compound.Right, node)
+                && (compound.IsKind(SyntaxKind.AddAssignmentExpression) || compound.IsKind(SyntaxKind.SubtractAssignmentExpression)
+                    || compound.IsKind(SyntaxKind.MultiplyAssignmentExpression) || compound.IsKind(SyntaxKind.LeftShiftAssignmentExpression));
+        }
+
         private static bool IsEquality(BinaryExpressionSyntax binary) =>
             binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression);
 
@@ -519,7 +589,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static SyntaxNode Read(SyntaxNode node)
         {
-            while (node.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax)
+            while (node.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax or CheckedExpressionSyntax)
             {
                 node = node.Parent;
             }

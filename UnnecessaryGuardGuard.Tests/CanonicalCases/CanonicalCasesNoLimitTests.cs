@@ -968,6 +968,93 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-2165: A named number that is also the start of a range of indexes. Row O0419.
+        private const string Source2165 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2165
+            {
+                // BEGIN_CITED
+                internal sealed record Operation(int Family, int ContractIndex);
+
+                internal static class Lifting
+                {
+                    internal const int LiftFamily = 2_000_000; // <- MUST-FIRE here
+
+                    internal static bool IsLift(Operation operation) => operation.Family == LiftFamily;
+
+                    internal static Operation Lift(Operation twin) => twin with
+                    {
+                        ContractIndex = checked(LiftFamily + (twin.Family << 10)),
+                        Family = LiftFamily,
+                    };
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2166: CC-2165 with one fact changed: nothing is computed from the number, it is only a name.
+        private const string Source2166 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2166
+            {
+                // BEGIN_CITED
+                internal sealed record Operation(int Family, int ContractIndex);
+
+                internal static class Lifting
+                {
+                    internal const int LiftFamily = 2_000_000; // <- MUST-NOT-FIRE here
+
+                    internal static bool IsLift(Operation operation) => operation.Family == LiftFamily;
+
+                    internal static Operation Lift(Operation twin) => twin with
+                    {
+                        Family = LiftFamily,
+                    };
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2167: A caller who leaves the argument out gets a number nobody chose. Rows O0460, O0561, O0970.
+        private const string Source2167 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2167
+            {
+                // BEGIN_CITED
+                internal static class Drops
+                {
+                    internal static void Drop(Action<string, int> record, string route, int count = 1) => record(route, count); // <- MUST-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2168: CC-2167 with one fact changed: the parameter is required.
+        private const string Source2168 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2168
+            {
+                // BEGIN_CITED
+                internal static class Drops
+                {
+                    internal static void Drop(Action<string, int> record, string route, int count) => record(route, count); // <- MUST-NOT-FIRE here
+                }
+                // END_CITED
+            }
+            """";
+
         [Fact(DisplayName = "CC-2030")]
         public Task CC2030Async() => CanonicalCaseHarness.VerifyAsync("CC-2030", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2030);
 
@@ -1075,5 +1162,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2164")]
         public Task CC2164Async() => CanonicalCaseHarness.VerifyAsync("CC-2164", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2164);
+
+        [Fact(DisplayName = "CC-2165")]
+        public Task CC2165Async() => CanonicalCaseHarness.VerifyAsync("CC-2165", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2165);
+
+        [Fact(DisplayName = "CC-2166")]
+        public Task CC2166Async() => CanonicalCaseHarness.VerifyAsync("CC-2166", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2166);
+
+        [Fact(DisplayName = "CC-2167")]
+        public Task CC2167Async() => CanonicalCaseHarness.VerifyAsync("CC-2167", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2167);
+
+        [Fact(DisplayName = "CC-2168")]
+        public Task CC2168Async() => CanonicalCaseHarness.VerifyAsync("CC-2168", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2168);
     }
 }
