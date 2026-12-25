@@ -286,7 +286,7 @@ namespace UnnecessaryGuardGuard.Typing
             Fate fate = Fate.Passes;
             foreach (IdentifierNameSyntax name in member.DescendantNodes().OfType<IdentifierNameSyntax>())
             {
-                if (name.SpanStart < from || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, array))
+                if (name.SpanStart < from || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, array) || IsOfTheArrayOnly(name, model))
                 {
                     continue;
                 }
@@ -301,6 +301,32 @@ namespace UnnecessaryGuardGuard.Typing
             entered.Remove(array);
             return fate;
         }
+
+        // How many elements there are and whether there is an array say nothing about their values: such a mention is neither a check
+        // of them nor a use.
+        private static bool IsOfTheArrayOnly(IdentifierNameSyntax name, SemanticModel model)
+        {
+            bool OfEveryArray(SyntaxNode member) => model.GetSymbolInfo(member).Symbol is IPropertySymbol { ContainingType.SpecialType: SpecialType.System_Array };
+
+            return name.Parent switch
+            {
+                MemberAccessExpressionSyntax member when member.Expression == name => OfEveryArray(member),
+                ConditionalAccessExpressionSyntax { WhenNotNull: MemberBindingExpressionSyntax member } conditional when conditional.Expression == name => OfEveryArray(member),
+                BinaryExpressionSyntax comparison when comparison.IsKind(SyntaxKind.EqualsExpression) || comparison.IsKind(SyntaxKind.NotEqualsExpression) =>
+                    comparison.Left.IsKind(SyntaxKind.NullLiteralExpression) || comparison.Right.IsKind(SyntaxKind.NullLiteralExpression),
+                IsPatternExpressionSyntax test when test.Expression == name => IsOfTheArrayOnly(test.Pattern, OfEveryArray),
+                _ => false,
+            };
+        }
+
+        private static bool IsOfTheArrayOnly(PatternSyntax pattern, Func<SyntaxNode, bool> ofEveryArray) => pattern switch
+        {
+            ConstantPatternSyntax constant => constant.Expression.IsKind(SyntaxKind.NullLiteralExpression),
+            UnaryPatternSyntax negated => IsOfTheArrayOnly(negated.Pattern, ofEveryArray),
+            RecursivePatternSyntax { PositionalPatternClause: null, PropertyPatternClause: { } properties } =>
+                properties.Subpatterns.All(part => part.NameColon is { } named && ofEveryArray(named.Name)),
+            _ => false,
+        };
 
         private Fate FollowUseOfArray(IdentifierNameSyntax name, SemanticModel model, HashSet<ISymbol> entered) => name.Parent switch
         {

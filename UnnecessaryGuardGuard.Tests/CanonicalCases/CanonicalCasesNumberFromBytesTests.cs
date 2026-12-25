@@ -583,5 +583,73 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-2246")]
         public Task CC2246Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2246", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.UntypedNumberIndexes, Source2246);
+
+        // CC-2251: O0502, a test of an element throws.
+        private const string Source2251 =
+            """"
+            using System;
+            using System.Buffers.Binary;
+
+            namespace CanonicalCase_2251
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    private static int[] Ints(ReadOnlySpan<byte> bytes, int count)
+                    {
+                        var result = new int[count];
+                        for (var i = 0; i < count; i++)
+                            result[i] = BinaryPrimitives.ReadInt32LittleEndian(bytes[(i * sizeof(int))..]);   // <- MUST-NOT-FIRE here
+                        return result;
+                    }
+
+                    public static int At(ReadOnlySpan<byte> bytes, int[] table, int count)
+                    {
+                        var offsets = Ints(bytes, count);
+                        if (offsets[0] < 0 || offsets[0] >= table.Length) throw new ArgumentException("offset");
+                        return table[offsets[0]];
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2251")]
+        public Task CC2251Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2251", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoUntypedNumber, Source2251);
+
+        // CC-2252: O0502, the twin of 2251: only whether there is an array and how many elements it has are tested.
+        private const string Source2252 =
+            """"
+            using System;
+            using System.Buffers.Binary;
+
+            namespace CanonicalCase_2252
+            {
+                internal static class Holder
+                {
+            // BEGIN_CITED
+                    private static int[] Ints(ReadOnlySpan<byte> bytes, int count)
+                    {
+                        var result = new int[count];
+                        for (var i = 0; i < count; i++)
+                            result[i] = BinaryPrimitives.ReadInt32LittleEndian(bytes[(i * sizeof(int))..]);   // <- MUST-FIRE here
+                        return result;
+                    }
+
+                    public static int At(ReadOnlySpan<byte> bytes, int[] table, int count)
+                    {
+                        var offsets = Ints(bytes, count);
+                        if (offsets == null || offsets.Length != count) throw new ArgumentException("offsets");
+                        return table[offsets[0]];
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2252")]
+        public Task CC2252Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2252", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.UntypedNumberIndexes, Source2252);
     }
 }
