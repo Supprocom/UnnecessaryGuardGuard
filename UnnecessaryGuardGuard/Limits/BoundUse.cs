@@ -617,10 +617,15 @@ namespace UnnecessaryGuardGuard.Limits
             node.Parent is AssignmentExpressionSyntax assignment && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && ReferenceEquals(assignment.Left, node);
 
         // The forms that neither bound nor hand the value on: == and !=, a pattern, a switch, the measured side against a constant,
-        // a comparison of the member with itself and a text.
+        // a comparison of the member with itself, a text and .NET's own hash.
         private static bool IsHarmlessRead(SyntaxNode use, SemanticModel model, ISymbol target)
         {
             var node = Read(use);
+            if (IsHashed(node, model))
+            {
+                return true;
+            }
+
             return node.Parent switch
             {
                 BinaryExpressionSyntax binary when IsEquality(binary) => true,
@@ -636,6 +641,17 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => false,
             };
         }
+
+        // Given to HashCode.Combine or HashCode.Add, or asked for its own GetHashCode().
+        private static bool IsHashed(SyntaxNode node, SemanticModel model) => node.Parent switch
+        {
+            ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax call } =>
+                model.GetSymbolInfo(call).Symbol is IMethodSymbol { Name: "Combine" or "Add", ContainingType: { } owner }
+                && IdentityUse.IsMetadataType(owner, model.Compilation, "System.HashCode"),
+            MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax call } access when ReferenceEquals(access.Expression, node) =>
+                model.GetSymbolInfo(call).Symbol is IMethodSymbol { Name: nameof(GetHashCode), Parameters.IsEmpty: true, DeclaringSyntaxReferences.IsEmpty: true },
+            _ => false,
+        };
 
         private static bool IsMeasuredAgainst(ExpressionSyntax other, SemanticModel model, ISymbol target) =>
             model.GetConstantValue(other).HasValue || Names(other, model, target);

@@ -1103,6 +1103,51 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-2211: A mode that is compared by name and hashed with HashCode.Combine.
+        private const string Source2211 =
+            """"
+            #nullable enable
+            using System;
+            namespace CanonicalCase_2211
+            {
+                // BEGIN_CITED
+                internal sealed class Options
+                {
+                    internal const int Fast = 7; // <- MUST-NOT-FIRE here
+
+                    internal int Mode { get; set; } = Fast;
+
+                    internal bool IsFast => Mode == Fast;
+
+                    internal int Key(string name) => HashCode.Combine(name, Mode);
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2212: CC-2211 with one fact changed: the mode is handed to another .NET method.
+        private const string Source2212 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2212
+            {
+                // BEGIN_CITED
+                internal sealed class Options
+                {
+                    internal const int Fast = 7; // <- MUST-FIRE here
+
+                    internal int Mode { get; set; } = Fast;
+
+                    internal bool IsFast => Mode == Fast;
+
+                    internal List<int> Room() => new List<int>(Mode);
+                }
+                // END_CITED
+            }
+            """";
+
         [Fact(DisplayName = "CC-2030")]
         public Task CC2030Async() => CanonicalCaseHarness.VerifyAsync("CC-2030", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2030);
 
@@ -1228,5 +1273,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2210")]
         public Task CC2210Async() => CanonicalCaseHarness.VerifyAsync("CC-2210", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2210);
+
+        [Fact(DisplayName = "CC-2211")]
+        public Task CC2211Async() => CanonicalCaseHarness.VerifyAsync("CC-2211", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2211);
+
+        [Fact(DisplayName = "CC-2212")]
+        public Task CC2212Async() => CanonicalCaseHarness.VerifyAsync("CC-2212", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2212);
     }
 }
