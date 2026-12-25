@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         // Neither write of 99 is checked against anything.
         [Theory]
         [InlineData("internal sealed class K { private int _p; [InRange(0, 10)] internal ref int P => ref _p; }\ninternal void Set(K k) { ref int r = ref k.P; r = 99; }\ninternal int Run(K k) { if (k.P > 10) { throw new InvalidOperationException(); } return k.P; }", false)]
-        [InlineData("internal sealed class K { private int _p; [InRange(0, 10)] internal ref int Get() => ref _p; }\ninternal void Set(K k) { k.Get() = 99; }\ninternal int Run(K k) { if (k.Get() > 10) { throw new InvalidOperationException(); } return k.Get(); }", false)]
+        [InlineData("internal sealed class K { private int _p; [return: InRange(0, 10)] internal ref int Get() => ref _p; }\ninternal void Set(K k) { k.Get() = 99; }\ninternal int Run(K k) { if (k.Get() > 10) { throw new InvalidOperationException(); } return k.Get(); }", false)]
         [InlineData("internal sealed class K { private int _p; [InRange(0, 10)] internal int this[int i] { get => _p; set => _p = value; } }\ninternal void Set(K k) { k[0] = 99; }\ninternal int Run(K k) { if (k[0] > 10) { throw new InvalidOperationException(); } return k[0]; }", false)]
         public async Task AReferenceOrAnIndexerThatIsWrittenWithoutACheckGivesNoRangeAsync(string members, bool reported) =>
             Assert.Equal(reported, await FoundAsync(members, "UGG1001").ConfigureAwait(true));
