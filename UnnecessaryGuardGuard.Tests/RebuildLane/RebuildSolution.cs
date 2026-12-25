@@ -85,10 +85,19 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         public async Task RestoreAsync(CancellationToken cancellation) =>
             await RunAsync(RestoreArguments, cancellation).ConfigureAwait(false);
 
-        /// <summary>Builds the solution in Release without restoring. A binary log is written when <paramref name="binaryLog"/> is set.</summary>
-        public async Task BuildAsync(string? binaryLog, CancellationToken cancellation)
+        /// <summary>
+        /// Builds the solution in Release without restoring. A binary log is written when <paramref name="binaryLog"/> is set. With
+        /// <paramref name="oneProcess"/> no build server takes part, so that the build's processor time is all its own; a build that is
+        /// there for its outputs uses the compiler server of the test run.
+        /// </summary>
+        public async Task BuildAsync(string? binaryLog, CancellationToken cancellation, bool oneProcess = false)
         {
-            var arguments = new List<string> { "build", "Rebuild.slnx", "-c", "Release", "--no-restore", "-m:1", "--disable-build-servers", "-nologo", "-v:q" };
+            var arguments = new List<string> { "build", "Rebuild.slnx", "-c", "Release", "--no-restore", "-m:1", "-nologo", "-v:q" };
+            if (oneProcess)
+            {
+                arguments.Add("--disable-build-servers");
+            }
+
             if (binaryLog is not null)
             {
                 arguments.Add("-bl:" + binaryLog);
