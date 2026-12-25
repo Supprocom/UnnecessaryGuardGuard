@@ -567,6 +567,33 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-2052: A setting read into a local and handed on from there: what gets it is not read, so it stays a default.
+        private const string Source2052 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2052
+            {
+                // BEGIN_CITED
+                internal sealed class Options
+                {
+                    internal const int Unlimited = -1;
+                    private const int DefaultDepth = 64; // <- MUST-FIRE here
+
+                    internal int MaxDepth { get; set; } = DefaultDepth;
+
+                    internal void Apply(JsonSerializerOptions reader)
+                    {
+                        if (MaxDepth == Unlimited) return;
+                        var depth = MaxDepth;
+                        reader.MaxDepth = depth;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
         [Fact(DisplayName = "CC-2030")]
         public Task CC2030Async() => CanonicalCaseHarness.VerifyAsync("CC-2030", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2030);
 
@@ -626,5 +653,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2049")]
         public Task CC2049Async() => CanonicalCaseHarness.VerifyAsync("CC-2049", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2049);
+
+        [Fact(DisplayName = "CC-2052")]
+        public Task CC2052Async() => CanonicalCaseHarness.VerifyAsync("CC-2052", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2052);
     }
 }

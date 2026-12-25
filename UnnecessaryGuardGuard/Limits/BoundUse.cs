@@ -494,14 +494,12 @@ namespace UnnecessaryGuardGuard.Limits
             });
         }
 
-        // A member that nothing outside the assembly sees, that is compared for equality with a named constant and that no read hands
-        // to code that can't be read. Its own uses then decide whether something bounds.
+        // A member that nothing outside the assembly sees, that is compared for equality with a named constant and of which every
+        // read is known to be harmless. Its own uses then decide whether something bounds.
         private bool HoldsATag(ISymbol target) =>
             !IsSeenOutside(target)
-            && UsesOf(target).Any(use => use.Node.Parent is BinaryExpressionSyntax binary && IsEquality(binary)
-                    && IsNamedConstant(ReferenceEquals(binary.Left, use.Node) ? binary.Right : binary.Left, use.Model)
-                || use.Node.Parent is IsPatternExpressionSyntax or SwitchExpressionSyntax or SwitchStatementSyntax)
-            && !UsesOf(target).Any(use => IsHandedOut(use.Node, use.Model, target));
+            && UsesOf(target).Any(use => IsTestedForAName(use.Node, use.Model))
+            && UsesOf(target).All(use => IsWrittenOnly(use.Node) || IsHarmlessRead(use.Node, use.Model, target));
 
         private static bool IsSeenOutside(ISymbol symbol)
         {
@@ -519,23 +517,56 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool IsNamedConstant(ExpressionSyntax expression, SemanticModel model) =>
             model.GetSymbolInfo(expression).Symbol is IFieldSymbol { IsConst: true } or ILocalSymbol { IsConst: true };
 
-        // The value is given to a method or a member that is declared in no source file here. A comparison of the member with itself
-        // (a.CompareTo(b) of the same member) stays inside.
-        private static bool IsHandedOut(SyntaxNode node, SemanticModel model, ISymbol target)
+        private static SyntaxNode Read(SyntaxNode node)
         {
-            switch (node.Parent)
+            while (node.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax)
             {
-                case ArgumentSyntax { Parent.Parent: ExpressionSyntax call }:
-                    var called = model.GetSymbolInfo(call).Symbol;
-                    var itself = call is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var receiver } }
-                        && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(receiver).Symbol?.OriginalDefinition, target.OriginalDefinition);
-                    return !itself && called is not null && called.DeclaringSyntaxReferences.IsEmpty;
-                case AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Right, node):
-                    return model.GetSymbolInfo(assignment.Left).Symbol is { } written && written.DeclaringSyntaxReferences.IsEmpty;
-                default:
-                    return false;
+                node = node.Parent;
             }
+
+            return node;
         }
+
+        private static bool IsTestedForAName(SyntaxNode use, SemanticModel model)
+        {
+            var node = Read(use);
+            return node.Parent switch
+            {
+                BinaryExpressionSyntax binary when IsEquality(binary) => IsNamedConstant(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model),
+                IsPatternExpressionSyntax or SwitchExpressionSyntax or SwitchStatementSyntax => true,
+                _ => false,
+            };
+        }
+
+        private static bool IsWrittenOnly(SyntaxNode node) =>
+            node.Parent is AssignmentExpressionSyntax assignment && assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && ReferenceEquals(assignment.Left, node);
+
+        // The forms that neither bound nor hand the value on: == and !=, a pattern, a switch, the measured side against a constant,
+        // a comparison of the member with itself and a text.
+        private static bool IsHarmlessRead(SyntaxNode use, SemanticModel model, ISymbol target)
+        {
+            var node = Read(use);
+            return node.Parent switch
+            {
+                BinaryExpressionSyntax binary when IsEquality(binary) => true,
+                BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LessThanExpression) || binary.IsKind(SyntaxKind.LessThanOrEqualExpression)
+                    || binary.IsKind(SyntaxKind.GreaterThanExpression) || binary.IsKind(SyntaxKind.GreaterThanOrEqualExpression) =>
+                    IsMeasuredAgainst(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model, target),
+                IsPatternExpressionSyntax or SwitchExpressionSyntax or SwitchStatementSyntax or BaseExpressionColonSyntax or InterpolationSyntax => true,
+                // a.CompareTo(b) of the same member: as the receiver, and as the argument.
+                MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax { ArgumentList.Arguments: var arguments } } access when ReferenceEquals(access.Expression, node) =>
+                    arguments.Any(argument => Names(argument.Expression, model, target)),
+                ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var receiver } } } =>
+                    Names(receiver, model, target),
+                _ => false,
+            };
+        }
+
+        private static bool IsMeasuredAgainst(ExpressionSyntax other, SemanticModel model, ISymbol target) =>
+            model.GetConstantValue(other).HasValue || Names(other, model, target);
+
+        private static bool Names(ExpressionSyntax expression, SemanticModel model, ISymbol target) =>
+            SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(expression).Symbol?.OriginalDefinition, target.OriginalDefinition);
 
         private bool HasPlainReassignment(ISymbol local) =>
             MatchingIdentifiers(local).Any(name =>
