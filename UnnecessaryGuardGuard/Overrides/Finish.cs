@@ -23,6 +23,23 @@ namespace UnnecessaryGuardGuard.Overrides
             ReportSummary(context, state, counts, unfinished, dialHits);
         }
 
+        /// <summary>Reports every override of a project in which UGG reports nothing for it to cover.</summary>
+        internal static void ReportUnused(CompilationAnalysisContext context, SeverityPolicy policy, IOverrideIndex overrides)
+        {
+            foreach (var block in overrides.AllBlocks())
+            {
+                var location = Location.Create(block.Tree, block.HeaderSpan);
+                foreach (var id in block.Ids)
+                {
+                    if (ProblemOf(block, id) is { } problem
+                        && policy.Apply(Diagnostic.Create(UggDescriptors.StaleOverride, location, problem)) is { } stale)
+                    {
+                        context.ReportDiagnostic(stale);
+                    }
+                }
+            }
+        }
+
         private static NarrowingCounts ReportNarrowings(CompilationAnalysisContext context, UggCompilationState state)
         {
             var counts = new NarrowingCounts();

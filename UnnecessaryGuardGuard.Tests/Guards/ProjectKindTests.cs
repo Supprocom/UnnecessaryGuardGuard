@@ -24,6 +24,18 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             VerifyAsync(GuardedMembers, new HarnessOptions { IsTestProject = true });
 
         [Fact]
+        public Task AnOverrideInATestProjectCoversNothingAsync() => VerifyAsync(
+            """
+            public void M(string? s)
+            {
+                {|UGG3004:// UGG override: UGG1001|}
+                // Why: the argument is checked by the caller.
+                if (s == null) throw new InvalidOperationException();
+            }
+            """,
+            new HarnessOptions { IsTestProject = true });
+
+        [Fact]
         public Task PackableProjectMarkedAsTestProjectIsStillAnalyzedAsync() => VerifyAsync(
             """
             public void M(string? s)
