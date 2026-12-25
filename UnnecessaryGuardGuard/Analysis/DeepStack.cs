@@ -10,9 +10,10 @@ namespace UnnecessaryGuardGuard.Analysis
     /// <summary>
     /// The analyzer walks code by recursion in many places, and a compiler thread on Windows has 1.5 MB of stack, so deeply nested
     /// code overflowed it and ended the compiler process. Where a compilation holds code deeper than that stack takes, every action
-    /// runs on a thread of its own whose stack is sized to the code. The thread is taken at the start of an action, before the action
-    /// sets anything of the thread (limits, dial counter, footprint), so nothing has to be carried over. <c>Measure</c> says up to
-    /// which depth this holds.
+    /// runs on another thread whose stack is sized to the code. The thread is taken at the start of an action, before the action
+    /// sets anything of the thread (limits, dial counter, footprint), so nothing has to be carried over. A thread that has ended an
+    /// action waits for the next one: starting a thread for every action cost more than the actions. There are as many as actions
+    /// run at once. <c>Measure</c> says up to which depth this holds.
     /// </summary>
     internal static class DeepStack
     {
@@ -25,6 +26,9 @@ namespace UnnecessaryGuardGuard.Analysis
         private const int BytesPerLevel = 16 * 1024;
 
         private static readonly ConditionalWeakTable<Compilation, StrongBox<int>> Sizes = new();
+
+        // The threads that wait for an action; locked for every use.
+        private static readonly Stack<Worker> Idle = new();
 
         [ThreadStatic]
         private static int _current;
@@ -51,32 +55,45 @@ namespace UnnecessaryGuardGuard.Analysis
                     return;
                 }
 
-                ExceptionDispatchInfo? failure = null;
-                var thread = new Thread(
-                    () =>
+                var worker = Take(size);
+                try
+                {
+                    worker.Run(size, action);
+                }
+                finally
+                {
+                    lock (Idle)
                     {
-                        _onDeepThread = true;
-                        _current = size;
-                        try
-                        {
-                            action();
-                        }
-#pragma warning disable CA1031 // Not swallowed: thrown again on the thread that asked.
-                        catch (Exception exception)
-#pragma warning restore CA1031
-                        {
-                            failure = ExceptionDispatchInfo.Capture(exception);
-                        }
-                    },
-                    size);
-                thread.Start();
-                thread.Join();
-                failure?.Throw();
+                        Idle.Push(worker);
+                    }
+                }
             }
             finally
             {
                 _current = outer;
             }
+        }
+
+        // A waiting thread with enough stack, or a new one. One with too little ends, so that there are no more threads than have run at once.
+        private static Worker Take(int size)
+        {
+            Worker? smaller = null;
+            lock (Idle)
+            {
+                if (Idle.Count > 0)
+                {
+                    var waiting = Idle.Pop();
+                    if (waiting.Size >= size)
+                    {
+                        return waiting;
+                    }
+
+                    smaller = waiting;
+                }
+            }
+
+            smaller?.End();
+            return new Worker(size);
         }
 
         private static StrongBox<int> Measure(Compilation compilation)
@@ -109,6 +126,86 @@ namespace UnnecessaryGuardGuard.Analysis
             }
 
             return deepest;
+        }
+
+        // One thread and the action it is given. It holds nothing of an action once that has ended.
+        private sealed class Worker
+        {
+            private readonly object _gate = new();
+            private Action? _action;
+            private ExceptionDispatchInfo? _failure;
+            private int _asked;
+            private bool _ended;
+
+            public Worker(int size)
+            {
+                Size = size;
+                var thread = new Thread(Work, size) { IsBackground = true };
+                thread.Start();
+            }
+
+            public int Size { get; }
+
+            /// <summary>Runs <paramref name="action"/> on this thread and returns when it has ended.</summary>
+            public void Run(int size, Action action)
+            {
+                ExceptionDispatchInfo? failure;
+                lock (_gate)
+                {
+                    _asked = size;
+                    _action = action;
+                    Monitor.PulseAll(_gate);
+                    while (_action is not null)
+                    {
+                        _ = Monitor.Wait(_gate);
+                    }
+
+                    failure = _failure;
+                    _failure = null;
+                }
+
+                failure?.Throw();
+            }
+
+            public void End()
+            {
+                lock (_gate)
+                {
+                    _ended = true;
+                    Monitor.PulseAll(_gate);
+                }
+            }
+
+            private void Work()
+            {
+                _onDeepThread = true;
+                lock (_gate)
+                {
+                    while (!_ended)
+                    {
+                        if (_action is null)
+                        {
+                            _ = Monitor.Wait(_gate);
+                            continue;
+                        }
+
+                        _current = _asked;
+                        try
+                        {
+                            _action();
+                        }
+#pragma warning disable CA1031 // Not swallowed: thrown again on the thread that asked.
+                        catch (Exception exception)
+#pragma warning restore CA1031
+                        {
+                            _failure = ExceptionDispatchInfo.Capture(exception);
+                        }
+
+                        _action = null;
+                        Monitor.PulseAll(_gate);
+                    }
+                }
+            }
         }
     }
 }
