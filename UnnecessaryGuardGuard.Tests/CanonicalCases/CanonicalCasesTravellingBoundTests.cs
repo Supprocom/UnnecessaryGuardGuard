@@ -759,14 +759,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source2019);
 
-        // CC-2100: the list is thrown only together with another condition: without it the violation is lost.
-        private const string Source2100 =
+        // CC-2213: the list is thrown only together with another condition: without it the violation is lost.
+        private const string Source2213 =
             """"
             using System;
             using System.Collections.Generic;
             using System.IO;
 
-            namespace CanonicalCase_2100
+            namespace CanonicalCase_2213
             {
                 public sealed class Limits
                 {
@@ -786,22 +786,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2100")]
-        public Task CC2100Async() =>
+        [Fact(DisplayName = "CC-2213")]
+        public Task CC2213Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2100",
+                "CC-2213",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
-                Source2100);
+                Source2213);
 
-        // CC-2101: the yes-or-no method is also handed on as a value, and nobody knows what is done with its answer.
-        private const string Source2101 =
+        // CC-2214: the yes-or-no method is also handed on as a value, and nobody knows what is done with its answer.
+        private const string Source2214 =
             """"
             using System;
             using System.Collections.Generic;
             using System.IO;
 
-            namespace CanonicalCase_2101
+            namespace CanonicalCase_2214
             {
                 public sealed class Limits
                 {
@@ -822,22 +822,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2101")]
-        public Task CC2101Async() =>
+        [Fact(DisplayName = "CC-2214")]
+        public Task CC2214Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2101",
+                "CC-2214",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
-                Source2101);
+                Source2214);
 
-        // CC-2102: the same method is asked twice in one check, and both answers are thrown.
-        private const string Source2102 =
+        // CC-2215: the same method is asked twice in one check, and both answers are thrown.
+        private const string Source2215 =
             """"
             using System;
             using System.Collections.Generic;
             using System.IO;
 
-            namespace CanonicalCase_2102
+            namespace CanonicalCase_2215
             {
                 public sealed class Limits
                 {
@@ -867,22 +867,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2102")]
-        public Task CC2102Async() =>
+        [Fact(DisplayName = "CC-2215")]
+        public Task CC2215Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2102",
+                "CC-2215",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoLimit,
-                Source2102);
+                Source2215);
 
-        // CC-2103: the check throws when the list is EMPTY, so a violation passes silently.
-        private const string Source2103 =
+        // CC-2216: the check throws when the list is EMPTY, so a violation passes silently.
+        private const string Source2216 =
             """"
             using System;
             using System.Collections.Generic;
             using System.IO;
 
-            namespace CanonicalCase_2103
+            namespace CanonicalCase_2216
             {
                 public sealed class Limits
                 {
@@ -902,13 +902,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2103")]
-        public Task CC2103Async() =>
+        [Fact(DisplayName = "CC-2216")]
+        public Task CC2216Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2103",
+                "CC-2216",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
-                Source2103);
+                Source2216);
 
         // CC-2170: the twin of CC-2008: Validate asks for the refusal and drops it.
         private const string Source2170 =
@@ -1253,7 +1253,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source2178);
 
-        // CC-2179: the twin of CC-2102: the second answer is dropped.
+        // CC-2179: the twin of CC-2215: the second answer is dropped.
         private const string Source2179 =
             """"
             using System;
@@ -1742,5 +1742,87 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source2207);
+
+        // CC-2208: the answer goes into a local that only the next statement reads, to return it: the same as returning the call.
+        private const string Source2208 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2208
+            {
+                public static class Walk
+                {
+                    public static void Validate(int depth, bool verbose)
+                    {
+                        if (Refusal(depth, verbose) is { } refusal)
+                            throw new InvalidDataException(refusal);
+                    }
+
+                    // BEGIN_CITED
+                    private static string? Refusal(int depth, bool verbose)
+                    {
+                        if (depth is > 64)   // <- MUST-NOT-FIRE here
+                            return "too deep";
+                        if (depth is 0)
+                            return null;
+                        var answer = Refusal(depth - 1, verbose);
+                        return answer;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2208")]
+        public Task CC2208Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2208",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimit,
+                Source2208);
+
+        // CC-2209: the local is returned only when asked for, so the answer can be lost.
+        private const string Source2209 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2209
+            {
+                public static class Walk
+                {
+                    public static void Validate(int depth, bool verbose)
+                    {
+                        if (Refusal(depth, verbose) is { } refusal)
+                            throw new InvalidDataException(refusal);
+                    }
+
+                    // BEGIN_CITED
+                    private static string? Refusal(int depth, bool verbose)
+                    {
+                        if (depth is > 64)   // <- MUST-FIRE here
+                            return "too deep";
+                        if (depth is 0)
+                            return null;
+                        var answer = Refusal(depth - 1, verbose);
+                        if (verbose)
+                            return answer;
+                        return null;
+                    }
+                    // END_CITED
+                }
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2209")]
+        public Task CC2209Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2209",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2209);
     }
 }

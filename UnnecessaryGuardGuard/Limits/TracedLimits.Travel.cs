@@ -322,13 +322,20 @@ namespace UnnecessaryGuardGuard.Limits
             return told;
         }
 
-        // The method that returns this call's answer unchanged; null when the answer is used in another way.
+        // The method that returns this call's answer unchanged, at once or through a local that is returned by the next statement and
+        // used nowhere else; null when the answer is used in another way.
         private IMethodSymbol? PassedOnBy(IInvocationOperation call)
         {
-            IOperation current = call;
-            while (current.Parent is IParenthesizedOperation or IConversionOperation)
+            var current = Unwrapped(call);
+            if (current.Parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator })
             {
-                current = current.Parent;
+                var uses = UsesOf(declarator.Symbol).ToList();
+                if (uses.Count != 1 || !IsReturnedNext(declarator, Unwrapped(uses[0].Use)))
+                {
+                    return null;
+                }
+
+                current = Unwrapped(uses[0].Use);
             }
 
             if (current.Parent is not IReturnOperation { Kind: OperationKind.Return } returned)
@@ -346,6 +353,22 @@ namespace UnnecessaryGuardGuard.Limits
 
             return MethodOf(returned);
         }
+
+        private static IOperation Unwrapped(IOperation value)
+        {
+            while (value.Parent is IParenthesizedOperation or IConversionOperation)
+            {
+                value = value.Parent;
+            }
+
+            return value;
+        }
+
+        // `var r = Ask(); return r;`: nothing stands between the two that could decide against handing it on.
+        private static bool IsReturnedNext(IVariableDeclaratorOperation declarator, IOperation use) =>
+            declarator.Syntax.Parent?.Parent is LocalDeclarationStatementSyntax { Parent: BlockSyntax block } declaration
+            && use.Parent?.Syntax is ReturnStatementSyntax returned
+            && block.Statements.IndexOf(returned) == block.Statements.IndexOf(declaration) + 1;
 
         private IMethodSymbol? MethodOf(IOperation operation) =>
             _state.GetSemanticModel(operation.Syntax.SyntaxTree).GetEnclosingSymbol(operation.Syntax.SpanStart) as IMethodSymbol;
