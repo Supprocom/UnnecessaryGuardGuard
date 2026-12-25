@@ -289,6 +289,146 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2289Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2289", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2289);
 
+        // CC-2290: CC-1995 with a second test: the depth still cuts the tree off.
+        private const string Source2290 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2290
+            {
+                // BEGIN_CITED
+                public sealed class Node { public Node? Left { get; init; } }
+                public static class C
+                {
+                    public static void Walk(Node node, int depth, int most, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(node);
+                        ArgumentNullException.ThrowIfNull(found);
+                        found.Add(node);
+                        if (depth < most && node.Left is not null)   // <- MUST-FIRE here
+                        {
+                            Walk(node.Left, depth + 1, most, found);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2290")]
+        public Task CC2290Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2290", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2290);
+
+        // CC-2291: both parts have to be there, so a left part without a right one is passed over.
+        private const string Source2291 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2291
+            {
+                // BEGIN_CITED
+                public sealed class Node { public Node? Left { get; init; } public Node? Right { get; init; } }
+                public static class C
+                {
+                    public static void Walk(Node node, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(node);
+                        ArgumentNullException.ThrowIfNull(found);
+                        found.Add(node);
+                        if (node.Left is not null && node.Right is not null)   // <- MUST-FIRE here
+                        {
+                            Walk(node.Left, found);
+                            Walk(node.Right, found);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2291")]
+        public Task CC2291Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2291", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2291);
+
+        // CC-2292: both tests say only that there is something left to walk.
+        private const string Source2292 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2292
+            {
+                // BEGIN_CITED
+                public sealed class Node { public Node? Left { get; init; } }
+                public static class C
+                {
+                    public static void Walk(Node? node, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(found);
+                        if (node is not null && node.Left is not null)   // <- MUST-NOT-FIRE here
+                        {
+                            Walk(node.Left, found);
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2292")]
+        public Task CC2292Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2292", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source2292);
+
+        // CC-2293: an empty list has no child, so testing that it holds one passes nothing over, however the test is written.
+        private const string Source2293 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2293
+            {
+                // BEGIN_CITED
+                public sealed class Node { public List<Node> Children { get; } = new(); }
+                public static class C
+                {
+                    public static void Walk(Node node, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(node);
+                        ArgumentNullException.ThrowIfNull(found);
+                        found.Add(node);
+                        if (node.Children.Count > 0)   // <- MUST-NOT-FIRE here
+                        {
+                            foreach (var child in node.Children)
+                            {
+                                Walk(child, found);
+                            }
+                        }
+                    }
+
+                    public static void WalkByPattern(Node node, List<Node> found)
+                    {
+                        ArgumentNullException.ThrowIfNull(node);
+                        ArgumentNullException.ThrowIfNull(found);
+                        found.Add(node);
+                        if (node is { Children.Count: > 0 })   // <- MUST-NOT-FIRE here
+                        {
+                            foreach (var child in node.Children)
+                            {
+                                WalkByPattern(child, found);
+                            }
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2293")]
+        public Task CC2293Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2293", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoThrownAwayWorkOrSkip, Source2293);
+
         // CC-1996: the sink works and prints: on the skipping side neither happens.
         private const string Source1996 =
             """"

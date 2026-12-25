@@ -66,7 +66,7 @@ namespace UnnecessaryGuardGuard.Guards
                     if (steps.Count > 0)
                     {
                         // A bound on a count cuts off whatever travels along with it, so under one nothing may.
-                        if (!bounds.Any(bound => steps.All(step => step.Step == bound.Towards && bound.Fixed.All(step.Keeps.Contains)
+                        if (!bounds.All(bound => steps.All(step => step.Step == bound.Towards && bound.Fixed.All(step.Keeps.Contains)
                             && (bound.Towards == Step.Into ? Covers(bound.Tested, step.Passed) : step.Alone))))
                         {
                             return false;
@@ -315,7 +315,8 @@ namespace UnnecessaryGuardGuard.Guards
             || value.DescendantsAndSelf().Any(node => node is IParameterReferenceOperation read && SymbolEqualityComparer.Default.Equals(read.Parameter.OriginalDefinition, parameter.OriginalDefinition));
 
         // The bounds on `parameter` that hold while the recursion goes on: which way a step must go to reach them, and the other parameters
-        // the bound reads, which every call has to hand back unchanged.
+        // the bound reads, which every call has to hand back unchanged. Every one of them can pass something over, so every call has to meet
+        // all of them, and a part of the condition that is no bound leaves none.
         private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> Bounds(IOperation condition, bool negated, IParameterSymbol parameter)
         {
             switch (ValidityTests.StripConversions(condition))
@@ -323,9 +324,9 @@ namespace UnnecessaryGuardGuard.Guards
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
                     return Bounds(not.Operand, !negated, parameter);
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } both when !negated:
-                    return Bounds(both.LeftOperand, negated, parameter).Concat(Bounds(both.RightOperand, negated, parameter));
+                    return Every(Bounds(both.LeftOperand, negated, parameter), Bounds(both.RightOperand, negated, parameter));
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } either when negated:
-                    return Bounds(either.LeftOperand, negated, parameter).Concat(Bounds(either.RightOperand, negated, parameter));
+                    return Every(Bounds(either.LeftOperand, negated, parameter), Bounds(either.RightOperand, negated, parameter));
                 case IIsPatternOperation test:
                     if (SizeOf(test.Value, parameter) is { } counted)
                     {
@@ -342,6 +343,15 @@ namespace UnnecessaryGuardGuard.Guards
                 default:
                     return Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
             }
+        }
+
+        // The bounds of two parts that both hold.
+        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> Every(
+            IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> first, IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> second)
+        {
+            var left = first.ToList();
+            var right = second.ToList();
+            return left.Count == 0 || right.Count == 0 ? Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>() : left.Concat(right);
         }
 
         // What a pattern says while it holds (or while it doesn't), read as the tests it consists of: about the value, or about the member
@@ -379,16 +389,9 @@ namespace UnnecessaryGuardGuard.Guards
                             return none;
                         }
 
-                        List<(Step, List<IParameterSymbol>, Place?)> says;
-                        if (member is IPropertyReferenceOperation property && IsSize(property))
-                        {
-                            // As with the size read in an expression, it is the size of what is passed itself.
-                            says = path.IsEmpty && IsItself(value, parameter) && LeavesOnlyNonEmpty(subpattern.Pattern, true) ? Ends(value).ToList() : none.ToList();
-                        }
-                        else
-                        {
-                            says = Tests(value, path.Add(member.Member), subpattern.Pattern, true, parameter).ToList();
-                        }
+                        var says = member is IPropertyReferenceOperation property && IsSize(property)
+                            ? (LeavesOnlyNonEmpty(subpattern.Pattern, true) ? Present(value, path, parameter).ToList() : none.ToList())
+                            : Tests(value, path.Add(member.Member), subpattern.Pattern, true, parameter).ToList();
 
                         if (says.Count == 0)
                         {
@@ -475,9 +478,9 @@ namespace UnnecessaryGuardGuard.Guards
             && (WellKnown.IsMeasure(read.Property, read.Instance?.Type, compilation)
                 || IdentityUse.ImplementsCollectionCount(read.Property, read.Instance?.Type ?? read.Property.ContainingType, compilation));
 
-        // What a size read from the parameter is the size of, or null.
+        // What a size read from the parameter or a part of it is the size of, or null.
         private static IOperation? SizeOf(IOperation? value, IParameterSymbol parameter) =>
-            ValidityTests.StripConversions(value) is IPropertyReferenceOperation { Instance: { } sized } read && IsSize(read) && IsItself(sized, parameter)
+            ValidityTests.StripConversions(value) is IPropertyReferenceOperation { Instance: { } sized } read && IsSize(read) && (IsItself(sized, parameter) || IsPartOf(sized, parameter))
                 ? sized
                 : null;
 
@@ -532,7 +535,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return new[] { (down ? Step.Down : Step.Up, others, (Place?)null) };
             }
 
-            // The size of what is passed, with every call passing a part of it. Only "not empty" ends there: above any other limit, what lies
+            // The size of what is walked, with every call passing a part of it. Only "not empty" ends there: above any other limit, what lies
             // under it is cut off.
             var strict = (kind is BinaryOperatorKind.GreaterThan or BinaryOperatorKind.LessThan) != negated;
             return down && limit.ConstantValue is { HasValue: true, Value: int least } && least == (strict ? 0 : 1) && SizeOf(measured, parameter) is { } sized
