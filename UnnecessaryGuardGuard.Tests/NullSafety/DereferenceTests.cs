@@ -122,7 +122,7 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                 }
                 """).ConfigureAwait(true);
 
-            Assert.Equal(new[] { "order", "order" }, found.Where(one => one.Id == "UGG5001").Select(one => one.Location.SourceTree!.ToString(one.Location.SourceSpan)));
+            Assert.Equal(new[] { "order", "order" }, found.Where(one => one.Id == "UGG5001").Select(one => one.Location.SourceTree!.GetText().ToString(one.Location.SourceSpan)));
         }
     }
 }
