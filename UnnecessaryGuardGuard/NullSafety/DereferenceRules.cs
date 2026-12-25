@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.ClassOne;
 
 namespace UnnecessaryGuardGuard.NullSafety
 {
@@ -11,6 +12,7 @@ namespace UnnecessaryGuardGuard.NullSafety
     internal sealed class DereferenceRules
     {
         private readonly UggCompilationState _state;
+
 
         public DereferenceRules(UggCompilationState state) => _state = state;
 
@@ -131,6 +133,15 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         private void Report(SyntaxNodeAnalysisContext context, ExpressionSyntax receiver)
         {
+            // A test for null makes the compiler's flow state "may be null" even where the value was proven not null before it,
+            // so the method's own facts are asked. They need nothing from other methods, so the finding still shows at once.
+            if (context.SemanticModel.GetOperation(receiver, context.CancellationToken) is { } value
+                && context.SemanticModel.GetEnclosingSymbol(receiver.SpanStart, context.CancellationToken) is { } owner
+                && ClassOneArea.IsProvenNotNull(value, owner, _state))
+            {
+                return;
+            }
+
             var message = $"'{SyntaxSnippet.Of(receiver)}' may be null here, and this dereferences it. Make the value non-null where it comes from.";
             _state.Sink.Report(Diagnostic.Create(UggDescriptors.MaybeNullDereference, receiver.GetLocation(), message), context.ReportDiagnostic);
         }

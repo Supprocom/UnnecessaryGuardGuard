@@ -41,7 +41,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
                 .WithWarningLevel(options.WarningLevel)
                 .WithSpecificDiagnosticOptions(specific)
                 .WithSyntaxTreeOptionsProvider(new TestSyntaxTreeOptions(ParseConfig(options).TreeOptions));
-            return CSharpCompilation.Create(options.AssemblyName, trees, FrameworkReferences.Value.AddRange(options.ExtraReferences), compilationOptions);
+            return CSharpCompilation.Create(options.AssemblyName, trees, (options.FrameworkReferences ?? FrameworkReferences.Value).Concat(options.ExtraReferences), compilationOptions);
         }
 
         private static Dictionary<string, ReportDiagnostic> BuildSpecificOptions(HarnessOptions options, ReportDiagnostic generalOption)
