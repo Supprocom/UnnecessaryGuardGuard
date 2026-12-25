@@ -210,8 +210,8 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             var first = runs[0];
             foreach (var run in runs.Skip(1))
             {
-                var missing = first.Findings.Except(run.Findings, StringComparer.Ordinal).Take(5).ToList();
-                var extra = run.Findings.Except(first.Findings, StringComparer.Ordinal).Take(5).ToList();
+                var missing = first.Findings.Except(run.Findings, StringComparer.Ordinal).ToList();
+                var extra = run.Findings.Except(first.Findings, StringComparer.Ordinal).ToList();
                 Assert.True(
                     first.Findings.SequenceEqual(run.Findings, StringComparer.Ordinal),
                     $"run '{run.Name}' differs from run '{first.Name}':\nonly in '{first.Name}': {string.Join("\n  ", missing)}\nonly in '{run.Name}': {string.Join("\n  ", extra)}");
