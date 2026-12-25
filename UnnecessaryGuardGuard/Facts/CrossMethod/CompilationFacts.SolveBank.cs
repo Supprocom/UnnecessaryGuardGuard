@@ -30,6 +30,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
+            using OrderProbe.CheckScope probeCheck = OrderProbe.Check("solve-bank exactNeeded=" + exactNeeded + " running=" + (running is not null));
             if (!receipt.IsEmpty && !CanMatchSolveReceipt(symbolFacts, compFacts, running, receipt, exactNeeded))
             {
                 return false;
@@ -48,6 +49,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 running?.MarkUpperBoundReuse();
             }
 
+            probeCheck.Fits = true;
             replayReads = reads;
             return true;
         }
@@ -306,7 +308,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return CanReplayReceiptInRequest(running, receipt);
             }
 
-            return ExecuteReceiptReplay(this, receipt);
+            using OrderProbe.CheckScope probeCheck = OrderProbe.Check("peek-pure-receipt");
+            probeCheck.Fits = ExecuteReceiptReplay(this, receipt);
+            return probeCheck.Fits;
         }
 
         private static bool MatchPureQueries(

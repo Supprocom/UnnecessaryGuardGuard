@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
@@ -20,7 +22,45 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         public static bool Watched(ISymbol key) => (key is IParameterSymbol p ? p.ContainingSymbol : key).Name == "ReadsOf";
 
-        public static string Stack() => string.Join("\n", Environment.StackTrace.Split('\n').Where(l => l.Contains("UnnecessaryGuardGuard", StringComparison.Ordinal) && !l.Contains("OrderProbe", StringComparison.Ordinal)).Take(60));
+        [ThreadStatic]
+        private static List<CheckScope>? _checks;
+
+        private static int _checkIds;
+
+        // Every caller of Stack logs a top-level request about ReadsOf: the checks open around it are named and marked.
+        public static string Stack()
+        {
+            var open = _checks is { Count: > 0 } checks ? string.Join(", ", checks.Select(c => "#" + c.Id + " " + c.Kind)) : "none";
+            _checks?.ForEach(c => c.Asked = true);
+            return "INSIDE CHECK OF A KEPT SOLUTION: " + open + "\n" + string.Join("\n", Environment.StackTrace.Split('\n').Where(l => l.Contains("UnnecessaryGuardGuard", StringComparison.Ordinal) && !l.Contains("OrderProbe", StringComparison.Ordinal)).Take(200));
+        }
+
+        public static CheckScope Check(string kind)
+        {
+            var scope = new CheckScope(Interlocked.Increment(ref _checkIds), kind);
+            (_checks ??= new List<CheckScope>()).Add(scope);
+            return scope;
+        }
+
+        public sealed class CheckScope(int id, string kind) : IDisposable
+        {
+            public int Id { get; } = id;
+
+            public string Kind { get; } = kind;
+
+            public bool Asked { get; set; }
+
+            public bool Fits { get; set; }
+
+            public void Dispose()
+            {
+                _ = _checks!.Remove(this);
+                if (Asked)
+                {
+                    Log.Enqueue($"CHECK #{Id} {Kind} {(Fits ? "SUCCEEDED" : "FAILED")}\n");
+                }
+            }
+        }
 
         public static bool Open(ISymbol key, string header)
         {

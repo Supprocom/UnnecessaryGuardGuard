@@ -148,13 +148,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            using (Footprint.Recording rec = Footprint.Record(out _))
+            using (OrderProbe.CheckScope probeCheck = OrderProbe.Check("pure-receipt-replay"))
             {
+                using Footprint.Recording rec = Footprint.Record(out _);
                 if (!ExecuteReceiptReplay(backingFacts, receipt))
                 {
                     rec.Discard();
                     return false;
                 }
+
+                probeCheck.Fits = true;
             }
 
             _activeReceipt?.Merge(receipt);

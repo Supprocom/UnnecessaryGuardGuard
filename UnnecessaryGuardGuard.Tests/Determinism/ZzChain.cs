@@ -26,7 +26,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
         private static CSharpCompilation Source(bool backward)
         {
-            var root = Base + "src/UnnecessaryGuardGuard";
+            var root = Base + "src98/UnnecessaryGuardGuard";
             var paths = Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories).OrderBy(path => path, StringComparer.Ordinal).ToList();
             var trees = paths.Select((path, i) => CSharpSyntaxTree.ParseText(File.ReadAllText(path), new CSharpParseOptions(LanguageVersion.Latest),
                 (backward ? paths.Count - i : i + 1).ToString("D5", CultureInfo.InvariantCulture) + "/" + path.Substring(root.Length + 1))).ToList();
