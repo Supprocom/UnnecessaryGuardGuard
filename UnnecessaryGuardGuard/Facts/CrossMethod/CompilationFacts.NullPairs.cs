@@ -28,15 +28,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private static readonly ConditionalWeakTable<IParameterSymbol, StrongBox<bool>> Askable = new();
 
+        /// <summary>The part of <see cref="MayHaveZeroPartner(IParameterSymbol, IOperation)"/> the signature alone answers, without binding the body.</summary>
+        internal static bool MayHaveZeroPartnerBySignature(IParameterSymbol pointer) =>
+            pointer.RefKind == RefKind.None
+            && (pointer.Type.TypeKind == TypeKind.Pointer || pointer.Type.IsReferenceType)
+            && pointer.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Ordinary, DeclaredAccessibility: Accessibility.Private } method
+            && method.Parameters.Any(static count => count.RefKind == RefKind.None && IsInteger(count.Type));
+
         /// <summary>
         /// What the method alone must show before anything outside it is read: a private ordinary method, the pointer or reference
         /// passed by value and never written, and an integer passed by value beside it.
         /// </summary>
         internal static bool MayHaveZeroPartner(IParameterSymbol pointer, IOperation body) =>
-            pointer.RefKind == RefKind.None
-            && (pointer.Type.TypeKind == TypeKind.Pointer || pointer.Type.IsReferenceType)
-            && pointer.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Ordinary, DeclaredAccessibility: Accessibility.Private } method
-            && method.Parameters.Any(static count => count.RefKind == RefKind.None && IsInteger(count.Type))
+            MayHaveZeroPartnerBySignature(pointer)
             && Askable.GetValue(pointer, key => new StrongBox<bool>(!IsWrittenIn(body, key))).Value;
 
         private Tracked<IParameterSymbol?> TrackZeroWhenNull(IParameterSymbol pointer)
