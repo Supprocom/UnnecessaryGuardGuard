@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
@@ -23,11 +24,43 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>Resolves a metadata name from the compilation's references only when the declaring assembly ships with the .NET SDK.</summary>
         public static INamedTypeSymbol? ResolveSdkType(Compilation compilation, string metadataName) =>
             SdkCache.GetValue(compilation, static _ => new ConcurrentDictionary<string, INamedTypeSymbol?>(StringComparer.Ordinal))
-                .GetOrAdd(metadataName, name => ResolveCompilationType(compilation, name) is { } found && DotNetAssemblies.ShipsWithSdk(compilation, found.ContainingAssembly) ? found : null);
+                .GetOrAdd(metadataName, name => Only(compilation.GetTypesByMetadataName(name).Where(found => DotNetAssemblies.ShipsWithSdk(compilation, found.ContainingAssembly))));
 
-        private static INamedTypeSymbol? ResolveCompilationType(Compilation compilation, string metadataName) =>
+        /// <summary>
+        /// The compilation's type of that metadata name. A library may bring its own copy of a type, so that the compiler gives no
+        /// answer for the name alone: then it is the one that ships with the .NET SDK, else the one public one. Null when there is no
+        /// such one.
+        /// </summary>
+        public static INamedTypeSymbol? ResolveType(Compilation compilation, string metadataName) =>
             CompilationTypeCache.GetValue(compilation, static _ => new ConcurrentDictionary<string, INamedTypeSymbol?>(StringComparer.Ordinal))
-                .GetOrAdd(metadataName, compilation.GetTypeByMetadataName);
+                .GetOrAdd(metadataName, name => compilation.GetTypeByMetadataName(name)
+                    ?? ResolveSdkType(compilation, name)
+                    ?? Only(compilation.GetTypesByMetadataName(name).Where(static found => found.DeclaredAccessibility == Accessibility.Public)));
+
+        private static INamedTypeSymbol? Only(IEnumerable<INamedTypeSymbol> found)
+        {
+            INamedTypeSymbol? only = null;
+            foreach (var type in found)
+            {
+                if (only is not null)
+                {
+                    return null;
+                }
+
+                only = type;
+            }
+
+            return only;
+        }
+
+        /// <summary>
+        /// True when the type is what its OWN assembly, the analysed code or a referenced one, gives for that metadata name. For an
+        /// attribute a project declares itself, as every project that uses it does: several referenced assemblies may each hold one.
+        /// </summary>
+        public static bool IsOwnType(ITypeSymbol? type, string metadataName) =>
+            type?.OriginalDefinition is { ContainingAssembly: { } assembly } definition
+            && ResolveAssemblyType(assembly, metadataName) is { } known
+            && SymbolEqualityComparer.Default.Equals(definition, known);
 
         private static INamedTypeSymbol? ResolveAssemblyType(IAssemblySymbol assembly, string metadataName) =>
             AssemblyTypeCache.GetValue(assembly, static _ => new ConcurrentDictionary<string, INamedTypeSymbol?>(StringComparer.Ordinal))
@@ -70,7 +103,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return IsLibraryType(type, metadataName);
             }
 
-            return ResolveCompilationType(compilation, metadataName) is { } known
+            return ResolveType(compilation, metadataName) is { } known
                 && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, known);
         }
 
@@ -97,7 +130,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ITypeSymbol definition = type.OriginalDefinition;
             for (int i = 0; i < metadataNames.Length; i++)
             {
-                if (ResolveCompilationType(compilation, metadataNames[i]) is { } known
+                if (ResolveType(compilation, metadataNames[i]) is { } known
                     && SymbolEqualityComparer.Default.Equals(definition, known))
                 {
                     return true;

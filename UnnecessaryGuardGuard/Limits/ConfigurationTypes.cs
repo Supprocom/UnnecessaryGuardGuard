@@ -277,7 +277,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static void VisitMarkedType(INamedTypeSymbol type, HashSet<INamedTypeSymbol> result, Compilation compilation)
         {
-            if (type.GetAttributes().Any(attribute => WellKnown.IsType(attribute.AttributeClass, compilation, MarkerAttributeName)))
+            if (type.GetAttributes().Any(attribute => WellKnown.IsOwnType(attribute.AttributeClass, MarkerAttributeName)))
             {
                 Visit(type, result);
             }

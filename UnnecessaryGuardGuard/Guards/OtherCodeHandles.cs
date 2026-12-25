@@ -287,13 +287,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool OperationWalkerHandlesSkippedArgumentKind(Compilation compilation, IConditionalOperation conditional, IMethodSymbol own, IOperation exitingBranch, INamedTypeSymbol type)
         {
-            if (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.IArgumentOperation") is not { } argOpType)
+            if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Operations.IArgumentOperation") is not { } argOpType)
             {
                 return false;
             }
 
-            var walkerBase = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationWalker");
-            var visitorBase = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationVisitor");
+            var walkerBase = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Operations.OperationWalker");
+            var visitorBase = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Operations.OperationVisitor");
             var isWalker = walkerBase is not null && InheritsFrom(type, walkerBase);
             if (!isWalker && !TypeRegistersOperationAction(compilation, type))
             {
@@ -321,7 +321,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             var innerIsArgLoop = loops[0] is IForEachLoopOperation directArgLoop
                 && directArgLoop.Locals.Any(l => SymbolEqualityComparer.Default.Equals(l.Type, argOpType));
-            var invSyntaxType = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax");
+            var invSyntaxType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax");
             var innerIsCallbackInvocationLoopUnderArgLoop = !innerIsArgLoop
                 && invSyntaxType is not null
                 && loops[0] is IForEachLoopOperation innerInvLoop
@@ -343,7 +343,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool TopLevelAndRequiresRefKindOut(Compilation compilation, IOperation condition, IParameterSymbol argParam)
         {
-            if (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.RefKind") is not { } refKindType)
+            if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.RefKind") is not { } refKindType)
             {
                 return false;
             }
@@ -402,8 +402,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool ComputeTypeRegistersOperationAction(Compilation compilation, INamedTypeSymbol type)
         {
-            var analysisCtx = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostics.AnalysisContext");
-            var compStartCtx = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostics.CompilationStartAnalysisContext");
+            var analysisCtx = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Diagnostics.AnalysisContext");
+            var compStartCtx = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Diagnostics.CompilationStartAnalysisContext");
             if (analysisCtx is null && compStartCtx is null)
             {
                 return false;
@@ -824,8 +824,8 @@ namespace UnnecessaryGuardGuard.Guards
         // What precedes the exit in the branch: a call, or a write to something the branch did not declare. The returned value counts when it calls.
         private static bool BranchDoesOwnWork(Compilation compilation, IConditionalOperation outerConditional, IOperation branch)
         {
-            var walkerType = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationWalker");
-            var visitorType = compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationVisitor");
+            var walkerType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Operations.OperationWalker");
+            var visitorType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Operations.OperationVisitor");
             bool IsWalkerDispatch(IMethodSymbol m) =>
                 (walkerType is not null && SymbolEqualityComparer.Default.Equals(m.ContainingType?.OriginalDefinition, walkerType))
                 || (visitorType is not null && SymbolEqualityComparer.Default.Equals(m.ContainingType?.OriginalDefinition, visitorType));

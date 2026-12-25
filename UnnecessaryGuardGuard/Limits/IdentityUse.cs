@@ -195,7 +195,7 @@ namespace UnnecessaryGuardGuard.Limits
         // The property is the Count of ICollection, ICollection<T> or IReadOnlyCollection<T>, or implements it on the instance's type.
         /// <summary>True when the type is, by symbol identity, one of the named metadata types of the compilation (a generic one by its definition).</summary>
         internal static bool IsMetadataType(ITypeSymbol type, Compilation compilation, params string[] metadataNames) =>
-            metadataNames.Any(name => compilation.GetTypeByMetadataName(name) is { } known && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, known));
+            metadataNames.Any(name => UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, name) is { } known && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, known));
 
         internal static bool ImplementsCollectionCount(IPropertySymbol property, ITypeSymbol type, Compilation compilation)
         {
