@@ -59,21 +59,18 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static ISymbol? BoundedDouble(IOperation value, CompilationFacts compilation) =>
             Definition(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.And, OperatorMethod: null } masked
             && Integer(masked.RightOperand) == int.MaxValue
-            && HighWordOf(Definition(masked.LeftOperand), compilation) is { } source
+            && HighWordOf(Definition(masked.LeftOperand), compilation, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default)) is { } source
             && !IsWritten(source)
                 ? VariableOf(source)
                 : null;
 
         // The operand x of "(int)(BitConverter.DoubleToInt64Bits(x) >> width of int)", as the reference in the caller.
-        private static IOperation? HighWordOf(IOperation read, CompilationFacts compilation)
+        private static IOperation? HighWordOf(IOperation read, CompilationFacts compilation, HashSet<IMethodSymbol> inProgress)
         {
-            // UGG override: UGG7001
-            // Why: the 1 is the forwarder's shape: a body that is nothing but its return.
-            if (read is IInvocationOperation { Instance: null } call
-                && BodyOf(compilation, call.TargetMethod.OriginalDefinition) is { Operations: [IReturnOperation { ReturnedValue: { } returned }] })
+            if (read is IInvocationOperation { Instance: null } call && BodyOf(compilation, call.TargetMethod.OriginalDefinition) is { } body)
             {
-                return HighWordOf(FactContext.Unwrap(returned), compilation) is IParameterReferenceOperation forwarded
-                    ? call.Arguments.Where(argument => argument.Parameter?.Ordinal == forwarded.Parameter.Ordinal)
+                return Forwarded(body, compilation, call.TargetMethod.OriginalDefinition, inProgress) is { } parameter
+                    ? call.Arguments.Where(argument => argument.Parameter?.Ordinal == parameter.Ordinal)
                         .Select(argument => FactContext.Unwrap(argument.Value))
                         .FirstOrDefault()
                     : null;
@@ -88,6 +85,43 @@ namespace UnnecessaryGuardGuard.ClassOne
                 && WellKnown.IsLibraryType(method.ContainingType, "System.BitConverter")
                     ? FactContext.Unwrap(bits.Value)
                     : null;
+        }
+
+        // The parameter, never written, whose high word every return of the method hands back; null when there is none, or more
+        // than one. What else the method does before it returns does not change the value.
+        private static IParameterSymbol? Forwarded(IBlockOperation body, CompilationFacts compilation, IMethodSymbol method, HashSet<IMethodSymbol> inProgress)
+        {
+            if (!inProgress.Add(method))
+            {
+                return null;
+            }
+
+            var sources = body.Descendants()
+                .OfType<IReturnOperation>()
+                .Where(static found => found.ReturnedValue is not null && !InNestedFunction(found))
+                .Select(found => HighWordOf(FactContext.Unwrap(found.ReturnedValue!), compilation, inProgress))
+                .ToList();
+            inProgress.Remove(method);
+            var parameters = sources
+                .Select(static source => source is IParameterReferenceOperation reference && !IsWritten(reference) ? reference.Parameter : null)
+                .Distinct<IParameterSymbol?>(SymbolEqualityComparer.Default)
+                .ToList();
+            return parameters.Count > 0 && parameters.All(parameter => SymbolEqualityComparer.Default.Equals(parameter, parameters.First()))
+                ? parameters.First()
+                : null;
+        }
+
+        private static bool InNestedFunction(IOperation operation)
+        {
+            for (IOperation? current = operation.Parent; current is not null; current = current.Parent)
+            {
+                if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // What a local that is only given its initial value holds; the value itself otherwise.
