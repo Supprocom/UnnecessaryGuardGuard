@@ -10,7 +10,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
 {
     /// <summary>
     /// A child dotnet must not inherit where MSBuildLocator pointed this process: it picks its own SDK, and with another one's
-    /// MSBUILD_EXE_PATH its restore fails without an error (six Rebuild tests on GitHub, SDK 10.0.405).
+    /// MSBUILD_EXE_PATH a restore fails without an error. Whether that is why six Rebuild tests failed on GitHub is not proven.
     /// </summary>
     public sealed class ChildProcessTests
     {
