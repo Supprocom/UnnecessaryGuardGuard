@@ -222,10 +222,10 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
                     return Bounds(not.Operand, !negated, parameter);
-                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } and when !negated:
-                    return Bounds(and.LeftOperand, negated, parameter).Concat(Bounds(and.RightOperand, negated, parameter));
-                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } or when negated:
-                    return Bounds(or.LeftOperand, negated, parameter).Concat(Bounds(or.RightOperand, negated, parameter));
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } both when !negated:
+                    return Bounds(both.LeftOperand, negated, parameter).Concat(Bounds(both.RightOperand, negated, parameter));
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } either when negated:
+                    return Bounds(either.LeftOperand, negated, parameter).Concat(Bounds(either.RightOperand, negated, parameter));
                 case IIsPatternOperation test:
                     var pattern = test.Pattern;
                     var present = !negated;
