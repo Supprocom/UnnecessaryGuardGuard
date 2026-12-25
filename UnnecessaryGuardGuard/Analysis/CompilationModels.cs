@@ -16,6 +16,12 @@ namespace UnnecessaryGuardGuard.Analysis
         public static ConcurrentDictionary<SyntaxTree, SemanticModel> MapOf(Compilation compilation) =>
             Models.GetValue(compilation, static _ => new ConcurrentDictionary<SyntaxTree, SemanticModel>());
 
+        /// <summary>
+        /// Keeps the driver's own model of a tree, handed to UGG while the driver works on that tree. The driver forgets its model
+        /// once it has finished the tree, so a model asked for later is a new one and binds every body it is asked about again.
+        /// </summary>
+        public static void Keep(Compilation compilation, SemanticModel model) => _ = MapOf(compilation).TryAdd(model.SyntaxTree, model);
+
         /// <summary>The cached <see cref="SemanticModel"/> of <paramref name="tree"/> in <paramref name="compilation"/>.</summary>
         public static SemanticModel Of(Compilation compilation, SyntaxTree tree)
         {

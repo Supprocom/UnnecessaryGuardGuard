@@ -167,6 +167,14 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private void RecordOperationBlocks(OperationBlockAnalysisContext context)
         {
+            foreach (IOperation block in context.OperationBlocks)
+            {
+                if (block.SemanticModel is { } model)
+                {
+                    CompilationModels.Keep(context.Compilation, model);
+                }
+            }
+
             Facts.SeedOperationBlocks(context.OwningSymbol, context.OperationBlocks);
             for (int i = 0; i < context.OperationBlocks.Length; i++)
             {
