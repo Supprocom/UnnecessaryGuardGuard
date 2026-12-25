@@ -29,12 +29,19 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
         private const string GlobalConfig = "is_global = true\n";
 
+        private const string Bulk = "dotnet_analyzer_diagnostic.severity = none\n";
+
+        private const string Ruleset = "<RuleSet Name=\"Off\" ToolsVersion=\"17.0\"><Rules AnalyzerId=\"UnnecessaryGuardGuard\" RuleNamespace=\"UnnecessaryGuardGuard\">"
+            + "<Rule Id=\"UGG1001\" Action=\"None\" /><Rule Id=\"UGG3103\" Action=\"None\" /></Rules></RuleSet>";
+
         [Theory]
         [InlineData("<NoWarn>UGG1001;UGG3103</NoWarn>", null, null)]
         [InlineData("", ".editorconfig", EditorConfig + PerId)]
         [InlineData("", ".editorconfig", EditorConfig + PerCategory)]
         [InlineData("", ".globalconfig", GlobalConfig + PerId)]
         [InlineData("", ".globalconfig", GlobalConfig + PerCategory)]
+        [InlineData("", ".editorconfig", EditorConfig + Bulk)]
+        [InlineData("<CodeAnalysisRuleSet>Off.ruleset</CodeAnalysisRuleSet>", "Off.ruleset", Ruleset)]
         [InlineData("<RunAnalyzers>false</RunAnalyzers>", null, null)]
         [InlineData("<RunAnalyzersDuringBuild>false</RunAnalyzersDuringBuild>", null, null)]
         [InlineData("<WarningLevel>0</WarningLevel>", null, null)]
