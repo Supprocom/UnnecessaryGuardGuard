@@ -749,7 +749,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// block's earlier operations. An operation inside another operation gets the state before the outer one.
         /// Unreachable code gets an unreachable state; null means the operation is not part of this method's graph.
         /// </summary>
-        public FactState? FactsBefore(IOperation operation)
+        public FactState? FactsBefore(IOperation operation, WalkMemo? memo = null)
         {
             // An `if` or a `?:` is reached where its condition is evaluated, and a `??` where its value is. The graph may number the block of a
             // branch (a throw) below the block of the condition, so the earliest block among the parts of the statement is not the place it is reached.
@@ -772,12 +772,63 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             BasicBlock block = _graph.Blocks[position.Block];
             FactState state = start;
-            for (int i = 0; i < position.Index; i++)
+            int from = 0;
+            if (memo is not null && memo.TryTake(this, position.Block, position.Index, out int kept, out FactState? reached))
             {
+                from = kept;
+                state = reached;
+            }
+
+            bool free = memo is not null;
+            for (int i = from; i < position.Index; i++)
+            {
+                (long, int, int) before = free ? memo!.Cost() : default;
                 state = _transfer.Apply(state, block.Operations[i]);
+                if (free)
+                {
+                    free = memo!.Cost() == before;
+                    if (free)
+                    {
+                        memo.Keep(this, position.Block, i + 1, state);
+                    }
+                }
             }
 
             return state;
+        }
+
+        /// <summary>
+        /// The states one asker has reached in the blocks it walked, so that asking about many places of one long block walks it once
+        /// and not once for each place. A state is kept only while the operations up to it cost nothing when applied: one that is
+        /// charged steps or counts a dial is applied again, so that the asker is charged and counts what it would without this.
+        /// </summary>
+        public sealed class WalkMemo
+        {
+            private readonly Dictionary<(MethodFacts Facts, int Block), (int Index, FactState State)> _reached = new();
+
+            public WalkMemo(Func<(long Steps, int Refinement, int NonConvergence)> cost) => Cost = cost;
+
+            public Func<(long Steps, int Refinement, int NonConvergence)> Cost { get; }
+
+            internal bool TryTake(MethodFacts facts, int block, int end, out int index, out FactState state)
+            {
+                if (_reached.TryGetValue((facts, block), out (int Index, FactState State) kept) && kept.Index <= end)
+                {
+                    (index, state) = kept;
+                    return true;
+                }
+
+                (index, state) = (0, null!);
+                return false;
+            }
+
+            internal void Keep(MethodFacts facts, int block, int index, FactState state)
+            {
+                if (!_reached.TryGetValue((facts, block), out (int Index, FactState State) kept) || kept.Index < index)
+                {
+                    _reached[(facts, block)] = (index, state);
+                }
+            }
         }
 
         /// <summary>
