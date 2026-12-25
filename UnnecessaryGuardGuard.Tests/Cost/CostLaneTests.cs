@@ -17,10 +17,13 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
         private const ulong Seed = 0x5EEDC0DE5EEDC0DEUL;
 
+        // Generated once for both tests; the determinism test generates a second time and compares the two.
+        private static readonly Lazy<GeneratedSource> Source = new(() => CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440));
+
         [Fact]
         public void TheGeneratorIsDeterministicAndShapedAsDocumented()
         {
-            var first = CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440);
+            var first = Source.Value;
             var second = CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440);
 
             Assert.Equal(400, first.Files.Count);
@@ -34,7 +37,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         [Fact]
         public async Task MeasureUggAnalyzerTimeAgainstCompileTimeAsync()
         {
-            var source = CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440);
+            var source = Source.Value;
             var measurement = new CostMeasurement(source);
 
             var (report, errors, findings, addedOverCompile) = await measurement.RunAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);

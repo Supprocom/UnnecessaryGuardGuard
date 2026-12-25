@@ -42,10 +42,17 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var failureTexts = new List<string>();
             var problems = new List<string>();
             var reports = new List<string>();
+            // The seeds share nothing, so they run side by side; each is reported in the order of the seeds.
+            var runs = new List<(ulong Seed, Task<LaneTally> Tally)>();
             foreach (ulong seed in SeedsToRun(headSeed))
             {
                 TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Soundness lane: seed {seed}, {programs} programs (UGG_SOUNDNESS_PROGRAMS; the gate default is {DefaultPrograms}, the full lane is 6000)."));
-                var tally = await RunLaneAsync(programs, seed, CheckBatchAsync).ConfigureAwait(true);
+                runs.Add((seed, Task.Run(() => RunLaneAsync(programs, seed, CheckBatchAsync), TestContext.Current.CancellationToken)));
+            }
+
+            foreach (var (seed, run) in runs)
+            {
+                var tally = await run.ConfigureAwait(true);
                 string summary = Summary(seed, tally);
                 TestContext.Current.SendDiagnosticMessage(summary);
                 TestContext.Current.TestOutputHelper?.WriteLine(summary);
