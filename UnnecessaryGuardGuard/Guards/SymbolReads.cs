@@ -24,6 +24,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<SyntaxNode>>> Reads = new();
 
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<string, Lazy<Dictionary<ISymbol, List<IdentifierNameSyntax>>>>> ByText = new();
+
         /// <summary>True when <paramref name="symbol"/> is read outside <paramref name="writingStatement"/> or is visible outside the assembly.</summary>
         public static bool IsObserved(Compilation compilation, ISymbol symbol, SyntaxNode writingStatement) =>
             IsVisibleOutside(symbol)
@@ -589,23 +591,34 @@ namespace UnnecessaryGuardGuard.Guards
                 return FindReferencesInRoots(compilation, definition, scopedRoots);
             }
 
-            var index = ProgramIndex.Of(compilation).Names;
-            var references = new List<IdentifierNameSyntax>();
-            if (!index.TryGetValue(definition.Name, out var candidates))
-            {
-                return references;
-            }
+            var byText = ByText.GetValue(compilation, static _ => new ConcurrentDictionary<string, Lazy<Dictionary<ISymbol, List<IdentifierNameSyntax>>>>(StringComparer.Ordinal));
+            var referred = byText.GetOrAdd(definition.Name, text => new Lazy<Dictionary<ISymbol, List<IdentifierNameSyntax>>>(() => Referred(compilation, text))).Value;
+            return referred.TryGetValue(definition, out var references) ? references : new List<IdentifierNameSyntax>();
+        }
 
-            foreach (var name in candidates)
+        // What every simple name with this text refers to. All of them are bound once: binding them again for each symbol of the
+        // same name cost one binding per symbol and name, and common names have many of both.
+        private static Dictionary<ISymbol, List<IdentifierNameSyntax>> Referred(Compilation compilation, string text)
+        {
+            var referred = new Dictionary<ISymbol, List<IdentifierNameSyntax>>(SymbolEqualityComparer.Default);
+            if (ProgramIndex.Of(compilation).Names.TryGetValue(text, out var candidates))
             {
-                var referenced = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, name.SyntaxTree).GetSymbolInfo(name).Symbol;
-                if (SymbolEqualityComparer.Default.Equals(referenced?.OriginalDefinition, definition))
+                foreach (var name in candidates)
                 {
-                    references.Add(name);
+                    if (CompilationModels.Of(compilation, name.SyntaxTree).GetSymbolInfo(name).Symbol?.OriginalDefinition is { } symbol)
+                    {
+                        if (!referred.TryGetValue(symbol, out var names))
+                        {
+                            names = new List<IdentifierNameSyntax>();
+                            referred[symbol] = names;
+                        }
+
+                        names.Add(name);
+                    }
                 }
             }
 
-            return references;
+            return referred;
         }
 
         private static List<SyntaxNode>? ScopedSearchRoots(Compilation compilation, ISymbol definition)
