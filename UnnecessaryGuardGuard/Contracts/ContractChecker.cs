@@ -165,8 +165,10 @@ namespace UnnecessaryGuardGuard.Contracts
                         UggDescriptors.ArgumentContractUnproven,
                         argument.Value.Syntax.GetLocation(),
                         facts,
+                        argument.Value,
+                        functionRoot,
                         provenUnprovenMessage: $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' must meet {Describe(contract)}, and nothing here proves it. Make the value meet it where it comes from.",
-                        cutMessage: $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the value meets {Describe(contract)} where it comes from.");
+                        cutMessage: $"The argument for '{original.Name}' of '{original.ContainingSymbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts, argument.Value, functionRoot)}; consider verifying that the value meets {Describe(contract)} where it comes from.");
                 }
             }
         }
@@ -214,8 +216,10 @@ namespace UnnecessaryGuardGuard.Contracts
                         UggDescriptors.ArgumentContractUnproven,
                         element.Syntax.GetLocation(),
                         facts,
+                        value,
+                        functionRoot,
                         provenUnprovenMessage: $"The argument for '{parameter.Name}' of '{parameter.ContainingSymbol.Name}' must meet {Describe(contract)}, and nothing here proves it. Make the value meet it where it comes from.",
-                        cutMessage: $"The argument for '{parameter.Name}' of '{parameter.ContainingSymbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the value meets {Describe(contract)} where it comes from.");
+                        cutMessage: $"The argument for '{parameter.Name}' of '{parameter.ContainingSymbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts, value, functionRoot)}; consider verifying that the value meets {Describe(contract)} where it comes from.");
                     return;
                 }
             }
@@ -266,8 +270,10 @@ namespace UnnecessaryGuardGuard.Contracts
                     UggDescriptors.MemberContractUnproven,
                     returned.Syntax.GetLocation(),
                     LazyFacts(),
+                    value,
+                    functionRoot,
                     provenUnprovenMessage: $"This return of '{method.Name}' must meet {Describe(unproven)}, and nothing here proves it.",
-                    cutMessage: $"This return of '{method.Name}' has contract {Describe(unproven)} and UGG stopped at its analysis budget{CutReasonSuffix(LazyFacts())}; consider verifying that the returned value meets {Describe(unproven)}.");
+                    cutMessage: $"This return of '{method.Name}' has contract {Describe(unproven)} and UGG stopped at its analysis budget{CutReasonSuffix(LazyFacts(), value, functionRoot)}; consider verifying that the returned value meets {Describe(unproven)}.");
             }
         }
 
@@ -323,8 +329,10 @@ namespace UnnecessaryGuardGuard.Contracts
                     UggDescriptors.MemberContractUnproven,
                     site.Syntax.GetLocation(),
                     facts,
+                    value,
+                    functionRoot,
                     provenUnprovenMessage: $"This write into '{symbol.Name}' must meet {Describe(contract)}, and nothing here proves it.",
-                    cutMessage: $"This write into '{symbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts)}; consider verifying that the written value meets {Describe(contract)}.");
+                    cutMessage: $"This write into '{symbol.Name}' has contract {Describe(contract)} and UGG stopped at its analysis budget{CutReasonSuffix(facts, value, functionRoot)}; consider verifying that the written value meets {Describe(contract)}.");
             }
         }
 
@@ -333,10 +341,18 @@ namespace UnnecessaryGuardGuard.Contracts
             DiagnosticDescriptor defaultDescriptor,
             Location location,
             MethodFacts? facts,
+            IOperation? value,
+            IOperation functionRoot,
             string provenUnprovenMessage,
             string cutMessage)
         {
-            bool stoppedAtLimit = facts is null || !facts.Converged || facts.Cuts != DialCuts.None;
+            bool pastDepth = value is not null && _state.Facts.HelperChainPassesDepth(value, functionRoot);
+            if (pastDepth)
+            {
+                DialHits.Note(DialKind.CrossMethodDepth, functionRoot.Syntax);
+            }
+
+            bool stoppedAtLimit = pastDepth || facts is null || !facts.Converged || facts.Cuts != DialCuts.None;
             if (stoppedAtLimit)
             {
                 var props = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
@@ -349,8 +365,9 @@ namespace UnnecessaryGuardGuard.Contracts
             _state.Sink.Report(Diagnostic.Create(defaultDescriptor, location, provenUnprovenMessage), _report);
         }
 
-        private static string CutReasonSuffix(MethodFacts? facts) =>
-            facts is { Cuts: not DialCuts.None } ? " (" + DialCutNames.Describe(facts.Cuts) + ")" : string.Empty;
+        private string CutReasonSuffix(MethodFacts? facts, IOperation? value, IOperation functionRoot) =>
+            (facts is { Cuts: not DialCuts.None } ? " (" + DialCutNames.Describe(facts.Cuts) + ")" : string.Empty)
+            + (value is not null && _state.Facts.HelperChainPassesDepth(value, functionRoot) ? "; " + NonFiniteProof.HelperDepthReason(_state.Facts) : string.Empty);
 
         private static ITypeSymbol? TypeOf(ISymbol member) =>
             member switch

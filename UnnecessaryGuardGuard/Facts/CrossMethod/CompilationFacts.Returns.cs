@@ -155,22 +155,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             System.Collections.Immutable.ImmutableArray<ValueFact> arguments,
             ISymbolFacts backingFacts)
         {
-            const int HelperCallDepthCap = sizeof(short) + sizeof(byte);
-            NoteHelperMargin(HelperCallDepthCap);
-            // UGG override: UGG7001
-            // Why: past this depth UGG doesn't follow a helper: it may miss a finding, and it reports UGG6003 on a body whose proof needs a deeper helper; 0.1.3 replaces it by the setting ugg_limit_cross_method_depth.
-            if (_helperEvalDepth >= HelperCallDepthCap
-                || method.OriginalDefinition is not { } definition
+            if (method.OriginalDefinition is not { } definition
                 || arguments.Length != definition.Parameters.Length)
             {
                 return null;
             }
 
-            bool replaceable = definition.IsAbstract || definition.IsVirtual || (definition.IsOverride && !definition.IsSealed)
-                || definition.ContainingType is not { } owner || owner.TypeKind == TypeKind.Interface;
-            if (replaceable || definition.MethodKind is not MethodKind.Ordinary
-                || definition.IsAsync || definition.IsExtern || definition.ReturnsVoid || definition.RefKind != RefKind.None
+            if (!IsFollowedHelper(definition) || definition.ReturnsVoid
                 || _bodies.BodyOf(definition) is not { } body)
+            {
+                return null;
+            }
+
+            // A helper deeper than the setting isn't followed. A proof that needed it is unfinished: see HelperChainPassesDepth.
+            if (DepthReached(definition))
             {
                 return null;
             }
@@ -371,7 +369,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 if (subtreeMargin >= 0)
                 {
-                    const int MaxValidCap = sizeof(short);
+                    int MaxValidCap = _limits.CrossMethodDepth;
                     int maxValid = subtreeMargin == int.MaxValue ? MaxValidCap : System.Math.Min(MaxValidCap, entryDepth + subtreeMargin);
                     var dfKey = new CallKey(pureKey.Method, pureKey.Arguments, Backing: null, Depth: 0);
                     var dfTracked = new Tracked<DepthFreePureCallEntry>(new DepthFreePureCallEntry(pureEntry, maxValid), reads);

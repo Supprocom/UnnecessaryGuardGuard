@@ -564,18 +564,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             MethodFacts solved,
             CrossMethod.Footprint reads)
         {
-            const int MaxEntriesPerBodyKey = sizeof(long) * sizeof(short);
+            int kept = AnalysisLimits.Current.SolveEntriesPerBody;
+            ImmutableArray<CachedSolve> held = shape.SolveBankRef(bankKey).Entries;
+            if (!held.IsDefault && held.Length >= kept)
+            {
+                // Not a dial hit: a full bank costs a solve and changes no answer, and which solves fill it depends on who asked first.
+                return;
+            }
+
             var candidate = new CachedSolve(needed, receipt, solved, reads);
             _ = ImmutableInterlocked.Update(
                 ref shape.SolveBankRef(bankKey).Entries,
                 static (existing, item) =>
                 {
                     ImmutableArray<CachedSolve> current = existing.IsDefault ? ImmutableArray<CachedSolve>.Empty : existing;
-                    // UGG override: UGG7001
-                    // Why: it bounds how many solved results are kept for one body; past it UGG solves again and gets the same answer, so nothing is lost but time.
-                    return current.Length >= MaxEntriesPerBodyKey ? current : current.Add(item);
+                    return current.Length >= item.kept ? current : current.Add(item.candidate);
                 },
-                candidate);
+                (candidate, kept));
         }
 
         /// <summary>

@@ -232,7 +232,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private bool TryPeekCallReturn(IMethodSymbol definition, ImmutableArray<ValueFact> arguments, out ValueFact? returned)
         {
-            if (_helperEvalDepth >= sizeof(short) + sizeof(byte))
+            if (_helperEvalDepth >= _limits.CrossMethodDepth)
             {
                 returned = null;
                 return true;
@@ -272,7 +272,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             ImmutableArray<ValueFact> arguments,
             out ImmutableDictionary<int, ValueFact>? outFacts)
         {
-            if (_helperEvalDepth >= sizeof(short))
+            if (_helperEvalDepth >= _limits.CrossMethodDepth)
             {
                 outFacts = null;
                 return true;
