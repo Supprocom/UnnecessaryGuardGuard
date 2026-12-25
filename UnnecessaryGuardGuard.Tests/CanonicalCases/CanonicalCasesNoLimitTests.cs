@@ -465,6 +465,108 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-2046: A countdown: the constant is the limit, 0 is only where the counting ends.
+        private const string Source2046 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2046
+            {
+                // BEGIN_CITED
+                public static class Retries
+                {
+                    private const int MaxTries = 3; // <- MUST-FIRE here
+
+                    public static bool Run(Func<bool> once)
+                    {
+                        var left = MaxTries;
+                        while (left > 0)
+                        {
+                            left--;
+                            if (once()) return true;
+                        }
+
+                        return false;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2047: A countdown through a parameter.
+        private const string Source2047 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2047
+            {
+                // BEGIN_CITED
+                public static class Retries
+                {
+                    private const int MaxTries = 3; // <- MUST-FIRE here
+
+                    public static bool Run(Func<bool> once) => Retry(once, MaxTries);
+
+                    private static bool Retry(Func<bool> once, int left)
+                    {
+                        if (left == 0) return false;
+                        return once() || Retry(once, left - 1);
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2048: A public setting is a default, whatever it is also compared with.
+        private const string Source2048 =
+            """"
+            #nullable enable
+            using System;
+            using System.IO;
+            namespace CanonicalCase_2048
+            {
+                // BEGIN_CITED
+                public sealed class Options
+                {
+                    public const int Unlimited = -1;
+                    private const int DefaultDepth = 64; // <- MUST-FIRE here
+
+                    public int MaxDepth { get; set; } = DefaultDepth;
+
+                    public bool IsUnlimited => MaxDepth == Unlimited;
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2049: A setting handed to a library is a default, whatever it is also compared with.
+        private const string Source2049 =
+            """"
+            #nullable enable
+            using System;
+            using System.Text.Json;
+            namespace CanonicalCase_2049
+            {
+                // BEGIN_CITED
+                internal sealed class Options
+                {
+                    internal const int Unlimited = -1;
+                    private const int DefaultDepth = 64; // <- MUST-FIRE here
+
+                    internal int MaxDepth { get; set; } = DefaultDepth;
+
+                    internal void Apply(JsonSerializerOptions reader)
+                    {
+                        if (MaxDepth == Unlimited) return;
+                        reader.MaxDepth = MaxDepth;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
         [Fact(DisplayName = "CC-2030")]
         public Task CC2030Async() => CanonicalCaseHarness.VerifyAsync("CC-2030", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2030);
 
@@ -512,5 +614,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2045")]
         public Task CC2045Async() => CanonicalCaseHarness.VerifyAsync("CC-2045", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2045);
+
+        [Fact(DisplayName = "CC-2046")]
+        public Task CC2046Async() => CanonicalCaseHarness.VerifyAsync("CC-2046", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2046);
+
+        [Fact(DisplayName = "CC-2047")]
+        public Task CC2047Async() => CanonicalCaseHarness.VerifyAsync("CC-2047", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2047);
+
+        [Fact(DisplayName = "CC-2048")]
+        public Task CC2048Async() => CanonicalCaseHarness.VerifyAsync("CC-2048", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2048);
+
+        [Fact(DisplayName = "CC-2049")]
+        public Task CC2049Async() => CanonicalCaseHarness.VerifyAsync("CC-2049", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.LimitOrChoice, Source2049);
     }
 }

@@ -455,32 +455,87 @@ namespace UnnecessaryGuardGuard.Limits
             return HasNonIdentityRead(target) ? Bound("default") : default;
         }
 
-        private bool HoldsATag(ISymbol target) =>
-            MatchingIdentifiers(target).Any(name =>
+        private static bool IsEquality(BinaryExpressionSyntax binary) =>
+            binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression);
+
+        // The uses of the symbol, each as the whole expression that names it.
+        private IEnumerable<(SyntaxNode Node, SemanticModel Model)> UsesOf(ISymbol symbol)
+        {
+            foreach (var name in MatchingIdentifiers(symbol))
             {
                 var model = _modelOf(name.SyntaxTree);
-                if (!SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, target.OriginalDefinition))
+                if (SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol.OriginalDefinition))
+                {
+                    yield return (name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name, model);
+                }
+            }
+        }
+
+        // The variable, parameter or member compared is changed by a computation somewhere: stepped, written from its own old value,
+        // or passed on with a constant added or taken away.
+        private bool IsCounted(SyntaxNode compared, SemanticModel model)
+        {
+            if (compared is not ExpressionSyntax expression || model.GetSymbolInfo(expression).Symbol is not { } held)
+            {
+                return false;
+            }
+
+            return UsesOf(held).Any(use => use.Node.Parent switch
+            {
+                PrefixUnaryExpressionSyntax step => step.IsKind(SyntaxKind.PreIncrementExpression) || step.IsKind(SyntaxKind.PreDecrementExpression),
+                PostfixUnaryExpressionSyntax step => step.IsKind(SyntaxKind.PostIncrementExpression) || step.IsKind(SyntaxKind.PostDecrementExpression),
+                AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Left, use.Node) =>
+                    !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && !assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)
+                    || assignment.Right.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name =>
+                        SymbolEqualityComparer.Default.Equals(use.Model.GetSymbolInfo(name).Symbol, held)),
+                BinaryExpressionSyntax sum when sum.IsKind(SyntaxKind.AddExpression) || sum.IsKind(SyntaxKind.SubtractExpression) =>
+                    use.Model.GetConstantValue(ReferenceEquals(sum.Left, use.Node) ? sum.Right : sum.Left).HasValue,
+                _ => false,
+            });
+        }
+
+        // A member that nothing outside the assembly sees, that is compared for equality with a named constant and that no read hands
+        // to code that can't be read. Its own uses then decide whether something bounds.
+        private bool HoldsATag(ISymbol target) =>
+            !IsSeenOutside(target)
+            && UsesOf(target).Any(use => use.Node.Parent is BinaryExpressionSyntax binary && IsEquality(binary)
+                    && IsNamedConstant(ReferenceEquals(binary.Left, use.Node) ? binary.Right : binary.Left, use.Model)
+                || use.Node.Parent is IsPatternExpressionSyntax or SwitchExpressionSyntax or SwitchStatementSyntax)
+            && !UsesOf(target).Any(use => IsHandedOut(use.Node, use.Model, target));
+
+        private static bool IsSeenOutside(ISymbol symbol)
+        {
+            for (ISymbol? current = symbol; current is not null and not INamespaceSymbol; current = current.ContainingType)
+            {
+                if (current.DeclaredAccessibility is Accessibility.Private or Accessibility.Internal or Accessibility.ProtectedAndInternal)
                 {
                     return false;
                 }
+            }
 
-                SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
-                return node.Parent switch
-                {
-                    BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression) =>
-                        IsNamedConstant(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model),
-                    IsPatternExpressionSyntax isPattern => isPattern.Pattern.DescendantNodesAndSelf().OfType<ConstantPatternSyntax>()
-                        .Any(pattern => IsNamedConstant(pattern.Expression, model)),
-                    SwitchExpressionSyntax choice => choice.Arms.SelectMany(static arm => arm.Pattern.DescendantNodesAndSelf().OfType<ConstantPatternSyntax>())
-                        .Any(pattern => IsNamedConstant(pattern.Expression, model)),
-                    SwitchStatementSyntax statement => statement.Sections.SelectMany(static section => section.Labels.OfType<CaseSwitchLabelSyntax>())
-                        .Any(label => IsNamedConstant(label.Value, model)),
-                    _ => false,
-                };
-            });
+            return true;
+        }
 
         private static bool IsNamedConstant(ExpressionSyntax expression, SemanticModel model) =>
             model.GetSymbolInfo(expression).Symbol is IFieldSymbol { IsConst: true } or ILocalSymbol { IsConst: true };
+
+        // The value is given to a method or a member that is declared in no source file here. A comparison of the member with itself
+        // (a.CompareTo(b) of the same member) stays inside.
+        private static bool IsHandedOut(SyntaxNode node, SemanticModel model, ISymbol target)
+        {
+            switch (node.Parent)
+            {
+                case ArgumentSyntax { Parent.Parent: ExpressionSyntax call }:
+                    var called = model.GetSymbolInfo(call).Symbol;
+                    var itself = call is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Expression: var receiver } }
+                        && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(receiver).Symbol?.OriginalDefinition, target.OriginalDefinition);
+                    return !itself && called is not null && called.DeclaringSyntaxReferences.IsEmpty;
+                case AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Right, node):
+                    return model.GetSymbolInfo(assignment.Left).Symbol is { } written && written.DeclaringSyntaxReferences.IsEmpty;
+                default:
+                    return false;
+            }
+        }
 
         private bool HasPlainReassignment(ISymbol local) =>
             MatchingIdentifiers(local).Any(name =>
@@ -493,7 +548,10 @@ namespace UnnecessaryGuardGuard.Limits
         {
             if (binary.IsKind(SyntaxKind.LessThanExpression) || binary.IsKind(SyntaxKind.LessThanOrEqualExpression)
                 || binary.IsKind(SyntaxKind.GreaterThanExpression) || binary.IsKind(SyntaxKind.GreaterThanOrEqualExpression)
-                || (!direct && (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))))
+                || (!direct && IsEquality(binary))
+                // A countdown that ends at a constant: the value that flowed in is what limits the counting.
+                || (walk.Flowed && IsEquality(binary) && IsCounted(node, model)
+                    && model.GetConstantValue(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left).HasValue))
             {
                 var position = ComparisonPosition(binary);
                 return IsBoundOfComparison(binary, node, model, walk, position) ? Bound(position) : default;
@@ -550,8 +608,9 @@ namespace UnnecessaryGuardGuard.Limits
         {
             var other = ReferenceEquals(comparison.Left, node) ? comparison.Right : comparison.Left;
 
-            // A value the constant flowed into and that is tested against a constant is the measured side: the other one bounds it.
-            if (walk.Flowed && model.GetConstantValue(other).HasValue)
+            // A value the constant flowed into, not counted on the way, and tested against a constant is the measured side: the other
+            // one bounds it.
+            if (walk.Flowed && model.GetConstantValue(other).HasValue && !IsCounted(node, model))
             {
                 return false;
             }
