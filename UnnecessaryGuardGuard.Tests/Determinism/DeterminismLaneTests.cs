@@ -5,6 +5,8 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.Loader;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -18,12 +20,11 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 {
     /// <summary>
     /// Spec 14 and the determinism gate: the same source gives the same findings on every build, whatever the thread count or
-    /// the load. UGG's own analyzer source is analyzed in memory five times, with concurrent and sequential analysis, with
-    /// more pool threads, and with busy threads competing for the cores; the findings, their messages, the UGG0001 summary
-    /// (which carries the dial hits) and the places that hit a dial must be identical. On the whole source, each dial forced to
-    /// cut also adds no Class 1 or Class 2 report. The same five variations run with both dials forced to cut, on a probe and a
-    /// few real files of UGG, where every UGG6001-6003 report a cut adds names the dial that cut it. Each run has a compilation of its own, which
-    /// is free to be collected before the next run starts. Run alone with <c>--filter-trait "Lane=Determinism"</c>.
+    /// the load. UGG's own analyzer source is analyzed concurrently and sequentially, and with each dial forced to cut; an input
+    /// on which every rule reports is analyzed under five thread settings; a smaller one under the same five with both dials
+    /// forced to cut. Findings, messages, the UGG0001 summary (which carries the dial hits) and the places that hit a dial must be
+    /// identical, and a forced cut adds no Class 1 or Class 2 report. Each run has a compilation of its own, which is free to be
+    /// collected before the next run starts. Run alone with <c>--filter-trait "Lane=Determinism"</c>.
     /// </summary>
     [Trait("Lane", "Determinism")]
     [Trait("Slow", "true")]
@@ -119,26 +120,59 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         // The pool's minimum holds for the whole process, so only one run at a time may set it, whichever test it belongs to.
         private static readonly SemaphoreSlim PoolSetting = new(1, 1);
 
+        /// <summary>
+        /// UGG's own source in two drivers. The first analyzes concurrently with the settings that disturb most, busy threads and
+        /// a raised pool minimum together. The second analyzes sequentially with three copies of UGG: as it is, and with each dial
+        /// forced to cut. A driver binds every body once for all its analyzers, and each copy is a load of the assembly of its own,
+        /// so that none reads a static table another filled. What the two analyses as they are say must be identical, and a cut adds
+        /// no Class 1 or Class 2 report. The five thread settings run on an input on which every rule reports.
+        /// </summary>
         [Fact]
         public async Task FiveRunsOnUggsOwnSourceGiveTheSameFindingsAsync()
         {
-            // The sequential run and the two forced cuts set nothing of the process, so they go beside the runs that do.
-            var cutByBudget = Task.Run(() => RunAsync(OwnSource(), concurrent: true, busyThreads: 0, minimumThreads: null, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null)), TestContext.Current.CancellationToken);
-            var cutByDepth = Task.Run(() => RunAsync(OwnSource(), concurrent: true, busyThreads: 0, minimumThreads: null, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1)), TestContext.Current.CancellationToken);
+            var sequential = Task.Run(() => RunCopiesAsync(OwnSource()), TestContext.Current.CancellationToken);
 
-            // The places are compared with the findings, so that a run that differs names the place and not only the line with the number.
-            var runs = await RunFiveVariationsAsync(OwnSource, analyzerFactory: sites => new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
+            var sites = new ConcurrentQueue<NarrowingSite>();
+            var findings = await RunAsync(OwnSource(), concurrent: true, busyThreads: Environment.ProcessorCount, minimumThreads: 32, new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
+            var (asItIs, budget, depth) = await sequential.ConfigureAwait(true);
 
-            var first = runs[0];
-            Assert.Contains(first.Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
-            var budgetFindings = await cutByBudget.ConfigureAwait(true);
-            var depthFindings = await cutByDepth.ConfigureAwait(true);
+            var runs = new List<(string Name, IReadOnlyList<string> Findings)>
+            {
+                ("concurrent under load, 32 pool threads", findings.Concat(Places(sites.Where(site => site.Dial is not null).Select(site => (site.Dial!.DialName, site.Dial.Location)))).ToList()),
+                ("sequential", asItIs),
+            };
+            Assert.Contains(runs[0].Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
             AssertAllRunsIdentical(runs);
-            VerifyForcedCut(first.Findings, budgetFindings, "cut by cross-method budget", expectAddedContracts: false);
-            VerifyForcedCut(first.Findings, depthFindings, "cut by refinement depth", expectAddedContracts: false);
-
-            TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Determinism lane: {runs.Count} runs, {first.Findings.Count} lines each, identical."));
+            VerifyForcedCut(runs[1].Findings, budget, "cut by cross-method budget", expectAddedContracts: false);
+            VerifyForcedCut(runs[1].Findings, depth, "cut by refinement depth", expectAddedContracts: false);
         }
+
+        /// <summary>
+        /// The five thread settings on the public examples, the probe and the real files of the cut test, and one source per rule
+        /// out of the sources the other tests expect a report on. Every rule has to report, so that each is compared.
+        /// </summary>
+        [Fact]
+        public async Task FiveRunsWithEveryRuleReportingGiveTheSameFindingsAsync()
+        {
+            var trees = RuleTrees();
+            Assert.Empty(AnalyzerHarness.CompilerErrors(Compile(trees)));
+            var runs = await RunFiveVariationsAsync(() => Compile(trees), analyzerFactory: sites => new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
+
+            var reported = runs[0].Findings.Select(line => line.Split(' ')[0]).ToHashSet(StringComparer.Ordinal);
+            var missing = UggDescriptors.All.Select(descriptor => descriptor.Id).Distinct(StringComparer.Ordinal)
+                .Where(id => !reported.Contains(id) && !CannotReportHere.ContainsKey(id))
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .ToList();
+            Assert.True(missing.Count == 0, "no report of " + string.Join(", ", missing) + ": their thread settings are not compared");
+            AssertAllRunsIdentical(runs);
+        }
+
+        // Rules that have nothing to report about a compilation made in memory, each with the reason.
+        private static readonly Dictionary<string, string> CannotReportHere = new(StringComparer.Ordinal)
+        {
+            [DiagnosticIds.ToolInputsMissing] = "it reports a build without UGG's targets file, and these runs pass its inputs",
+            [DiagnosticIds.LimitSettingRejected] = "it reports a limit setting of the build, and these runs pass none",
+        };
 
         [Fact]
         public async Task FiveRunsWithCutContractsGiveTheSameFindingsAsync()
@@ -242,6 +276,127 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             }
         }
 
+        // A load of the analyzer's assembly of its own: its statics are its own. Roslyn and everything else come from the default one.
+        private sealed class Copy : AssemblyLoadContext
+        {
+            public Copy()
+                : base("ugg-copy", isCollectible: false)
+            {
+                Assembly = LoadFromAssemblyPath(typeof(UggAnalyzer).Assembly.Location);
+            }
+
+            public Assembly Assembly { get; }
+
+            public DiagnosticAnalyzer Create(Type[] parameters, object?[] arguments) =>
+                (DiagnosticAnalyzer)Assembly.GetType(typeof(UggAnalyzer).FullName!, throwOnError: true)!
+                    .GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, parameters)!
+                    .Invoke(arguments);
+
+            protected override Assembly? Load(AssemblyName assemblyName) => null;
+        }
+
+        private static Action<T> Keep<T>(ConcurrentQueue<object> into) => site => into.Enqueue(site!);
+
+        private static IEnumerable<string> Places(IEnumerable<(string DialName, Location Location)> hits) =>
+            hits.Select(hit => string.Create(CultureInfo.InvariantCulture, $"dial {hit.DialName} {hit.Location.GetLineSpan()}"))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(line => line, StringComparer.Ordinal);
+
+        private static object? ValueOf(object holder, string property) => holder.GetType().GetProperty(property)!.GetValue(holder);
+
+        private static IReadOnlyList<string> Lines(IEnumerable<Diagnostic> diagnostics) =>
+            diagnostics
+                .Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Id} {d.Severity} {d.Location.SourceTree?.FilePath}:{d.Location.SourceSpan.Start}-{d.Location.SourceSpan.End} {d.GetMessage(CultureInfo.InvariantCulture)}"))
+                .OrderBy(line => line, StringComparer.Ordinal)
+                .ToList();
+
+        // One sequential driver over one compilation with three copies of UGG; the first also says which places hit a dial.
+        private static async Task<(IReadOnlyList<string> AsItIs, IReadOnlyList<string> CutByBudget, IReadOnlyList<string> CutByDepth)> RunCopiesAsync(Compilation compilation)
+        {
+            var seen = new ConcurrentQueue<object>();
+            var first = new Copy();
+            var site = first.Assembly.GetType(typeof(NarrowingSite).FullName!, throwOnError: true)!;
+            var observer = typeof(DeterminismLaneTests).GetMethod(nameof(Keep), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(site).Invoke(null, [seen])!;
+            var asItIs = first.Create([typeof(Action<>).MakeGenericType(site)], [observer]);
+            var cutByBudget = new Copy().Create([typeof(int?), typeof(int?)], [0, null]);
+            var cutByDepth = new Copy().Create([typeof(int?), typeof(int?)], [null, 1]);
+
+            var options = new CompilationWithAnalyzersOptions(AnalyzerHarness.AnalyzerOptionsFor(compilation, Options), null, concurrentAnalysis: false, logAnalyzerExecutionTime: false, reportSuppressedDiagnostics: false);
+            var result = await compilation.WithAnalyzers(ImmutableArray.Create(asItIs, cutByBudget, cutByDepth), options)
+                .GetAnalysisResultAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            AnalyzerHarness.FailOnAnalyzerCrash(result.GetAllDiagnostics());
+
+            var hits = seen.Select(kept => ValueOf(kept, nameof(NarrowingSite.Dial))).OfType<object>()
+                .Select(dial => ((string)ValueOf(dial, "DialName")!, (Location)ValueOf(dial, "Location")!));
+            return (Lines(result.GetAllDiagnostics(asItIs)).Concat(Places(hits)).ToList(), Lines(result.GetAllDiagnostics(cutByBudget)), Lines(result.GetAllDiagnostics(cutByDepth)));
+        }
+
+        // The probe and the files of the cut test, the public examples, and for every rule a source some test expects it on. A
+        // source joins when it compiles by itself and declares nothing the others already do.
+        private static ImmutableArray<SyntaxTree> RuleTrees()
+        {
+            var trees = CutSource().SyntaxTrees.ToList();
+            var count = 0;
+            bool Join(string source)
+            {
+                var path = string.Create(CultureInfo.InvariantCulture, $"Rules/{count}.cs");
+                var tree = CSharpSyntaxTree.ParseText(InNamespace(source, count), new CSharpParseOptions(LanguageVersion.Latest), path, encoding: null, TestContext.Current.CancellationToken);
+                if (AnalyzerHarness.CompilerErrors(Compile(new[] { tree })).Length > 0
+                    || Compile(trees.Append(tree)).GetDeclarationDiagnostics(TestContext.Current.CancellationToken).Any(d => d.Severity == DiagnosticSeverity.Error))
+                {
+                    return false;
+                }
+
+                count++;
+                trees.Add(tree);
+                return true;
+            }
+
+            foreach (var (_, make) in PublicExamples.PublicExamplesTests.Examples)
+            {
+                foreach (var source in make().Files.Values)
+                {
+                    _ = Join(source);
+                }
+            }
+
+            var marked = MarkedSources();
+            foreach (var id in UggDescriptors.All.Select(descriptor => descriptor.Id).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal))
+            {
+                _ = marked.Where(markup => markup.Contains("{|" + id + ":", StringComparison.Ordinal)).Any(markup => Join(AnalyzerHarness.ParseMarkup(markup).Source));
+            }
+
+            return trees.ToImmutableArray();
+        }
+
+        // Every source in the tests that marks where a report is expected, in the order of the files.
+        private static List<string> MarkedSources()
+        {
+            var root = Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard.Tests");
+            var skipped = new[] { Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, Path.DirectorySeparatorChar + "Determinism" + Path.DirectorySeparatorChar };
+            return Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories)
+                .Where(path => !skipped.Any(part => path.Contains(part, StringComparison.Ordinal)))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .SelectMany(path => Parse(root, path).GetRoot(TestContext.Current.CancellationToken).DescendantTokens())
+                .Where(token => token.IsKind(SyntaxKind.StringLiteralToken) || token.IsKind(SyntaxKind.MultiLineRawStringLiteralToken) || token.IsKind(SyntaxKind.SingleLineRawStringLiteralToken))
+                .Select(token => token.ValueText)
+                .Where(text => text.Contains("{|UGG", StringComparison.Ordinal))
+                .ToList();
+        }
+
+        // A source with no namespace of its own gets one, so that two sources may use the same type names.
+        private static string InNamespace(string source, int number)
+        {
+            if (source.Contains("namespace ", StringComparison.Ordinal))
+            {
+                return source;
+            }
+
+            var unit = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: TestContext.Current.CancellationToken).GetCompilationUnitRoot(TestContext.Current.CancellationToken);
+            var start = unit.Usings.Count == 0 ? 0 : unit.Usings[unit.Usings.Count - 1].FullSpan.End;
+            return source.Substring(0, start) + string.Create(CultureInfo.InvariantCulture, $"namespace Rules{number}\n{{\n") + source.Substring(start) + "\n}\n";
+        }
+
         private static async Task<IReadOnlyList<string>> RunAsync(Compilation compilation, bool concurrent, int busyThreads, int? minimumThreads, DiagnosticAnalyzer? analyzer = null)
         {
             // The run before this one is over, so its compilation and everything bound on it can go now.
@@ -265,10 +420,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 var diagnostics = await compilation.WithAnalyzers(ImmutableArray.Create(analyzer ?? new UggAnalyzer()), options)
                     .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
                 AnalyzerHarness.FailOnAnalyzerCrash(diagnostics);
-                return diagnostics
-                    .Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Id} {d.Severity} {d.Location.SourceTree?.FilePath}:{d.Location.SourceSpan.Start}-{d.Location.SourceSpan.End} {d.GetMessage(CultureInfo.InvariantCulture)}"))
-                    .OrderBy(line => line, StringComparer.Ordinal)
-                    .ToList();
+                return Lines(diagnostics);
             }
             finally
             {
