@@ -93,14 +93,29 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
             var exit = await SitesReport.RunAsync(Path.Combine(_source.Root, SolutionFile), previousPath: null, output, error, TestContext.Current.CancellationToken, build: false).ConfigureAwait(true);
 
             Assert.True(exit == 0, "ugg report --sites did not run: " + error);
-            var rows = output.ToString().Split('\n').Where(line => line.StartsWith("site\t", StringComparison.Ordinal) && line.Split('\t').Length > 5 && string.Equals(line.Split('\t')[4], "dial", StringComparison.Ordinal)).ToList();
-            TestContext.Current.TestOutputHelper?.WriteLine("Dial rows on UGG's own source: " + rows.Count.ToString(CultureInfo.InvariantCulture));
-            foreach (var row in rows)
+            var cuts = AssertEveryCutNamesItsLimit(output.ToString());
+            TestContext.Current.TestOutputHelper?.WriteLine("Dial rows on UGG's own source: " + cuts.ToString(CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>
+        /// Fails unless <paramref name="listing"/> is a whole listing (its first line states as many sites as it has rows, so an empty
+        /// one is told apart from a listing that never ran) and every dial row names the limit in force and its setting. Returns the dial rows.
+        /// </summary>
+        internal static int AssertEveryCutNamesItsLimit(string listing)
+        {
+            var lines = listing.Split('\n').Select(static line => line.TrimEnd('\r')).ToList();
+            var rows = lines.Where(static line => line.StartsWith("site\t", StringComparison.Ordinal)).Select(static line => line.Split('\t')).ToList();
+            var sites = rows.Count(static row => !string.Equals(row[1], "mark", StringComparison.Ordinal));
+            Assert.StartsWith("Narrowing sites", lines[0], StringComparison.Ordinal);
+            Assert.EndsWith(": " + sites.ToString(CultureInfo.InvariantCulture), lines[0], StringComparison.Ordinal);
+            var cuts = rows.Where(static row => row.Length > 4 && string.Equals(row[4], "dial", StringComparison.Ordinal)).ToList();
+            foreach (var row in cuts)
             {
-                var status = row.Split('\t')[8];
-                Assert.Contains("the limit in force is ", status, StringComparison.Ordinal);
-                Assert.Contains("(ugg_limit_", status, StringComparison.Ordinal);
+                Assert.Contains("the limit in force is ", row[8], StringComparison.Ordinal);
+                Assert.Contains("(ugg_limit_", row[8], StringComparison.Ordinal);
             }
+
+            return cuts.Count;
         }
 
         internal static string RepositoryRoot()
