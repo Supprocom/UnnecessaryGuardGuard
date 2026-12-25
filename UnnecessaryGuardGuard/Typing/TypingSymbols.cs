@@ -18,7 +18,6 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly INamedTypeSymbol? _memoryMarshal;
         private readonly INamedTypeSymbol? _unsafe;
         private readonly INamedTypeSymbol? _bitConverter;
-        private readonly HashSet<ISymbol> _getBytes = new(SymbolEqualityComparer.Default);
         private readonly INamedTypeSymbol? _binaryPrimitives;
         private readonly INamedTypeSymbol? _binaryReader;
         private readonly INamedTypeSymbol? _marshal;
@@ -35,6 +34,24 @@ namespace UnnecessaryGuardGuard.Typing
             foreach (var member in _bitConverter?.GetMembers("GetBytes") ?? System.Collections.Immutable.ImmutableArray<ISymbol>.Empty)
             {
                 _getBytes.Add(member);
+            }
+
+            foreach (var wide in new[] { "System.Int128", "System.UInt128" })
+            {
+                if (compilation.GetTypeByMetadataName(wide) is { } integer)
+                {
+                    _wideIntegers.Add(integer);
+                }
+            }
+
+            var native = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.NativeMemory");
+            var interop = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.Marshal");
+            foreach (var allocation in new[] { (native, "Alloc"), (native, "AllocZeroed"), (native, "AlignedAlloc"), (interop, "AllocHGlobal"), (interop, "AllocCoTaskMem") })
+            {
+                foreach (var method in allocation.Item1?.GetMembers(allocation.Item2) ?? System.Collections.Immutable.ImmutableArray<ISymbol>.Empty)
+                {
+                    _allocations.Add(method);
+                }
             }
 
             _binaryPrimitives = compilation.GetTypeByMetadataName("System.Buffers.Binary.BinaryPrimitives");
@@ -141,7 +158,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return IsBinaryReaderRead(method, name);
             }
 
-            return Same(owner, _marshal) && string.Equals(name, "PtrToStructure", StringComparison.Ordinal);
+            return Same(owner, _marshal) && IsMarshalRead(name);
         }
 
         /// <summary>
@@ -184,6 +201,47 @@ namespace UnnecessaryGuardGuard.Typing
                 SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Double => Width.Long,
                 _ => null,
             };
+
+        /// <summary>
+        /// True for a read of a number from bytes that .NET itself refuses, by throwing, when the bytes are not all there. Every
+        /// pattern of that many bytes is such a number, so nothing wrong can go on unnoticed.
+        /// </summary>
+        public bool ThrowsWhenBytesAreMissing(IMethodSymbol method)
+        {
+            var owner = method.ContainingType?.OriginalDefinition;
+            if (owner is null || (method.ReturnType.SpecialType == SpecialType.System_Boolean && method.Parameters.Any(parameter => parameter.RefKind == RefKind.Out)))
+            {
+                return false;
+            }
+
+            if (Same(owner, _memoryMarshal))
+            {
+                return IsWholeNumber(method.ReturnType) && string.Equals(method.Name, "Read", StringComparison.Ordinal);
+            }
+
+            return (Same(owner, _binaryPrimitives) || Same(owner, _bitConverter)) && IsWholeNumber(method.ReturnType);
+        }
+
+        // Every bit pattern is one of these. A float, a double, a Half or a decimal can be read from bytes that aren't a usable value.
+        private bool IsWholeNumber(ITypeSymbol type) =>
+            type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
+                or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
+                or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
+            || _wideIntegers.Contains(type);
+
+        /// <summary>True for a .NET method that allocates memory and hands back where it is.</summary>
+        public bool IsAllocation(IMethodSymbol method) => _allocations.Contains(method.OriginalDefinition);
+
+        /// <summary>True for <c>MemoryMarshal.Cast</c>, which drops the bytes that don't fill a last element.</summary>
+        public bool IsSpanCast(IMethodSymbol method) =>
+            method.ContainingType is { } owner && Same(owner.OriginalDefinition, _memoryMarshal) && string.Equals(method.Name, "Cast", StringComparison.Ordinal);
+
+        /// <summary>True for <c>object.MemberwiseClone</c>, whose result has the type of the object it copies.</summary>
+        public static bool IsMemberwiseClone(IMethodSymbol method) =>
+            method.ContainingType?.SpecialType == SpecialType.System_Object && string.Equals(method.Name, "MemberwiseClone", StringComparison.Ordinal);
+
+        // PtrToStructure, and the words Marshal reads at an address held as a number: the same words *(int*)address reads.
+        private static bool IsMarshalRead(string name) => MarshalReads.Contains(name);
 
         /// <summary>True for a Span or ReadOnlySpan constructor that takes a pointer (<c>new Span&lt;T&gt;(void*, n)</c>).</summary>
         public bool IsSpanFromPointer(IMethodSymbol? constructor)
@@ -262,6 +320,17 @@ namespace UnnecessaryGuardGuard.Typing
         private static readonly HashSet<string> BitConverterReads = new(StringComparer.Ordinal)
         {
             "ToBoolean", "ToChar", "ToDouble", "ToHalf", "ToInt16", "ToInt32", "ToInt64", "ToInt128", "ToSingle", "ToUInt16", "ToUInt32", "ToUInt64", "ToUInt128",
+        };
+
+        private readonly HashSet<ISymbol> _getBytes = new(SymbolEqualityComparer.Default);
+
+        private readonly HashSet<ISymbol> _wideIntegers = new(SymbolEqualityComparer.Default);
+
+        private readonly HashSet<ISymbol> _allocations = new(SymbolEqualityComparer.Default);
+
+        private static readonly HashSet<string> MarshalReads = new(StringComparer.Ordinal)
+        {
+            "PtrToStructure", "ReadInt16", "ReadInt32", "ReadInt64", "ReadIntPtr",
         };
 
         private static readonly HashSet<string> BinaryReaderReads = new(StringComparer.Ordinal)
