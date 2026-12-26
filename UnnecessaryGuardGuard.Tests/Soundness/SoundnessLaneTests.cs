@@ -36,6 +36,40 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static readonly double[] ControlB = { 1.0, 1.0, 1.0 };
         private static readonly int[] ControlK = { 0, 0, 0 };
 
+        private static async Task<(LaneTally[][] Tallies, (long Started, long Ended)[][] Timings)> RunAllSeedBatchesAsync(IReadOnlyList<ulong> seeds, int programs)
+        {
+            var workItems = new List<BatchWorkItem>();
+            var seedBatchTallies = new LaneTally[seeds.Count][];
+            var batchTimings = new (long Started, long Ended)[seeds.Count][];
+            for (int seedIndex = 0; seedIndex < seeds.Count; seedIndex++)
+            {
+                ulong seed = seeds[seedIndex];
+                TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Soundness lane: seed {seed}, {programs} programs (UGG_SOUNDNESS_PROGRAMS; the gate default is {DefaultPrograms}, the full lane is 6000)."));
+                List<List<ProgramSpec>> batches = GenerateBatches(programs, seed);
+                seedBatchTallies[seedIndex] = new LaneTally[batches.Count];
+                batchTimings[seedIndex] = new (long Started, long Ended)[batches.Count];
+                for (int batchIndex = 0; batchIndex < batches.Count; batchIndex++)
+                {
+                    workItems.Add(new BatchWorkItem(seedIndex, batchIndex, seed, batches[batchIndex]));
+                }
+            }
+
+            // Batches across all seeds share no mutable state, so a single bounded pool runs them concurrently; tallies merge in (seed, batchIndex) order.
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 8),
+                CancellationToken = TestContext.Current.CancellationToken,
+            };
+            await Parallel.ForEachAsync(workItems, parallelOptions, async (item, _) =>
+            {
+                var (batchTally, started, ended) = await RunBatchAsync(item).ConfigureAwait(false);
+                batchTimings[item.SeedIndex][item.BatchIndex] = (started, ended);
+                seedBatchTallies[item.SeedIndex][item.BatchIndex] = batchTally;
+            }).ConfigureAwait(false);
+
+            return (seedBatchTallies, batchTimings);
+        }
+
         private static async Task<(LaneTally Tally, long Started, long Ended)> RunBatchAsync(BatchWorkItem item)
         {
             var batchTally = new LaneTally { Programs = item.Batch.Count };
@@ -67,34 +101,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var problems = new List<string>();
             var reports = new List<string>();
             IReadOnlyList<ulong> seeds = SeedsToRun(headSeed);
-            var workItems = new List<BatchWorkItem>();
-            var seedBatchTallies = new LaneTally[seeds.Count][];
-            var batchTimings = new (long Started, long Ended)[seeds.Count][];
-            for (int seedIndex = 0; seedIndex < seeds.Count; seedIndex++)
-            {
-                ulong seed = seeds[seedIndex];
-                TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Soundness lane: seed {seed}, {programs} programs (UGG_SOUNDNESS_PROGRAMS; the gate default is {DefaultPrograms}, the full lane is 6000)."));
-                List<List<ProgramSpec>> batches = GenerateBatches(programs, seed);
-                seedBatchTallies[seedIndex] = new LaneTally[batches.Count];
-                batchTimings[seedIndex] = new (long Started, long Ended)[batches.Count];
-                for (int batchIndex = 0; batchIndex < batches.Count; batchIndex++)
-                {
-                    workItems.Add(new BatchWorkItem(seedIndex, batchIndex, seed, batches[batchIndex]));
-                }
-            }
-
-            // Batches across all seeds share no mutable state, so a single bounded pool runs them concurrently; tallies merge in (seed, batchIndex) order.
-            var parallelOptions = new ParallelOptions
-            {
-                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 8),
-                CancellationToken = TestContext.Current.CancellationToken,
-            };
-            await Parallel.ForEachAsync(workItems, parallelOptions, async (item, _) =>
-            {
-                var (batchTally, started, ended) = await RunBatchAsync(item).ConfigureAwait(false);
-                batchTimings[item.SeedIndex][item.BatchIndex] = (started, ended);
-                seedBatchTallies[item.SeedIndex][item.BatchIndex] = batchTally;
-            }).ConfigureAwait(true);
+            var (seedBatchTallies, batchTimings) = await RunAllSeedBatchesAsync(seeds, programs).ConfigureAwait(true);
 
             for (int seedIndex = 0; seedIndex < seeds.Count; seedIndex++)
             {
