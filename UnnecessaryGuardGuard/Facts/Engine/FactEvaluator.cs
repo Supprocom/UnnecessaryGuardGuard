@@ -52,20 +52,75 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The fact of an expression. Anything the engine does not model is Top of its type.</summary>
         public ValueFact Evaluate(FactState state, IOperation operation)
         {
-            if (operation.ConstantValue.HasValue)
+            IOperation current = operation;
+            System.Collections.Generic.List<EvalFrame>? frames = null;
+            while (true)
             {
-                return FromConstant(operation.Type, operation.ConstantValue.Value);
+                if (!TryEvaluateDirectOrStep(state, ref current, ref frames, out ValueFact? produced))
+                {
+                    continue;
+                }
+
+                ValueFact value = produced;
+                while (true)
+                {
+                    if (frames is null || frames.Count == 0)
+                    {
+                        return value;
+                    }
+
+                    int last = frames.Count - 1;
+                    EvalFrame frame = frames[last];
+                    frames.RemoveAt(last);
+                    if (frame.Kind == EvalFrameKind.BinaryPendingRight)
+                    {
+                        var binary = (IBinaryOperation)frame.Operation;
+                        frames.Add(new EvalFrame(EvalFrameKind.BinaryCombine, binary, value));
+                        current = binary.RightOperand;
+                        break;
+                    }
+
+                    value = ApplyEvalFrame(state, frame, value);
+                }
+            }
+        }
+
+        private bool TryEvaluateDirectOrStep(
+            FactState state,
+            ref IOperation current,
+            ref System.Collections.Generic.List<EvalFrame>? frames,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ValueFact? value)
+        {
+            if (current.ConstantValue.HasValue)
+            {
+                value = FromConstant(current.Type, current.ConstantValue.Value);
+                return true;
             }
 
-            return operation switch
+            switch (current)
+            {
+                case IParenthesizedOperation parenthesized:
+                    current = parenthesized.Operand;
+                    value = null;
+                    return false;
+                case IConversionOperation conversion:
+                    return TryStepConversion(conversion, ref current, ref frames, out value);
+                case IBinaryOperation binary:
+                    return TryStepBinary(state, binary, ref current, ref frames, out value);
+                case IUnaryOperation unary:
+                    return TryStepUnary(state, unary, ref current, ref frames, out value);
+                default:
+                    value = EvaluateNonChain(state, current);
+                    return true;
+            }
+        }
+
+        private ValueFact EvaluateNonChain(FactState state, IOperation operation) =>
+            operation switch
             {
                 ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation
                     or IArrayElementReferenceOperation or IFlowCaptureReferenceOperation => EvaluateReference(state, operation),
                 IInstanceReferenceOperation => NotNullOf(operation.Type),
-                IConversionOperation conversion => EvaluateConversion(state, conversion),
-                IParenthesizedOperation parenthesized => Evaluate(state, parenthesized.Operand),
-                IBinaryOperation binary => EvaluateBinary(state, binary),
-                IUnaryOperation unary => EvaluateUnary(state, unary),
                 IInvocationOperation invocation => EvaluateInvocation(state, invocation),
                 IPropertyReferenceOperation property => EvaluateProperty(state, property),
                 IObjectCreationOperation creation => EvaluateObjectCreation(creation),
@@ -85,6 +140,51 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 IIsPatternOperation => EvaluateBool(state, operation),
                 _ => FactTypes.TopOfExpression(operation.Type),
             };
+
+        private static void PushFrame(ref System.Collections.Generic.List<EvalFrame>? frames, EvalFrameKind kind, IOperation operation) =>
+            (frames ??= new System.Collections.Generic.List<EvalFrame>()).Add(new EvalFrame(kind, operation, left: null));
+
+        private ValueFact ApplyEvalFrame(FactState state, EvalFrame frame, ValueFact value)
+        {
+            switch (frame.Kind)
+            {
+                case EvalFrameKind.BinaryCombine when frame.Left is { } left:
+                    return FinishBinary(state, (IBinaryOperation)frame.Operation, left, value);
+                case EvalFrameKind.UnaryMinus:
+                    var unary = (IUnaryOperation)frame.Operation;
+                    return FactArithmetic.Negate(value, unary.Type, unary.IsChecked);
+                case EvalFrameKind.SpanConversion:
+                    return NotNullOf(frame.Operation.Type).WithLength(value.Length);
+                case EvalFrameKind.Conversion:
+                    return FinishConversion((IConversionOperation)frame.Operation, value);
+                default:
+                    throw new System.Diagnostics.UnreachableException("An EvalFrameKind member has no branch here.");
+            }
+        }
+
+        private enum EvalFrameKind : byte
+        {
+            Conversion,
+            SpanConversion,
+            UnaryMinus,
+            BinaryPendingRight,
+            BinaryCombine,
+        }
+
+        private readonly struct EvalFrame
+        {
+            public EvalFrame(EvalFrameKind kind, IOperation operation, ValueFact? left)
+            {
+                Kind = kind;
+                Operation = operation;
+                Left = left;
+            }
+
+            public EvalFrameKind Kind { get; }
+
+            public IOperation Operation { get; }
+
+            public ValueFact? Left { get; }
         }
 
         /// <summary>The fact of a boolean expression: 1 when it cannot be false, 0 when it cannot be true.</summary>
@@ -234,27 +334,47 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private ValueFact ValueOfTarget(FactState state, IOperation target, ITypeSymbol? type) =>
             _context.TryGetKey(target) is { } key ? state.Get(key) : FactTypes.TopOfExpression(type);
 
-        private ValueFact EvaluateConversion(FactState state, IConversionOperation conversion)
+        private static bool TryStepConversion(
+            IConversionOperation conversion,
+            ref IOperation current,
+            ref System.Collections.Generic.List<EvalFrame>? frames,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ValueFact? value)
         {
             ITypeSymbol? to = conversion.Type;
             ITypeSymbol? from = conversion.Operand.Type;
             if (to is null || from is null || conversion.IsTryCast)
             {
-                return FactTypes.TopOfExpression(to);
+                value = FactTypes.TopOfExpression(to);
+                return true;
             }
 
             if (IsImplicitSpanConversion(conversion))
             {
-                ValueFact spanSource = Evaluate(state, conversion.Operand);
-                return NotNullOf(to).WithLength(spanSource.Length);
+                PushFrame(ref frames, EvalFrameKind.SpanConversion, conversion);
+                current = conversion.Operand;
+                value = null;
+                return false;
             }
 
             if (conversion.Conversion.IsUserDefined || conversion.OperatorMethod is not null)
             {
-                return FactTypes.TopOfExpression(to);
+                value = FactTypes.TopOfExpression(to);
+                return true;
             }
 
-            ValueFact source = Evaluate(state, conversion.Operand);
+            PushFrame(ref frames, EvalFrameKind.Conversion, conversion);
+            current = conversion.Operand;
+            value = null;
+            return false;
+        }
+
+        private static ValueFact FinishConversion(IConversionOperation conversion, ValueFact source)
+        {
+            if (conversion.Type is not { } to || conversion.Operand.Type is not { } from)
+            {
+                return FactTypes.TopOfExpression(conversion.Type);
+            }
+
             ValueFact converted = FactTypes.FamilyOf(from) != FactFamily.Other && FactTypes.FamilyOf(to) != FactFamily.Other
                 ? FactArithmetic.Convert(source, from, to, conversion.IsChecked)
                 : FactTypes.TopOfExpression(to).WithLength(source.Length);
@@ -305,25 +425,39 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return from.IsValueType && !FactTypes.IsNullableValue(from) ? NullState.NotNull : NullState.Either;
         }
 
-        private ValueFact EvaluateBinary(FactState state, IBinaryOperation binary)
+        private bool TryStepBinary(
+            FactState state,
+            IBinaryOperation binary,
+            ref IOperation current,
+            ref System.Collections.Generic.List<EvalFrame>? frames,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ValueFact? value)
         {
             if (binary.Type?.SpecialType == SpecialType.System_Boolean && IsLogical(binary.OperatorKind))
             {
-                return EvaluateBool(state, binary);
+                value = EvaluateBool(state, binary);
+                return true;
             }
 
             if (binary.OperatorMethod is { } method && !FactCalls.IsOperationTable(method))
             {
-                return FactTypes.TopOfExpression(binary.Type);
+                value = FactTypes.TopOfExpression(binary.Type);
+                return true;
             }
 
             if (binary.OperatorKind == BinaryOperatorKind.Add && binary.Type?.SpecialType == SpecialType.System_String)
             {
-                return NotNullOf(binary.Type);
+                value = NotNullOf(binary.Type);
+                return true;
             }
 
-            ValueFact left = Evaluate(state, binary.LeftOperand);
-            ValueFact right = Evaluate(state, binary.RightOperand);
+            PushFrame(ref frames, EvalFrameKind.BinaryPendingRight, binary);
+            current = binary.LeftOperand;
+            value = null;
+            return false;
+        }
+
+        private ValueFact FinishBinary(FactState state, IBinaryOperation binary, ValueFact left, ValueFact right)
+        {
             ValueFact result = FactArithmetic.Binary(binary.OperatorKind, left, right, binary.Type, binary.IsChecked);
             if (binary.OperatorKind == BinaryOperatorKind.Divide && IsIntegerByItself(state, binary))
             {
@@ -411,23 +545,36 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             FactRelations.IsComparison(kind)
             || kind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.And or BinaryOperatorKind.Or;
 
-        private ValueFact EvaluateUnary(FactState state, IUnaryOperation unary)
+        private bool TryStepUnary(
+            FactState state,
+            IUnaryOperation unary,
+            ref IOperation current,
+            ref System.Collections.Generic.List<EvalFrame>? frames,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ValueFact? value)
         {
             if (unary.OperatorMethod is { } method && !FactCalls.IsOperationTable(method))
             {
-                return FactTypes.TopOfExpression(unary.Type);
+                value = FactTypes.TopOfExpression(unary.Type);
+                return true;
             }
 
             switch (unary.OperatorKind)
             {
                 case UnaryOperatorKind.Not when unary.Type?.SpecialType == SpecialType.System_Boolean:
-                    return EvaluateBool(state, unary);
+                    value = EvaluateBool(state, unary);
+                    return true;
                 case UnaryOperatorKind.Minus:
-                    return FactArithmetic.Negate(Evaluate(state, unary.Operand), unary.Type, unary.IsChecked);
+                    PushFrame(ref frames, EvalFrameKind.UnaryMinus, unary);
+                    current = unary.Operand;
+                    value = null;
+                    return false;
                 case UnaryOperatorKind.Plus:
-                    return Evaluate(state, unary.Operand);
+                    current = unary.Operand;
+                    value = null;
+                    return false;
                 default:
-                    return FactTypes.TopOfExpression(unary.Type);
+                    value = FactTypes.TopOfExpression(unary.Type);
+                    return true;
             }
         }
 

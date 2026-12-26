@@ -28,6 +28,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactState?[] _inStates;
         private readonly int? _stepLimit;
         private readonly IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> _removedConditions;
+        private RemovedSpanIndex? _removedIndex;
         private readonly NeededBlocks _needed;
         private readonly object _stateOriginId;
         // The limits the body was solved with: what is asked of it later runs under them too, whoever asks.
@@ -57,6 +58,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _limits = source._limits;
             _stepLimit = source._stepLimit;
             _removedConditions = source._removedConditions;
+            _removedIndex = source._removedIndex;
             _shape = source._shape;
             _graph = source._graph;
             _context = source._context;
@@ -75,6 +77,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _limits = source._limits;
             _stepLimit = source._stepLimit;
             _removedConditions = source._removedConditions;
+            _removedIndex = source._removedIndex;
             _shape = source._shape;
             _graph = source._graph;
             _context = source._context;
@@ -122,6 +125,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _limits = source._limits;
             _stepLimit = source._stepLimit;
             _removedConditions = source._removedConditions;
+            _removedIndex = source._removedIndex;
             _shape = source._shape;
             _graph = source._graph;
             _needed = needed;
@@ -652,26 +656,28 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             int[] marked,
             ref int count)
         {
+            if (removedConditions.Count == 1)
+            {
+                Microsoft.CodeAnalysis.Text.TextSpan only = removedConditions[0];
+                foreach (BasicBlock block in graph.Blocks)
+                {
+                    if (block.BranchValue is { } branchValue && only.Contains(branchValue.Syntax.Span))
+                    {
+                        EnqueueNeeded(mask, marked, ref count, block.Ordinal);
+                    }
+                }
+
+                return;
+            }
+
+            RemovedSpanIndex index = RemovedSpanIndex.Create(removedConditions);
             foreach (BasicBlock block in graph.Blocks)
             {
-                if (block.BranchValue is { } branchValue && SpanListContains(removedConditions, branchValue.Syntax.Span))
+                if (block.BranchValue is { } branchValue && index.Contains(branchValue.Syntax.Span))
                 {
                     EnqueueNeeded(mask, marked, ref count, block.Ordinal);
                 }
             }
-        }
-
-        private static bool SpanListContains(IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> spans, Microsoft.CodeAnalysis.Text.TextSpan target)
-        {
-            for (int i = 0; i < spans.Count; i++)
-            {
-                if (spans[i].Contains(target))
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         private static void EnqueueNeeded(bool[] mask, int[] marked, ref int count, int ordinal)
@@ -924,20 +930,92 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return joined;
         }
 
-        internal bool IsRemovedConditionSpan(Microsoft.CodeAnalysis.Text.TextSpan span) =>
-            _removedConditions.Any(removed => removed.Contains(span));
-
-        private bool IsRemoved(IOperation branchValue)
+        internal bool IsRemovedConditionSpan(Microsoft.CodeAnalysis.Text.TextSpan span)
         {
-            foreach (Microsoft.CodeAnalysis.Text.TextSpan span in _removedConditions)
+            int count = _removedConditions.Count;
+            if (count == 0)
             {
-                if (span.Contains(branchValue.Syntax.Span))
-                {
-                    return true;
-                }
+                return false;
             }
 
-            return false;
+            if (count == 1)
+            {
+                return _removedConditions[0].Contains(span);
+            }
+
+            return GetRemovedIndex().Contains(span);
+        }
+
+        private RemovedSpanIndex GetRemovedIndex()
+        {
+            RemovedSpanIndex? existing = System.Threading.Volatile.Read(ref _removedIndex);
+            if (existing is not null)
+            {
+                return existing;
+            }
+
+            RemovedSpanIndex created = RemovedSpanIndex.Create(_removedConditions);
+            return System.Threading.Interlocked.CompareExchange(ref _removedIndex, created, null) ?? created;
+        }
+
+        private bool IsRemoved(IOperation branchValue) => IsRemovedConditionSpan(branchValue.Syntax.Span);
+
+        // The starts in order, and at each the furthest end of the conditions up to it: a span is contained in one of them when the
+        // furthest end of those that start at or before it reaches its end.
+        private sealed class RemovedSpanIndex
+        {
+            private readonly int[] _starts;
+            private readonly int[] _reach;
+
+            private RemovedSpanIndex(int[] starts, int[] reach)
+            {
+                _starts = starts;
+                _reach = reach;
+            }
+
+            public static RemovedSpanIndex Create(IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removed)
+            {
+                var ordered = new Microsoft.CodeAnalysis.Text.TextSpan[removed.Count];
+                for (int i = 0; i < removed.Count; i++)
+                {
+                    ordered[i] = removed[i];
+                }
+
+                Array.Sort(ordered, static (a, b) => a.Start.CompareTo(b.Start));
+                var starts = new int[ordered.Length];
+                var reach = new int[ordered.Length];
+                int furthest = ordered[0].End;
+                for (int i = 0; i < ordered.Length; i++)
+                {
+                    starts[i] = ordered[i].Start;
+                    if (ordered[i].End > furthest)
+                    {
+                        furthest = ordered[i].End;
+                    }
+
+                    reach[i] = furthest;
+                }
+
+                return new RemovedSpanIndex(starts, reach);
+            }
+
+            public bool Contains(Microsoft.CodeAnalysis.Text.TextSpan span)
+            {
+                int found = Array.BinarySearch(_starts, span.Start);
+                if (found < 0)
+                {
+                    found = ~found - 1;
+                }
+                else
+                {
+                    while (found + 1 < _starts.Length && _starts[found + 1] == span.Start)
+                    {
+                        found++;
+                    }
+                }
+
+                return found >= 0 && _reach[found] >= span.End;
+            }
         }
 
         private FactState? OutgoingEdgeState(BasicBlock source, ControlFlowBranch branch)
@@ -969,41 +1047,72 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static void FindCaptures(ControlFlowGraph graph, List<CaptureId> thisCaptures, List<KeyValuePair<CaptureId, IOperation>> locations)
         {
-            var captured = new Dictionary<CaptureId, IOperation>();
-            var written = new HashSet<CaptureId>();
+            var state = new CaptureScanState(thisCaptures);
             foreach (BasicBlock block in graph.Blocks)
             {
-                IEnumerable<IOperation> roots = block.BranchValue is { } branch ? block.Operations.Add(branch) : block.Operations;
-                foreach (IOperation node in roots.SelectMany(root => root.DescendantsAndSelf()))
+                foreach (IOperation operation in block.Operations)
                 {
-                    switch (node)
-                    {
-                        case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } capture:
-                            thisCaptures.Add(capture.Id);
-                            captured[capture.Id] = capture.Value;
-                            break;
-                        case IFlowCaptureOperation other:
-                            captured[other.Id] = other.Value;
-                            break;
-                        case IAssignmentOperation { Target: IFlowCaptureReferenceOperation target }:
-                            written.Add(target.Id);
-                            break;
-                        case IIncrementOrDecrementOperation { Target: IFlowCaptureReferenceOperation incremented }:
-                            written.Add(incremented.Id);
-                            break;
-                        default:
-                            break;
-                    }
+                    OperationWalk.Visit(operation, ref state, VisitCaptureNode);
+                }
+
+                if (block.BranchValue is { } branch)
+                {
+                    OperationWalk.Visit(branch, ref state, VisitCaptureNode);
                 }
             }
 
-            foreach (CaptureId id in written)
+            if (state.Written is null || state.Captured is null)
             {
-                if (captured.TryGetValue(id, out IOperation? location))
+                return;
+            }
+
+            foreach (CaptureId id in state.Written)
+            {
+                if (state.Captured.TryGetValue(id, out IOperation? location))
                 {
                     locations.Add(new KeyValuePair<CaptureId, IOperation>(id, location));
                 }
             }
+        }
+
+        private static bool VisitCaptureNode(IOperation node, ref CaptureScanState state)
+        {
+            switch (node)
+            {
+                case IFlowCaptureOperation { Value: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } capture:
+                    state.ThisCaptures.Add(capture.Id);
+                    (state.Captured ??= new Dictionary<CaptureId, IOperation>())[capture.Id] = capture.Value;
+                    break;
+                case IFlowCaptureOperation other:
+                    (state.Captured ??= new Dictionary<CaptureId, IOperation>())[other.Id] = other.Value;
+                    break;
+                case IAssignmentOperation { Target: IFlowCaptureReferenceOperation target }:
+                    (state.Written ??= new HashSet<CaptureId>()).Add(target.Id);
+                    break;
+                case IIncrementOrDecrementOperation { Target: IFlowCaptureReferenceOperation incremented }:
+                    (state.Written ??= new HashSet<CaptureId>()).Add(incremented.Id);
+                    break;
+                default:
+                    break;
+            }
+
+            return true;
+        }
+
+        private struct CaptureScanState
+        {
+            public CaptureScanState(List<CaptureId> thisCaptures)
+            {
+                ThisCaptures = thisCaptures;
+                Captured = null;
+                Written = null;
+            }
+
+            public List<CaptureId> ThisCaptures { get; }
+
+            public Dictionary<CaptureId, IOperation>? Captured { get; set; }
+
+            public HashSet<CaptureId>? Written { get; set; }
         }
 
         private static readonly ConditionalWeakTable<IOperation, ControlFlowGraph?> Graphs = new();
@@ -1094,29 +1203,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
-        private static IEnumerable<IFlowAnonymousFunctionOperation> FlowLambdasOf(BasicBlock block)
+        private static IReadOnlyList<IFlowAnonymousFunctionOperation> FlowLambdasOf(BasicBlock block)
         {
+            List<IFlowAnonymousFunctionOperation>? found = null;
             foreach (IOperation operation in block.Operations)
             {
-                foreach (IOperation node in operation.DescendantsAndSelf())
-                {
-                    if (node is IFlowAnonymousFunctionOperation lambda)
-                    {
-                        yield return lambda;
-                    }
-                }
+                OperationWalk.Visit(operation, ref found, CollectFlowLambda);
             }
 
             if (block.BranchValue is { } branchValue)
             {
-                foreach (IOperation node in branchValue.DescendantsAndSelf())
-                {
-                    if (node is IFlowAnonymousFunctionOperation lambda)
-                    {
-                        yield return lambda;
-                    }
-                }
+                OperationWalk.Visit(branchValue, ref found, CollectFlowLambda);
             }
+
+            return found is null ? Array.Empty<IFlowAnonymousFunctionOperation>() : found;
+        }
+
+        private static bool CollectFlowLambda(IOperation node, ref List<IFlowAnonymousFunctionOperation>? found)
+        {
+            if (node is IFlowAnonymousFunctionOperation lambda)
+            {
+                (found ??= new List<IFlowAnonymousFunctionOperation>()).Add(lambda);
+            }
+
+            return true;
         }
 
         // The graph may have taken the operation apart (a condition split at || or &&, a ! folded into the branch, a ??
@@ -1195,36 +1305,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         internal static IReadOnlyDictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>> ScanWriteOnceTernaries(IOperation root)
         {
-            Dictionary<ISymbol, int>? writeCounts = null;
-            List<(ILocalSymbol Flag, ILocalSymbol Dependent, IConditionalOperation Ternary)>? candidates = null;
-            foreach (IOperation node in root.DescendantsAndSelf())
-            {
-                foreach (ILocalSymbol written in WrittenLocalsOf(node))
-                {
-                    writeCounts ??= new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
-                    writeCounts.TryGetValue(written, out int prev);
-                    writeCounts[written] = prev + 1;
-                }
-
-                if (node is IVariableDeclaratorOperation { Initializer.Value: { } initVal } decl
-                    && FactContext.Unwrap(initVal) is IConditionalOperation { WhenFalse: not null } ternary
-                    && FactContext.Unwrap(ternary.Condition) is ILocalReferenceOperation condRef)
-                {
-                    (candidates ??= new List<(ILocalSymbol, ILocalSymbol, IConditionalOperation)>()).Add((condRef.Local, decl.Symbol, ternary));
-                }
-            }
-
-            if (candidates is null || writeCounts is null)
+            var scan = new WriteOnceTernaryScanState();
+            OperationWalk.Visit(root, ref scan, VisitWriteOnceTernaryNode);
+            if (scan.Candidates is null || scan.WriteCounts is null)
             {
                 return ImmutableDictionary<ISymbol, ImmutableArray<(ILocalSymbol, IConditionalOperation)>>.Empty;
             }
 
             Dictionary<ISymbol, ImmutableArray<(ILocalSymbol Dependent, IConditionalOperation Ternary)>.Builder>? map = null;
-            for (int i = 0; i < candidates.Count; i++)
+            for (int i = 0; i < scan.Candidates.Count; i++)
             {
-                var (flag, dep, ternary) = candidates[i];
-                if (writeCounts.TryGetValue(flag, out int flagWrites) && flagWrites == 1
-                    && writeCounts.TryGetValue(dep, out int depWrites) && depWrites == 1)
+                var (flag, dep, ternary) = scan.Candidates[i];
+                if (scan.WriteCounts.TryGetValue(flag, out int flagWrites) && flagWrites == 1
+                    && scan.WriteCounts.TryGetValue(dep, out int depWrites) && depWrites == 1)
                 {
                     map ??= new Dictionary<ISymbol, ImmutableArray<(ILocalSymbol, IConditionalOperation)>.Builder>(SymbolEqualityComparer.Default);
                     if (!map.TryGetValue(flag, out var builder))
@@ -1242,10 +1335,45 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 : map.ToDictionary(static pair => pair.Key, static pair => pair.Value.ToImmutable(), SymbolEqualityComparer.Default);
         }
 
-        private static IEnumerable<ILocalSymbol> WrittenLocalsOf(IOperation node) =>
-            node is IVariableDeclaratorOperation { Initializer: not null } declarator
-                ? new[] { declarator.Symbol }
-                : WriteTargets.TargetsOf(node).OfType<ILocalReferenceOperation>().Select(static target => target.Local);
+        private static bool VisitWriteOnceTernaryNode(IOperation node, ref WriteOnceTernaryScanState scan)
+        {
+            if (node is IVariableDeclaratorOperation { Initializer: not null } declarator)
+            {
+                RecordLocalWrite(ref scan, declarator.Symbol);
+                if (declarator.Initializer is { Value: { } initVal }
+                    && FactContext.Unwrap(initVal) is IConditionalOperation { WhenFalse: not null } ternary
+                    && FactContext.Unwrap(ternary.Condition) is ILocalReferenceOperation condRef)
+                {
+                    (scan.Candidates ??= new List<(ILocalSymbol, ILocalSymbol, IConditionalOperation)>()).Add((condRef.Local, declarator.Symbol, ternary));
+                }
+
+                return true;
+            }
+
+            foreach (IOperation target in WriteTargets.TargetsOf(node))
+            {
+                if (target is ILocalReferenceOperation written)
+                {
+                    RecordLocalWrite(ref scan, written.Local);
+                }
+            }
+
+            return true;
+        }
+
+        private static void RecordLocalWrite(ref WriteOnceTernaryScanState scan, ILocalSymbol local)
+        {
+            Dictionary<ISymbol, int> writeCounts = scan.WriteCounts ??= new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
+            writeCounts.TryGetValue(local, out int prev);
+            writeCounts[local] = prev + 1;
+        }
+
+        private struct WriteOnceTernaryScanState
+        {
+            public Dictionary<ISymbol, int>? WriteCounts { get; set; }
+
+            public List<(ILocalSymbol Flag, ILocalSymbol Dependent, IConditionalOperation Ternary)>? Candidates { get; set; }
+        }
 
         private static void Remember(Dictionary<SyntaxNode, BlockPosition> positions, SyntaxNode syntax, int block, int index)
         {

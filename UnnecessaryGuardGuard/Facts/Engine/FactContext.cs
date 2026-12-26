@@ -974,24 +974,41 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The tracked values an expression reads, with the arrays and indexes of the elements it reads.</summary>
         public ImmutableArray<TrackedValue> ReadsOf(IOperation expression)
         {
-            ImmutableArray<TrackedValue>.Builder reads = ImmutableArray.CreateBuilder<TrackedValue>();
-            foreach (IOperation node in expression.DescendantsAndSelf())
-            {
-                TrackedValue? key = TryGetKey(node);
-                if (key is null)
-                {
-                    continue;
-                }
+            var collector = new ReadsCollector(this);
+            OperationWalk.Visit(expression, ref collector, CollectRead);
+            return collector.Reads is null ? ImmutableArray<TrackedValue>.Empty : collector.Reads.ToImmutable();
+        }
 
-                reads.Add(key);
-                if (key.Array is not null && key.Index is not null)
-                {
-                    reads.Add(key.Array);
-                    reads.Add(key.Index);
-                }
+        private static bool CollectRead(IOperation node, ref ReadsCollector collector)
+        {
+            TrackedValue? key = collector.Context.TryGetKey(node);
+            if (key is null)
+            {
+                return true;
             }
 
-            return reads.ToImmutable();
+            ImmutableArray<TrackedValue>.Builder reads = collector.Reads ??= ImmutableArray.CreateBuilder<TrackedValue>();
+            reads.Add(key);
+            if (key.Array is not null && key.Index is not null)
+            {
+                reads.Add(key.Array);
+                reads.Add(key.Index);
+            }
+
+            return true;
+        }
+
+        private struct ReadsCollector
+        {
+            public ReadsCollector(FactContext context)
+            {
+                Context = context;
+                Reads = null;
+            }
+
+            public FactContext Context { get; }
+
+            public ImmutableArray<TrackedValue>.Builder? Reads { get; set; }
         }
 
         private static bool PreservesValue(IConversionOperation conversion)
