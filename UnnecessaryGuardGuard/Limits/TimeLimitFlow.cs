@@ -51,6 +51,14 @@ namespace UnnecessaryGuardGuard.Limits
                 && (IsOwn(target, compilation) || !WellKnown.IsLibraryType(target.ContainingType, TimeValueTypes));
         }
 
+        /// <summary>True for a .NET parameter that takes the UTC offset of a time, or the change a daylight saving rule makes to it.</summary>
+        public static bool IsUtcOffset(ISymbol? target) =>
+            target is IParameterSymbol { ContainingSymbol: IMethodSymbol method } parameter
+            && WellKnown.IsLibraryType(parameter.Type, "System.TimeSpan")
+            && ((WellKnown.IsLibraryType(method.ContainingType, "System.DateTimeOffset") && (method.MethodKind == MethodKind.Constructor || method.Name == "ToOffset"))
+                || (WellKnown.IsLibraryType(method.ContainingType, "System.TimeZoneInfo") && method.Name == "CreateCustomTimeZone")
+                || (WellKnown.IsLibraryType(method.ContainingType, "System.TimeZoneInfo+AdjustmentRule") && method.Name == "CreateAdjustmentRule"));
+
         public static bool IsOwn(ISymbol symbol, Compilation compilation) =>
             SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, compilation.Assembly);
     }

@@ -74,6 +74,126 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             ProbeAnalyzer.OnIfConditions("UGG1002"));
 
         [Fact]
+        public Task AHeaderAfterCodeOnItsLineIsReportedAndCoversNothing() => ProbeRun.VerifyAsync(
+            """
+            class C
+            {
+                void M(int x)
+                {
+                    x++; {|UGG3004:// UGG override: UGG1002|}
+                    if ({|UGG1002:x > 0|}) { }
+                }
+            }
+            """,
+            ProbeAnalyzer.OnIfConditions("UGG1002"));
+
+        [Fact]
+        public async Task AMisplacedHeaderSaysWhereItStands()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        // note
+                        // UGG override: UGG1002
+                        // Why: fast-math build
+                        x++; // UGG override: UGG1002
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG1002")).ConfigureAwait(true);
+            var messages = diagnostics.Where(d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal))
+                .OrderBy(d => d.Location.SourceSpan.Start)
+                .Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+                .ToList();
+            Assert.Equal(2, messages.Count);
+            Assert.Contains("isn't the first line of its comment.", messages[0], StringComparison.Ordinal);
+            Assert.Contains("stands after code on its line", messages[1], StringComparison.Ordinal);
+        }
+
+        // What the message says to do: both IDs on the first line, one Why: for the two.
+        [Fact]
+        public Task TwoIdsOnTheFirstLineShareOneWhyAsync() => ProbeRun.VerifyAsync(
+            """
+            class C
+            {
+                void M(int x)
+                {
+                    // UGG override: UGG1001, UGG1002
+                    // Why: fast-math build
+                    if (x > 0) { }
+                }
+            }
+            """,
+            ProbeAnalyzer.OnIfConditions("UGG1001", "UGG1002"));
+
+        [Fact]
+        public async Task ASecondHeaderSaysToPutItsIdOnTheFirstLineAsync()
+        {
+            const string source = """
+                class C
+                {
+                    void M(int x)
+                    {
+                        // UGG override: UGG1002
+                        // Why: fast-math build
+                        // UGG override: UGG7001
+                        if (x > 0) { }
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG1002")).ConfigureAwait(true);
+            var reported = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal));
+            Assert.Contains("a comment block has one header. Put its ID on the first line", reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task OnlyABlockThatCoversNothingIsReportedAsMisplaced()
+        {
+            const string source = """
+                class C
+                {
+                    /// <summary>Write '// UGG override: UGG1002' above the statement.</summary>
+                    void M(int x)
+                    {
+                        // Write "// UGG override: UGG1002" above the statement.
+                        // UGG override: UGG1002
+                        x++;
+
+                        // UGG override: UGG1002
+                        // Why: fast-math build
+                        // UGG override: UGG1002
+                        if (x > 0) { }
+                    }
+                }
+                """;
+            var diagnostics = await ProbeRun.RunAsync(source, ProbeAnalyzer.OnIfConditions("UGG1002")).ConfigureAwait(true);
+            var lines = diagnostics.Where(d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal))
+                .Select(d => d.Location.GetLineSpan().StartLinePosition.Line)
+                .OrderBy(line => line);
+            Assert.Equal(new[] { 6, 11 }, lines);
+        }
+
+        // Only the first line's IDs are read, so a second header under it covers nothing though the first one covers.
+        [Fact]
+        public Task ASecondHeaderInABlockIsReportedAndTheFirstStillCoversAsync() => ProbeRun.VerifyAsync(
+            """
+            class C
+            {
+                void M(int x)
+                {
+                    // UGG override: UGG1002
+                    // Why: fast-math build
+                    {|UGG3004:// UGG override: UGG7001|}
+                    // Why: fixed by the format
+                    if (x > 0) { }
+                }
+            }
+            """,
+            ProbeAnalyzer.OnIfConditions("UGG1002"));
+
+        [Fact]
         public Task ABlockSeparatedByABlankLineCoversNothing() => ProbeRun.VerifyAsync(
             """
             class C

@@ -107,7 +107,7 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor ConfiguredValueNarrowed = Limit(DiagnosticIds.ConfiguredValueNarrowed, "A configured value is narrowed or replaced by a literal", "{0}");
 
         public static readonly DiagnosticDescriptor ToolInputsMissing = Reported(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}", compilationEnd: true);
-        public static readonly DiagnosticDescriptor LimitSettingRejected = Reported(DiagnosticIds.LimitSettingRejected, "A limit setting is not accepted", "{0}", compilationEnd: true);
+        public static readonly DiagnosticDescriptor LimitSettingRejected = Reported(DiagnosticIds.LimitSettingRejected, "A setting is not accepted", "{0}", compilationEnd: true);
 
         public static ImmutableArray<DiagnosticDescriptor> Configurable { get; } = BuildConfigurable();
 

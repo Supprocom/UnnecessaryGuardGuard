@@ -47,5 +47,8 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>"true" when a finding rests on an unchecked assumption (Owner's Bar): reported as Info ("consider") unless the Uncertainty category is raised.</summary>
         public const string UnprovenMaybe = "UggUnprovenMaybe";
+
+        /// <summary>"true" on the Information for a value that is no finding because .NET gives it its meaning.</summary>
+        public const string DotNetValue = "UggDotNetValue";
     }
 }

@@ -517,6 +517,7 @@ namespace UnnecessaryGuardGuard.Guards
             _exitStart = -1;
             var testsInput = false;
             var capReached = false;
+            var undocumentedFilter = false;
             if (kind == GuardKind.Skip)
             {
                 var region = operation is IConditionalOperation { Syntax: IfStatementSyntax } conditional ? BypassedRegionOf(conditional) : null;
@@ -535,7 +536,13 @@ namespace UnnecessaryGuardGuard.Guards
                 if (region is not null && IsBypassedResultOnlySkip(operation, firesWhenConditionFalse, region))
                 {
                     // Owner, 20 Dec (via Overwatch 18:59Z): "no branching paths, no narrowing". What the skip bypasses only puts the element, or a projection of it, into the method's result.
-                    return;
+                    // Owner, 20 Dec 21:05Z: such a method says what it picks in its documentation, which counts as the trace.
+                    if (FilterDocumentation.Has(_containing))
+                    {
+                        return;
+                    }
+
+                    undocumentedFilter = true;
                 }
 
                 var provenInput = TestsInput(operation, allowCap: false)
@@ -564,12 +571,12 @@ namespace UnnecessaryGuardGuard.Guards
             var unprovenMaybe = applied.Reported
                 && (columns.TraceUnproven is not null
                     || (!losesException
-                        && (!IsCheckedLoss(kind, operation, firesWhenConditionFalse)
+                        && ((!undocumentedFilter && !IsCheckedLoss(kind, operation, firesWhenConditionFalse))
                             || (kind == GuardKind.Clamp && columns.Phrase is null && columns.OneSided is null)
                             || (kind == GuardKind.Replace && columns.Phrase is null))));
             var site = new GuardSite(
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
-                applied with { CapReached = capReached && applied.Reported, LosesException = losesException, UnprovenMaybe = unprovenMaybe, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
+                applied with { CapReached = capReached && applied.Reported, LosesException = losesException, UnprovenMaybe = unprovenMaybe, UndocumentedFilter = undocumentedFilter, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
         }
 

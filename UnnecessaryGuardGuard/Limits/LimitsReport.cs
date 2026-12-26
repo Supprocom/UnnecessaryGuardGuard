@@ -125,6 +125,7 @@ namespace UnnecessaryGuardGuard.Limits
             ReportParameterDefaults();
             ReportPropertyAndReturnLiterals();
             ReportLiteralWrites();
+            ReportDotNetValues();
             DeclaredConstants();
         }
 
@@ -233,7 +234,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void EmitInfo(string id, Location location, string message, Location? replaces = null, bool anyPlace = false)
+        private void EmitInfo(string id, Location location, string message, Location? replaces = null, bool anyPlace = false, bool dotNetValue = false)
         {
             // A limit that throws, logs or prints when it is reached is no finding, and the guard keeps its own verdict.
             if (_traced.Of(location, anyPlace) == LimitReach.Traced)
@@ -245,6 +246,11 @@ namespace UnnecessaryGuardGuard.Limits
             if (!_covered.TryGetValue(key, out var covered))
             {
                 var properties = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
+                if (dotNetValue)
+                {
+                    properties = properties.Add(DiagnosticProperties.DotNetValue, "true");
+                }
+
                 covered = _state.Sink.Report(
                     Diagnostic.Create(UggDescriptors.For(id, DiagnosticSeverity.Info), location, properties, message),
                     _context.ReportDiagnostic);
@@ -492,14 +498,19 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if ((site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
                     || _state.IsInsideClassOnePart(site.At)
-                    || (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal)))
                     || (_identityUse.IsIdentityOnlyConstant(site.Origin))
                     || ComparesWithAKind(site.Origin)
                     || (string.Equals(site.Position, "choice", StringComparison.Ordinal) && site.ContainingType is { } choiceOwner && _resolver.IsConfigurationType(choiceOwner))
                     || (site is { InitializedMember: { } member, Origin: { } first } && (ConstantReads.IsTrue(first) || ConstantReads.IsFalse(first)) && laterWrites[member].Any(written => written != ConstantReads.IsTrue(first))))
                 {
-                    // Class 1 already reported this guard or condition part as useless, a .NET API defines the value, the value is a named
+                    // Class 1 already reported this guard or condition part as useless, the value is a named
                     // constant used only for identity, or it is the first state of a member the code later gives another one.
+                    continue;
+                }
+
+                if (site.ComparedParameter is { } comparedParam && site.LiteralValue is { } literalVal && _dotNetParameters.Contains((comparedParam, literalVal)))
+                {
+                    NoteDotNetValue(site.Origin);
                     continue;
                 }
 
@@ -538,7 +549,7 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        LiteralBoundMessage(site, phrase),
+                        LiteralBoundMessage(site, phrase) + ZeroFormOf(site.Origin),
                         origin: site.Origin);
                 }
             }
@@ -644,9 +655,15 @@ namespace UnnecessaryGuardGuard.Limits
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,
-                BoundMessage(site.At, site.Position, phrase),
+                BoundMessage(site.At, site.Position, phrase) + ZeroFormOf(site.Origin),
                 origin: site.Origin);
         }
+
+        // "count < 1" and "count >= 1" test a count against zero: the message names that form. Empty for every other literal.
+        private string ZeroFormOf(IOperation? origin) =>
+            CountAgainstOne.Of(origin, _state.Facts) is { } found
+                ? string.Format(CultureInfo.InvariantCulture, " {0} is never negative, so this test can also be written `{0} {1}`, with zero.", found.Count, found.ZeroForm)
+                : string.Empty;
 
         // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).
         private void LiteralsPassedThroughParameters()
@@ -666,9 +683,14 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     if (!Resolved(literal.PendingFields)
                         || Literals.IsZero(literal.Origin)
-                        || Literals.ContainsNamedSource(literal.Origin, _state.Compilation, _state.GetSemanticModel)
-                        || (Literals.IntegerValue(literal.Origin) is { } size && IsDotNetDefinedForParameters(site.Value.Parameters, size)))
+                        || Literals.ContainsNamedSource(literal.Origin, _state.Compilation, _state.GetSemanticModel))
                     {
+                        continue;
+                    }
+
+                    if (Literals.IntegerValue(literal.Origin) is { } size && IsDotNetDefinedForParameters(site.Value.Parameters, size))
+                    {
+                        NoteDotNetValue(literal.Origin);
                         continue;
                     }
 
@@ -791,6 +813,38 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        private void NoteDotNetValue(IOperation? origin)
+        {
+            if (origin is not null)
+            {
+                _store.DotNetValues.Add(origin);
+            }
+        }
+
+        // Owner's rule: a value that is no finding because .NET gives it its meaning is an Information that says "consider", not silence.
+        // A place that already has a finding keeps that one alone.
+        private void ReportDotNetValues()
+        {
+            foreach (var (value, atIndexStart) in _store.DotNetValues.Select(value => (value, false))
+                .Concat(_store.IndexStarts.Select(value => (value, true)))
+                .Where(entry => !_state.IsInsideClassOnePart(entry.Item1.Syntax.GetLocation()))
+                .OrderBy(entry => Order(entry.Item1.Syntax.GetLocation())))
+            {
+                var words = IsWrittenNumber(value) ? Literals.NounPhrase(value, Literals.TextOf(value), _store.LiteralFields) : value.Syntax.ToString();
+                EmitInfo(
+                    DiagnosticIds.LiteralBound,
+                    value.Syntax.GetLocation(),
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "This is {0}, a value .NET gives a meaning here; consider whether that meaning is the one you intend.",
+                        atIndexStart ? "0, where indexes start" : words),
+                    dotNetValue: true);
+            }
+        }
+
+        private static bool IsWrittenNumber(IOperation origin) =>
+            ValidityTests.StripConversions(origin) is ILiteralOperation or IUnaryOperation { Operand: ILiteralOperation };
+
         private bool IsDotNetDefinedForParameters(ImmutableArray<IParameterSymbol> parameters, long value) =>
             !parameters.IsEmpty && parameters.All(parameter => _dotNetParameters.Contains((parameter.OriginalDefinition, value)));
 
@@ -849,9 +903,19 @@ namespace UnnecessaryGuardGuard.Limits
                     if (defaultOp is null
                         || LimitsCollector.IsDefaultNotZeroNumber(defaultOp)
                         || (Literals.IsZero(defaultOp) && ValidityTests.StripConversions(defaultOp) is IFieldReferenceOperation)
-                        || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(site.Parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation)))
-                        || (Literals.IntegerValue(defaultOp) is { } defVal && _dotNetParameters.Contains((site.Parameter.OriginalDefinition, defVal))))
+                        || Literals.ContainsNamedSource(defaultOp, _state.Compilation, _state.GetSemanticModel, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(site.Parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation))))
                     {
+                        foreach (var named in Literals.DotNetValuesIn(defaultOp))
+                        {
+                            _store.DotNetValues.Add(named);
+                        }
+
+                        continue;
+                    }
+
+                    if (Literals.IntegerValue(defaultOp) is { } defVal && _dotNetParameters.Contains((site.Parameter.OriginalDefinition, defVal)))
+                    {
+                        NoteDotNetValue(defaultOp);
                         continue;
                     }
 

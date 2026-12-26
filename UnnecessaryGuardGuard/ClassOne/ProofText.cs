@@ -73,7 +73,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 foreach (IOperation operand in (deciding ?? part.Operands).Where(operand => !operand.ConstantValue.HasValue))
                 {
                     string brief = Brief(operand.Type, OperandProof.FactOf(facts, state, operand));
-                    string clause = Normalize(operand.Syntax) + " " + brief;
+                    string clause = Normalize(operand.Syntax) + " " + brief + FactSources.Callers(facts, operand, brief);
                     if (brief.Length > 0 && !clauses.Contains(clause))
                     {
                         clauses.Add(clause);
@@ -112,6 +112,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 {
                     facts.Context.SymbolFacts.ProofObserver?.Invoke(new ProofReason(part, state, facts, decidedByOperands, named));
                 }
+            }
+
+            if (clauses.Count > 0)
+            {
+                clauses.AddRange(FactSources.Constants(parts.SelectMany(part => part.Operands)).Distinct());
             }
 
             return clauses.Count == 0

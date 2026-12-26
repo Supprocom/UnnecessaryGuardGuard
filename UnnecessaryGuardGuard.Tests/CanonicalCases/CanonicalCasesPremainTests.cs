@@ -184,6 +184,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name1
                 {
             // BEGIN_CITED
+                    /// <summary>Returns the whole numbers that the given texts parse to.</summary>
                     internal static List<int> Name2(IEnumerable<string> value1)
                     {
                         var value2 = new List<int>();
@@ -218,6 +219,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name4
                 {
             // BEGIN_CITED
+                    /// <summary>Returns a new array that starts with the elements that are not flagged.</summary>
                     internal static Name1[] Name5(Name1[] value1)
                     {
                         var value2 = new Name1[value1.Length * 2];
@@ -350,6 +352,71 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // Why (Overwatch ruling for 0.1.3): CC-1390 without the summary; a filter in an undocumented method keeps its Warning.
+        private const string Source1578 =
+            """"
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_1578
+            {
+                internal static class Name1
+                {
+            // BEGIN_CITED
+                    internal static List<int> Name2(IEnumerable<string> value1)
+                    {
+                        var value2 = new List<int>();
+                        foreach (var value3 in value1)
+                        {
+                            if (!int.TryParse(value3, out var value4))   // <- MUST-FIRE here
+                            {
+                                continue;
+                            }
+
+                            value2.Add(value4);
+                        }
+
+                        return value2;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
+        // Why (Overwatch ruling for 0.1.3): CC-1391 without the summary; a filter in an undocumented method keeps its Warning.
+        private const string Source1579 =
+            """"
+            namespace CanonicalCase_1579
+            {
+                internal sealed class Name1
+                {
+                    internal bool Name2;
+                    internal int Name3;
+                }
+
+                internal static class Name4
+                {
+            // BEGIN_CITED
+                    internal static Name1[] Name5(Name1[] value1)
+                    {
+                        var value2 = new Name1[value1.Length * 2];
+                        var value3 = 0;
+                        foreach (var value4 in value1)
+                        {
+                            if (value4.Name2)   // <- MUST-FIRE here
+                            {
+                                continue;
+                            }
+
+                            value2[value3++] = value4;
+                        }
+
+                        return value2;
+                    }
+            // END_CITED
+                }
+            }
+            """";
+
         [Fact(DisplayName = "CC-1370")]
         public Task CC1370Async() =>
             CanonicalCaseHarness.VerifyAsync(
@@ -461,5 +528,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.RightLimitError,
                 Source1396);
+
+        [Fact(DisplayName = "CC-1578")]
+        public Task CC1578Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1578",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class3Narrowing,
+                Source1578);
+
+        [Fact(DisplayName = "CC-1579")]
+        public Task CC1579Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1579",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class3Narrowing,
+                Source1579);
     }
 }

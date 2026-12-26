@@ -30,15 +30,16 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Theory]
-        [InlineData("public double A(double d) => Math.Min(d, double.MaxValue);")]
-        [InlineData("public double A(double d) => Math.Max(d, -double.MaxValue);")]
-        [InlineData("public float A(float f) => Math.Min(f, float.MaxValue);")]
-        [InlineData("public double A(double d) => Math.Clamp(d, -double.MaxValue, double.MaxValue);")]
-        public async Task AFloatClampAtMaxValueStaysAGuardAndIsNeitherALimitNorRemovableAsync(string member)
+        [InlineData("public double A(double d) => Math.Min(d, double.MaxValue);", "UGG3104 UGG7001")]
+        [InlineData("public double A(double d) => Math.Max(d, -double.MaxValue);", "UGG3104 UGG7001")]
+        [InlineData("public float A(float f) => Math.Min(f, float.MaxValue);", "UGG3104 UGG7001")]
+        [InlineData("public double A(double d) => Math.Clamp(d, -double.MaxValue, double.MaxValue);", "UGG3104 UGG7001 UGG7001")]
+        public async Task AFloatClampAtMaxValueStaysAGuardAndIsNeitherALimitNorRemovableAsync(string member, string expected)
         {
             string ids = await IdsAsync(member).ConfigureAwait(true);
 
-            Assert.Equal("UGG3104", ids);
+            // Each UGG7001 is the Information on a value .NET gives a meaning.
+            Assert.Equal(expected, ids);
         }
 
         [Theory]
@@ -60,7 +61,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         {
             string ids = await IdsAsync("public int A(int x) => Math.Clamp(x, 0, 100);").ConfigureAwait(true);
 
-            Assert.Equal("UGG3104 UGG7001", ids);
+            // The second UGG7001 is the Information on the 0, where indexes start.
+            Assert.Equal("UGG3104 UGG7001 UGG7001", ids);
         }
 
         private static async Task<string> IdsAsync(string member)
