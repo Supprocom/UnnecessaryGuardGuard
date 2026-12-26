@@ -41,7 +41,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
         // Where neither bytes nor anything else can be shown, the finding is an Info.
         [Theory]
-        [InlineData("sealed class Node { public int Depth; } static bool M(Node node) => node.Depth > sizeof(int) * 8;")]
+        [InlineData("sealed class Node { public int Depth; } static bool M(Node node) => node.Depth > sizeof(int);")]
         [InlineData("sealed class Row { public int Length; public int Count; } static bool M(Row row) => row.Length > sizeof(int);")]
         public async Task AnUnshownUseIsAnInfoAsync(string members)
         {
