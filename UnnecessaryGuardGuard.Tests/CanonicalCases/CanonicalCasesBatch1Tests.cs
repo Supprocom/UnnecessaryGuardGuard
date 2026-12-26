@@ -4602,7 +4602,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal unsafe partial class CaseHolder : SharedContext
                 {
             // BEGIN_CITED
-            internal const int Name1 = 8;   // <- MUST-FIRE here
+            internal const int Name1 = 8;   // <- MUST-NOT-FIRE here
             // END_CITED
                 }
                 internal unsafe partial class CaseHolder : SharedContext
@@ -4623,7 +4623,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            var value7 = Math.Max(1, value5 / Name1);   // <- MUST-FIRE here
+            var value7 = Math.Max(1, value5 / Name1);   // <- MUST-NOT-FIRE here
             // END_CITED
                         return null;
                     }
@@ -5806,9 +5806,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0041")]
         public Task CC0041Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 22 Dec 2026 (OSN-1, 513156a): a constant that only divides a varying value in Math.Max is not reported at its declaration or call.
                 "CC-0041",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0041);
 
         [Fact(DisplayName = "CC-0042")]

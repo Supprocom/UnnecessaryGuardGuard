@@ -2194,7 +2194,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal static class Name4
                 {
             // BEGIN_CITED
-            internal const int Name1 = 5;   // <- MUST-FIRE here
+            internal const int Name1 = 5;   // <- MUST-NOT-FIRE here
             internal const int Name2 = 128;
             // END_CITED
                     private static string Name8() => "";
@@ -4408,7 +4408,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         if (
             // BEGIN_CITED
-            value1.Name1 && value1.Name2 >= value2.Name3 && value1.Name4 >= 1 &&   // <- MUST-FIRE here
+            value1.Name1 && value1.Name2 >= value2.Name3 && value1.Name4 >= 1 &&   // <- MUST-NOT-FIRE here
             // END_CITED
                         false) { throw new InvalidDataException("…"); }
                         return null;
@@ -5183,10 +5183,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0120")]
         public Task CC0120Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
+                // 23 Dec 2026 (TakenCounts, 01864b5; CC-1756, CC-1758..1761, CC-1765): Take(5) loses nothing when only Length == 0 is checked.
                 "CC-0120",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0120);
 
         [Fact(DisplayName = "CC-0121")]
@@ -5380,9 +5380,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0144")]
         public Task CC0144Async() =>
             CanonicalCaseHarness.VerifyAsync(
+                // 23 Dec 2026 (PR-8b, 8f8e62e; CC-2015, CC-2255): a bound inside a condition that throws takes part in a refusal and is not reported.
                 "CC-0144",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0144);
 
         [Fact(DisplayName = "CC-0145")]

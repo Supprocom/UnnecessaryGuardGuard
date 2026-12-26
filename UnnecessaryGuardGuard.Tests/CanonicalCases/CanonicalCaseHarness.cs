@@ -45,6 +45,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             SilentSwallow,
             Class1Or2ImpliedError,
             Class1NeverTrue,
+            Class1NeverTrueNoClass1Or2OnSilent,
             Class1Redundant,
             Class1AlwaysTrue,
             Class1PartlyRedundant,
@@ -384,7 +385,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.SilentSkip => HasId(diagnostics, exactFireLines, "UGG3105", includeIfBody) ? null : "Expected UGG3105 silent skip (>= Warning) on target line.",
                 Expectation.SilentSwallow => HasId(diagnostics, exactFireLines, "UGG3106", includeIfBody) ? null : "Expected UGG3106 silent swallow (>= Warning) on target line.",
                 Expectation.Class1Or2ImpliedError => HasOn(diagnostics, exactFireLines, d => IsClass1Or2(d) && AtLeastWarning(d)) ? null : "Expected Class 1 or Class 2 Error on target line.",
-                Expectation.Class1NeverTrue => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1001") && AtLeastWarning(d)) ? null : "Expected UGG1001 Error on target line.",
+                Expectation.Class1NeverTrue or Expectation.Class1NeverTrueNoClass1Or2OnSilent => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1001") && AtLeastWarning(d)) ? null : "Expected UGG1001 Error on target line.",
                 Expectation.Class1AlwaysTrue => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1005") && AtLeastWarning(d)) ? null : "Expected UGG1005 Error on target line.",
                 Expectation.Class1Redundant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1002") && AtLeastWarning(d)) ? null : "Expected UGG1002 Error on target line.",
                 Expectation.Class1PartlyRedundant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG1003") && AtLeastWarning(d)) ? null : "Expected UGG1003 Error on target line.",
@@ -420,7 +421,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 _ => EvaluateUntypedNumber(expectation, diagnostics, exactFireLines, forbidLines, includeIfBody),
             };
 
-            return primary ?? SilentLinesBreach(verdict, diagnostics, mustNotFireLines);
+            return primary ?? SilentLinesBreach(verdict, expectation, diagnostics, mustNotFireLines);
         }
 
         private static string? EvaluateUntypedNumber(
@@ -438,10 +439,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             };
 
         // A must-fire case may also mark lines that stay silent.
-        private static string? SilentLinesBreach(Verdict verdict, ImmutableArray<Diagnostic> diagnostics, HashSet<int> mustNotFireLines) =>
-            verdict == Verdict.MustFire && mustNotFireLines.Count > 0 && HasOn(diagnostics, mustNotFireLines, AtLeastWarning)
-                ? DualMarkedBreach
-                : null;
+        private static string? SilentLinesBreach(Verdict verdict, Expectation expectation, ImmutableArray<Diagnostic> diagnostics, HashSet<int> mustNotFireLines)
+        {
+            if (verdict != Verdict.MustFire || mustNotFireLines.Count == 0)
+            {
+                return null;
+            }
+
+            Func<Diagnostic, bool> forbidden = expectation == Expectation.Class1NeverTrueNoClass1Or2OnSilent
+                ? d => IsClass1Or2(d) && AtLeastWarning(d)
+                : AtLeastWarning;
+            return HasOn(diagnostics, mustNotFireLines, forbidden) ? DualMarkedBreach : null;
+        }
 
         private static string? EvaluatePair(bool firstOk, bool secondOk, string firstLabel, string secondLabel) =>
             firstOk && secondOk

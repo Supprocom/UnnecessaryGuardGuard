@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
@@ -288,6 +289,13 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var source = data is ILocalReferenceOperation local && Initializer(local.Local) is { } initial ? Strip(initial) : data;
+                if (asked is IBinaryOperation comparison
+                    && (SyntaxFactory.AreEquivalent(source.Syntax, Strip(comparison.LeftOperand).Syntax)
+                        || SyntaxFactory.AreEquivalent(source.Syntax, Strip(comparison.RightOperand).Syntax)))
+                {
+                    return false;
+                }
+
                 var subjects = Reads(condition).ToImmutableHashSet<ISymbol>(SymbolEqualityComparer.Default);
                 return source is IInvocationOperation or IPropertyReferenceOperation or IArrayElementReferenceOperation
                     && Reads(source).Any(subjects.Contains);

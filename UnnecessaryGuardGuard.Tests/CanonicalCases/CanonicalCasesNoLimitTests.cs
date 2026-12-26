@@ -1290,7 +1290,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             namespace CanonicalCase_2294
             {
                 // BEGIN_CITED
-                internal readonly record struct Figures(   // <- MUST-FIRE here
+                internal readonly record struct Figures(
                     double Mcc,
                     double GatedMcc = double.NaN,   // <- MUST-FIRE here
                     double CycleMeanSum = 0.0,   // <- MUST-FIRE here

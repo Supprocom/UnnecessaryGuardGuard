@@ -232,7 +232,15 @@ namespace UnnecessaryGuardGuard.Facts
             }
 
             var bits = BitConverter.DoubleToInt64Bits(value);
-            bits += (value > 0) == up ? 1 : -1;
+            if ((value > 0) == up)
+            {
+                bits++;
+            }
+            else
+            {
+                bits--;
+            }
+
             return BitConverter.Int64BitsToDouble(bits);
         }
 
@@ -249,7 +257,15 @@ namespace UnnecessaryGuardGuard.Facts
             }
 
             var bits = SingleBits(value);
-            bits += (value > 0) == up ? 1 : -1;
+            if ((value > 0) == up)
+            {
+                bits++;
+            }
+            else
+            {
+                bits--;
+            }
+
             return BitsSingle(bits);
         }
 

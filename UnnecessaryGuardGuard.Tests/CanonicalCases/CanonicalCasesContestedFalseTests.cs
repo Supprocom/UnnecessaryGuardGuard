@@ -247,7 +247,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System;
             namespace CanonicalCase_2099
             {
-                // Contested entry MB-6: the warm-up rows of a trailing window, ruled an Information.
+                // Contested entry MB-6 superseded by PR-3: a literal combined with a runtime-varying term (width - 1) keeps its Warning.
                 internal static class Windows
                 {
                     // BEGIN_CITED
@@ -272,7 +272,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-2099",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass7,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source2099);
 
         private const string Source2110 =

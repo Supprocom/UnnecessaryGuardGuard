@@ -32,7 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1910",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                CanonicalCaseHarness.Expectation.Class1NeverTrueNoClass1Or2OnSilent,
                 Source1910);
 
         // CC-1911: A use stands between the two checks: the first one is needed, the repeat is still dead.
@@ -62,7 +62,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1911",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                CanonicalCaseHarness.Expectation.Class1NeverTrueNoClass1Or2OnSilent,
                 Source1911);
 
         // CC-1912: The value is written between the two checks, so both say something.
@@ -121,7 +121,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1913",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                CanonicalCaseHarness.Expectation.Class1NeverTrueNoClass1Or2OnSilent,
                 Source1913);
 
         // CC-1914: The dead null test stands second in its condition.
@@ -150,7 +150,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1914",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                CanonicalCaseHarness.Expectation.Class1NeverTrueNoClass1Or2OnSilent,
                 Source1914);
 
         // CC-1915: Nothing writes the local after its constant, so the test of the `if` that stays is always true.
