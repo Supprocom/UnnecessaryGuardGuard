@@ -237,7 +237,7 @@ namespace UnnecessaryGuardGuard.Limits
             return (reading.Answer(value), reading.Steps);
         }
 
-        private static bool IsBitsPerByteMultiplication(IOperation value)
+        internal static bool IsBitsPerByteMultiplication(IOperation value)
         {
             var stripped = ValidityTests.StripConversions(value);
             return stripped is IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul
