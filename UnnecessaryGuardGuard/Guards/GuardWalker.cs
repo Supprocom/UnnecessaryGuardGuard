@@ -2004,6 +2004,17 @@ namespace UnnecessaryGuardGuard.Guards
                 branch = replacement.Branch;
                 value = replacement.Assignment.Value;
             }
+            else if (kind == GuardKind.Replace
+                && statementAfter is null
+                && !firesWhenConditionFalse
+                && conditional.WhenFalse is null
+                && branch is not null
+                && ValidityTests.StripConversions(value) is ILocalReferenceOperation returnedLocal
+                && SymbolEqualityComparer.Default.Equals(returnedLocal.Local, TerminalReturnLocalUnchecked())
+                && EmptyLocalValue(conditional, branch, returnedLocal.Local) is { } emptyValue)
+            {
+                value = emptyValue;
+            }
             return SiteColumnRules.Of(_model.Compilation, SiteColumns.FailingName(ValidityTests.FailingSide(conditional.Condition)), kind, SiteColumnRules.Branch(branch), _returnType, value);
         }
 
