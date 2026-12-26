@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Cli
 {
@@ -127,11 +128,11 @@ namespace UnnecessaryGuardGuard.Cli
             {
                 return refused;
             }
-            var buildFindings = await ReadSarifFindingsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
+            var (buildFindings, unreportedByCompilation, unreportedByProject) = await ReadSarifReportsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
             WorkspaceAnalysisResult? workspaceResult;
             try
             {
-                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, buildFindings, error, sharedWorkspace, cancellationToken).ConfigureAwait(false);
+                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, buildFindings, unreportedByCompilation, unreportedByProject, error, sharedWorkspace, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception problem) when (problem is WorkspaceLoadException or WorkspaceIncompleteException)
             {
@@ -200,16 +201,31 @@ namespace UnnecessaryGuardGuard.Cli
         }
 
         /// <summary>Reads every UGG and UGGO finding from the SARIF files a report build wrote.</summary>
-        internal static async Task<IReadOnlyList<ReportFinding>> ReadSarifFindingsAsync(IEnumerable<string> sarifFiles, CancellationToken cancellationToken)
+        internal static async Task<IReadOnlyList<ReportFinding>> ReadSarifFindingsAsync(IEnumerable<string> sarifFiles, CancellationToken cancellationToken) =>
+            (await ReadSarifReportsAsync(sarifFiles, cancellationToken).ConfigureAwait(false)).Findings;
+
+        /// <summary>Reads every UGG and UGGO finding and any unreported-guard counts carried on <c>UGG0001</c> from the SARIF files a report build wrote.</summary>
+        internal static async Task<(IReadOnlyList<ReportFinding> Findings, IReadOnlyDictionary<string, UnreportedGuards> UnreportedByCompilation, IReadOnlyDictionary<string, UnreportedGuards> UnreportedByProject)> ReadSarifReportsAsync(
+            IEnumerable<string> sarifFiles,
+            CancellationToken cancellationToken)
         {
             var findings = new List<ReportFinding>();
+            var byCompilation = new Dictionary<string, UnreportedGuards>(StringComparer.Ordinal);
+            var byProject = new Dictionary<string, UnreportedGuards>(StringComparer.Ordinal);
             foreach (var file in sarifFiles.OrderBy(f => f, StringComparer.Ordinal))
             {
                 var json = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
-                findings.AddRange(SarifReader.ReadFindings(json, ProjectNames.Of(file)));
+                var project = ProjectNames.Of(file);
+                var (fileFindings, unreported) = SarifReader.ReadReport(json, project);
+                findings.AddRange(fileFindings);
+                if (unreported is { } counts)
+                {
+                    byCompilation[ProjectNames.CompilationOf(file)] = counts;
+                    byProject.TryAdd(project, counts);
+                }
             }
 
-            return findings;
+            return (findings, byCompilation, byProject);
         }
 
         /// <summary>
@@ -263,6 +279,8 @@ namespace UnnecessaryGuardGuard.Cli
             bool inject,
             string[] sarifFiles,
             IReadOnlyList<ReportFinding> buildFindings,
+            IReadOnlyDictionary<string, UnreportedGuards> unreportedByCompilation,
+            IReadOnlyDictionary<string, UnreportedGuards> unreportedByProject,
             TextWriter error,
             WorkspaceReport.SharedWorkspace? sharedWorkspace,
             CancellationToken cancellationToken)
@@ -271,7 +289,17 @@ namespace UnnecessaryGuardGuard.Cli
             var reachedProjects = new HashSet<string>(sarifFiles.Select(ProjectNames.Of), StringComparer.Ordinal);
             try
             {
-                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error, buildFindings, sharedWorkspace).ConfigureAwait(false);
+                var result = await WorkspaceReport.AnalyzeAsync(
+                    fullPath,
+                    inject,
+                    reachedCompilations,
+                    reachedProjects,
+                    cancellationToken,
+                    error,
+                    buildFindings,
+                    sharedWorkspace,
+                    unreportedByCompilation,
+                    unreportedByProject).ConfigureAwait(false);
                 return (result, null);
             }
             catch (InvalidOperationException problem)

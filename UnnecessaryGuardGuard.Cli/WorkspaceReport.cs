@@ -113,14 +113,26 @@ namespace UnnecessaryGuardGuard.Cli
             CancellationToken cancellationToken,
             TextWriter? error = null,
             IReadOnlyList<ReportFinding>? buildFindings = null,
-            SharedWorkspace? sharedWorkspace = null)
+            SharedWorkspace? sharedWorkspace = null,
+            IReadOnlyDictionary<string, UnreportedGuards>? sarifUnreportedByCompilation = null,
+            IReadOnlyDictionary<string, UnreportedGuards>? sarifUnreportedByProject = null)
         {
             if (!MSBuildLocator.IsRegistered)
             {
                 MSBuildLocator.RegisterDefaults();
             }
 
-            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, error, buildFindings ?? Array.Empty<ReportFinding>(), sharedWorkspace, cancellationToken).ConfigureAwait(false);
+            return await AnalyzeRegisteredAsync(
+                path,
+                inject,
+                reachedCompilations,
+                reachedProjects,
+                error,
+                buildFindings ?? Array.Empty<ReportFinding>(),
+                sharedWorkspace,
+                sarifUnreportedByCompilation ?? ImmutableDictionary<string, UnreportedGuards>.Empty,
+                sarifUnreportedByProject ?? ImmutableDictionary<string, UnreportedGuards>.Empty,
+                cancellationToken).ConfigureAwait(false);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -132,6 +144,8 @@ namespace UnnecessaryGuardGuard.Cli
             TextWriter? error,
             IReadOnlyList<ReportFinding> buildFindings,
             SharedWorkspace? sharedWorkspace,
+            IReadOnlyDictionary<string, UnreportedGuards> sarifUnreportedByCompilation,
+            IReadOnlyDictionary<string, UnreportedGuards> sarifUnreportedByProject,
             CancellationToken cancellationToken)
         {
             var targetFile = ResolveTargetFile(path);
@@ -147,7 +161,18 @@ namespace UnnecessaryGuardGuard.Cli
                     ? (await workspace.OpenProjectAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false)).Solution
                     : await workspace.OpenSolutionAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false);
                 await WorkspaceLoadCheck.EnsureLoadedAsync(workspace.Diagnostics, error).ConfigureAwait(false);
-                var (result, prepared) = await AnalyzeSolutionCoreAsync(solution, targetFile, isProject, inject, properties, reachedCompilations, reachedProjects, buildFindings, cancellationToken).ConfigureAwait(false);
+                var (result, prepared) = await AnalyzeSolutionCoreAsync(
+                    solution,
+                    targetFile,
+                    isProject,
+                    inject,
+                    properties,
+                    reachedCompilations,
+                    reachedProjects,
+                    buildFindings,
+                    sarifUnreportedByCompilation,
+                    sarifUnreportedByProject,
+                    cancellationToken).ConfigureAwait(false);
                 if (sharedWorkspace is not null)
                 {
                     sharedWorkspace.Set(targetFile, injectFile is not null, treatWarningsAsErrorsFalse: true, workspace, solution, injectFile, prepared);
@@ -226,6 +251,8 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlySet<string> reachedCompilations,
             IReadOnlySet<string> reachedProjects,
             IReadOnlyList<ReportFinding> buildFindings,
+            IReadOnlyDictionary<string, UnreportedGuards> sarifUnreportedByCompilation,
+            IReadOnlyDictionary<string, UnreportedGuards> sarifUnreportedByProject,
             CancellationToken cancellationToken)
         {
             var ordered = OrderByDependencies(solution);
@@ -259,11 +286,12 @@ namespace UnnecessaryGuardGuard.Cli
                 }
 
                 // Counted after the analysis: a site that has a finding is not counted as unreported as well.
+                // Reached projects whose SARIF summary already carries unreported counts skip the second walk.
                 if ((!isProject || string.Equals(projectPath, targetFile, StringComparison.Ordinal))
                     && !(ready.Build.IsTestProject && !ready.Build.IsPackable)
                     && countedFiles.Add(projectFile))
                 {
-                    toCount.Add((projectPath, ready));
+                    RecordOrQueueUnreported(reached, multiTargeted, projectPath, ready, sarifUnreportedByCompilation, sarifUnreportedByProject, unreported, toCount);
                 }
             }
 
@@ -276,6 +304,41 @@ namespace UnnecessaryGuardGuard.Cli
 
             CountUnreportedGuards(toCount, findings, buildFindings, unreported);
             return (new WorkspaceAnalysisResult(findings, analyzedProjects, unreported, projects), prepared);
+        }
+
+        internal static UnreportedGuards? SarifUnreportedFor(
+            bool multiTargeted,
+            string targetFramework,
+            string projectPath,
+            IReadOnlyDictionary<string, UnreportedGuards> byCompilation,
+            IReadOnlyDictionary<string, UnreportedGuards> byProject)
+        {
+            if (multiTargeted && targetFramework.Length > 0)
+            {
+                return byCompilation.TryGetValue(projectPath + SarifReader.FrameworkSeparator + targetFramework, out var perTfm) ? perTfm : null;
+            }
+
+            return byProject.TryGetValue(projectPath, out var perProject) ? perProject : null;
+        }
+
+        private static void RecordOrQueueUnreported(
+            bool reached,
+            bool multiTargeted,
+            string projectPath,
+            PreparedWorkspaceProject ready,
+            IReadOnlyDictionary<string, UnreportedGuards> byCompilation,
+            IReadOnlyDictionary<string, UnreportedGuards> byProject,
+            SortedDictionary<string, UnreportedGuards> unreported,
+            List<(string ProjectPath, PreparedWorkspaceProject Ready)> toCount)
+        {
+            if (reached && SarifUnreportedFor(multiTargeted, ready.TargetFramework, projectPath, byCompilation, byProject) is { } fromSarif)
+            {
+                unreported[projectPath] = fromSarif;
+            }
+            else
+            {
+                toCount.Add((projectPath, ready));
+            }
         }
 
         private static Dictionary<ProjectId, bool> BuildNeedTfmMap(IReadOnlyList<Project> ordered)
@@ -304,6 +367,11 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlyList<ReportFinding> buildFindings,
             SortedDictionary<string, UnreportedGuards> unreported)
         {
+            if (toCount.Count == 0)
+            {
+                return;
+            }
+
             var reported = ReportedBy(findings.Concat(buildFindings));
             foreach (var (projectPath, ready) in toCount)
             {

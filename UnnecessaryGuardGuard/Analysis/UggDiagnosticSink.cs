@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using Microsoft.CodeAnalysis;
 
 namespace UnnecessaryGuardGuard.Analysis
@@ -19,6 +21,7 @@ namespace UnnecessaryGuardGuard.Analysis
         private readonly ConcurrentDictionary<string, int> _overrideCounts = new(StringComparer.Ordinal);
         private readonly ConcurrentQueue<Diagnostic> _deferred = new();
         private readonly ConcurrentQueue<Diagnostic> _overridden = new();
+        private readonly ConcurrentQueue<(string File, int Line, string Message)> _reportedNeverFires = new();
 
         /// <summary>A sink that reports every finding at its default severity (for tests of the override rules).</summary>
         public UggDiagnosticSink(IOverrideIndex overrides)
@@ -61,6 +64,15 @@ namespace UnnecessaryGuardGuard.Analysis
 
             if (WithChosenSeverity(diagnostic) is { } reported)
             {
+                if (string.Equals(reported.Id, DiagnosticIds.NeverFires, StringComparison.Ordinal))
+                {
+                    var span = reported.Location.GetMappedLineSpan();
+                    if (!string.IsNullOrEmpty(span.Path))
+                    {
+                        _reportedNeverFires.Enqueue((Path.GetFullPath(span.Path), span.StartLinePosition.Line + 1, reported.GetMessage(CultureInfo.InvariantCulture)));
+                    }
+                }
+
                 report(reported);
             }
 
@@ -80,6 +92,9 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>The narrowings no override covered, in the order they arrived.</summary>
         public IReadOnlyList<Diagnostic> Deferred() => _deferred.ToArray();
+
+        /// <summary>Reported <c>UGG1001</c> findings (full path, 1-based line, message), for matching unreported guard sites.</summary>
+        public IReadOnlyList<(string File, int Line, string Message)> ReportedNeverFires() => _reportedNeverFires.ToArray();
 
         public static bool IsOverridable(string id) =>
             !string.Equals(id, DiagnosticIds.Summary, StringComparison.Ordinal)
