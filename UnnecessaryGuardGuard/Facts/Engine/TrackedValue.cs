@@ -14,8 +14,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static readonly ConditionalWeakTable<IPropertySymbol, Held> BackingFields = new();
 
         private readonly int _hash;
-        private object? _slotDomain;
-        private int _slot;
+        // A kept key is read by every thread that reads the states that hold it, and more than one context may number it. The domain
+        // and its slot are one object, so that a reader never gets one domain's answer with another's number.
+        private volatile CachedNumber? _cached;
 
         private TrackedValue(TrackedKind kind, ISymbol symbol, ITypeSymbol type)
         {
@@ -83,9 +84,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         internal bool TryGetCachedSlot(object domain, out int slot)
         {
-            if (ReferenceEquals(_slotDomain, domain))
+            var cached = _cached;
+            if (cached is not null && ReferenceEquals(cached.Domain, domain))
             {
-                slot = _slot;
+                slot = cached.Slot;
                 return true;
             }
 
@@ -93,10 +95,19 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return false;
         }
 
-        internal void CacheSlot(object domain, int slot)
+        internal void CacheSlot(object domain, int slot) => _cached = new CachedNumber(domain, slot);
+
+        private sealed class CachedNumber
         {
-            _slotDomain = domain;
-            _slot = slot;
+            public CachedNumber(object domain, int slot)
+            {
+                Domain = domain;
+                Slot = slot;
+            }
+
+            public object Domain { get; }
+
+            public int Slot { get; }
         }
 
         /// <summary>True for values a call, <c>lock</c> or <c>await</c> can change: mutable fields and elements.</summary>
