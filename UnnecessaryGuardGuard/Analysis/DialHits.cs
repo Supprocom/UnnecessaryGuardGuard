@@ -105,6 +105,50 @@ namespace UnnecessaryGuardGuard.Analysis
             }
         }
 
+        /// <summary>
+        /// Holds the hits of a check of a kept answer on this thread. <see cref="Holding.List"/> passes them on once the answer is taken;
+        /// without it they are dropped on dispose, as the check's reads are. An answer worked out on the way keeps its places in its own
+        /// footprint, so whoever asks for it later still lists them. A thread with no list has nothing to hold and stays without one.
+        /// </summary>
+        public static Holding Hold()
+        {
+            var previous = _current;
+            var held = previous is null ? null : new DialHits();
+            _current = held;
+            return new Holding(previous, held);
+        }
+
+        /// <summary>The hits of one check, not yet in the list of the thread that makes it.</summary>
+        public readonly struct Holding : IDisposable
+        {
+            private readonly DialHits? _previous;
+            private readonly DialHits? _held;
+
+            public Holding(DialHits? previous, DialHits? held)
+            {
+                _previous = previous;
+                _held = held;
+            }
+
+            /// <summary>Passes the held hits and counts to the list around the check.</summary>
+            public void List()
+            {
+                if (_previous is { } previous && _held is { } held)
+                {
+                    foreach (DialHit hit in held.Sites)
+                    {
+                        previous.Keep(hit);
+                    }
+
+                    Interlocked.Add(ref previous._classOne, held.ClassOne);
+                    Interlocked.Add(ref previous._pathCap, held.PathCap);
+                    previous.AddEngineHits(held.RefinementDepth, held.NonConvergence);
+                }
+            }
+
+            public void Dispose() => _current = _previous;
+        }
+
         /// <summary>Restores the previous current instance.</summary>
         public readonly struct Scope : IDisposable
         {
