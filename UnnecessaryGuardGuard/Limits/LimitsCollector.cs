@@ -882,41 +882,51 @@ namespace UnnecessaryGuardGuard.Limits
             }
             else if (provenance.IsLiteral && provenance.Origin is { } origin)
             {
-                // A range's end is converted to Index, so the number is looked for under the conversion too.
-                var isNumber = IsNumberLike(candidate.Value) || ValidityTests.StripConversions(candidate.Value) is { } inner && IsNumberLike(inner);
-                if (!isNumber
-                    || (Literals.IsZero(origin) && !ZeroMakesAChoice(candidate.Position))
-                    || DefinedByDotNet(DotNetMeaning.IsDirectDotNetBound(candidate.Value, origin, _state.Compilation), origin))
-                {
-                    return;
-                }
-
-                _store.LiteralBounds.Add(new LiteralBoundSite(
-                    origin.Syntax.GetLocation(),
-                    Literals.TextOf(origin),
-                    candidate.Position,
-                    provenance.PendingFields,
-                    Provenance.Unknown,
-                    GuardLocation: null,
-                    candidate.WrittenProperty,
-                    Origin: origin));
+                RecordLiteralBound(candidate, provenance, origin);
             }
             else
             {
                 AddReached(provenance);
                 AddConfiguredLimitCandidate(candidate.Value, provenance);
-                if (!provenance.IsFromProperty && !IsWordCountCeiling(candidate.Value) && TryExtractCompositeLiteralBound(candidate.Value, flow, out var subLiteral) && subLiteral.Origin is { } subOrigin)
-                {
-                    _store.LiteralBounds.Add(new LiteralBoundSite(
-                        subOrigin.Syntax.GetLocation(),
-                        Literals.TextOf(subOrigin),
-                        candidate.Position,
-                        subLiteral.PendingFields,
-                        Provenance.Unknown,
-                        GuardLocation: null,
-                        candidate.WrittenProperty,
-                            Origin: subOrigin));
-                }
+                RecordCompositeLiteralBound(candidate, provenance, flow);
+            }
+        }
+
+        private void RecordLiteralBound(BoundCandidate candidate, Provenance provenance, IOperation origin)
+        {
+            // A range's end is converted to Index, so the number is looked for under the conversion too.
+            var isNumber = IsNumberLike(candidate.Value) || ValidityTests.StripConversions(candidate.Value) is { } inner && IsNumberLike(inner);
+            if (!isNumber
+                || (Literals.IsZero(origin) && !ZeroMakesAChoice(candidate.Position))
+                || DefinedByDotNet(DotNetMeaning.IsDirectDotNetBound(candidate.Value, origin, _state.Compilation), origin))
+            {
+                return;
+            }
+
+            _store.LiteralBounds.Add(new LiteralBoundSite(
+                origin.Syntax.GetLocation(),
+                Literals.TextOf(origin),
+                candidate.Position,
+                provenance.PendingFields,
+                Provenance.Unknown,
+                GuardLocation: null,
+                candidate.WrittenProperty,
+                Origin: origin));
+        }
+
+        private void RecordCompositeLiteralBound(BoundCandidate candidate, Provenance provenance, ValueFlow flow)
+        {
+            if (!provenance.IsFromProperty && !IsWordCountCeiling(candidate.Value) && TryExtractCompositeLiteralBound(candidate.Value, flow, out var subLiteral) && subLiteral.Origin is { } subOrigin)
+            {
+                _store.LiteralBounds.Add(new LiteralBoundSite(
+                    subOrigin.Syntax.GetLocation(),
+                    Literals.TextOf(subOrigin),
+                    candidate.Position,
+                    subLiteral.PendingFields,
+                    Provenance.Unknown,
+                    GuardLocation: null,
+                    candidate.WrittenProperty,
+                    Origin: subOrigin));
             }
         }
 
@@ -1909,33 +1919,7 @@ namespace UnnecessaryGuardGuard.Limits
             switch (guard.Operation)
             {
                 case IInvocationOperation invocation:
-                    var arguments = invocation.Arguments.Select(argument => argument.Value).ToList();
-                    operandType = invocation.TargetMethod.Parameters.Length > 0 ? invocation.TargetMethod.Parameters[0].Type : null;
-                    // UGG override: UGG7001
-                    // Why: the source of the 3 is the .NET signature of `Math.Clamp(value, min, max)`, which takes three arguments.
-                    if (Guards.ClampCalls.IsClamp(invocation) && arguments is [var clampValue, var clampLow, var clampHigh])
-                    {
-                        value = clampValue;
-                        bounds.Add(clampLow);
-                        bounds.Add(clampHigh);
-                    }
-
-                    // UGG override: UGG7001
-                    // Why: the source of the 2 is the .NET signatures of `Math.Min(a, b)` and `Math.Max(a, b)`, which take two arguments.
-                    if (!Guards.ClampCalls.IsClamp(invocation)
-                        && arguments is [var leftArgument, var rightArgument]
-                        && (flow.Classify(leftArgument).IsLiteral != flow.Classify(rightArgument).IsLiteral
-                            || Literals.DotNetValuesIn(leftArgument).Any() || Literals.DotNetValuesIn(rightArgument).Any()))
-                    {
-                        // A literal side is the bound; a side written by a .NET name is the bound only when the other is no literal.
-                        var firstIsLiteral = flow.Classify(leftArgument).IsLiteral
-                            || (!flow.Classify(rightArgument).IsLiteral && Literals.DotNetValuesIn(leftArgument).Any());
-                        NoteDotNetNamed(leftArgument);
-                        NoteDotNetNamed(rightArgument);
-                        bounds.Add(firstIsLiteral ? leftArgument : rightArgument);
-                        value = firstIsLiteral ? rightArgument : leftArgument;
-                    }
-
+                    value = CollectInvocationClampBounds(invocation, flow, bounds, out operandType);
                     break;
                 case IConditionalOperation conditional when ValidityTests.StripConversions(conditional.Condition) is IBinaryOperation comparison:
                     var left = ValidityTests.StripConversions(comparison.LeftOperand);
@@ -1963,6 +1947,38 @@ namespace UnnecessaryGuardGuard.Limits
 
                 BoundOfGuard(guard, flow.Classify(bound), narrowedFrom, "clamp");
             }
+        }
+
+        private IOperation? CollectInvocationClampBounds(IInvocationOperation invocation, ValueFlow flow, List<IOperation> bounds, out ITypeSymbol? operandType)
+        {
+            var arguments = invocation.Arguments.Select(argument => argument.Value).ToList();
+            operandType = invocation.TargetMethod.Parameters.Length > 0 ? invocation.TargetMethod.Parameters[0].Type : null;
+            // UGG override: UGG7001
+            // Why: the source of the 3 is the .NET signature of `Math.Clamp(value, min, max)`, which takes three arguments.
+            if (Guards.ClampCalls.IsClamp(invocation) && arguments is [var clampValue, var clampLow, var clampHigh])
+            {
+                bounds.Add(clampLow);
+                bounds.Add(clampHigh);
+                return clampValue;
+            }
+
+            // UGG override: UGG7001
+            // Why: the source of the 2 is the .NET signatures of `Math.Min(a, b)` and `Math.Max(a, b)`, which take two arguments.
+            if (!Guards.ClampCalls.IsClamp(invocation)
+                && arguments is [var leftArgument, var rightArgument]
+                && (flow.Classify(leftArgument).IsLiteral != flow.Classify(rightArgument).IsLiteral
+                    || Literals.DotNetValuesIn(leftArgument).Any() || Literals.DotNetValuesIn(rightArgument).Any()))
+            {
+                // A literal side is the bound; a side written by a .NET name is the bound only when the other is no literal.
+                var firstIsLiteral = flow.Classify(leftArgument).IsLiteral
+                    || (!flow.Classify(rightArgument).IsLiteral && Literals.DotNetValuesIn(leftArgument).Any());
+                NoteDotNetNamed(leftArgument);
+                NoteDotNetNamed(rightArgument);
+                bounds.Add(firstIsLiteral ? leftArgument : rightArgument);
+                return firstIsLiteral ? rightArgument : leftArgument;
+            }
+
+            return null;
         }
 
         private void BoundOfGuard(GuardSite guard, Provenance bound, Provenance narrowedFrom, string position)

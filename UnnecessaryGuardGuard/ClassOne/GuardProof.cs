@@ -688,7 +688,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     || guardReadSymbols.Contains(outSymbol)
                     || written.Contains(outSymbol)
                     || !Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(outIndex.Syntax, maskIndex.Syntax, topLevel: false)
-                    || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, written, context.Facts.Context.Compilation)
+                    || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, written, facts.Context.Compilation)
                     || !IsNonNullAndBoundedByLoop(forLoop, assign.Target, outSymbol, indexSymbol, facts, start))
                 {
                     return false;

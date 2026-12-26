@@ -509,15 +509,8 @@ namespace UnnecessaryGuardGuard.Limits
                 .OrderBy(site => Order(site.At))
                 .ThenBy(site => string.Equals(site.Position, "recursion depth", StringComparison.Ordinal) ? 0 : 1))
             {
-                if ((site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
-                    || _state.IsInsideClassOnePart(site.At)
-                    || (_identityUse.IsIdentityOnlyConstant(site.Origin))
-                    || ComparesWithAKind(site.Origin)
-                    || (string.Equals(site.Position, "choice", StringComparison.Ordinal) && site.ContainingType is { } choiceOwner && _resolver.IsConfigurationType(choiceOwner))
-                    || (site is { InitializedMember: { } member, Origin: { } first } && (ConstantReads.IsTrue(first) || ConstantReads.IsFalse(first)) && laterWrites[member].Any(written => written != ConstantReads.IsTrue(first))))
+                if (ShouldSkipLiteralBound(site, laterWrites))
                 {
-                    // Class 1 already reported this guard or condition part as useless, the value is a named
-                    // constant used only for identity, or it is the first state of a member the code later gives another one.
                     continue;
                 }
 
@@ -532,39 +525,52 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                if (site.IsRefusal)
+                EmitLiteralBound(site, narrowings);
+            }
+        }
+
+        private bool ShouldSkipLiteralBound(LiteralBoundSite site, ILookup<ISymbol, IOperation> laterWrites) =>
+            (site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
+            || _state.IsInsideClassOnePart(site.At)
+            || _identityUse.IsIdentityOnlyConstant(site.Origin)
+            || ComparesWithAKind(site.Origin)
+            || (string.Equals(site.Position, "choice", StringComparison.Ordinal) && site.ContainingType is { } choiceOwner && _resolver.IsConfigurationType(choiceOwner))
+            || (site is { InitializedMember: { } member, Origin: { } first } && (ConstantReads.IsTrue(first) || ConstantReads.IsFalse(first)) && laterWrites[member].Any(written => written != ConstantReads.IsTrue(first)));
+
+        private void EmitLiteralBound(LiteralBoundSite site, List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)> narrowings)
+        {
+            if (site.IsRefusal)
+            {
+                ReportRefusalLiteralBound(site);
+            }
+            else if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
+            {
+                ReportWrittenIntoLimit(site.At, site.Origin, site.Text, written);
+            }
+            else if (LimitOf(site.NarrowedFrom) is { } property)
+            {
+                if (!string.Equals(site.Position, "replace", StringComparison.Ordinal))
                 {
-                    ReportRefusalLiteralBound(site);
+                    var subsumedGuard = string.Equals(site.Position, "clamp", StringComparison.Ordinal) ? site.GuardLocation : null;
+                    narrowings.Add((property, site.At, site.Text, site.Position, subsumedGuard, site.Origin));
                 }
-                else if (site.WrittenProperty is { } written && _limitProperties.Contains(written))
-                {
-                    ReportWrittenIntoLimit(site.At, site.Origin, site.Text, written);
-                }
-                else if (LimitOf(site.NarrowedFrom) is { } property)
-                {
-                    if (!string.Equals(site.Position, "replace", StringComparison.Ordinal))
-                    {
-                        var subsumedGuard = string.Equals(site.Position, "clamp", StringComparison.Ordinal) ? site.GuardLocation : null;
-                        narrowings.Add((property, site.At, site.Text, site.Position, subsumedGuard, site.Origin));
-                    }
-                }
-                else if (site.Origin is { } passed && DocumentedBuffering.IsNoBuffer(passed))
-                {
-                    // A value .NET defines: an Information (owner, 18 Dec).
-                    EmitInfo(
-                        DiagnosticIds.LiteralBound,
-                        site.At,
-                        string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}; consider writing it from its source, configuration, or an override.", site.Position, Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields)));
-                }
-                else if (!IsReportedAtDeclaration(site.Origin))
-                {
-                    var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
-                    Emit(
-                        UggDescriptors.LiteralBound,
-                        site.At,
-                        LiteralBoundMessage(site, phrase) + ZeroFormOf(site.Origin),
-                        origin: site.Origin);
-                }
+            }
+            else if (site.Origin is { } passed && DocumentedBuffering.IsNoBuffer(passed))
+            {
+                // A value .NET defines: an Information (owner, 18 Dec).
+                EmitInfo(
+                    DiagnosticIds.LiteralBound,
+                    site.At,
+                    string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}; consider writing it from its source, configuration, or an override.", site.Position, Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields)));
+            }
+            else if (!IsReportedAtDeclaration(site.Origin))
+            {
+                var phrase = Literals.NounPhrase(site.Origin, site.Text, _store.LiteralFields);
+                Emit(
+                    UggDescriptors.LiteralBound,
+                    site.At,
+                    LiteralBoundMessage(site, phrase) + ZeroFormOf(site.Origin),
+                    origin: site.Origin);
             }
         }
 

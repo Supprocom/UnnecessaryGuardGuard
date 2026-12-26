@@ -46,12 +46,17 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (var operand in operands)
             {
                 var value = Unconverted(operand);
-                ISymbol? constant = value switch
+                ISymbol? constant = null;
+                if (value is IFieldReferenceOperation fieldRef
+                    && fieldRef.Field.IsConst
+                    && fieldRef.Field.ContainingType?.TypeKind != TypeKind.Enum)
                 {
-                    IFieldReferenceOperation { Field: { IsConst: true, ContainingType: { TypeKind: not TypeKind.Enum } } field } => field,
-                    ILocalReferenceOperation { Local: { IsConst: true } local } => local,
-                    _ => null,
-                };
+                    constant = fieldRef.Field;
+                }
+                else if (value is ILocalReferenceOperation localRef && localRef.Local.IsConst)
+                {
+                    constant = localRef.Local;
+                }
                 if (constant?.DeclaringSyntaxReferences.FirstOrDefault() is { } declaration && Literals.IntegerValue(value) is { } number)
                 {
                     yield return value.Syntax + " is " + number.ToString(CultureInfo.InvariantCulture)

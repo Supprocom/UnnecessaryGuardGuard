@@ -407,6 +407,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.Class2LoopInvariant => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2001") && AtLeastWarning(d)) ? null : "Expected UGG2001 Error on target line.",
                 Expectation.Class2Duplicated => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2002") && AtLeastWarning(d)) ? null : "Expected UGG2002 Error on target line.",
                 Expectation.NoLimit => HasLimit(diagnostics, forbidLines) ? "Expected no UGG7* Error or Warning on target lines." : null,
+                _ => EvaluateSecondary(expectation, diagnostics, fireRegion, exactFireLines, forbidLines, wholeRegion, includeIfBody),
+            };
+
+            return primary ?? SilentLinesBreach(verdict, expectation, diagnostics, mustNotFireLines);
+        }
+
+        private static string? EvaluateSecondary(
+            Expectation expectation,
+            ImmutableArray<Diagnostic> diagnostics,
+            HashSet<int> fireRegion,
+            HashSet<int> exactFireLines,
+            HashSet<int> forbidLines,
+            HashSet<int> wholeRegion,
+            bool includeIfBody) =>
+            expectation switch
+            {
                 Expectation.NoLimitAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7")) ? "Expected no UGG7* finding at any severity on target lines." : null,
                 Expectation.NoLimitExceptMissingHalf => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7") && !(IsId(d, "UGG7006") && d.Severity == DiagnosticSeverity.Info)) ? "Expected no UGG7* finding at any severity (other than UGG7006 Information) on target lines." : null,
                 Expectation.NoClass3 => HasNarrowing(diagnostics, forbidLines) ? "Expected no Class 3 Error or Warning on target lines." : null,
@@ -436,9 +452,6 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.NoStaleOverride => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3004")) ? "Expected no UGG3004 on the cited lines." : null,
                 _ => EvaluateUntypedNumber(expectation, diagnostics, exactFireLines, forbidLines, wholeRegion),
             };
-
-            return primary ?? SilentLinesBreach(verdict, expectation, diagnostics, mustNotFireLines);
-        }
 
         private static string? EvaluateUntypedNumber(
             Expectation expectation,

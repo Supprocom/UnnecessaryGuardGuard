@@ -185,7 +185,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
 
                 var sawCreation = false;
-                if (!WalkCreations(root, nested: false, type, test, facts, state, ref sawCreation) || !sawCreation)
+                if (!WalkCreations(root, initialNested: false, type, test, facts, state, ref sawCreation) || !sawCreation)
                 {
                     return false;
                 }
@@ -248,7 +248,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     return false;
                 case IArrayCreationOperation { Type: IArrayTypeSymbol arrayType } when ElementMatches(arrayType, type):
                     return false;
-                case IInvocationOperation invocation when InvocationMayCreate(invocation, type):
+                case IInvocationOperation invocation when InvocationMayCreate(invocation, type, state.Compilation):
                     return false;
                 default:
                     break;
@@ -289,7 +289,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return SymbolEqualityComparer.Default.Equals(element.OriginalDefinition, type.OriginalDefinition);
         }
 
-        private static bool InvocationMayCreate(IInvocationOperation invocation, ITypeSymbol type)
+        private static bool InvocationMayCreate(IInvocationOperation invocation, ITypeSymbol type, Compilation compilation)
         {
             IMethodSymbol method = invocation.TargetMethod;
             if (method.MethodKind == MethodKind.Constructor
@@ -316,7 +316,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
 
             var made = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-            Collect(loaded.OriginalDefinition, deep: true, made);
+            Collect(loaded.OriginalDefinition, deep: true, made, compilation);
             return made.Contains(type.OriginalDefinition);
         }
 
@@ -412,8 +412,12 @@ namespace UnnecessaryGuardGuard.ClassTwo
             ISimpleAssignmentOperation? assignment = null;
             foreach (var statement in block.Operations)
             {
-                if (statement is IExpressionStatementOperation { Operation: ISimpleAssignmentOperation candidate }
-                    && candidate.Target is IFieldReferenceOperation { Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } } or IPropertyReferenceOperation { Instance: IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } }
+                if (statement is IExpressionStatementOperation exprStmt
+                    && exprStmt.Operation is ISimpleAssignmentOperation candidate
+                    && candidate.Target is IMemberReferenceOperation memberRef
+                    && memberRef is IFieldReferenceOperation or IPropertyReferenceOperation
+                    && memberRef.Instance is IInstanceReferenceOperation inst
+                    && inst.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance
                     && AssignedMember(candidate.Target, member) is not null)
                 {
                     assignment = candidate;

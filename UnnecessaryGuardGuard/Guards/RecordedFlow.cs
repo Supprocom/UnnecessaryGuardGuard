@@ -434,48 +434,55 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var method = call.TargetMethod;
-                if (slot is not null)
+                return slot is not null
+                    ? SlottedArgument(call, argument, method, parameter, depth, slot)
+                    : UnslottedArgument(call, argument, method, parameter, depth);
+            }
+
+            private Flow? SlottedArgument(IInvocationOperation call, IArgumentOperation argument, IMethodSymbol method, IParameterSymbol parameter, int depth, SlotFrame slot)
+            {
+                if (SiteColumnRules.IsCompiledOut(_compilation, call))
                 {
-                    if (SiteColumnRules.IsCompiledOut(_compilation, call))
-                    {
-                        return new Flow(FlowEnd.Silent);
-                    }
-
-                    if (SiteColumnRules.HasInspectableBody(_compilation, method))
-                    {
-                        return Through(Symbol(parameter.OriginalDefinition, call.Syntax, depth + 1, slot), method.Name + "(" + parameter.Name + ")");
-                    }
-
-                    if (CollectionStores.IsStore(_compilation, method) && SiteColumnRules.SymbolOfCollection(call.Instance) is { } storedInto)
-                    {
-                        var nextSlot = slot.Kind == SlotKind.Element && string.Equals(method.Name, "AddRange", StringComparison.Ordinal)
-                            ? slot
-                            : SlotFrame.ForElement(slot);
-                        return Through(Symbol(storedInto, call.Syntax, depth + 1, nextSlot), storedInto.Name);
-                    }
-
-                    if (slot.Kind == SlotKind.Element
-                        && IsSameElementsConversion(method)
-                        && ReferenceEquals(method.IsExtensionMethod ? call.Arguments.FirstOrDefault() : null, argument))
-                    {
-                        return Through(ValueOrSkip(call, depth + 1, slot) ?? new Flow(FlowEnd.Silent), method.Name + "(" + parameter.Name + ")");
-                    }
-
-                    if (slot.Kind == SlotKind.Element
-                        && method.ContainingType?.SpecialType == SpecialType.System_String
-                        && string.Equals(method.Name, "Join", StringComparison.Ordinal))
-                    {
-                        return TextCall(call, method, depth);
-                    }
-
-                    if (slot.Kind is SlotKind.Element or SlotKind.Return && SiteColumnRules.IsKnownLoggingApi(_compilation, call))
-                    {
-                        return null;
-                    }
-
-                    return Stopped(method, call.Syntax);
+                    return new Flow(FlowEnd.Silent);
                 }
 
+                if (SiteColumnRules.HasInspectableBody(_compilation, method))
+                {
+                    return Through(Symbol(parameter.OriginalDefinition, call.Syntax, depth + 1, slot), method.Name + "(" + parameter.Name + ")");
+                }
+
+                if (CollectionStores.IsStore(_compilation, method) && SiteColumnRules.SymbolOfCollection(call.Instance) is { } storedInto)
+                {
+                    var nextSlot = slot.Kind == SlotKind.Element && string.Equals(method.Name, "AddRange", StringComparison.Ordinal)
+                        ? slot
+                        : SlotFrame.ForElement(slot);
+                    return Through(Symbol(storedInto, call.Syntax, depth + 1, nextSlot), storedInto.Name);
+                }
+
+                if (slot.Kind == SlotKind.Element
+                    && IsSameElementsConversion(method)
+                    && ReferenceEquals(method.IsExtensionMethod ? call.Arguments.FirstOrDefault() : null, argument))
+                {
+                    return Through(ValueOrSkip(call, depth + 1, slot) ?? new Flow(FlowEnd.Silent), method.Name + "(" + parameter.Name + ")");
+                }
+
+                if (slot.Kind == SlotKind.Element
+                    && method.ContainingType?.SpecialType == SpecialType.System_String
+                    && string.Equals(method.Name, "Join", StringComparison.Ordinal))
+                {
+                    return TextCall(call, method, depth);
+                }
+
+                if (slot.Kind is SlotKind.Element or SlotKind.Return && SiteColumnRules.IsKnownLoggingApi(_compilation, call))
+                {
+                    return null;
+                }
+
+                return Stopped(method, call.Syntax);
+            }
+
+            private Flow? UnslottedArgument(IInvocationOperation call, IArgumentOperation argument, IMethodSymbol method, IParameterSymbol parameter, int depth)
+            {
                 if (SiteColumnRules.IsLogging(_compilation, call) && PrintEnd(call) is { } printed)
                 {
                     return printed;

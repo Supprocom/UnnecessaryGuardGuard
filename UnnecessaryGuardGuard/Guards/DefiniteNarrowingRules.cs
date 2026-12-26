@@ -689,43 +689,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var writes = new List<IOperation>();
-            foreach (var node in NodesWithoutNestedFunctions(scope))
-            {
-                switch (node)
-                {
-                    case IVariableDeclaratorOperation { Initializer.Value: { } init } declarator
-                        when SymbolEqualityComparer.Default.Equals(declarator.Symbol, local):
-                        writes.Add(init);
-                        break;
-                    case ISimpleAssignmentOperation assignment
-                        when ValidityTests.StripConversions(assignment.Target) is ILocalReferenceOperation target
-                            && SymbolEqualityComparer.Default.Equals(target.Local, local):
-                        writes.Add(assignment.Value);
-                        break;
-                    case IAssignmentOperation other
-                        when other.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local)):
-                        return ProducerOrigin.Unknown;
-                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg
-                        when arg.Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local)):
-                        return ProducerOrigin.Unknown;
-                    default:
-                        break;
-                }
-            }
-
-            foreach (var nested in scope.DescendantsAndSelf().Where(static n => n is IAnonymousFunctionOperation or ILocalFunctionOperation))
-            {
-                if (nested.DescendantsAndSelf().OfType<IAssignmentOperation>().Any(a =>
-                        a.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local)))
-                    || nested.DescendantsAndSelf().OfType<IArgumentOperation>().Any(a =>
-                        a.Parameter?.RefKind is RefKind.Ref or RefKind.Out
-                        && a.Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local))))
-                {
-                    return ProducerOrigin.Unknown;
-                }
-            }
-
-            if (writes.Count == 0)
+            if (!CollectDirectLocalWrites(scope, local, writes) || HasNestedLocalWrite(scope, local) || writes.Count == 0)
             {
                 return ProducerOrigin.Unknown;
             }
@@ -741,6 +705,52 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return joined;
+        }
+
+        private static bool CollectDirectLocalWrites(IOperation scope, ILocalSymbol local, List<IOperation> writes)
+        {
+            foreach (var node in NodesWithoutNestedFunctions(scope))
+            {
+                switch (node)
+                {
+                    case IVariableDeclaratorOperation { Initializer.Value: { } init } declarator
+                        when SymbolEqualityComparer.Default.Equals(declarator.Symbol, local):
+                        writes.Add(init);
+                        break;
+                    case ISimpleAssignmentOperation assignment
+                        when ValidityTests.StripConversions(assignment.Target) is ILocalReferenceOperation target
+                            && SymbolEqualityComparer.Default.Equals(target.Local, local):
+                        writes.Add(assignment.Value);
+                        break;
+                    case IAssignmentOperation other
+                        when other.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local)):
+                        return false;
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg
+                        when arg.Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local)):
+                        return false;
+                    default:
+                        break;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool HasNestedLocalWrite(IOperation scope, ILocalSymbol local)
+        {
+            foreach (var nested in scope.DescendantsAndSelf().Where(static n => n is IAnonymousFunctionOperation or ILocalFunctionOperation))
+            {
+                if (nested.DescendantsAndSelf().OfType<IAssignmentOperation>().Any(a =>
+                        a.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local)))
+                    || nested.DescendantsAndSelf().OfType<IArgumentOperation>().Any(a =>
+                        a.Parameter?.RefKind is RefKind.Ref or RefKind.Out
+                        && a.Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local))))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static ProducerOrigin ClassifyMethodReturns(

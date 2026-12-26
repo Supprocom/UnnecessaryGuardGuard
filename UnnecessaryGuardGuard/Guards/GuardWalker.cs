@@ -519,52 +519,9 @@ namespace UnnecessaryGuardGuard.Guards
             var testsInput = false;
             var capReached = false;
             var undocumentedFilter = false;
-            if (kind == GuardKind.Skip)
+            if (kind == GuardKind.Skip && !TryAnalyzeSkipGuard(operation, firesWhenConditionFalse, narrowingOnly, out testsInput, out capReached, out undocumentedFilter))
             {
-                var region = operation is IConditionalOperation { Syntax: IfStatementSyntax } conditional ? BypassedRegionOf(conditional) : null;
-                if (region is { Count: 0 } && narrowingOnly)
-                {
-                    // An exit that bypasses nothing is no skip.
-                    return;
-                }
-
-                if (region is { Count: > 0 } && operation is IConditionalOperation ending && _containing is IMethodSymbol recursive
-                    && RecursionEnd.Is(recursive, ending.Condition, firesWhenConditionFalse, region, callee => TryGetCompilationMethodBody(callee, out var calleeBody) ? calleeBody : null))
-                {
-                    return;
-                }
-
-                if (region is not null && IsBypassedResultOnlySkip(operation, firesWhenConditionFalse, region))
-                {
-                    // Owner, 20 Dec (via Overwatch 18:59Z): "no branching paths, no narrowing". What the skip bypasses only puts the element, or a projection of it, into the method's result.
-                    // Owner, 20 Dec 21:05Z: such a method says what it picks in its documentation, which counts as the trace.
-                    if (FilterDocumentation.Has(_containing))
-                    {
-                        return;
-                    }
-
-                    undocumentedFilter = true;
-                }
-
-                var provenInput = TestsInput(operation, allowCap: false)
-                    || (region is not null && (region.Any(root => ReadsInput(root, depth: 0, allowCap: false))
-                        || BranchDestroysFieldReadInRegion(operation, firesWhenConditionFalse, region)));
-                if (provenInput)
-                {
-                    testsInput = true;
-                }
-                else
-                {
-                    _capReached = false;
-                    var maybeInput = TestsInput(operation, allowCap: true) || (region is not null && region.Any(root => ReadsInput(root, depth: 0, allowCap: true)));
-                    testsInput = maybeInput;
-                    capReached = maybeInput && _capReached;
-                    if (capReached && _body is not null)
-                    {
-                        testsInput = DefiniteNarrowingRules.ReadsInputPastCap(_body, operation, region, _loops);
-                        capReached = false;
-                    }
-                }
+                return;
             }
 
             var applied = ApplyOwnMeaningGuardRules(TraceRule.Apply(columns, kind, shape, testsInput), kind, operation, firesWhenConditionFalse);
@@ -584,6 +541,64 @@ namespace UnnecessaryGuardGuard.Guards
                 node, operation, location, conditionText, kind, parts, firesWhenConditionFalse, exceptionType, _containing, _insideBoundary, exempt: false,
                 applied with { CapReached = capReached && applied.Reported, LosesException = losesException, UnprovenMaybe = unprovenMaybe, UndocumentedFilter = undocumentedFilter, Root = kind == GuardKind.Replace && operation is ICoalesceOperation rooted ? CoalesceLeftRoot(rooted).Description : null }, helper);
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
+        }
+
+        private bool TryAnalyzeSkipGuard(
+            IOperation operation,
+            bool firesWhenConditionFalse,
+            bool narrowingOnly,
+            out bool testsInput,
+            out bool capReached,
+            out bool undocumentedFilter)
+        {
+            testsInput = false;
+            capReached = false;
+            undocumentedFilter = false;
+            var region = operation is IConditionalOperation { Syntax: IfStatementSyntax } conditional ? BypassedRegionOf(conditional) : null;
+            if (region is { Count: 0 } && narrowingOnly)
+            {
+                // An exit that bypasses nothing is no skip.
+                return false;
+            }
+
+            if (region is { Count: > 0 } && operation is IConditionalOperation ending && _containing is IMethodSymbol recursive
+                && RecursionEnd.Is(recursive, ending.Condition, firesWhenConditionFalse, region, callee => TryGetCompilationMethodBody(callee, out var calleeBody) ? calleeBody : null))
+            {
+                return false;
+            }
+
+            if (region is not null && IsBypassedResultOnlySkip(operation, firesWhenConditionFalse, region))
+            {
+                // Owner, 20 Dec (via Overwatch 18:59Z): "no branching paths, no narrowing". What the skip bypasses only puts the element, or a projection of it, into the method's result.
+                // Owner, 20 Dec 21:05Z: such a method says what it picks in its documentation, which counts as the trace.
+                if (FilterDocumentation.Has(_containing))
+                {
+                    return false;
+                }
+
+                undocumentedFilter = true;
+            }
+
+            var provenInput = TestsInput(operation, allowCap: false)
+                || (region is not null && (region.Any(root => ReadsInput(root, depth: 0, allowCap: false))
+                    || BranchDestroysFieldReadInRegion(operation, firesWhenConditionFalse, region)));
+            if (provenInput)
+            {
+                testsInput = true;
+                return true;
+            }
+
+            _capReached = false;
+            var maybeInput = TestsInput(operation, allowCap: true) || (region is not null && region.Any(root => ReadsInput(root, depth: 0, allowCap: true)));
+            testsInput = maybeInput;
+            capReached = maybeInput && _capReached;
+            if (capReached && _body is not null)
+            {
+                testsInput = DefiniteNarrowingRules.ReadsInputPastCap(_body, operation, region, _loops);
+                capReached = false;
+            }
+
+            return true;
         }
 
         private bool IsBypassedResultOnlySkip(IOperation operation, bool firesWhenConditionFalse, System.Collections.Generic.List<IOperation> region)
@@ -5357,61 +5372,64 @@ namespace UnnecessaryGuardGuard.Guards
 
             foreach (var node in _body.DescendantsAndSelf())
             {
-                switch (node)
+                if (!TryRecordLocalWriteNode(node, _body, local, values, ref declarator))
                 {
-                    case IVariableDeclaratorOperation d when SymbolEqualityComparer.Default.Equals(d.Symbol, local):
-                        if (declarator is not null)
-                        {
-                            return false;
-                        }
-
-                        if (d.Parent is IForEachLoopOperation forEach && ReferenceEquals(forEach.LoopControlVariable, d))
-                        {
-                            declarator = d;
-                            values.Add(forEach.Collection);
-                            break;
-                        }
-
-                        if (d.Parent is not IVariableDeclarationOperation { Parent: IVariableDeclarationGroupOperation or IForLoopOperation or IUsingOperation })
-                        {
-                            return false;
-                        }
-
-                        declarator = d;
-                        if (d.GetVariableInitializer() is { } init)
-                        {
-                            values.Add(init.Value);
-                        }
-
-                        break;
-                    case IDeconstructionAssignmentOperation deconstruction when WriteTargets.AssignedBy(deconstruction).Any(written => written is ILocalReferenceOperation reference && SymbolEqualityComparer.Default.Equals(reference.Local, local)):
-                        return false;
-                    case IAssignmentOperation assign when ValidityTests.StripConversions(assign.Target) is ILocalReferenceOperation target && SymbolEqualityComparer.Default.Equals(target.Local, local):
-                        if (assign is not ISimpleAssignmentOperation simple || IsInsideNestedFunction(node, _body))
-                        {
-                            return false;
-                        }
-
-                        values.Add(simple.Value);
-                        break;
-                    case IIncrementOrDecrementOperation step when ValidityTests.StripConversions(step.Target) is ILocalReferenceOperation incremented && SymbolEqualityComparer.Default.Equals(incremented.Local, local):
-                        return false;
-                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument when ValidityTests.StripConversions(argument.Value) is ILocalReferenceOperation passed && SymbolEqualityComparer.Default.Equals(passed.Local, local):
-                        return false;
-                    case IAddressOfOperation address when ValidityTests.StripConversions(address.Reference) is ILocalReferenceOperation addressed && SymbolEqualityComparer.Default.Equals(addressed.Local, local):
-                        return false;
-                    case IDeclarationPatternOperation pattern when SymbolEqualityComparer.Default.Equals(pattern.DeclaredSymbol, local):
-                        return false;
-                    case IDeclarationExpressionOperation expression when expression.Expression is ILocalReferenceOperation declared && SymbolEqualityComparer.Default.Equals(declared.Local, local):
-                        return false;
-                    case ICatchClauseOperation catchClause when catchClause.Locals.Contains(local, SymbolEqualityComparer.Default):
-                        return false;
-                    default:
-                        break;
+                    return false;
                 }
             }
 
             return declarator is not null;
+        }
+
+        private bool TryRecordLocalWriteNode(IOperation node, IOperation body, ILocalSymbol local, System.Collections.Generic.List<IOperation> values, ref IVariableDeclaratorOperation? declarator)
+        {
+            switch (node)
+            {
+                case IVariableDeclaratorOperation d when SymbolEqualityComparer.Default.Equals(d.Symbol, local):
+                    if (declarator is not null)
+                    {
+                        return false;
+                    }
+
+                    if (d.Parent is IForEachLoopOperation forEach && ReferenceEquals(forEach.LoopControlVariable, d))
+                    {
+                        declarator = d;
+                        values.Add(forEach.Collection);
+                        return true;
+                    }
+
+                    if (d.Parent is not IVariableDeclarationOperation { Parent: IVariableDeclarationGroupOperation or IForLoopOperation or IUsingOperation })
+                    {
+                        return false;
+                    }
+
+                    declarator = d;
+                    if (d.GetVariableInitializer() is { } init)
+                    {
+                        values.Add(init.Value);
+                    }
+
+                    return true;
+                case IDeconstructionAssignmentOperation deconstruction when WriteTargets.AssignedBy(deconstruction).Any(written => written is ILocalReferenceOperation reference && SymbolEqualityComparer.Default.Equals(reference.Local, local)):
+                    return false;
+                case IAssignmentOperation assign when ValidityTests.StripConversions(assign.Target) is ILocalReferenceOperation target && SymbolEqualityComparer.Default.Equals(target.Local, local):
+                    if (assign is not ISimpleAssignmentOperation simple || IsInsideNestedFunction(node, body))
+                    {
+                        return false;
+                    }
+
+                    values.Add(simple.Value);
+                    return true;
+                case IIncrementOrDecrementOperation step when ValidityTests.StripConversions(step.Target) is ILocalReferenceOperation incremented && SymbolEqualityComparer.Default.Equals(incremented.Local, local):
+                case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument when ValidityTests.StripConversions(argument.Value) is ILocalReferenceOperation passed && SymbolEqualityComparer.Default.Equals(passed.Local, local):
+                case IAddressOfOperation address when ValidityTests.StripConversions(address.Reference) is ILocalReferenceOperation addressed && SymbolEqualityComparer.Default.Equals(addressed.Local, local):
+                case IDeclarationPatternOperation pattern when SymbolEqualityComparer.Default.Equals(pattern.DeclaredSymbol, local):
+                case IDeclarationExpressionOperation expression when expression.Expression is ILocalReferenceOperation declared && SymbolEqualityComparer.Default.Equals(declared.Local, local):
+                case ICatchClauseOperation catchClause when catchClause.Locals.Contains(local, SymbolEqualityComparer.Default):
+                    return false;
+                default:
+                    return true;
+            }
         }
 
         // "x ?? 0": the right side is a hardcoded default, so the replace is a loss by rule.
