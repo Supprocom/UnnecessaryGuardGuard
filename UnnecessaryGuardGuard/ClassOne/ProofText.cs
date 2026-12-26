@@ -116,7 +116,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (clauses.Count > 0)
             {
-                clauses.AddRange(FactSources.Constants(parts.SelectMany(part => part.Operands)).Distinct());
+                clauses.AddRange(FactSources.Constants(parts.SelectMany(part => part.Operands)).Distinct(StringComparer.Ordinal));
             }
 
             return clauses.Count == 0

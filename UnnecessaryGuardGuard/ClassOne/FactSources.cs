@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -24,18 +25,18 @@ namespace UnnecessaryGuardGuard.ClassOne
                 || !parameter.GetAttributes().IsEmpty
                 || parameter.ContainingSymbol is not IMethodSymbol method
                 || facts.Context.SymbolFacts.UnderlyingCompilationFacts?.AnalyzedCallersOf(method) is not { Count: > 0 } sites
-                || brief == ProofText.Brief(parameter.Type, FactTypes.TopOf(parameter.Type))
-                || brief != ProofText.Brief(parameter.Type, facts.Context.SymbolFacts.FactOf(parameter))
+                || string.Equals(brief, ProofText.Brief(parameter.Type, FactTypes.TopOf(parameter.Type)), StringComparison.Ordinal)
+                || !string.Equals(brief, ProofText.Brief(parameter.Type, facts.Context.SymbolFacts.FactOf(parameter)), StringComparison.Ordinal)
                 || IsWritten(operand.SemanticModel, parameter))
             {
                 return string.Empty;
             }
 
-            var places = sites.Select(site => PlacementArea.Where(site.Call.Syntax)).Distinct().ToList();
+            var places = sites.Select(site => PlacementArea.Where(site.Call.Syntax)).Distinct(StringComparer.Ordinal).ToList();
             var shown = places.Take(AnalysisLimits.Current.ValuesShown).ToList();
             var more = places.Count - shown.Count;
             var rest = more > 0 ? string.Format(CultureInfo.InvariantCulture, " and {0} more", more) : string.Empty;
-            var noun = places.First() == places.Last() ? "caller" : "callers";
+            var noun = places.Count == 1 ? "caller" : "callers";
             return " (from the " + noun + " at " + string.Join(", ", shown) + rest + ")";
         }
 

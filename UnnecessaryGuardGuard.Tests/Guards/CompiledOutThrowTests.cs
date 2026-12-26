@@ -12,7 +12,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Theory]
         [InlineData("", true)]
         [InlineData("#define DEBUG\n", false)]
-        public async Task AnImpliedThrowOfAConditionalHelperTracesOnlyWhereItIsCompiled(string directives, bool reported)
+        public async Task AnImpliedThrowOfAConditionalHelperTracesOnlyWhereItIsCompiledAsync(string directives, bool reported)
         {
             string source = directives + "using System;\npublic static class C\n{\n"
                 + "    [System.Diagnostics.Conditional(\"DEBUG\")] static void Check(int value) { if (value < 0) { throw new InvalidOperationException(); } }\n"
