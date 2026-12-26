@@ -107,8 +107,11 @@ namespace UnnecessaryGuardGuard.Limits
             return found;
         }
 
-        private static IArgumentOperation? ArgumentOf(CallSite site, IParameterSymbol parameter) =>
-            site.Arguments.FirstOrDefault(argument => argument.Parameter is { } p && SymbolEqualityComparer.Default.Equals(p.OriginalDefinition, parameter.OriginalDefinition));
+        private static IArgumentOperation? ArgumentOf(CallSite site, IParameterSymbol parameter, bool byOrdinal = false) =>
+            site.Arguments.FirstOrDefault(argument => argument.Parameter is { } p
+                && (byOrdinal
+                    ? p.Ordinal == parameter.Ordinal
+                    : SymbolEqualityComparer.Default.Equals(p.OriginalDefinition, parameter.OriginalDefinition)));
 
         private static ImmutableArray<IPropertySymbol> Union(ImmutableArray<IPropertySymbol> first, ImmutableArray<IPropertySymbol> second) =>
             Provenance.Union(first, second);
@@ -227,7 +230,7 @@ namespace UnnecessaryGuardGuard.Limits
             _cut |= depth > _state.Facts.MaxDepth;
             if (depth > _state.Facts.MaxDepth
                 || parameter.ContainingSymbol is not IMethodSymbol method
-                || _state.Facts.AnalyzedCallersOf(method) is not { } sites
+                || CallersOfForLiterals(method) is not { } callers
                 || !_active.Add(parameter))
             {
                 return;
@@ -235,9 +238,9 @@ namespace UnnecessaryGuardGuard.Limits
 
             try
             {
-                foreach (var site in sites)
+                foreach (var (site, byOrdinal) in callers)
                 {
-                    if (ArgumentOf(site, parameter) is not { } argument || argument.ArgumentKind == ArgumentKind.DefaultValue)
+                    if (ArgumentOf(site, parameter, byOrdinal) is not { } argument || argument.ArgumentKind == ArgumentKind.DefaultValue)
                     {
                         continue;
                     }
@@ -262,6 +265,51 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 _active.Remove(parameter);
             }
+        }
+
+        // Includes calls made through internal, unescaped interfaces of this compilation whose members this method implements.
+        private List<(CallSite Site, bool ByOrdinal)>? CallersOfForLiterals(IMethodSymbol method)
+        {
+            if (_state.Facts.AnalyzedCallersOf(method) is { } direct)
+            {
+                return direct.Select(site => (site, false)).ToList();
+            }
+
+            if (method.MethodKind != MethodKind.Ordinary
+                || method.IsExtern
+                || method.IsOverride
+                || _state.Facts.IsOpenToOutside(method)
+                || _state.Facts.GetCallIndex().IsEscaped(method))
+            {
+                return null;
+            }
+
+            var index = _state.Facts.GetCallIndex();
+            var interfaces = InterfaceImplementations.MembersOf(_state.Compilation, method).ToList();
+            if (interfaces.Count == 0
+                || interfaces.Any(iface =>
+                    !SymbolEqualityComparer.Default.Equals(iface.ContainingAssembly, _state.Compilation.Assembly)
+                    || _state.Facts.IsOpenToOutside(iface)
+                    || index.IsEscaped(iface)))
+            {
+                return null;
+            }
+
+            var callers = new List<(CallSite Site, bool ByOrdinal)>();
+            foreach (var site in index.SitesOf(method))
+            {
+                callers.Add((site, false));
+            }
+
+            foreach (var iface in interfaces)
+            {
+                foreach (var site in index.SitesOf(iface))
+                {
+                    callers.Add((site, true));
+                }
+            }
+
+            return callers;
         }
 
         private void CollectHelperReturnedLiterals(CallSite outerSite, IInvocationOperation helperCall, List<CallerLiteral> found)

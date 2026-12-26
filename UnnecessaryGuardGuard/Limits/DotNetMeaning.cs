@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Limits
@@ -164,7 +165,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         public static bool DefinesParameterLiteral(IParameterSymbol parameter, long literalValue, Compilation compilation) =>
             parameter.ContainingSymbol is IMethodSymbol method
-            && EnumerateSelfAndBaseParameters(method, parameter.Ordinal)
+            && EnumerateSelfAndBaseParameters(method, parameter.Ordinal, compilation)
                 .Any(candidate => IsDotNetSymbol(candidate.ContainingSymbol, compilation) && IsDotNetParameterDefiningLiteral(candidate, literalValue));
 
         private static bool IsDotNetParameterDefiningLiteral(IParameterSymbol dotNetParameter, long literalValue) =>
@@ -190,7 +191,7 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool DefinesReturnLiteral(IMethodSymbol method, long literalValue, Compilation compilation) =>
             literalValue == Minus1Sentinel
             && method.ReturnType.SpecialType == SpecialType.System_Int32
-            && EnumerateSelfAndBaseMethods(method)
+            && EnumerateSelfAndBaseMethods(method, compilation)
                 .Any(candidate => IsDotNetSymbol(candidate, compilation) && IsMinusOneReturnMethod(candidate, compilation));
 
         // The -1 each of these methods returns, and the sentence of its documentation that defines it (Microsoft Learn, read 19 Dec 2026):
@@ -344,20 +345,26 @@ namespace UnnecessaryGuardGuard.Limits
             && UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(compilation, assembly)
             && symbol.ContainingType is not null;
 
-        private static IEnumerable<IMethodSymbol> EnumerateSelfAndBaseMethods(IMethodSymbol method)
+        private static IEnumerable<IMethodSymbol> EnumerateSelfAndBaseMethods(IMethodSymbol method, Compilation compilation)
         {
-            for (var current = method.OriginalDefinition; current is not null; current = current.OverriddenMethod?.OriginalDefinition)
+            foreach (var candidate in InterfaceImplementations.CalledThrough(compilation, method))
             {
-                yield return current;
+                yield return candidate;
             }
 
-            if (method.ContainingType is { } containingType)
+            // InterfaceImplementations scans only this compilation's source types, so check metadata base slots directly.
+            for (var current = method.OriginalDefinition; current is not null; current = current.OverriddenMethod?.OriginalDefinition)
             {
+                if (SymbolEqualityComparer.Default.Equals(current.ContainingAssembly, compilation.Assembly) || current.ContainingType is not { } containingType)
+                {
+                    continue;
+                }
+
                 foreach (var iface in containingType.AllInterfaces)
                 {
-                    foreach (var ifaceMethod in iface.GetMembers(method.Name).OfType<IMethodSymbol>())
+                    foreach (var ifaceMethod in iface.GetMembers(current.Name).OfType<IMethodSymbol>())
                     {
-                        if (SymbolEqualityComparer.Default.Equals(containingType.FindImplementationForInterfaceMember(ifaceMethod), method.OriginalDefinition))
+                        if (SymbolEqualityComparer.Default.Equals(containingType.FindImplementationForInterfaceMember(ifaceMethod), current))
                         {
                             yield return ifaceMethod.OriginalDefinition;
                         }
@@ -366,9 +373,9 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private static IEnumerable<IParameterSymbol> EnumerateSelfAndBaseParameters(IMethodSymbol method, int ordinal)
+        private static IEnumerable<IParameterSymbol> EnumerateSelfAndBaseParameters(IMethodSymbol method, int ordinal, Compilation compilation)
         {
-            foreach (var candidate in EnumerateSelfAndBaseMethods(method))
+            foreach (var candidate in EnumerateSelfAndBaseMethods(method, compilation))
             {
                 if (ordinal >= 0 && ordinal < candidate.Parameters.Length)
                 {
