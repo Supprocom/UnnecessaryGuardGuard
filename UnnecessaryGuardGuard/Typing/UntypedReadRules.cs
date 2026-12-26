@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -15,6 +16,12 @@ namespace UnnecessaryGuardGuard.Typing
     /// <summary>UGG4002: an untyped value is read outside a boundary.</summary>
     internal sealed class UntypedReadRules
     {
+        private const string GeneralText = "This reads an untyped value without checking it. Check it where it is read, with a pattern or a Try* method, and on a mismatch throw or log it. Or move the read into a boundary. Only if neither is possible, explain it with '// UGG override: UGG4002' and Why:.";
+
+        private const string PassedText = "'{0}' only passes on {1}, and nothing here checks it. Check it at this call, with a pattern or a test whose failing side throws or logs. Or move the read into a boundary. Only if neither is possible, explain it with '// UGG override: UGG4002' and Why:.";
+
+        private const string DeserializeText = "JsonSerializer.Deserialize gives null for the word null, and nothing here tests for it. Add '?? throw', or test for null and on null throw or log. Or move the read into a boundary. Only if neither is possible, explain it with '// UGG override: UGG4002' and Why:.";
+
         private static readonly ImmutableArray<OperationKind> Kinds = ImmutableArray.Create(
             OperationKind.Conversion,
             OperationKind.IsType,
@@ -83,7 +90,7 @@ namespace UnnecessaryGuardGuard.Typing
                 if (IsPassedUnanswered(operation, passed.Read, passed.Instance, context.Compilation, context.ContainingSymbol)
                     && CheckedReadTrace(operation, context.Compilation, context.ContainingSymbol) is var checkedTrace and not ReadTrace.Traced)
                 {
-                    Report(context.ReportDiagnostic, operation.Syntax, checkedTrace == ReadTrace.Unproven);
+                    Report(context.ReportDiagnostic, operation.Syntax, checkedTrace == ReadTrace.Unproven, PassedMessage(operation, passed.Read));
                 }
                 else if (passed.Read.Member is IMethodSymbol passedRead)
                 {
@@ -99,7 +106,7 @@ namespace UnnecessaryGuardGuard.Typing
                 if (!IsTested(operation, context.ContainingSymbol)
                     && !_nullSources.IsJudgedAtTheCallers(operation, context.ContainingSymbol, IsTested))
                 {
-                    Report(context.ReportDiagnostic, operation.Syntax, unproven: false);
+                    Report(context.ReportDiagnostic, operation.Syntax, unproven: false, DeserializeText);
                 }
 
                 return;
@@ -1139,9 +1146,22 @@ namespace UnnecessaryGuardGuard.Typing
             }
         }
 
-        private void Report(Action<Diagnostic> report, SyntaxNode node, bool unproven)
+        private static string PassedMessage(IOperation operation, PassedRead read)
         {
-            var message = "This reads an untyped value without checking it. Check it where it is read, with a pattern or a Try* method, and on a mismatch throw or log it. Or move the read into a boundary. Only if neither is possible, explain it with '// UGG override: UGG4002' and Why:.";
+            var wrapper = operation switch
+            {
+                IInvocationOperation invocation => invocation.TargetMethod.Name,
+                IPropertyReferenceOperation property => property.Property.Name,
+                _ => operation.Syntax.ToString(),
+            };
+            var member = read.Member.ContainingType is { } owner
+                ? owner.Name + "." + read.Member.Name
+                : read.Member.Name;
+            return string.Format(CultureInfo.InvariantCulture, PassedText, wrapper, member);
+        }
+
+        private void Report(Action<Diagnostic> report, SyntaxNode node, bool unproven, string? message = null)
+        {
             if (unproven)
             {
                 var properties = ImmutableDictionary<string, string?>.Empty.Add(DiagnosticProperties.UnprovenMaybe, "true");
@@ -1151,7 +1171,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return;
             }
 
-            _state.Sink.Report(Diagnostic.Create(UggDescriptors.UntypedRead, node.GetLocation(), message), report);
+            _state.Sink.Report(Diagnostic.Create(UggDescriptors.UntypedRead, node.GetLocation(), message ?? GeneralText), report);
         }
     }
 }

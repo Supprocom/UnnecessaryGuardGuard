@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using System.Linq;
 
 namespace UnnecessaryGuardGuard.Typing
@@ -55,25 +56,10 @@ namespace UnnecessaryGuardGuard.Typing
             return false;
         }
 
-        private bool IsFixedByInterface(IMethodSymbol method, int ordinal)
-        {
-            if (method.ExplicitInterfaceImplementations.Any(explicitImplementation => IsForeign(explicitImplementation.ContainingAssembly) && FixesParameter(explicitImplementation, ordinal)))
-            {
-                return true;
-            }
-
-            var type = method.ContainingType;
-            if (type is null)
-            {
-                return false;
-            }
-
-            return type.AllInterfaces
-                .Where(contract => IsForeign(contract.ContainingAssembly))
-                .SelectMany(contract => contract.GetMembers().OfType<IMethodSymbol>())
-                .Any(contractMethod => FixesParameter(contractMethod, ordinal)
-                    && SymbolEqualityComparer.Default.Equals(type.FindImplementationForInterfaceMember(contractMethod), method));
-        }
+        private bool IsFixedByInterface(IMethodSymbol method, int ordinal) =>
+            method.ExplicitInterfaceImplementations.Any(explicitImplementation => IsForeign(explicitImplementation.ContainingAssembly) && FixesParameter(explicitImplementation, ordinal))
+            || InterfaceImplementations.CalledThrough(_state.Compilation, method)
+                .Any(contractMethod => IsForeign(contractMethod.ContainingAssembly) && FixesParameter(contractMethod, ordinal));
 
         private bool IsFixedByDelegate(IOperation reference, IMethodSymbol lambda, int ordinal)
         {

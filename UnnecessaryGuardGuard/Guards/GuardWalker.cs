@@ -5289,7 +5289,19 @@ namespace UnnecessaryGuardGuard.Guards
                 switch (node)
                 {
                     case IVariableDeclaratorOperation d when SymbolEqualityComparer.Default.Equals(d.Symbol, local):
-                        if (declarator is not null || d.Parent is not IVariableDeclarationOperation { Parent: IVariableDeclarationGroupOperation or IForLoopOperation or IUsingOperation })
+                        if (declarator is not null)
+                        {
+                            return false;
+                        }
+
+                        if (d.Parent is IForEachLoopOperation forEach && ReferenceEquals(forEach.LoopControlVariable, d))
+                        {
+                            declarator = d;
+                            values.Add(forEach.Collection);
+                            break;
+                        }
+
+                        if (d.Parent is not IVariableDeclarationOperation { Parent: IVariableDeclarationGroupOperation or IForLoopOperation or IUsingOperation })
                         {
                             return false;
                         }

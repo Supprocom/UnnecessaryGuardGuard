@@ -332,13 +332,78 @@ namespace UnnecessaryGuardGuard.Typing
         {
             ElementAccessExpressionSyntax element when element.Expression == name =>
                 element.Parent is AssignmentExpressionSyntax written && written.Left == element ? Fate.Passes : Follow(element, model, entered),
+            MemberAccessExpressionSyntax member when member.Name == name =>
+                member.Parent is ElementAccessExpressionSyntax element && element.Expression == member
+                    ? (element.Parent is AssignmentExpressionSyntax written && written.Left == element ? Fate.Passes : Follow(element, model, entered))
+                    : Fate.Passes,
             MemberAccessExpressionSyntax member when member.Parent is not InvocationExpressionSyntax => Fate.Passes,
             ForEachStatementSyntax loop when loop.Expression == name => Speaks(loop.Statement, model) ? Fate.Settled : Fate.Passes,
             ReturnStatementSyntax or ArrowExpressionClauseSyntax =>
                 model.GetEnclosingSymbol(name.SpanStart) is IMethodSymbol method ? FollowReturnedArray(method, entered) : Fate.Settled,
             ArgumentSyntax { Parent: ArgumentListSyntax } argument => FollowArrayArgument(argument, model, entered),
+            AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Right == name =>
+                FollowArrayTarget(assignment, model, entered),
             _ => Fate.Settled,
         };
+
+        private Fate FollowArrayTarget(AssignmentExpressionSyntax assignment, SemanticModel model, HashSet<ISymbol> entered) =>
+            model.GetSymbolInfo(assignment.Left).Symbol switch
+            {
+                ILocalSymbol { Type: IArrayTypeSymbol } local => FollowArray(local, assignment, assignment.Span.End, model, entered),
+                IFieldSymbol { Type: IArrayTypeSymbol } field => FollowFieldArray(field, entered),
+                _ => Fate.Settled,
+            };
+
+        private Fate FollowFieldArray(IFieldSymbol field, HashSet<ISymbol> entered)
+        {
+            if (!entered.Add(field.OriginalDefinition))
+            {
+                return Fate.Passes;
+            }
+
+            var settledMembers = new HashSet<MemberDeclarationSyntax>();
+            Fate worst = Fate.Passes;
+            foreach (IdentifierNameSyntax name in SymbolReads.ReferencesTo(_state.Compilation, field.OriginalDefinition)
+                .OfType<IdentifierNameSyntax>()
+                .OrderBy(static name => name.SyntaxTree.FilePath, StringComparer.Ordinal)
+                .ThenBy(static name => name.SpanStart))
+            {
+                if (!_state.IsAnalyzed(name.SyntaxTree) || IsWritten(name) || IsWriteMember(name))
+                {
+                    continue;
+                }
+
+                SemanticModel model = _state.GetSemanticModel(name.SyntaxTree);
+                if (IsOfTheArrayOnly(name, model) || name.FirstAncestorOrSelf<MemberDeclarationSyntax>() is not { } member || settledMembers.Contains(member))
+                {
+                    continue;
+                }
+
+                if (IsTested(name, member, field.OriginalDefinition, model))
+                {
+                    settledMembers.Add(member);
+                    if (Fate.Settled > worst)
+                    {
+                        worst = Fate.Settled;
+                    }
+
+                    continue;
+                }
+
+                Fate fate = FollowUseOfArray(name, model, entered);
+                if (fate > worst)
+                {
+                    worst = fate;
+                }
+            }
+
+            entered.Remove(field.OriginalDefinition);
+            return worst;
+        }
+
+        private static bool IsWriteMember(IdentifierNameSyntax name) =>
+            name.Parent is MemberAccessExpressionSyntax access && access.Name == name
+            && access.Parent is AssignmentExpressionSyntax assignment && assignment.Left == access;
 
         private Fate FollowReturnedArray(IMethodSymbol method, HashSet<ISymbol> entered)
         {
@@ -354,10 +419,16 @@ namespace UnnecessaryGuardGuard.Typing
                 foreach (ExpressionSyntax call in sites.Select(site => site.Call.Syntax).OfType<ExpressionSyntax>())
                 {
                     SemanticModel model = _state.GetSemanticModel(call.SyntaxTree);
-                    Fate fate = call.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }
-                        && model.GetDeclaredSymbol(declarator) is ILocalSymbol local
-                            ? FollowArray(local, declarator, declarator.Span.End, model, entered)
-                            : Fate.Settled;
+                    Fate fate = call.Parent switch
+                    {
+                        EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator } when model.GetDeclaredSymbol(declarator) is ILocalSymbol local =>
+                            FollowArray(local, declarator, declarator.Span.End, model, entered),
+                        ArgumentSyntax { Parent: ArgumentListSyntax } argument =>
+                            FollowArrayArgument(argument, model, entered),
+                        AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Right == call =>
+                            FollowArrayTarget(assignment, model, entered),
+                        _ => Fate.Settled,
+                    };
                     if (fate > worst)
                     {
                         worst = fate;

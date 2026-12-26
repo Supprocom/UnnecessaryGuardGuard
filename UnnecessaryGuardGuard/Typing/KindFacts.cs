@@ -44,7 +44,7 @@ namespace UnnecessaryGuardGuard.Typing
             var document = compilation.GetTypeByMetadataName("System.Text.Json.JsonDocument");
             AddMembers(_claimNothing, element, "GetRawText", "Clone", "WriteTo", "ToString");
             AddMembers(_claimNothing, document, "RootElement", "WriteTo");
-            AddMembers(_position, reader, "Skip", "TrySkip", "TokenStartIndex", "BytesConsumed", "CurrentDepth");
+            AddMembers(_position, reader, "Skip", "TrySkip", "TokenStartIndex", "BytesConsumed", "CurrentDepth", "CurrentState");
             AddMembers(_reads, reader, "Read");
             AddMembers(_advances, reader, "Read", "Skip", "TrySkip");
         }
