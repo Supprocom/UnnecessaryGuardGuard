@@ -27,13 +27,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         }
 
         [Theory]
-        [InlineData("public int Count(string? path) { if (path is null) return 0; return Read(path); } private static int Read(string p) => p.Length;", GuardKind.Replace, true)]
-        [InlineData("public int Count(string? path) { if (path is null) return 0; return 1; }", GuardKind.Replace, false)]
-        [InlineData("public int Count(string? path) { if (path is null) return 0; return Other(); } private static int Other() => 2;", GuardKind.Replace, false)]
-        [InlineData("public bool IsPositive(int x) { if (x <= 0) return false; return true; }", GuardKind.Reject, false)]
-        [InlineData("public string? Find(object? o) { if (o == null) return null; return \"ok\"; }", GuardKind.Reject, false)]
-        public void IndistinguishableFailureReturnDistinguishesWarningFromAnswer(string member, GuardKind kind, bool expected)
+        [InlineData("public int Count(string? path) { if (path is null) return 0; return Read(path); } private static int Read(string p) => p.Length;", nameof(GuardKind.Replace), true)]
+        [InlineData("public int Count(string? path) { if (path is null) return 0; return 1; }", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Count(string? path) { if (path is null) return 0; return Other(); } private static int Other() => 2;", nameof(GuardKind.Replace), false)]
+        [InlineData("public bool IsPositive(int x) { if (x <= 0) return false; return true; }", nameof(GuardKind.Reject), false)]
+        [InlineData("public string? Find(object? o) { if (o == null) return null; return \"ok\"; }", nameof(GuardKind.Reject), false)]
+        public void IndistinguishableFailureReturnDistinguishesWarningFromAnswer(string member, string kindName, bool expected)
         {
+            var kind = Enum.Parse<GuardKind>(kindName);
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, Wrap(member));
             Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
             var tree = compilation.SyntaxTrees.Single();
@@ -181,12 +182,13 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         }
 
         [Theory]
-        [InlineData("if (_skipped > 0) _state = 1;", LoudLevel.ProvenSilent)]
-        [InlineData("if (_skipped > 0) _state = 1; if (_state == 1) Console.WriteLine(\"skip\");", LoudLevel.ProvenSilent)]
-        [InlineData("if (_skipped > 0) Console.WriteLine(\"skip\");", LoudLevel.ProvenLoud)]
-        [InlineData("if (_skipped > 0) throw new InvalidOperationException();", LoudLevel.ProvenLoud)]
-        public void CountLoudSinkRequiresGatedBranchItselfToThrowLogOrPrint(string after, LoudLevel expected)
+        [InlineData("if (_skipped > 0) _state = 1;", nameof(LoudLevel.ProvenSilent))]
+        [InlineData("if (_skipped > 0) _state = 1; if (_state == 1) Console.WriteLine(\"skip\");", nameof(LoudLevel.ProvenSilent))]
+        [InlineData("if (_skipped > 0) Console.WriteLine(\"skip\");", nameof(LoudLevel.ProvenLoud))]
+        [InlineData("if (_skipped > 0) throw new InvalidOperationException();", nameof(LoudLevel.ProvenLoud))]
+        public void CountLoudSinkRequiresGatedBranchItselfToThrowLogOrPrint(string after, string expectedName)
         {
+            var expected = Enum.Parse<LoudLevel>(expectedName);
             var member =
                 "private int _skipped;\n"
                 + "private int _state;\n"
