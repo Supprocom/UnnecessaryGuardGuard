@@ -730,7 +730,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1957Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1957", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1957);
 
-        // CC-1958: PR-M8: only the qualifying results are kept; quiet in 0.1.x.
+        // CC-1958: PR-M8: only the qualifying results are kept, in a method without documentation: Warning UGG3105.
         private const string Source1958 =
             """"
             #nullable enable
@@ -747,7 +747,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         var selected = new List<int>();
                         for (var index = 0; index < scores.Count; index++)
                         {
-                            if (scores[index] >= minimum)   // <- MUST-NOT-FIRE here
+                            if (scores[index] >= minimum)   // <- MUST-FIRE here
                                 selected.Add(index);
                         }
                         return selected;
@@ -759,7 +759,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1958")]
         public Task CC1958Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1958", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity, Source1958);
+            CanonicalCaseHarness.VerifyAsync("CC-1958", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source1958);
 
         // CC-1959: PR-M8 twin: with a summary.
         private const string Source1959 =
@@ -779,7 +779,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         var selected = new List<int>();
                         for (var index = 0; index < scores.Count; index++)
                         {
-                            if (scores[index] >= minimum)   // <- MUST-NOT-FIRE here
+                            if (scores[index] >= minimum)   // <- MUST-FIRE here
                                 selected.Add(index);
                         }
                         return selected;

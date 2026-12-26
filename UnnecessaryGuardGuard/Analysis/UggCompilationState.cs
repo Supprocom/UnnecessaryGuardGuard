@@ -42,9 +42,12 @@ namespace UnnecessaryGuardGuard.Analysis
                 CrossMethodSteps = crossMethodSteps ?? read.CrossMethodSteps,
                 RefinementDepth = refinementDepth ?? read.RefinementDepth,
             };
+            DeclaredLoggers.Declare(compilation, options.AnalyzerConfigOptionsProvider, _limitProblems);
             Policy = new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build);
             Sink = new UggDiagnosticSink(overrides, Policy);
             Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits) { ProofObserver = proofObserver, TreeLimits = LimitsFor };
+            Guards.ConsoleWriters.Register(compilation, Facts);
+            Guards.ImpliedThrows.Register(compilation, this);
             _hasBoundaryAttribute = new Lazy<bool>(() => Analysis.Boundaries.ExistsIn(compilation));
             HasContractAttributes = Contract.ExistsIn(compilation);
         }

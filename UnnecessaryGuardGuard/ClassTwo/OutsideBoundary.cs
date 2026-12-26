@@ -77,7 +77,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
-        // The types every creation of which is inside a boundary, with the names of those boundaries and whether outside construction is possible.
+        /// <summary>The types every creation of which is inside a boundary, with the names of those boundaries and whether outside construction is possible.</summary>
         private static Dictionary<ITypeSymbol, (List<string> Names, List<IMethodSymbol> Boundaries, bool IsOpenOutside)> BoundaryTypes(UggCompilationState state)
         {
             var inside = new Dictionary<ITypeSymbol, (SortedSet<string> Names, HashSet<IMethodSymbol> Methods)>(SymbolEqualityComparer.Default);

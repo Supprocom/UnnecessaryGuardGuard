@@ -15,7 +15,7 @@ namespace UnnecessaryGuardGuard.Guards
 {
     /// <summary>
     /// Answers whether what a branch writes (a counter, a reason field, a collection) is observed, and whether it reaches a loud
-    /// sink (a throw, console output, a logger at Information or above, or a non-Hidden reported diagnostic).
+    /// sink (a throw, console output, a logger at any level but None, or a non-Hidden reported diagnostic).
     /// </summary>
     internal static class SymbolReads
     {

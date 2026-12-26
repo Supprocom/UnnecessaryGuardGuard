@@ -59,5 +59,8 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>For UGG0001: count of unreported lazy initializations (invariant integer).</summary>
         public const string UnreportedLazyInits = "UggUnreportedLazyInits";
+
+        /// <summary>"true" on the Information for a value that is no finding because .NET gives it its meaning.</summary>
+        public const string DotNetValue = "UggDotNetValue";
     }
 }

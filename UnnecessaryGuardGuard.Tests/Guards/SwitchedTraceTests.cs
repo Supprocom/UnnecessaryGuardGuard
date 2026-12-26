@@ -20,7 +20,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             + "private const bool On = true;\n";
 
         private const string Types =
-            "}\n[UnnecessaryGuardGuard.Configuration] public sealed class Options { public bool LogSkippedRows { get; set; } public int Level { get; set; } public Mode Mode { get; set; } }\n"
+            "}\n[UnnecessaryGuardGuard.Configuration] public sealed class Options { public bool LogSkippedRows { get; set; } public bool LogSkippedRowsDefaultOff { get; set; } = false; public int Level { get; set; } public Mode Mode { get; set; } }\n"
             + "public enum Mode { Quiet, Verbose }\n"
             + "namespace UnnecessaryGuardGuard { public sealed class ConfigurationAttribute : Attribute { } }\n\n"
             + "public class Unused\n{\n";
@@ -32,6 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             {
                 data.Add(name + " unswitched", trace, string.Empty);
                 data.Add(name + " config switch", "if (_options.LogSkippedRows) " + trace, string.Empty);
+                data.Add(name + " default-off config switch", "if (_options.LogSkippedRowsDefaultOff) " + trace, string.Empty);
                 data.Add(name + " negated config switch", "if (!_options.LogSkippedRows) " + trace, string.Empty);
                 data.Add(name + " const switch", "if (Log) " + trace, "UGG3105");
                 data.Add(name + " literal switch", "if (false) " + trace, "UGG3105");
