@@ -26,6 +26,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly Dictionary<TrackedValue, List<TrackedValue>> _readerLists = new();
         private readonly HashSet<TrackedValue> _nonLocalSet = new();
         private readonly List<TrackedValue> _nonLocalList = new();
+        private readonly HashSet<TrackedValue> _routeCheckedSet = new();
+        private readonly List<TrackedValue> _routeCheckedList = new();
         private readonly HashSet<CaptureId> _thisCaptures = new();
         private readonly Dictionary<CaptureId, IOperation> _locations = new();
         private readonly Dictionary<ILocalSymbol, TrackedValue?> _localKeys = new(SymbolEqualityComparer.Default);
@@ -37,6 +39,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private Dictionary<TrackedValue, int>? _frozenIds;
         private TrackedValue[] _frozenKeys = System.Array.Empty<TrackedValue>();
         private IReadOnlyList<TrackedValue> _frozenNonLocals = System.Array.Empty<TrackedValue>();
+        private IReadOnlyList<TrackedValue> _frozenRouteChecked = System.Array.Empty<TrackedValue>();
         private Dictionary<TrackedValue, TrackedValue[]>? _frozenDerived;
         private Dictionary<TrackedValue, TrackedValue[]>? _frozenReaders;
         private bool _hasPostSolveIds;
@@ -70,6 +73,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _readerLists = source._readerLists;
             _nonLocalSet = source._nonLocalSet;
             _nonLocalList = source._nonLocalList;
+            _routeCheckedSet = source._routeCheckedSet;
+            _routeCheckedList = source._routeCheckedList;
             _thisCaptures = source._thisCaptures;
             _locations = source._locations;
             _localKeys = source._localKeys;
@@ -78,6 +83,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _frozenIds = source._frozenIds;
             _frozenKeys = source._frozenKeys;
             _frozenNonLocals = source._frozenNonLocals;
+            _frozenRouteChecked = source._frozenRouteChecked;
             _frozenDerived = source._frozenDerived;
             _frozenReaders = source._frozenReaders;
             _hasPostSolveIds = source._hasPostSolveIds;
@@ -106,6 +112,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _frozenIds = new Dictionary<TrackedValue, int>(_ids);
             _frozenKeys = _keys.Count == 0 ? System.Array.Empty<TrackedValue>() : _keys.ToArray();
             _frozenNonLocals = _nonLocalList.Count == 0 ? System.Array.Empty<TrackedValue>() : _nonLocalList.ToArray();
+            _frozenRouteChecked = _routeCheckedList.Count == 0 ? System.Array.Empty<TrackedValue>() : _routeCheckedList.ToArray();
             _frozenDerived = FreezeLinkLists(_derivedLists);
             _frozenReaders = FreezeLinkLists(_readerLists);
             _solving = false;
@@ -317,7 +324,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return;
             }
 
-            if ((!key.IsNonLocal && key.Array is null && key.Index is null && key.Instance is null)
+            if ((!key.IsNonLocal && !key.IsWriteOncePropertyOrBacking && key.Array is null && key.Index is null && key.Instance is null)
                 || (_frozenIds is { } frozen && frozen.ContainsKey(key)))
             {
                 return;
@@ -335,6 +342,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (key.IsNonLocal && _nonLocalSet.Add(key))
             {
                 _nonLocalList.Add(key);
+            }
+
+            if (key.IsWriteOncePropertyOrBacking && _routeCheckedSet.Add(key))
+            {
+                _routeCheckedList.Add(key);
             }
 
             if (key.Array is { } array)
@@ -374,6 +386,35 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
         }
+
+        /// <summary>The get-only/init-only property and backing-field keys any state of this engine has noted.</summary>
+        public IReadOnlyList<TrackedValue> RouteCheckedKeys
+        {
+            get
+            {
+                if (_solving)
+                {
+                    return _routeCheckedList.Count == 0 ? System.Array.Empty<TrackedValue>() : _routeCheckedList;
+                }
+
+                if (_frozenIds is not null && !System.Threading.Volatile.Read(ref _hasPostSolveDerived))
+                {
+                    return _frozenRouteChecked;
+                }
+
+                lock (_derived)
+                {
+                    return _routeCheckedList.Count == 0 ? System.Array.Empty<TrackedValue>() : _routeCheckedList.ToArray();
+                }
+            }
+        }
+
+        /// <summary>True when a reflection, backing-field, or deserialization route in the analysed code can write this property or backing field.</summary>
+        public bool MayChangeByRoute(TrackedValue key) =>
+            key.IsWriteOncePropertyOrBacking
+            && key.Symbol is { } symbol
+            && CompilationFacts is { } compFacts
+            && compFacts.MayBeWrittenByRoute(symbol);
 
         /// <summary>Notes the definition a state holds for a key, so that it is found from the values it reads.</summary>
         public void NoteDefinition(TrackedValue key, FactDefinition definition)
@@ -484,6 +525,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         : FactState.WithoutLength(passed);
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
                     ValueFact baseFieldFact = unknown.Meet(AsRead(field, SymbolFacts.FactOf(field)));
+                    if (field.AssociatedSymbol is IPropertySymbol && MayChangeByRoute(key))
+                    {
+                        return unknown;
+                    }
+
                     // What the calls a reader's instance saw say of a field is not so for a method that waits while others are made.
                     return !field.IsReadOnly && !SymbolFacts.SeedsFields && !Method.IsAsync && !IsIterator && CompilationFacts is { } compFacts
                         ? baseFieldFact.Meet(compFacts.ReceiverScopedPrivateFieldFact(Method, field))
@@ -495,6 +541,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case TrackedKind.Member when key.Symbol is IPropertySymbol property:
                     // What every constructor leaves in the property, and, for a parameter of a method whose every caller is in the code, what the callers' own checks say of it.
                     ValueFact built = unknown.Meet(AsRead(property, SymbolFacts.FactOf(property)));
+                    if (MayChangeByRoute(key))
+                    {
+                        return unknown;
+                    }
                     if (key.Instance is not { Kind: TrackedKind.Parameter, Symbol: IParameterSymbol owner })
                     {
                         return built;
