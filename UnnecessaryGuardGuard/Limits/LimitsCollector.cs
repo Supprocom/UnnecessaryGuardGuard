@@ -455,7 +455,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             if (!isEquality
-                && (TryExtractCompositeLiteralBound(left, flow, out var composite) || TryExtractCompositeLiteralBound(right, flow, out composite))
+                && TryExtractCompositeBoundAgainst(left, right, flow, out var composite)
                 && composite.Origin is { } compOrigin)
             {
                 _store.LiteralBounds.Add(new LiteralBoundSite(
@@ -1040,10 +1040,6 @@ namespace UnnecessaryGuardGuard.Limits
             "System.Math", "System.MathF", "System.Int32", "System.Int64", "System.UInt32", "System.UInt64", "System.Single", "System.Double",
         };
 
-        private static bool IsNamedConstSymbolOrigin(IOperation origin) =>
-            ValidityTests.StripConversions(origin) is IFieldReferenceOperation { Field.IsConst: true }
-                or ILocalReferenceOperation { Local.IsConst: true };
-
         private void InlineTimeSpanFactory(IInvocationOperation invocation, IOperation root, ValueFlow flow, ISymbol owner)
         {
             if (owner is IMethodSymbol && Literals.IsTimeSpanFactory(invocation.TargetMethod))
@@ -1101,6 +1097,23 @@ namespace UnnecessaryGuardGuard.Limits
                     || BoundPositions.Of(parentAssign, root, flow).Any(c => ReferenceEquals(ValidityTests.StripConversions(c.Value), timeSpanOp)),
                 _ => false,
             };
+        }
+
+        private static bool TryExtractCompositeBoundAgainst(IOperation left, IOperation right, ValueFlow flow, out Provenance composite)
+        {
+            // A composite expression compared with a fixed compile-time bound (such as double.Epsilon) is the value being tested, not the bound.
+            if (!SizeofBound.IsFixed(right) && TryExtractCompositeLiteralBound(left, flow, out composite))
+            {
+                return true;
+            }
+
+            if (!SizeofBound.IsFixed(left) && TryExtractCompositeLiteralBound(right, flow, out composite))
+            {
+                return true;
+            }
+
+            composite = Provenance.Unknown;
+            return false;
         }
 
         private static bool TryExtractCompositeLiteralBound(IOperation expression, ValueFlow flow, out Provenance literal)
@@ -1175,12 +1188,17 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool TryExtractMultiplyBound(IBinaryOperation binary, ValueFlow flow, out Provenance literal)
         {
+            if (SizeofBound.IsBitsPerByteMultiplication(binary))
+            {
+                literal = Provenance.Unknown;
+                return false;
+            }
+
             var left = flow.Classify(binary.LeftOperand);
             var right = flow.Classify(binary.RightOperand);
             var candidate = left.IsLiteral ? left : (right.IsLiteral ? right : Provenance.Unknown);
             if (candidate is { IsLiteral: true, Origin: { } mulOrigin }
-                && IsDirectOperand(mulOrigin, binary)
-                && !IsBitsPerByteSizeOfMultiply(binary, mulOrigin))
+                && IsDirectOperand(mulOrigin, binary))
             {
                 literal = candidate;
                 return true;
@@ -1189,17 +1207,6 @@ namespace UnnecessaryGuardGuard.Limits
             return TryExtractCompositeLiteralBound(binary.LeftOperand, flow, out literal)
                 || TryExtractCompositeLiteralBound(binary.RightOperand, flow, out literal);
         }
-
-        private static bool IsBitsPerByteSizeOfMultiply(IBinaryOperation binary, IOperation mulOrigin) =>
-            !IsNamedConstSymbolOrigin(mulOrigin)
-            && Literals.IntegerValue(mulOrigin) == BitsPerByte
-            && (ContainsDirectSizeOf(binary.LeftOperand) || ContainsDirectSizeOf(binary.RightOperand));
-
-        private static bool ContainsDirectSizeOf(IOperation operation) =>
-            operation.DescendantsAndSelf().Any(node =>
-                node is ISizeOfOperation
-                || (node is IInvocationOperation call
-                    && Literals.IsSizeOfCall(call.TargetMethod, call.SemanticModel?.Compilation)));
 
         private static bool TryExtractAffineAddBound(IBinaryOperation binary, ValueFlow flow, out Provenance literal)
         {

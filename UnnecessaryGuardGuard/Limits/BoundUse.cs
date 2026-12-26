@@ -830,8 +830,10 @@ namespace UnnecessaryGuardGuard.Limits
             return false;
         }
 
-        // A read of the symbol that is neither the target of a plain assignment nor an identity use (== or !=, a constant pattern, a case label).
-        private bool HasNonIdentityRead(ISymbol symbol)
+        // A read of the symbol that is neither the target of a plain assignment, a store into an unexposed readonly/get-only member with only identity reads, nor an identity use (== or !=, a constant pattern, a case label).
+        private bool HasNonIdentityRead(ISymbol symbol) => HasNonIdentityRead(symbol, visited: null);
+
+        private bool HasNonIdentityRead(ISymbol symbol, HashSet<ISymbol>? visited)
         {
             SyntaxTree? lastTree = null;
             SemanticModel? model = null;
@@ -857,7 +859,8 @@ namespace UnnecessaryGuardGuard.Limits
 
                 var isIdentity = node.Parent switch
                 {
-                    AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) => ReferenceEquals(assignment.Left, node),
+                    AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) =>
+                        IsIdentityStore(assignment, node, model, symbol, ref visited),
                     BinaryExpressionSyntax binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression),
                     ConstantPatternSyntax or CaseSwitchLabelSyntax => true,
                     SwitchStatementSyntax or SwitchExpressionSyntax or IsPatternExpressionSyntax => true,
@@ -867,6 +870,31 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     return true;
                 }
+            }
+
+            return false;
+        }
+
+        private bool IsIdentityStore(
+            AssignmentExpressionSyntax assignment,
+            SyntaxNode node,
+            SemanticModel model,
+            ISymbol current,
+            ref HashSet<ISymbol>? visited)
+        {
+            if (ReferenceEquals(assignment.Left, node))
+            {
+                return true;
+            }
+
+            if (ReferenceEquals(assignment.Right, node)
+                && model.GetSymbolInfo(assignment.Left).Symbol?.OriginalDefinition is { } target
+                && target is IFieldSymbol or IPropertySymbol
+                && CannotBeSetLater(target)
+                && !IsSeenOutside(target))
+            {
+                visited ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default) { current.OriginalDefinition };
+                return !visited.Add(target) || !HasNonIdentityRead(target, visited);
             }
 
             return false;
