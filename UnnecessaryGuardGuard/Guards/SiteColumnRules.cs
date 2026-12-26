@@ -886,7 +886,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // What a count moves: the target of `++` or `--`, of `+=` or `-=`, or of `n = n + x` and `n = n - x` (not text joined this way).
-        private static IOperation? CountedTarget(IOperation node) => node switch
+        internal static IOperation? CountedTarget(IOperation node) => node switch
         {
             IIncrementOrDecrementOperation increment => increment.Target,
             ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound => compound.Target,
@@ -1399,7 +1399,7 @@ namespace UnnecessaryGuardGuard.Guards
                 .SelectMany(attribute => attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(named => named.Value)))
                 .Any(argument => IsLevelBelowInformation(compilation, argument.Type, argument.Value));
 
-        private static bool IsEmptyValue(IOperation? value) =>
+        internal static bool IsEmptyValue(IOperation? value) =>
             value is ICollectionExpressionOperation { Elements.IsEmpty: true }
             || (value is IInvocationOperation call && IsEmptyFactory(call, call.TargetMethod))
             || (value is IFieldReferenceOperation field && IsEmptyField(field, field.Field))

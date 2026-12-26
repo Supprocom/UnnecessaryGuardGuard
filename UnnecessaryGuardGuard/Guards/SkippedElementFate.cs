@@ -212,8 +212,9 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool CountedThenTraced(Compilation compilation, IOperation exitingBranch, IOperation scope)
         {
             var counted = StateWrites.Of(exitingBranch, null)
+                .Where(write => !(write.Symbol is ILocalSymbol && write.Symbol.DeclaringSyntaxReferences.Any(reference => exitingBranch.Syntax.Span.Contains(reference.Span))))
+                .Where(write => !(write.Symbol is ILocalSymbol local && SiteColumnRules.IsCount(compilation, write.Node) && !RecordedCounter.Holds(compilation, write.Node, local)))
                 .Select(write => write.Symbol)
-                .Where(symbol => !(symbol is ILocalSymbol && symbol.DeclaringSyntaxReferences.Any(reference => exitingBranch.Syntax.Span.Contains(reference.Span))))
                 .ToList();
             if (counted.Count == 0)
             {

@@ -855,7 +855,9 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 // A counter is a trace only where something prints, logs or throws on it, which the trace rule reads: it is no work here.
-                if (returnsFromALoop && statement is IExpressionStatementOperation counted && SiteColumnRules.IsCount(compilation, counted.Operation))
+                if (statement is IExpressionStatementOperation counted
+                    && SiteColumnRules.IsCount(compilation, counted.Operation)
+                    && (returnsFromALoop || IsUnrecordedLocalCount(compilation, counted.Operation)))
                 {
                     continue;
                 }
@@ -877,6 +879,10 @@ namespace UnnecessaryGuardGuard.Guards
 
             return false;
         }
+
+        private static bool IsUnrecordedLocalCount(Compilation compilation, IOperation operation) =>
+            SiteColumnRules.CountedTarget(operation) is ILocalReferenceOperation local
+            && !RecordedCounter.Holds(compilation, operation, local.Local);
 
         private static bool DeclaredInside(ISymbol symbol, IOperation branch) =>
             symbol is ILocalSymbol && symbol.DeclaringSyntaxReferences.Any(reference => branch.Syntax.Span.Contains(reference.Span));

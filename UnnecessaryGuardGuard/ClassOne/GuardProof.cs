@@ -95,14 +95,14 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static ProofResult ProveLaterGuard(ProofContext context, GuardScope scope, FactState start, FirePart part, FactState others)
         {
-            (GuardSite Site, IBlockOperation List, int Index)? found = LaterCoveringGuard(context, scope, others, part);
+            (GuardSite Site, IBlockOperation List, int Index, bool Adjacent)? found = LaterCoveringGuard(context, scope, others, part);
             if (found is not { } later)
             {
                 return new ProofResult(ProofStatus.Needed, coverer: null, start);
             }
 
-            // The later condition holds this part again beside others: the repeat there is what is dead, so this one stays.
-            if (RepeatedAmongOthers(context, start, part, later.Site))
+            // When nothing stands between the two guards and the later condition holds this part again beside others, the repeat there is what is dead, so this one stays.
+            if (later.Adjacent && RepeatedAmongOthers(context, start, part, later.Site))
             {
                 return new ProofResult(ProofStatus.Needed, coverer: null, start, later.Site);
             }
@@ -291,7 +291,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static string Line(GuardSite guard) =>
             (guard.Location.GetLineSpan().StartLinePosition.Line + 1).ToString(CultureInfo.InvariantCulture);
 
-        private static (GuardSite Site, IBlockOperation List, int Index)? LaterCoveringGuard(ProofContext context, GuardScope scope, FactState state, FirePart part)
+        private static (GuardSite Site, IBlockOperation List, int Index, bool Adjacent)? LaterCoveringGuard(ProofContext context, GuardScope scope, FactState state, FirePart part)
         {
             GuardAction? action = GuardActions.Of(scope.Site);
             if (action is null || scope.List is null || scope.Index < 0 || !GuardActions.ContinuesImmediately(scope.Site))
@@ -302,6 +302,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             List<IOperation> ran = RanOperations(scope, part);
             var written = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             FactState current = state;
+            bool adjacent = true;
             for (int index = scope.Index + 1; index < scope.List.Operations.Length; index++)
             {
                 IOperation statement = scope.List.Operations[index];
@@ -323,10 +324,11 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                         if (passed.IsBottom)
                         {
-                            return (guard, scope.List, index);
+                            return (guard, scope.List, index, adjacent);
                         }
 
                         current = passed;
+                        adjacent = false;
                     }
 
                     continue;
@@ -339,6 +341,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
 
                 current = context.Transfer(current, new[] { statement });
+                adjacent = false;
             }
 
             return null;

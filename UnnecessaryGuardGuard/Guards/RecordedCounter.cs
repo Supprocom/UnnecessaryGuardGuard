@@ -1,9 +1,11 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -29,7 +31,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var work = PlacesAfter(count, graph);
+            var work = PlacesAfter(count, graph, counter);
             return work.Count > 0 && IsSaidOnEveryPath(work, said, counter);
         }
 
@@ -50,8 +52,8 @@ namespace UnnecessaryGuardGuard.Guards
             };
         }
 
-        // The places in the graph right after the count.
-        private static Queue<(BasicBlock Block, int From)> PlacesAfter(IOperation count, ControlFlowGraph graph)
+        // The places in the graph right after the count (or after the foreach-owned Enumerable.Where call holding a lambda count).
+        private static Queue<(BasicBlock Block, int From)> PlacesAfter(IOperation count, ControlFlowGraph graph, ILocalSymbol counter)
         {
             var work = new Queue<(BasicBlock Block, int From)>();
             foreach (var block in graph.Blocks)
@@ -66,7 +68,74 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
+            if (work.Count == 0 && EnclosingForEachWhereLambda(count, counter) is { } lambda)
+            {
+                PlacesAfterLambda(lambda, graph, work);
+            }
+
             return work;
+        }
+
+        private static IAnonymousFunctionOperation? EnclosingForEachWhereLambda(IOperation count, ILocalSymbol counter)
+        {
+            IAnonymousFunctionOperation? lambda = null;
+            for (var current = count.Parent; current is not null; current = current.Parent)
+            {
+                if (current is IAnonymousFunctionOperation found)
+                {
+                    lambda = found;
+                    break;
+                }
+            }
+
+            if (lambda is null || lambda.Body.DescendantsAndSelf().Any(node => SetsAnew(node, counter)))
+            {
+                return null;
+            }
+
+            var delegateNode = lambda.Parent;
+            while (delegateNode is IConversionOperation or IDelegateCreationOperation)
+            {
+                delegateNode = delegateNode.Parent;
+            }
+
+            if (delegateNode is not IArgumentOperation { Parent: IInvocationOperation filter })
+            {
+                return null;
+            }
+
+            var applied = filter.TargetMethod.ReducedFrom ?? filter.TargetMethod;
+            if (!string.Equals(applied.Name, nameof(Enumerable.Where), StringComparison.Ordinal)
+                || !WellKnown.IsLibraryType(applied.ContainingType, "System.Linq.Enumerable"))
+            {
+                return null;
+            }
+
+            var sequence = (IOperation)filter;
+            while (sequence.Parent is IConversionOperation)
+            {
+                sequence = sequence.Parent;
+            }
+
+            return sequence.Parent is IForEachLoopOperation loop && ReferenceEquals(loop.Collection, sequence)
+                ? lambda
+                : null;
+        }
+
+        private static void PlacesAfterLambda(IAnonymousFunctionOperation lambda, ControlFlowGraph graph, Queue<(BasicBlock Block, int From)> work)
+        {
+            foreach (var block in graph.Blocks)
+            {
+                var operations = OperationsOf(block);
+                for (var index = 0; index < operations.Count; index++)
+                {
+                    if (operations[index].DescendantsAndSelf().Any(node =>
+                            node is IFlowAnonymousFunctionOperation flow && SymbolEqualityComparer.Default.Equals(flow.Symbol, lambda.Symbol)))
+                    {
+                        work.Enqueue((block, index + 1));
+                    }
+                }
+            }
         }
 
         private static bool IsSaidOnEveryPath(Queue<(BasicBlock Block, int From)> work, HashSet<SyntaxNode> said, ILocalSymbol counter)
