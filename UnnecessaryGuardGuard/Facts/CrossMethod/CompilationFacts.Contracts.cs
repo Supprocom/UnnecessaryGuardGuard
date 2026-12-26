@@ -642,8 +642,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
-        private MethodFacts? ResolveContractCheckFacts(IMethodSymbol function, IOperation root) =>
-            MethodFacts.Create(function, root, _isPackable, this);
+        private MethodFacts? ResolveContractCheckFacts(IMethodSymbol function, IOperation root)
+        {
+            using var scope = EnterLimitsOf(root);
+            return MethodFacts.Create(function, root, _isPackable, this);
+        }
         private static ITypeSymbol? TypeOf(ISymbol key) =>
             key switch
             {

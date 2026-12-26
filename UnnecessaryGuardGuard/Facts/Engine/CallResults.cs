@@ -123,6 +123,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
+            using var scope = _compilation.EnterLimitsOf(body);
             var open = new CompilationFacts.OpenParameterFacts(_compilation, method, arguments);
             MethodFacts? solved = MethodFacts.Create(method, body, isPackable: false, open, stepLimit: null, _compilation.RemovedConditionsIn(body));
             if (solved?.SolvedReading(this) is not { Converged: true } facts)

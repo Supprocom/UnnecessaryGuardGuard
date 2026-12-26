@@ -783,7 +783,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 request,
                 _methodSlot,
                 key,
-                () => Charged(request, MethodFacts.Create(method, root, _isPackable, this, stepLimit: null, removed, needed)),
+                () =>
+                {
+                    using var scope = EnterLimitsOf(root);
+                    return Charged(request, MethodFacts.Create(method, root, _isPackable, this, stepLimit: null, removed, needed));
+                },
                 cut: null);
         }
 
@@ -796,7 +800,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 request,
                 _openParamMethodSlot,
                 key,
-                () => Charged(request, MethodFacts.Create(method, root, _isPackable, new OpenParameterFacts(this, method), stepLimit: null, removed, needed)),
+                () =>
+                {
+                    using var scope = EnterLimitsOf(root);
+                    return Charged(request, MethodFacts.Create(method, root, _isPackable, new OpenParameterFacts(this, method), stepLimit: null, removed, needed));
+                },
                 cut: null);
         }
 
@@ -869,6 +877,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 try
                 {
+                    // Asked from a body under its file's limits, the question still runs under the compilation's.
+                    using var own = AnalysisLimits.Enter(_limits);
                     result = compute();
                 }
                 finally
