@@ -53,21 +53,156 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => false,
             };
 
-        private static bool HoldsOpenSize(IOperation value) => value.DescendantsAndSelf().Any(IsOpenSize);
+        private const byte FixedFlag = 1;
+        private const byte HasSizeFlag = 2;
+
+        private static bool HoldsOpenSize(IOperation value)
+        {
+            bool found = false;
+            OperationWalk.Visit(value, ref found, VisitOpenSize);
+            return found;
+        }
+
+        private static bool ContainsSize(IOperation value)
+        {
+            bool found = false;
+            OperationWalk.Visit(value, ref found, VisitSize);
+            return found;
+        }
+
+        private static bool HoldsScaling(IOperation value)
+        {
+            bool found = false;
+            OperationWalk.Visit(value, ref found, VisitScaling);
+            return found;
+        }
+
+        private static bool VisitOpenSize(IOperation node, ref bool found)
+        {
+            if (IsOpenSize(node))
+            {
+                found = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool VisitSize(IOperation node, ref bool found)
+        {
+            if (IsSize(node))
+            {
+                found = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool VisitScaling(IOperation node, ref bool found)
+        {
+            if (IsScalingNode(node))
+            {
+                found = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool IsScalingNode(IOperation operation) =>
+            operation is IBinaryOperation
+            {
+                OperatorKind: BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift,
+            };
 
         /// <summary>True when the value is nothing but constants and sizes.</summary>
-        public static bool IsFixed(IOperation? value) =>
-            value switch
+        public static bool IsFixed(IOperation? value)
+        {
+            if (value is null)
             {
-                null => false,
-                { ConstantValue.HasValue: true } => true,
-                IConversionOperation conversion => IsFixed(conversion.Operand),
-                IParenthesizedOperation parenthesized => IsFixed(parenthesized.Operand),
-                IUnaryOperation unary => IsFixed(unary.Operand),
-                IBinaryOperation binary => IsFixed(binary.LeftOperand) && IsFixed(binary.RightOperand),
-                IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } } => true,
-                _ => IsSize(value),
-            };
+                return false;
+            }
+
+            IOperation current = value;
+            List<IOperation>? pending = null;
+            while (true)
+            {
+                if (IsFixedLeaf(current))
+                {
+                    if (!TryPop(pending, out IOperation? popped))
+                    {
+                        return true;
+                    }
+
+                    current = popped;
+                    continue;
+                }
+
+                if (TryStepFixed(current, ref pending, out IOperation? next))
+                {
+                    current = next;
+                    continue;
+                }
+
+                if (!IsSize(current))
+                {
+                    return false;
+                }
+
+                if (!TryPop(pending, out IOperation? remaining))
+                {
+                    return true;
+                }
+
+                current = remaining;
+            }
+        }
+
+        private static bool IsFixedLeaf(IOperation node) =>
+            node.ConstantValue.HasValue || node is IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } };
+
+        private static bool TryStepFixed(
+            IOperation node,
+            ref List<IOperation>? pending,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IOperation? next)
+        {
+            switch (node)
+            {
+                case IConversionOperation conversion:
+                    next = conversion.Operand;
+                    return true;
+                case IParenthesizedOperation parenthesized:
+                    next = parenthesized.Operand;
+                    return true;
+                case IUnaryOperation unary:
+                    next = unary.Operand;
+                    return true;
+                case IBinaryOperation binary:
+                    (pending ??= new List<IOperation>()).Add(binary.RightOperand);
+                    next = binary.LeftOperand;
+                    return true;
+                default:
+                    next = null;
+                    return false;
+            }
+        }
+
+        private static bool TryPop(
+            List<IOperation>? pending,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IOperation? next)
+        {
+            if (pending is null || pending.Count == 0)
+            {
+                next = null;
+                return false;
+            }
+
+            int last = pending.Count - 1;
+            next = pending[last];
+            pending.RemoveAt(last);
+            return true;
+        }
 
         /// <summary>A string's length written from a constant string: a number of characters.</summary>
         public static bool IsTextLength(IOperation? value) =>
@@ -106,8 +241,8 @@ namespace UnnecessaryGuardGuard.Limits
         {
             var stripped = ValidityTests.StripConversions(value);
             return stripped is IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul
-                && ((IsBitsPerByteOperand(mul.RightOperand) && mul.LeftOperand.DescendantsAndSelf().Any(IsSize))
-                    || (IsBitsPerByteOperand(mul.LeftOperand) && mul.RightOperand.DescendantsAndSelf().Any(IsSize)));
+                && ((IsBitsPerByteOperand(mul.RightOperand) && ContainsSize(mul.LeftOperand))
+                    || (IsBitsPerByteOperand(mul.LeftOperand) && ContainsSize(mul.RightOperand)));
         }
 
         private static bool IsBitsPerByteOperand(IOperation operand) =>
@@ -115,11 +250,101 @@ namespace UnnecessaryGuardGuard.Limits
             && Literals.IntegerValue(lit) == LimitsCollector.BitsPerByte;
 
         /// <summary>The largest parts of a value that are nothing but constants and sizes and hold a size.</summary>
-        public static IEnumerable<IOperation> FixedSizes(IOperation value) =>
-            value.DescendantsAndSelf().Where(part =>
-                IsFixed(part)
-                && (part.Parent is null || !IsFixed(part.Parent))
-                && part.DescendantsAndSelf().Any(IsSize));
+        public static IEnumerable<IOperation> FixedSizes(IOperation value)
+        {
+            bool rootParentFixed = value.Parent is not null && IsFixed(value.Parent);
+            if (value.ChildOperations.Count == 0)
+            {
+                return !rootParentFixed && IsFixed(value) && IsSize(value)
+                    ? new[] { value }
+                    : Array.Empty<IOperation>();
+            }
+
+            var nodes = new List<IOperation>();
+            OperationWalk.Visit(value, ref nodes, CollectNode);
+            Dictionary<IOperation, byte> flags = ComputeFixedSizeFlags(nodes);
+            return CollectTopFixedSizes(nodes, flags, rootParentFixed);
+        }
+
+        private static bool CollectNode(IOperation node, ref List<IOperation> nodes)
+        {
+            nodes.Add(node);
+            return true;
+        }
+
+        private static Dictionary<IOperation, byte> ComputeFixedSizeFlags(List<IOperation> nodes)
+        {
+            var flags = new Dictionary<IOperation, byte>(nodes.Count, OperationReferenceComparer.Instance);
+            for (int i = nodes.Count - 1; i >= 0; i--)
+            {
+                IOperation node = nodes[i];
+                bool hasSize = IsSize(node);
+                if (!hasSize)
+                {
+                    foreach (IOperation child in node.ChildOperations)
+                    {
+                        if (flags.TryGetValue(child, out byte childFlags) && (childFlags & HasSizeFlag) != 0)
+                        {
+                            hasSize = true;
+                            break;
+                        }
+                    }
+                }
+
+                bool isFixed = IsFixedWithFlags(node, flags);
+                flags[node] = (byte)((isFixed ? FixedFlag : 0) | (hasSize ? HasSizeFlag : 0));
+            }
+
+            return flags;
+        }
+
+        private static bool IsFixedWithFlags(IOperation node, Dictionary<IOperation, byte> flags) =>
+            node switch
+            {
+                { ConstantValue.HasValue: true } => true,
+                IConversionOperation conversion => LookupFixed(conversion.Operand, flags),
+                IParenthesizedOperation parenthesized => LookupFixed(parenthesized.Operand, flags),
+                IUnaryOperation unary => LookupFixed(unary.Operand, flags),
+                IBinaryOperation binary => LookupFixed(binary.LeftOperand, flags) && LookupFixed(binary.RightOperand, flags),
+                IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } } => true,
+                _ => IsSize(node),
+            };
+
+        private static bool LookupFixed(IOperation node, Dictionary<IOperation, byte> flags) =>
+            flags.TryGetValue(node, out byte nodeFlags) ? (nodeFlags & FixedFlag) != 0 : IsFixed(node);
+
+        private static List<IOperation> CollectTopFixedSizes(List<IOperation> nodes, Dictionary<IOperation, byte> flags, bool rootParentFixed)
+        {
+            const byte Wanted = FixedFlag | HasSizeFlag;
+            var result = new List<IOperation>();
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                IOperation node = nodes[i];
+                if ((flags[node] & Wanted) != Wanted)
+                {
+                    continue;
+                }
+
+                bool parentFixed = i == 0
+                    ? rootParentFixed
+                    : node.Parent is not null && LookupFixed(node.Parent, flags);
+                if (!parentFixed)
+                {
+                    result.Add(node);
+                }
+            }
+
+            return result;
+        }
+
+        private sealed class OperationReferenceComparer : IEqualityComparer<IOperation>
+        {
+            public static OperationReferenceComparer Instance { get; } = new();
+
+            public bool Equals(IOperation? x, IOperation? y) => ReferenceEquals(x, y);
+
+            public int GetHashCode(IOperation obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
+        }
 
         // What the written number is a number of.
         private enum Unit
@@ -199,7 +424,7 @@ namespace UnnecessaryGuardGuard.Limits
                     return SizeofVerdict.Connected;
                 }
 
-                bool scaled = value.DescendantsAndSelf().Any(IsScaling);
+                bool scaled = HoldsScaling(value);
                 var current = value;
                 while (current.Parent is { } parent
                     && (parent is IConversionOperation or IParenthesizedOperation or IUnaryOperation or IRangeOperation
@@ -212,11 +437,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return At(current, scaled, term: null);
             }
 
-            private static bool IsScaling(IOperation operation) =>
-                operation is IBinaryOperation
-                {
-                    OperatorKind: BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide or BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift,
-                };
+            private static bool IsScaling(IOperation operation) => IsScalingNode(operation);
 
             private static bool IsComparison(BinaryOperatorKind kind) =>
                 kind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals or BinaryOperatorKind.LessThan
@@ -243,7 +464,7 @@ namespace UnnecessaryGuardGuard.Limits
                         if (IsComparison(binary.OperatorKind))
                         {
                             // One size compared with another is about sizes.
-                            if (IsFixed(current) && IsFixed(other) && other.DescendantsAndSelf().Any(IsSize))
+                            if (IsFixed(current) && IsFixed(other) && ContainsSize(other))
                             {
                                 return SizeofVerdict.Connected;
                             }

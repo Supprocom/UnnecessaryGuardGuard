@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Operations;
@@ -88,11 +89,97 @@ namespace UnnecessaryGuardGuard.ClassOne
             return true;
         }
 
+        private const byte QuietAlways = 0;
+        private const byte QuietNever = 1;
+        private const byte QuietNeedsRanCheck = 2;
+
+        // Whether a condition is quiet whatever ran before it, never quiet (impure or writes), or needs the ran-before check.
+        private static readonly ConditionalWeakTable<Compilation, ConditionalWeakTable<IOperation, StrongBox<byte>>> ConditionQuietCache = new();
+        private static readonly HashSet<ISymbol> EmptySymbols = new(SymbolEqualityComparer.Default);
+
         /// <summary>
         /// True when every operation of a condition is pure and can throw only where the same operation already ran.
         /// </summary>
-        public static bool IsQuietCondition(IOperation condition, IReadOnlyList<IOperation> ran, ISet<ISymbol> written, Compilation compilation) =>
-            condition.DescendantsAndSelf().All(node => IsPureNode(node, compilation) && !HasWrite(node) && (!CanThrow(node) || RanBefore(node, ran, written)));
+        public static bool IsQuietCondition(IOperation condition, IReadOnlyList<IOperation> ran, ISet<ISymbol> written, Compilation compilation)
+        {
+            ConditionalWeakTable<IOperation, StrongBox<byte>> byCondition =
+                ConditionQuietCache.GetValue(compilation, static _ => new ConditionalWeakTable<IOperation, StrongBox<byte>>());
+            byte kind = byCondition.GetValue(condition, key => new StrongBox<byte>(ClassifyCondition(key, compilation))).Value;
+            if (kind != QuietNeedsRanCheck)
+            {
+                return kind == QuietAlways;
+            }
+
+            var state = new QuietCheckState(ran, written);
+            OperationWalk.Visit(condition, ref state, VisitQuietCheckNode);
+            return state.IsQuiet;
+        }
+
+        private static byte ClassifyCondition(IOperation condition, Compilation compilation)
+        {
+            var state = new ConditionClassifyState(compilation);
+            OperationWalk.Visit(condition, ref state, VisitClassifyConditionNode);
+            return state.NotQuiet ? QuietNever : state.MayThrow ? QuietNeedsRanCheck : QuietAlways;
+        }
+
+        private static bool VisitClassifyConditionNode(IOperation node, ref ConditionClassifyState state)
+        {
+            if (!IsPureNode(node, state.Compilation) || HasWrite(node))
+            {
+                state.NotQuiet = true;
+                return false;
+            }
+
+            if (CanThrow(node))
+            {
+                state.MayThrow = true;
+            }
+
+            return true;
+        }
+
+        private static bool VisitQuietCheckNode(IOperation node, ref QuietCheckState state)
+        {
+            if (CanThrow(node) && !RanBefore(node, state.Ran, state.Written))
+            {
+                state.IsQuiet = false;
+                return false;
+            }
+
+            return true;
+        }
+
+        private struct ConditionClassifyState
+        {
+            public ConditionClassifyState(Compilation compilation)
+            {
+                Compilation = compilation;
+                NotQuiet = false;
+                MayThrow = false;
+            }
+
+            public Compilation Compilation { get; }
+
+            public bool NotQuiet { get; set; }
+
+            public bool MayThrow { get; set; }
+        }
+
+        private struct QuietCheckState
+        {
+            public QuietCheckState(IReadOnlyList<IOperation> ran, ISet<ISymbol> written)
+            {
+                Ran = ran;
+                Written = written;
+                IsQuiet = true;
+            }
+
+            public IReadOnlyList<IOperation> Ran { get; }
+
+            public ISet<ISymbol> Written { get; }
+
+            public bool IsQuiet { get; set; }
+        }
 
         /// <summary>
         /// True when a later short-circuited clause of the same guard condition can be evaluated safely in <paramref name="state"/>
@@ -100,26 +187,43 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// </summary>
         public static bool CanEvaluateInState(IOperation condition, MethodFacts facts, FactState state, IReadOnlyList<IOperation> ran)
         {
-            var noWrites = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            foreach (IOperation node in condition.DescendantsAndSelf())
+            var scan = new EvaluateInStateScan(facts, state, ran);
+            OperationWalk.Visit(condition, ref scan, VisitEvaluateInStateNode);
+            return scan.CanEvaluate;
+        }
+
+        private static bool VisitEvaluateInStateNode(IOperation node, ref EvaluateInStateScan scan)
+        {
+            if (!IsPureNode(node, scan.Facts.Context.Compilation)
+                || HasWrite(node)
+                || node is IThrowOperation or IAwaitOperation
+                || HasProvenNullReceiver(node, scan.Facts, scan.State)
+                || (CanThrowInState(node, scan.Facts, scan.State) && !RanBefore(node, scan.Ran, EmptySymbols)))
             {
-                if (!IsPureNode(node, facts.Context.Compilation) || HasWrite(node) || node is IThrowOperation or IAwaitOperation)
-                {
-                    return false;
-                }
-
-                if (HasProvenNullReceiver(node, facts, state))
-                {
-                    return false;
-                }
-
-                if (CanThrowInState(node, facts, state) && !RanBefore(node, ran, noWrites))
-                {
-                    return false;
-                }
+                scan.CanEvaluate = false;
+                return false;
             }
 
             return true;
+        }
+
+        private struct EvaluateInStateScan
+        {
+            public EvaluateInStateScan(MethodFacts facts, FactState state, IReadOnlyList<IOperation> ran)
+            {
+                Facts = facts;
+                State = state;
+                Ran = ran;
+                CanEvaluate = true;
+            }
+
+            public MethodFacts Facts { get; }
+
+            public FactState State { get; }
+
+            public IReadOnlyList<IOperation> Ran { get; }
+
+            public bool CanEvaluate { get; set; }
         }
 
         /// <summary>The symbols a statement writes: assigned and incremented values and declared locals.</summary>
@@ -545,8 +649,53 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static bool RanBefore(IOperation node, IReadOnlyList<IOperation> ran, ISet<ISymbol> written)
         {
-            bool equivalent = ran.Any(other => SyntaxFactory.AreEquivalent(node.Syntax, other.Syntax, topLevel: false));
-            return equivalent && !node.DescendantsAndSelf().Any(inner => SymbolOf(inner) is { } symbol && written.Contains(symbol));
+            if (ran.Count == 0)
+            {
+                return false;
+            }
+
+            bool equivalent = false;
+            foreach (IOperation other in ran)
+            {
+                if (SyntaxFactory.AreEquivalent(node.Syntax, other.Syntax, topLevel: false))
+                {
+                    equivalent = true;
+                    break;
+                }
+            }
+
+            if (!equivalent || written.Count == 0)
+            {
+                return equivalent;
+            }
+
+            var state = new WrittenSymbolState(written);
+            OperationWalk.Visit(node, ref state, VisitWrittenSymbol);
+            return !state.Found;
+        }
+
+        private static bool VisitWrittenSymbol(IOperation inner, ref WrittenSymbolState state)
+        {
+            if (SymbolOf(inner) is { } symbol && state.Written.Contains(symbol))
+            {
+                state.Found = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        private struct WrittenSymbolState
+        {
+            public WrittenSymbolState(ISet<ISymbol> written)
+            {
+                Written = written;
+                Found = false;
+            }
+
+            public ISet<ISymbol> Written { get; }
+
+            public bool Found { get; set; }
         }
     }
 }

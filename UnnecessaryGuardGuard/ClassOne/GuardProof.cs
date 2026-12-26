@@ -60,7 +60,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return new ProofResult(ProofStatus.Never, coverer: null, start);
             }
 
-            List<IOperation> ran = RanOperations(scope, part);
+            GuardScope.RanOperationsList ran = scope.CreateRanUpTo(part);
             FactState others = whenTrue;
             bool afterPart = false;
             foreach (FirePart other in remaining)
@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
                 if (afterPart)
                 {
-                    ran.AddRange(other.Source.DescendantsAndSelf());
+                    ran.AddPart(other);
                 }
             }
 
@@ -135,9 +135,51 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            return FireParts.Build(later).Any(laterPart => laterPart.Source.DescendantsAndSelf()
-                .Select(StatementSafety.SymbolOf)
-                .Any(symbol => symbol is not null && made.Contains(symbol)));
+            if (made.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (FirePart laterPart in FireParts.Build(later))
+            {
+                if (ContainsAnySymbol(laterPart.Source, made))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ContainsAnySymbol(IOperation root, HashSet<ISymbol> symbols)
+        {
+            var state = new SymbolHitState(symbols);
+            OperationWalk.Visit(root, ref state, VisitSymbolHit);
+            return state.Found;
+        }
+
+        private static bool VisitSymbolHit(IOperation node, ref SymbolHitState state)
+        {
+            if (StatementSafety.SymbolOf(node) is { } symbol && state.Symbols.Contains(symbol))
+            {
+                state.Found = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        private struct SymbolHitState
+        {
+            public SymbolHitState(HashSet<ISymbol> symbols)
+            {
+                Symbols = symbols;
+                Found = false;
+            }
+
+            public HashSet<ISymbol> Symbols { get; }
+
+            public bool Found { get; set; }
         }
 
         // True when the later guard, firing, makes this part true: then the two catch the same here.
@@ -185,8 +227,25 @@ namespace UnnecessaryGuardGuard.ClassOne
         }
 
         // This part and the parts that earlier findings of the guard take out.
-        private static List<Microsoft.CodeAnalysis.SyntaxNode> Removed(GuardScope scope, FirePart part, IReadOnlyList<FirePart> remaining) =>
-            scope.Parts.Where(other => ReferenceEquals(other, part) || !remaining.Contains(other)).Select(other => other.Syntax).ToList();
+        private static List<Microsoft.CodeAnalysis.SyntaxNode> Removed(GuardScope scope, FirePart part, IReadOnlyList<FirePart> remaining)
+        {
+            if (remaining.Count == scope.Parts.Length)
+            {
+                return new List<Microsoft.CodeAnalysis.SyntaxNode> { part.Syntax };
+            }
+
+            var kept = new HashSet<FirePart>(remaining);
+            var removed = new List<Microsoft.CodeAnalysis.SyntaxNode>();
+            foreach (FirePart other in scope.Parts)
+            {
+                if (ReferenceEquals(other, part) || !kept.Contains(other))
+                {
+                    removed.Add(other.Syntax);
+                }
+            }
+
+            return removed;
+        }
 
         // A type limit says why by itself and asks for nothing to be deleted.
         private static ClassOneFinding NeverTrue(ProofContext context, FactState start, FirePart part)
@@ -299,7 +358,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            List<IOperation> ran = RanOperations(scope, part);
+            IReadOnlyList<IOperation> ran = scope.OperationsUpTo(part);
             var written = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             FactState current = state;
             bool adjacent = true;
@@ -352,20 +411,41 @@ namespace UnnecessaryGuardGuard.ClassOne
             IOperation? ignoredBranch = ignoreGuardAction?.Operation is IConditionalOperation cond
                 ? (ignoreGuardAction.FiresWhenConditionFalse ? cond.WhenFalse : cond.WhenTrue)
                 : null;
-            foreach (IOperation node in operation.DescendantsAndSelf())
-            {
-                if (ignoredBranch is not null && ignoredBranch.Syntax.Span.Contains(node.Syntax.Span))
-                {
-                    continue;
-                }
+            var state = new TouchesState(targets, ignoredBranch);
+            OperationWalk.Visit(operation, ref state, VisitTouchesTarget);
+            return state.Found;
+        }
 
-                if (StatementSafety.SymbolOf(node) is { } sym && targets.Contains(sym, SymbolEqualityComparer.Default))
-                {
-                    return true;
-                }
+        private static bool VisitTouchesTarget(IOperation node, ref TouchesState state)
+        {
+            if (state.IgnoredBranch is not null && state.IgnoredBranch.Syntax.Span.Contains(node.Syntax.Span))
+            {
+                return true;
             }
 
-            return false;
+            if (StatementSafety.SymbolOf(node) is { } sym && state.Targets.Contains(sym, SymbolEqualityComparer.Default))
+            {
+                state.Found = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        private struct TouchesState
+        {
+            public TouchesState(ImmutableArray<ISymbol> targets, IOperation? ignoredBranch)
+            {
+                Targets = targets;
+                IgnoredBranch = ignoredBranch;
+                Found = false;
+            }
+
+            public ImmutableArray<ISymbol> Targets { get; }
+
+            public IOperation? IgnoredBranch { get; }
+
+            public bool Found { get; set; }
         }
 
         // The state after a later guard with the same action does not fire; null when the guard can't be passed this way.
@@ -387,7 +467,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             ImmutableArray<FirePart> parts = FireParts.Build(guard);
-            if (parts.IsEmpty || !parts.All(part => StatementSafety.IsQuietCondition(part.Source, ran, written, facts.Context.Compilation)))
+            if (parts.IsEmpty || !parts.All(part => StatementSafety.IsQuietCondition(part.Source, ran, written, context.Facts.Context.Compilation)))
             {
                 return null;
             }
@@ -399,14 +479,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return current;
-        }
-
-        private static List<IOperation> RanOperations(GuardScope scope, FirePart part)
-        {
-            int before = scope.Parts.TakeWhile(earlier => !ReferenceEquals(earlier, part)).Count();
-// UGG override: UGG7001
-// Why: the source of the 1 is the position arithmetic of a list: `before` counts the parts ahead of this one, so Take(before + 1) keeps them and this part itself; the 1 is the part at the current position.
-            return scope.Parts.Take(before + 1).SelectMany(earlier => earlier.Source.DescendantsAndSelf()).ToList();
         }
 
         private static ImmutableArray<ClassOneFinding>? TryProveValidityMaskCovering(ProofContext context, GuardScope scope, FactState start)
@@ -430,7 +502,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            List<IOperation> allGuardOps = scope.Parts.SelectMany(p => p.Source.DescendantsAndSelf()).ToList();
+            IReadOnlyList<IOperation> allGuardOps = scope.AllPartOperations;
             if (!TryFindLaterMaskAssignment(scope, context.Facts.Context, allGuardOps, maskSymbol, maskIndex, out int maskStmtIndex, out IOperation? maskExpr, out HashSet<ISymbol> writtenBeforeMask)
                 || maskExpr is null
                 || !TrailingOutputWritesAreSafe(scope, maskStmtIndex, forLoop, context.Facts, start, allGuardOps, maskSymbol, maskIndex, indexSymbol, writtenBeforeMask))
@@ -454,8 +526,16 @@ namespace UnnecessaryGuardGuard.ClassOne
                 .ToImmutableArray();
         }
 
-        private static bool IsPureFloatConditionPart(IOperation part) =>
-            part.DescendantsAndSelf().All(node => node switch
+        private static bool IsPureFloatConditionPart(IOperation part)
+        {
+            var state = new PureFloatConditionState(isPure: true);
+            OperationWalk.Visit(part, ref state, VisitPureFloatConditionNode);
+            return state.IsPure && state.HasFloat;
+        }
+
+        private static bool VisitPureFloatConditionNode(IOperation node, ref PureFloatConditionState state)
+        {
+            bool pure = node switch
             {
                 IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } => true,
                 IInvocationOperation call => call.TargetMethod.ContainingType.SpecialType is SpecialType.System_Double or SpecialType.System_Single
@@ -463,10 +543,35 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IBinaryOperation cmp when FactRelations.IsComparison(cmp.OperatorKind) =>
                     FactTypes.FamilyOf(cmp.LeftOperand.Type) == FactFamily.Float && FactTypes.FamilyOf(cmp.RightOperand.Type) == FactFamily.Float,
                 _ => true,
-            })
-            && part.DescendantsAndSelf().Any(node =>
-                (node is IInvocationOperation c && FactTypes.FamilyOf(c.Arguments.FirstOrDefault()?.Value.Type) == FactFamily.Float)
-                || (node is IBinaryOperation b && FactTypes.FamilyOf(b.LeftOperand.Type) == FactFamily.Float));
+            };
+            if (!pure)
+            {
+                state.IsPure = false;
+                return false;
+            }
+
+            if (!state.HasFloat
+                && ((node is IInvocationOperation c && FactTypes.FamilyOf(c.Arguments.FirstOrDefault()?.Value.Type) == FactFamily.Float)
+                    || (node is IBinaryOperation b && FactTypes.FamilyOf(b.LeftOperand.Type) == FactFamily.Float)))
+            {
+                state.HasFloat = true;
+            }
+
+            return true;
+        }
+
+        private struct PureFloatConditionState
+        {
+            public PureFloatConditionState(bool isPure)
+            {
+                IsPure = isPure;
+                HasFloat = false;
+            }
+
+            public bool IsPure { get; set; }
+
+            public bool HasFloat { get; set; }
+        }
 
         private static bool TryExtractEarlyMaskContinue(IOperation? branch, out ISymbol? maskSymbol, out IOperation? maskIndex, out bool maskConstant)
         {
@@ -532,8 +637,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                     && Microsoft.CodeAnalysis.CSharp.SyntaxFactory.AreEquivalent(targetIndex.Syntax, maskIndex.Syntax, topLevel: false))
                 {
                     if (seenWrites.Contains(maskSymbol)
-                        || maskIndex.DescendantsAndSelf().Any(n => StatementSafety.SymbolOf(n) is { } s && seenWrites.Contains(s))
-                        || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, seenWrites, facts.Context.Compilation))
+                        || (seenWrites.Count > 0 && ContainsAnySymbol(maskIndex, seenWrites))
+                        || !StatementSafety.IsQuietCondition(assign.Value, allGuardOps, seenWrites, factContext.Compilation))
                     {
                         return false;
                     }
