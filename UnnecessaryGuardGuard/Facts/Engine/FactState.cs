@@ -392,8 +392,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             IReadOnlyList<TrackedValue> nonLocals = Context.NonLocalKeys;
-            IReadOnlyList<TrackedValue> routeChecked = Context.RouteCheckedKeys;
-            if (nonLocals.Count == 0 && routeChecked.Count == 0)
+            IReadOnlyList<TrackedValue> routeChangeable = Context.RouteChangeableKeys;
+            if (nonLocals.Count == 0 && routeChangeable.Count == 0)
             {
                 return this;
             }
@@ -411,13 +411,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            for (int i = 0; i < routeChecked.Count; i++)
+            for (int i = 0; i < routeChangeable.Count; i++)
             {
-                TrackedValue candidate = routeChecked[i];
-                if (Context.MayChangeByRoute(candidate))
-                {
-                    selected = AddWithDerived(selected, candidate);
-                }
+                selected = AddWithDerived(selected, routeChangeable[i]);
             }
 
             return selected is null ? this : KillSelected(selected, resetUnsettled: true);

@@ -23,13 +23,18 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
             File.ReadAllLines(path).Where(line => line.Length > 0 && !line.StartsWith('#')).ToList();
 
         /// <summary>The entries of the Errors and Warnings among the findings; <paramref name="root"/> is the source copy the files lie in.</summary>
-        public static List<string> EntriesOf(IEnumerable<ReportFinding> findings, string root) =>
-            findings.Where(IsErrorOrWarning).Select(finding => EntryOf(finding, root)).OrderBy(entry => entry, StringComparer.Ordinal).ToList();
+        public static List<string> EntriesOf(IEnumerable<ReportFinding> findings, string root)
+        {
+            var lineCache = new Dictionary<string, string[]?>(StringComparer.Ordinal);
+            return findings.Where(IsErrorOrWarning).Select(finding => EntryOf(finding, root, lineCache)).OrderBy(entry => entry, StringComparer.Ordinal).ToList();
+        }
 
         public static bool IsErrorOrWarning(ReportFinding finding) =>
             string.Equals(finding.Level, "error", StringComparison.Ordinal) || string.Equals(finding.Level, "warning", StringComparison.Ordinal);
 
-        public static string EntryOf(ReportFinding finding, string root)
+        public static string EntryOf(ReportFinding finding, string root) => EntryOf(finding, root, lineCache: null);
+
+        private static string EntryOf(ReportFinding finding, string root, Dictionary<string, string[]?>? lineCache)
         {
             var file = "-";
             var text = string.Empty;
@@ -37,10 +42,20 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
             {
                 var relative = Path.GetRelativePath(root, finding.File).Replace('\\', '/');
                 file = relative.StartsWith("..", StringComparison.Ordinal) ? Path.GetFileName(finding.File) : relative;
-                if (File.Exists(finding.File) && finding.Line > 0)
+                if (finding.Line > 0)
                 {
-                    var lines = File.ReadAllLines(finding.File);
-                    if (finding.Line <= lines.Length)
+                    string[]? lines;
+                    if (lineCache is null)
+                    {
+                        lines = File.Exists(finding.File) ? File.ReadAllLines(finding.File) : null;
+                    }
+                    else if (!lineCache.TryGetValue(finding.File, out lines))
+                    {
+                        lines = File.Exists(finding.File) ? File.ReadAllLines(finding.File) : null;
+                        lineCache.Add(finding.File, lines);
+                    }
+
+                    if (lines is not null && finding.Line <= lines.Length)
                     {
                         text = lines[finding.Line - 1].Trim().Replace('\t', ' ');
                     }

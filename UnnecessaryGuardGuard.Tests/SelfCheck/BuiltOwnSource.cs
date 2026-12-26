@@ -15,7 +15,7 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
     /// the same source a second time only to list its sites cost as much again.
     /// </summary>
 #pragma warning disable CA1515 // xUnit hands it to a public test class, so it has to be public.
-    public sealed class BuiltOwnSource : IAsyncLifetime
+    public sealed class BuiltOwnSource : IAsyncLifetime, IDisposable
 #pragma warning restore CA1515
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "ugg-self-" + Guid.NewGuid().ToString("N"));
@@ -28,6 +28,8 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
 
         internal List<ReportFinding> Findings { get; } = new();
 
+        internal WorkspaceReport.SharedWorkspace Workspace { get; } = new();
+
         public async ValueTask InitializeAsync()
         {
             UnnecessaryGuardGuard.Tests.Targets.MsBuildRegistration.EnsureRegistered();
@@ -36,7 +38,7 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
             LeaveOneFileOfTheTestProject(Root);
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
-            Exit = await ReportCommand.RunAsync(Path.Combine(Root, SelfCheckLaneTests.SolutionFile), inject: true, output, error, CancellationToken.None, Findings).ConfigureAwait(false);
+            Exit = await ReportCommand.RunAsync(Path.Combine(Root, SelfCheckLaneTests.SolutionFile), inject: true, output, error, CancellationToken.None, Findings, Workspace).ConfigureAwait(false);
             Report = output.ToString();
             Errors = error.ToString();
         }
@@ -85,9 +87,15 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
             }
         }
 
+        public void Dispose()
+        {
+            Workspace.Dispose();
+            SelfCheckLaneTests.TryDelete(Root);
+        }
+
         public ValueTask DisposeAsync()
         {
-            SelfCheckLaneTests.TryDelete(Root);
+            Dispose();
             return ValueTask.CompletedTask;
         }
     }

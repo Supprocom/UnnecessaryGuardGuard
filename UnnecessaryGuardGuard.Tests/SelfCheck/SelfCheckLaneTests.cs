@@ -55,8 +55,8 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
 
-            // The fixture has restored and built this copy.
-            var exit = await SitesReport.RunAsync(Path.Combine(_source.Root, SolutionFile), previousPath: null, output, error, TestContext.Current.CancellationToken, build: false).ConfigureAwait(true);
+            // The fixture has restored, built, and opened this copy.
+            var exit = await SitesReport.RunAsync(Path.Combine(_source.Root, SolutionFile), previousPath: null, output, error, TestContext.Current.CancellationToken, build: false, _source.Workspace).ConfigureAwait(true);
 
             Assert.True(exit == 0, "ugg report --sites did not run: " + error);
             var cuts = AssertEveryCutNamesItsLimit(output.ToString());

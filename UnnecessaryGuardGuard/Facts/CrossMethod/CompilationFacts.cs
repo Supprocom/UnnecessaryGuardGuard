@@ -58,7 +58,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _hasContractAttributes = Contract.ExistsIn(compilation);
             _limits = limits;
             _bodies = new BodySource(compilation);
-            _index = new Lazy<CallIndex>(() => CallIndex.Build(compilation, _bodies, isPackable), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+            _index = new Lazy<CallIndex>(() => CallIndex.Build(compilation, _bodies, isPackable, _hasContractAttributes), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
             _sourceNamedTypes = new Lazy<INamedTypeSymbol[]>(() => ListSourceNamedTypes().ToArray(), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
             _mode = RouteMode.Strict;
             _across = new Answers();
@@ -162,14 +162,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// </summary>
         internal bool MayBeWrittenByRoute(ISymbol member)
         {
-            ISymbol key = BreakRoutes.KeyOf(member);
-            if (Routes.EdgesOf(key).Count > 0
-                || (!key.IsStatic && key.ContainingType is { } owner && Routes.IsUninvitedOrHasUninvitedSubtype(owner)))
+            BreakRoutes routes = Routes;
+            if (!routes.HasPotentialMemberWriteRoutes)
+            {
+                return false;
+            }
+
+            RouteWriteKind status = routes.WriteKindOfKey(BreakRoutes.KeyOf(member));
+            if (status == RouteWriteKind.Definite)
             {
                 return true;
             }
 
-            if (Routes.UnresolvedSitesOf(key).Count > 0)
+            if (status == RouteWriteKind.UnresolvedOnly)
             {
                 SolveReceipt.NoteUncacheable();
                 Footprint.Current?.ReadMode(strict: true, missed: false, closed: true);

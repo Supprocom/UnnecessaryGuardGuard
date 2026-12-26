@@ -174,7 +174,7 @@ namespace UnnecessaryGuardGuard.Contracts
         private void CheckElements(ICollectionExpressionOperation collection, IMethodSymbol? function, IOperation functionRoot)
         {
             var reported = new HashSet<IOperation>();
-            foreach (var (element, value, add) in CallIndex.CollectionAddCalls(_state.Compilation, collection))
+            foreach (var (element, value, add) in _state.Facts.CollectionAddCallsOf(collection))
             {
                 if (reported.Contains(element))
                 {
