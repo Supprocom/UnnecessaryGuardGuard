@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -16,6 +18,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     {
         private readonly Dictionary<ISymbol, List<CallSite>> _sites = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _escaped = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _directEscaped = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<IMethodSymbol, HashSet<IMethodSymbol>> _delegateTargets = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<IMethodSymbol> _untypedDelegates = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<IMethodSymbol, List<CollectionAddSite>> _collectionAdds = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _handedOut = new(SymbolEqualityComparer.Default);
+
+        internal readonly record struct CollectionAddSite(IOperation Element, IOperation? Value, IMethodSymbol? Function, IOperation? FunctionRoot);
         private readonly HashSet<ISymbol> _foreignInitWrites = new(SymbolEqualityComparer.Default);
 
         private readonly List<CreationSite> _creations = new();
@@ -42,6 +51,27 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         /// <summary>True when the method is used as a method group (converted to a delegate or function pointer).</summary>
         public bool IsEscaped(IMethodSymbol method) => _escaped.Contains(method.OriginalDefinition);
+
+        /// <summary>True when the method is used as a method group other than to create a known delegate type.</summary>
+        public bool IsDirectlyEscaped(IMethodSymbol method) => _directEscaped.Contains(method.OriginalDefinition);
+
+        /// <summary>The delegate <c>Invoke</c> methods that receive this method as a method group.</summary>
+        public IReadOnlyCollection<IMethodSymbol> DelegateTargetsOf(IMethodSymbol method) =>
+            _delegateTargets.TryGetValue(method.OriginalDefinition, out HashSet<IMethodSymbol>? targets)
+                ? targets
+                : Array.Empty<IMethodSymbol>();
+
+        /// <summary>True when a delegate type whose <c>Invoke</c> method this is was converted to <c>object</c> or <c>Delegate</c>.</summary>
+        public bool IsUntypedDelegate(IMethodSymbol invoke) => _untypedDelegates.Contains(invoke.OriginalDefinition);
+
+        /// <summary>The collection-expression elements that fill a type through this <c>Add</c> method.</summary>
+        public IReadOnlyList<CollectionAddSite> CollectionAddsOf(IMethodSymbol method) =>
+            _collectionAdds.TryGetValue(method.OriginalDefinition, out List<CollectionAddSite>? sites)
+                ? sites
+                : Array.Empty<CollectionAddSite>();
+
+        /// <summary>True when the field is passed by <c>ref</c> or <c>out</c>, referred to by a <c>ref</c>, or has its address taken.</summary>
+        public bool IsHandedOut(IFieldSymbol field) => _handedOut.Contains(field.OriginalDefinition);
 
         /// <summary>True when an init-only property is written by an object initializer, a <c>with</c> or another type's code.</summary>
         public bool HasForeignInitWrite(IPropertySymbol property) => _foreignInitWrites.Contains(property.OriginalDefinition);
@@ -208,6 +238,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (to?.SpecialType is not (SpecialType.System_Object or SpecialType.System_Delegate or SpecialType.System_MulticastDelegate))
             {
                 return;
+            }
+
+            if (value.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate, DelegateInvokeMethod: { } invoke })
+            {
+                _untypedDelegates.Add(invoke.OriginalDefinition);
             }
 
             IMethodSymbol? method = value is IDelegateCreationOperation creation
@@ -524,6 +559,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
             NoteSet(operation);
+            NoteHandedOut(operation);
+            NoteCollectionAdd(operation, function, root);
             NoteTyped(operation, function);
             if (operation is IConversionOperation converted)
             {
@@ -552,6 +589,97 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 Visit(child, function, root);
             }
+        }
+
+        // A field whose reference leaves: whoever has it can change it where no write names the field.
+        private void NoteHandedOut(IOperation operation)
+        {
+            if (operation is IFieldReferenceOperation taken
+                && (taken.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } or IAddressOfOperation
+                    || taken.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.RefExpressionSyntax))
+            {
+                _handedOut.Add(taken.Field.OriginalDefinition);
+            }
+        }
+
+        // A collection expression built by a constructor is filled through Add, which has no invocation node of its own.
+        private void NoteCollectionAdd(IOperation operation, IMethodSymbol? function, IOperation? root)
+        {
+            if (operation is not ICollectionExpressionOperation { ConstructMethod.MethodKind: MethodKind.Constructor } collection
+                || (_compilation ?? collection.SemanticModel?.Compilation) is not { } compilation)
+            {
+                return;
+            }
+
+            foreach (var (element, value, add) in CollectionAddCalls(compilation, collection))
+            {
+                IMethodSymbol key = (add.ReducedFrom ?? add).OriginalDefinition;
+                if (!_collectionAdds.TryGetValue(key, out List<CollectionAddSite>? sites))
+                {
+                    sites = new List<CollectionAddSite>();
+                    _collectionAdds.Add(key, sites);
+                }
+
+                sites.Add(new CollectionAddSite(element, value, function, root));
+            }
+        }
+
+        internal static IEnumerable<(IOperation Element, IOperation? Value, IMethodSymbol Add)> CollectionAddCalls(
+            Compilation compilation,
+            ICollectionExpressionOperation collection)
+        {
+            if (collection.Type is not { } type || collection.SemanticModel is not { } model)
+            {
+                yield break;
+            }
+
+            IMethodSymbol[] adds = model.LookupSymbols(
+                    collection.Syntax.SpanStart,
+                    type,
+                    WellKnownMemberNames.CollectionInitializerAddMethodName,
+                    includeReducedExtensionMethods: true)
+                .OfType<IMethodSymbol>()
+                .Where(static add => !add.Parameters.IsEmpty)
+                .ToArray();
+            foreach (IOperation element in collection.Elements)
+            {
+                // What a spread puts in is not written out, so nothing proves it.
+                IOperation? value = element switch
+                {
+                    ISpreadOperation => null,
+                    IConversionOperation { IsImplicit: true, Type.SpecialType: SpecialType.System_Object } boxed => boxed.Operand,
+                    _ => element,
+                };
+                foreach (IMethodSymbol add in TakenBy(compilation, adds, value?.Type))
+                {
+                    yield return (element, value, add);
+                }
+            }
+        }
+
+        // The overloads an element can bind to: the one of its own type, or else every one it converts to.
+        private static IMethodSymbol[] TakenBy(Compilation compilation, IMethodSymbol[] adds, ITypeSymbol? type)
+        {
+            if (type is null)
+            {
+                return adds;
+            }
+
+            IMethodSymbol[] own = adds.Where(add => SymbolEqualityComparer.Default.Equals(add.Parameters[0].Type, type)).ToArray();
+            return own.Length > 0
+                ? own
+                : adds.Where(add => compilation.ClassifyCommonConversion(type, add.Parameters[0].Type).IsImplicit).ToArray();
+        }
+
+        private void AddDelegateTarget(IMethodSymbol method, IMethodSymbol invoke)
+        {
+            if (!_delegateTargets.TryGetValue(method, out HashSet<IMethodSymbol>? targets))
+            {
+                targets = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+                _delegateTargets.Add(method, targets);
+            }
+
+            targets.Add(invoke);
         }
 
         // The call sites and the values the operation makes.
@@ -614,7 +742,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     NoteHanded(Guards.ValidityTests.StripConversions(assignment.HandlerValue)?.Type);
                     break;
                 case IMethodReferenceOperation reference:
-                    _escaped.Add(reference.Method.OriginalDefinition);
+                    IMethodSymbol escaped = reference.Method.OriginalDefinition;
+                    _escaped.Add(escaped);
+                    if (reference.Parent is IDelegateCreationOperation { Type: INamedTypeSymbol { TypeKind: TypeKind.Delegate, DelegateInvokeMethod: { } invoke } })
+                    {
+                        AddDelegateTarget(escaped, invoke.OriginalDefinition);
+                    }
+                    else
+                    {
+                        _directEscaped.Add(escaped);
+                    }
+
                     NoteInstantiation(reference.Method);
                     break;
                 case ISimpleAssignmentOperation { Target: IPropertyReferenceOperation { Property.SetMethod.IsInitOnly: true } target }:

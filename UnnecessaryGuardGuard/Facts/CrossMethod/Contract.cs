@@ -46,6 +46,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         public bool HasRange => Minimum is not null && Maximum is not null;
 
+        /// <summary>True when a value that meets this contract meets <paramref name="other"/>.</summary>
+        public bool IsAtLeastAsTightAs(Contract other) =>
+            (!other.NotEmpty || NotEmpty)
+            && (!other.Finite || Finite || HasRange)
+            && (!other.HasRange || (HasRange && Minimum >= other.Minimum && Maximum <= other.Maximum));
+
         /// <summary>True when the member has a claim about its value or its elements (not <c>PropagatesNonFinite</c>).</summary>
         public bool HasClaim => Finite || HasRange || NotEmpty;
 

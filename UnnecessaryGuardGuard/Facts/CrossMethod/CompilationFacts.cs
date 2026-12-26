@@ -34,6 +34,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly ConcurrentDictionary<ISymbol, Tracked<ThrowHelperSummary?>> _helpers = new(SymbolEqualityComparer.Default);
         private readonly Answers _across;
         private readonly Lazy<CallIndex> _index;
+        private readonly Lazy<INamedTypeSymbol[]> _sourceNamedTypes;
         private readonly RouteMode _mode;
         private readonly IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? _removedByTree;
         private readonly ConcurrentDictionary<RouteMode, CompilationFacts> _viewsByMode;
@@ -58,6 +59,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _limits = limits;
             _bodies = new BodySource(compilation);
             _index = new Lazy<CallIndex>(() => CallIndex.Build(compilation, _bodies, isPackable), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+            _sourceNamedTypes = new Lazy<INamedTypeSymbol[]>(() => ListSourceNamedTypes().ToArray(), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
             _mode = RouteMode.Strict;
             _across = new Answers();
             _viewsByMode = new ConcurrentDictionary<RouteMode, CompilationFacts>();
@@ -79,6 +81,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _limits = core._limits;
             _bodies = core._bodies;
             _index = core._index;
+            _sourceNamedTypes = core._sourceNamedTypes;
             _mode = mode;
             _removedByTree = removedByTree is { Count: > 0 } ? removedByTree : null;
             ProofObserver = core.ProofObserver;

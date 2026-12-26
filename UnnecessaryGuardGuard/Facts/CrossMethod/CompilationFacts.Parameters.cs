@@ -19,6 +19,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
+            if (IsCollectionAddElementParameter(method, parameter) && Index.CollectionAddsOf(method).Count > 0)
+            {
+                return ValueFact.Top;
+            }
+
             var sites = Index.SitesOf(method);
             if (!_hasContractAttributes && HasImmediateOpenParameterForwarding(sites, parameter))
             {

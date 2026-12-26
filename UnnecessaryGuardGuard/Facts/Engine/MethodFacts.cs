@@ -454,6 +454,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var context = new FactContext(method, recordedFacts, shape.Untracked, root.SemanticModel?.Compilation)
             {
                 Root = root,
+                HeldField = (recordedFacts.Inner as CrossMethod.StartingValueFacts)?.Field,
                 WriteOnceTernaries = shape.WriteOnceTernaries,
             };
             foreach (CaptureId id in shape.ThisCaptures)
@@ -1439,6 +1440,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 Queried = queried;
                 _cuts = (int)cuts;
             }
+
+            public ISymbolFacts Inner => _inner;
 
             public void BeginSolve()
             {

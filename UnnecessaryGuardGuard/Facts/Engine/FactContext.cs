@@ -141,6 +141,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The method (or local function or lambda) whose body is analysed.</summary>
         public IMethodSymbol Method { get; }
 
+        /// <summary>
+        /// The field a constructor is solved for to see what it leaves there: a call keeps it, and the settable auto-property it
+        /// backs is read and written as the field. Null in every other solve.
+        /// </summary>
+        public IFieldSymbol? HeldField { get; init; }
+
         /// <summary>The facts that come from outside the method.</summary>
         public ISymbolFacts SymbolFacts { get; }
 
@@ -583,7 +589,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case IFieldReferenceOperation field:
                     return IsTrackedField(field) ? InternFieldKey(field.Field) : TryGetStructFieldKey(field);
                 case IPropertyReferenceOperation property:
-                    return IsSpanIndexer(property) ? TryGetSpanElementKey(property) : TryGetBackingKey(property) ?? TryGetMemberKey(property);
+                    return IsSpanIndexer(property) ? TryGetSpanElementKey(property) : TryGetHeldBackingKey(property) ?? TryGetBackingKey(property) ?? TryGetMemberKey(property);
                 case IArrayElementReferenceOperation element:
                     return TryGetElementKey(element);
                 case IFlowCaptureReferenceOperation capture:
@@ -593,6 +599,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 default:
                     return null;
             }
+        }
+
+        // A constructor solved for one field reads and writes a settable property backed by it (when its setter stores directly) as that field.
+        private TrackedValue? TryGetHeldBackingKey(IPropertyReferenceOperation reference)
+        {
+            if (HeldField is not { } held)
+            {
+                return null;
+            }
+
+            IPropertySymbol property = reference.Property;
+            bool thisOrStatic = property.IsStatic
+                ? reference.Instance is null
+                : IsThisInstance(reference.Instance);
+            if (!thisOrStatic
+                || !property.Parameters.IsEmpty
+                || !WellKnown.HasSourceLocation(property)
+                || !SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)
+                || !TrackedValue.StoresInItsField((IPropertySymbol)property.OriginalDefinition))
+            {
+                return null;
+            }
+
+            return _untracked.Contains(held) ? null : InternFieldKey(held);
         }
 
         /// <summary>

@@ -26,7 +26,7 @@ namespace UnnecessaryGuardGuard.Contracts
 
             foreach (var parameter in method.Parameters)
             {
-                if (Contract.Of(parameter) is not { PropagatesNonFinite: true } || WhyNotProven(state, method, block, parameter, out bool stoppedAtLimit) is not { } reason)
+                if (!RequiresNonFinitePropagation(state, method, parameter) || WhyNotProven(state, method, block, parameter, out bool stoppedAtLimit) is not { } reason)
                 {
                     continue;
                 }
@@ -45,6 +45,13 @@ namespace UnnecessaryGuardGuard.Contracts
                 state.Sink.Report(Diagnostic.Create(UggDescriptors.PropagatesNonFiniteUnproven, method.Locations[0], message), report);
             }
         }
+
+        private static bool RequiresNonFinitePropagation(UggCompilationState state, IMethodSymbol method, IParameterSymbol parameter) =>
+            InterfaceImplementations.CalledThrough(state.Compilation, method).Any(member =>
+                parameter.Ordinal < member.Parameters.Length
+                && member.Parameters[parameter.Ordinal].OriginalDefinition is { } there
+                && state.Facts.ContractVisible(there)
+                && Contract.Of(there) is { PropagatesNonFinite: true });
 
         private static string? WhyNotProven(UggCompilationState state, IMethodSymbol method, IOperation block, IParameterSymbol parameter, out bool stoppedAtLimit)
         {
