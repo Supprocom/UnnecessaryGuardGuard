@@ -305,7 +305,7 @@ namespace UnnecessaryGuardGuard.Typing
             var text = Named(kinds, "String");
             AddMembers(_every, element, Bits(kinds, _ => true), "ValueKind");
             AddMembers(_required, element, Named(kinds, "Array"), "GetArrayLength", "EnumerateArray", "this[]");
-            AddMembers(_required, element, Named(kinds, "Object"), "EnumerateObject", "GetProperty", "TryGetProperty");
+            AddMembers(_required, element, Named(kinds, "Object"), "EnumerateObject", "GetProperty", "GetPropertyCount", "TryGetProperty");
             AddMembers(_required, element, text | Named(kinds, "Null"), "GetString");
             AddMembers(_required, element, Named(kinds, "True") | Named(kinds, "False"), "GetBoolean");
             AddMembers(_required, element, number, NumberReads);

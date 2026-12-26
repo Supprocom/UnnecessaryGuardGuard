@@ -15,9 +15,10 @@ namespace UnnecessaryGuardGuard.Guards
     internal static class RecordedCounter
     {
         /// <summary>True when the count <paramref name="count"/> of <paramref name="counter"/> is said on every path that follows it.</summary>
-        public static bool Holds(Compilation compilation, IOperation count, ILocalSymbol counter)
+        public static bool Holds(Compilation compilation, IOperation count, ILocalSymbol counter, ControlFlowGraph? graph = null)
         {
-            if (GraphAround(count) is not { } graph)
+            graph ??= GraphAround(count);
+            if (graph is null)
             {
                 return false;
             }

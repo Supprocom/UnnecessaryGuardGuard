@@ -1431,6 +1431,20 @@ namespace UnnecessaryGuardGuard.Guards
         // local the method builds, and the call is no log, print or throw.
         private bool HandsInputOn(IOperation statement, IOperation condition)
         {
+            if (statement is IForEachLoopOperation loop)
+            {
+                var outer = _loops;
+                _loops = outer.Add(new LoopContext(loop.Locals, isForEach: true, loop.Collection));
+                try
+                {
+                    return HandsInputOn(loop.Body, condition);
+                }
+                finally
+                {
+                    _loops = outer;
+                }
+            }
+
             if (statement is IConditionalOperation or ILoopOperation or IBlockOperation)
             {
                 return statement.ChildOperations.Any(child => HandsInputOn(child, condition));

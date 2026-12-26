@@ -872,12 +872,12 @@ namespace UnnecessaryGuardGuard.Guards
             : SymbolOfTarget(collection);
 
         // A count traces only when the field or property it moves is then logged, printed or thrown on.
-        internal static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
+        internal static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node, Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph? graph = null)
         {
             var target = CountedTarget(node);
             if (target is ILocalReferenceOperation local)
             {
-                return RecordedCounter.Holds(compilation, node, local.Local) ? LoudSinkOutcome.ProvenLoud : LoudSinkOutcome.ProvenSilent;
+                return RecordedCounter.Holds(compilation, node, local.Local, graph) ? LoudSinkOutcome.ProvenLoud : LoudSinkOutcome.ProvenSilent;
             }
 
             return target is IFieldReferenceOperation or IPropertyReferenceOperation && SymbolOfTarget(target) is { } symbol

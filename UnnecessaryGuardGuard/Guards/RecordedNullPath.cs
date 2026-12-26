@@ -64,7 +64,7 @@ namespace UnnecessaryGuardGuard.Guards
                     var current = state;
                     foreach (var operation in block.Operations.Concat(block.BranchValue is { } branch ? new[] { branch } : System.Array.Empty<IOperation>()))
                     {
-                        var (afterNull, afterRecorded, atUse, fails, atCoalesce) = Step(compilation, operation, variable, result, leftSyntax, current, !either.Contains(block.Ordinal));
+                        var (afterNull, afterRecorded, atUse, fails, atCoalesce) = Step(compilation, graph, operation, variable, result, leftSyntax, current, !either.Contains(block.Ordinal));
                         seenUse |= atUse;
                         nullAtCoalesce |= atCoalesce;
                         if (fails)
@@ -172,6 +172,7 @@ namespace UnnecessaryGuardGuard.Guards
         // One operation of a block: the state after it, whether it uses the value of the coalesce, and whether that use is unrecorded.
         private static (Null Null, bool Recorded, bool AtUse, bool Fails, bool AtCoalesce) Step(
             Compilation compilation,
+            ControlFlowGraph graph,
             IOperation operation,
             ISymbol variable,
             ILocalSymbol? result,
@@ -210,7 +211,7 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     recorded = true;
                 }
-                else if (logCounts && nullState == Null.Null && SiteColumnRules.CountNodeOutcome(compilation, node).Level == LoudLevel.ProvenLoud)
+                else if (logCounts && nullState == Null.Null && SiteColumnRules.CountNodeOutcome(compilation, node, graph).Level == LoudLevel.ProvenLoud)
                 {
                     // Counted where the default is known to be taken, and the count is said: the default is on record.
                     recorded = true;

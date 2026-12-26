@@ -641,6 +641,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     internal const byte PositionsMode = 2; // <- MUST-FIRE here 
 
                     private readonly byte _mode;
+                    public byte[] Marks { get; }
 
                     public Bitmap(bool runs, bool positions)
                     {

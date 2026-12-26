@@ -129,7 +129,7 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                var step = StepParent(ref current, parent, ref signal);
+                var step = StepParent(current, ref parent, ref signal);
                 if (step is { } decided)
                 {
                     return decided;
@@ -141,7 +141,7 @@ namespace UnnecessaryGuardGuard.Limits
             return false;
         }
 
-        private bool? StepParent(ref IOperation current, IOperation parent, ref Signal signal)
+        private bool? StepParent(IOperation current, ref IOperation parent, ref Signal signal)
         {
             switch (parent)
             {
@@ -184,7 +184,7 @@ namespace UnnecessaryGuardGuard.Limits
                     }
 
                     signal = new Signal(Sign.Answer, filled, Kept: true);
-                    current = counted;
+                    parent = counted;
                     return null;
                 default:
                     return StepTerminalParent(current, parent, ref signal);
