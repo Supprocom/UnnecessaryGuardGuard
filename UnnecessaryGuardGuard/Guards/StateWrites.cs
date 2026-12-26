@@ -192,61 +192,74 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>The root symbols (fields, properties, locals, parameters) of an access chain.</summary>
         public static IEnumerable<ISymbol> RootsOf(IOperation? operation)
         {
-            var stripped = Strip(operation);
-            switch (stripped)
+            if (operation is null)
             {
-                case IFieldReferenceOperation field:
-                    yield return field.Field;
-                    foreach (var inner in RootsOf(field.Instance))
-                    {
-                        yield return inner;
-                    }
+                yield break;
+            }
 
-                    break;
-                case IPropertyReferenceOperation property:
-                    yield return property.Property;
-                    foreach (var inner in RootsOf(property.Instance))
-                    {
-                        yield return inner;
-                    }
+            var pending = new List<IOperation> { operation };
+            while (pending.Count > 0)
+            {
+                int last = pending.Count - 1;
+                var stripped = Strip(pending[last]);
+                pending.RemoveAt(last);
+                switch (stripped)
+                {
+                    case IFieldReferenceOperation field:
+                        yield return field.Field;
+                        if (field.Instance is { } fieldInstance)
+                        {
+                            pending.Add(fieldInstance);
+                        }
 
-                    break;
-                case ILocalReferenceOperation local:
-                    yield return local.Local;
-                    break;
-                case IParameterReferenceOperation parameter:
-                    yield return parameter.Parameter;
-                    break;
-                case IArrayElementReferenceOperation element:
-                    foreach (var inner in RootsOf(element.ArrayReference))
-                    {
-                        yield return inner;
-                    }
+                        break;
+                    case IPropertyReferenceOperation property:
+                        yield return property.Property;
+                        if (property.Instance is { } propertyInstance)
+                        {
+                            pending.Add(propertyInstance);
+                        }
 
-                    break;
-                case IBinaryOperation binary:
-                    foreach (var inner in RootsOf(binary.LeftOperand).Concat(RootsOf(binary.RightOperand)))
-                    {
-                        yield return inner;
-                    }
+                        break;
+                    case ILocalReferenceOperation local:
+                        yield return local.Local;
+                        break;
+                    case IParameterReferenceOperation parameter:
+                        yield return parameter.Parameter;
+                        break;
+                    case IArrayElementReferenceOperation element:
+                        pending.Add(element.ArrayReference);
+                        break;
+                    case IBinaryOperation binary:
+                        pending.Add(binary.RightOperand);
+                        pending.Add(binary.LeftOperand);
+                        break;
+                    case IInvocationOperation call:
+                        PushInvocationSourcesReversed(pending, call);
+                        break;
+                    case { Kind: OperationKind.None }:
+                        if (stripped.ChildOperations.Count > 0)
+                        {
+                            OperationWalk.PushChildrenReversed(pending, stripped);
+                        }
 
-                    break;
-                case IInvocationOperation call:
-                    foreach (var inner in RootsOf(call.Instance).Concat(call.Arguments.SelectMany(argument => RootsOf(argument.Value))))
-                    {
-                        yield return inner;
-                    }
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
 
-                    break;
-                case { Kind: OperationKind.None }:
-                    foreach (var inner in stripped.ChildOperations.SelectMany(child => RootsOf(child)))
-                    {
-                        yield return inner;
-                    }
+        private static void PushInvocationSourcesReversed(List<IOperation> pending, IInvocationOperation call)
+        {
+            for (int i = call.Arguments.Length - 1; i >= 0; i--)
+            {
+                pending.Add(call.Arguments[i].Value);
+            }
 
-                    break;
-                default:
-                    break;
+            if (call.Instance is { } instance)
+            {
+                pending.Add(instance);
             }
         }
 
@@ -270,47 +283,48 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static void AddTarget(List<StateWrite> result, IOperation target, IOperation node, bool content)
         {
-            var stripped = Strip(target);
-            switch (stripped)
+            IOperation? current = target;
+            bool isContent = content;
+            while (current is not null)
             {
-                case IArrayElementReferenceOperation element:
-                    AddTarget(result, element.ArrayReference, node, content: true);
-                    break;
-                case IPropertyReferenceOperation { Property.IsIndexer: true, Instance: { } indexed }:
-                    AddTarget(result, indexed, node, content: true);
-                    break;
-                case IFieldReferenceOperation field:
-                    result.Add(new StateWrite(field.Field, node, content));
-                    if (field.Instance is { } owner)
-                    {
-                        AddTarget(result, owner, node, content: true);
-                    }
+                var stripped = Strip(current);
+                switch (stripped)
+                {
+                    case IArrayElementReferenceOperation element:
+                        current = element.ArrayReference;
+                        isContent = true;
+                        break;
+                    case IPropertyReferenceOperation { Property.IsIndexer: true, Instance: { } indexed }:
+                        current = indexed;
+                        isContent = true;
+                        break;
+                    case IFieldReferenceOperation field:
+                        result.Add(new StateWrite(field.Field, node, isContent));
+                        current = field.Instance;
+                        isContent = true;
+                        break;
+                    case IPropertyReferenceOperation property:
+                        result.Add(new StateWrite(property.Property, node, isContent));
+                        current = property.Instance;
+                        isContent = true;
+                        break;
+                    case ILocalReferenceOperation local:
+                        result.Add(new StateWrite(local.Local, node, isContent));
+                        return;
+                    case IParameterReferenceOperation parameter:
+                        result.Add(new StateWrite(parameter.Parameter, node, isContent));
+                        return;
+                    case { Kind: OperationKind.None }:
+                        // A pointer dereference or pointer element access: Roslyn gives it no operation of its own; its children are the pointer and the offset.
+                        foreach (var root in stripped.ChildOperations.SelectMany(static child => RootsOf(child)))
+                        {
+                            result.Add(new StateWrite(root, node, true));
+                        }
 
-                    break;
-                case IPropertyReferenceOperation property:
-                    result.Add(new StateWrite(property.Property, node, content));
-                    if (property.Instance is { } holder)
-                    {
-                        AddTarget(result, holder, node, content: true);
-                    }
-
-                    break;
-                case ILocalReferenceOperation local:
-                    result.Add(new StateWrite(local.Local, node, content));
-                    break;
-                case IParameterReferenceOperation parameter:
-                    result.Add(new StateWrite(parameter.Parameter, node, content));
-                    break;
-                case { Kind: OperationKind.None }:
-                    // A pointer dereference or pointer element access: Roslyn gives it no operation of its own; its children are the pointer and the offset.
-                    foreach (var root in stripped.ChildOperations.SelectMany(child => RootsOf(child)))
-                    {
-                        result.Add(new StateWrite(root, node, true));
-                    }
-
-                    break;
-                default:
-                    break;
+                        return;
+                    default:
+                        return;
+                }
             }
         }
     }

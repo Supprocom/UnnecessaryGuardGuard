@@ -269,20 +269,22 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool? ConstantTruth(IOperation condition, Func<ISymbol, bool?> constantBool)
         {
+            bool negated = false;
             var stripped = ValidityTests.StripConversions(condition);
-            switch (stripped)
+            while (stripped is IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not)
             {
-                case null:
-                    return null;
-                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
-                    return ConstantTruth(not.Operand, constantBool) is { } inner ? !inner : null;
-                case IPropertyReferenceOperation { Property: { Type.SpecialType: SpecialType.System_Boolean, IsIndexer: false } property }:
-                    return constantBool(property);
-                case IFieldReferenceOperation { Field: { Type.SpecialType: SpecialType.System_Boolean } field }:
-                    return constantBool(field);
-                default:
-                    return stripped.ConstantValue is { HasValue: true, Value: bool value } ? value : null;
+                negated = !negated;
+                stripped = ValidityTests.StripConversions(not.Operand);
             }
+
+            bool? value = stripped switch
+            {
+                null => null,
+                IPropertyReferenceOperation { Property: { Type.SpecialType: SpecialType.System_Boolean, IsIndexer: false } property } => constantBool(property),
+                IFieldReferenceOperation { Field: { Type.SpecialType: SpecialType.System_Boolean } field } => constantBool(field),
+                _ => stripped.ConstantValue is { HasValue: true, Value: bool constant } ? constant : null,
+            };
+            return negated && value is { } known ? !known : value;
         }
 
         private static bool IsUnder(IOperation node, System.Collections.Generic.HashSet<IOperation> dead)

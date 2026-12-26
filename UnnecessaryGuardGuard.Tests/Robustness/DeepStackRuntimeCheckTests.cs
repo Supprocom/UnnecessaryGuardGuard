@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis.CSharp;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Facts.Engine;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Robustness
@@ -96,6 +98,36 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
             Assert.Same(dials, observedDials);
             Assert.Equal(expectedCurrent, observedCurrent);
             Assert.Equal("carried", observedAsyncLocal);
+        }
+
+        [Fact]
+        public void HopPreservesFootprintAndSolveReceipt()
+        {
+            var callerThread = Environment.CurrentManagedThreadId;
+            var expectedReceipt = new SolveReceipt.Builder();
+            var observedThread = 0;
+            Footprint? observedFootprint = null;
+            SolveReceipt.Builder? observedReceipt = null;
+            Footprint? expectedFootprint;
+
+            using (Footprint.Record(out expectedFootprint))
+            using (SolveReceipt.Enter(expectedReceipt))
+            {
+                DeepStack.RunOnSufficientStack(
+                    () =>
+                    {
+                        observedThread = Environment.CurrentManagedThreadId;
+                        observedFootprint = Footprint.Current;
+                        observedReceipt = SolveReceipt.Current;
+                    },
+                    static () => false);
+            }
+
+            Assert.NotEqual(callerThread, observedThread);
+            Assert.Same(expectedFootprint, observedFootprint);
+            Assert.Same(expectedReceipt, observedReceipt);
+            Assert.Null(Footprint.Current);
+            Assert.Null(SolveReceipt.Current);
         }
 
         [Fact]

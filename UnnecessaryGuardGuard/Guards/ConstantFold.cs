@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -69,48 +70,136 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
+        private enum FoldFrameKind : byte
+        {
+            Eval,
+            NegateBool,
+            NegateNumber,
+            Binary,
+            Pattern,
+        }
+
+        private readonly struct FoldFrame
+        {
+            public FoldFrame(FoldFrameKind kind, IOperation? operation, IPatternOperation? pattern, BinaryOperatorKind operatorKind)
+            {
+                Kind = kind;
+                Operation = operation;
+                Pattern = pattern;
+                OperatorKind = operatorKind;
+            }
+
+            public FoldFrameKind Kind { get; }
+
+            public IOperation? Operation { get; }
+
+            public IPatternOperation? Pattern { get; }
+
+            public BinaryOperatorKind OperatorKind { get; }
+        }
+
         /// <summary>The value of <paramref name="operation"/> when <paramref name="variable"/> holds <paramref name="value"/>.</summary>
         public static Folded Of(IOperation operation, ISymbol variable, Folded value)
+        {
+            var frames = new List<FoldFrame> { new(FoldFrameKind.Eval, operation, null, BinaryOperatorKind.None) };
+            var values = new List<Folded>();
+            while (frames.Count > 0)
+            {
+                int last = frames.Count - 1;
+                var frame = frames[last];
+                frames.RemoveAt(last);
+                if (frame.Kind == FoldFrameKind.Eval)
+                {
+                    ExpandFoldNode(frame.Operation!, variable, value, frames, values);
+                }
+                else
+                {
+                    ApplyFoldFrame(frame, values);
+                }
+            }
+
+            return values.Count > 0 ? values[0] : Folded.Unknown;
+        }
+
+        private static void ExpandFoldNode(IOperation operation, ISymbol variable, Folded value, List<FoldFrame> frames, List<Folded> values)
         {
             var constant = Folded.OfConstant(operation.Type, operation.ConstantValue);
             if (constant.IsKnown)
             {
-                return constant;
+                values.Add(constant);
+                return;
             }
 
             switch (operation)
             {
                 case ILocalReferenceOperation local when SymbolEqualityComparer.Default.Equals(local.Local, variable):
-                    return value;
+                    values.Add(value);
+                    break;
                 case IParameterReferenceOperation parameter when SymbolEqualityComparer.Default.Equals(parameter.Parameter, variable):
-                    return value;
+                    values.Add(value);
+                    break;
                 case IConversionOperation conversion:
-                    return Of(conversion.Operand, variable, value);
+                    frames.Add(new FoldFrame(FoldFrameKind.Eval, conversion.Operand, null, BinaryOperatorKind.None));
+                    break;
                 case IParenthesizedOperation parenthesized:
-                    return Of(parenthesized.Operand, variable, value);
+                    frames.Add(new FoldFrame(FoldFrameKind.Eval, parenthesized.Operand, null, BinaryOperatorKind.None));
+                    break;
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
-                    var inner = Of(not.Operand, variable, value);
-                    return inner.IsBoolean ? Folded.OfBoolean(!inner.Truth) : Folded.Unknown;
+                    frames.Add(new FoldFrame(FoldFrameKind.NegateBool, null, null, BinaryOperatorKind.None));
+                    frames.Add(new FoldFrame(FoldFrameKind.Eval, not.Operand, null, BinaryOperatorKind.None));
+                    break;
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus } minus:
-                    var operand = Of(minus.Operand, variable, value);
-                    return operand.IsNumber ? Folded.OfNumber(-operand.Number) : Folded.Unknown;
+                    frames.Add(new FoldFrame(FoldFrameKind.NegateNumber, null, null, BinaryOperatorKind.None));
+                    frames.Add(new FoldFrame(FoldFrameKind.Eval, minus.Operand, null, BinaryOperatorKind.None));
+                    break;
                 case IBinaryOperation binary:
-                    return Binary(binary, variable, value);
+                    frames.Add(new FoldFrame(FoldFrameKind.Binary, null, null, binary.OperatorKind));
+                    frames.Add(new FoldFrame(FoldFrameKind.Eval, binary.RightOperand, null, BinaryOperatorKind.None));
+                    frames.Add(new FoldFrame(FoldFrameKind.Eval, binary.LeftOperand, null, BinaryOperatorKind.None));
+                    break;
                 case IIsPatternOperation isPattern:
-                    var subject = Of(isPattern.Value, variable, value);
-                    return subject.IsKnown ? Pattern(isPattern.Pattern, subject) : Folded.Unknown;
+                    frames.Add(new FoldFrame(FoldFrameKind.Pattern, null, isPattern.Pattern, BinaryOperatorKind.None));
+                    frames.Add(new FoldFrame(FoldFrameKind.Eval, isPattern.Value, null, BinaryOperatorKind.None));
+                    break;
                 default:
-                    return Folded.Unknown;
+                    values.Add(Folded.Unknown);
+                    break;
             }
         }
 
-        private static Folded Binary(IBinaryOperation binary, ISymbol variable, Folded value)
+        private static void ApplyFoldFrame(FoldFrame frame, List<Folded> values)
         {
-            var left = Of(binary.LeftOperand, variable, value);
-            var right = Of(binary.RightOperand, variable, value);
+            int last = values.Count - 1;
+            var right = values[last];
+            values.RemoveAt(last);
+            switch (frame.Kind)
+            {
+                case FoldFrameKind.NegateBool:
+                    values.Add(right.IsBoolean ? Folded.OfBoolean(!right.Truth) : Folded.Unknown);
+                    break;
+                case FoldFrameKind.NegateNumber:
+                    values.Add(right.IsNumber ? Folded.OfNumber(-right.Number) : Folded.Unknown);
+                    break;
+                case FoldFrameKind.Pattern:
+                    values.Add(right.IsKnown ? Pattern(frame.Pattern!, right) : Folded.Unknown);
+                    break;
+                case FoldFrameKind.Binary:
+                    last = values.Count - 1;
+                    var left = values[last];
+                    values.RemoveAt(last);
+                    values.Add(Binary(frame.OperatorKind, left, right));
+                    break;
+                default:
+                    values.Add(Folded.Unknown);
+                    break;
+            }
+        }
+
+        private static Folded Binary(BinaryOperatorKind operatorKind, Folded left, Folded right)
+        {
             if (left.IsBoolean && right.IsBoolean)
             {
-                return binary.OperatorKind switch
+                return operatorKind switch
                 {
                     BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And => Folded.OfBoolean(left.Truth && right.Truth),
                     BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or => Folded.OfBoolean(left.Truth || right.Truth),
@@ -123,7 +212,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (left.IsNumber && right.IsNumber)
             {
                 var (a, b) = (left.Number, right.Number);
-                return binary.OperatorKind switch
+                return operatorKind switch
                 {
                     BinaryOperatorKind.LessThan => Folded.OfBoolean(a < b),
                     BinaryOperatorKind.LessThanOrEqual => Folded.OfBoolean(a <= b),
@@ -141,7 +230,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (left.IsText && right.IsText)
             {
                 var same = string.Equals(left.Text, right.Text, StringComparison.Ordinal);
-                return binary.OperatorKind switch
+                return operatorKind switch
                 {
                     BinaryOperatorKind.Equals => Folded.OfBoolean(same),
                     BinaryOperatorKind.NotEquals => Folded.OfBoolean(!same),
@@ -152,43 +241,100 @@ namespace UnnecessaryGuardGuard.Guards
             return Folded.Unknown;
         }
 
-        private static Folded Pattern(IPatternOperation pattern, Folded subject)
+        private static Folded Pattern(IPatternOperation initialPattern, Folded subject)
+        {
+            var frames = new List<(FoldFrameKind Kind, IPatternOperation? Pattern, BinaryOperatorKind Op)>
+            {
+                (FoldFrameKind.Pattern, initialPattern, BinaryOperatorKind.None),
+            };
+            var values = new List<Folded>();
+            while (frames.Count > 0)
+            {
+                int last = frames.Count - 1;
+                var (kind, pattern, op) = frames[last];
+                frames.RemoveAt(last);
+                if (kind == FoldFrameKind.Pattern)
+                {
+                    ExpandPatternNode(pattern!, subject, frames, values);
+                }
+                else
+                {
+                    ApplyPatternFrame(kind, op, values);
+                }
+            }
+
+            return values.Count > 0 ? values[0] : Folded.Unknown;
+        }
+
+        private static void ExpandPatternNode(
+            IPatternOperation pattern,
+            Folded subject,
+            List<(FoldFrameKind Kind, IPatternOperation? Pattern, BinaryOperatorKind Op)> frames,
+            List<Folded> values)
         {
             switch (pattern)
             {
                 case IConstantPatternOperation constantPattern:
                     var expected = Folded.OfConstant(constantPattern.Value.Type, constantPattern.Value.ConstantValue);
-                    return Same(subject, expected);
+                    values.Add(Same(subject, expected));
+                    break;
                 case IRelationalPatternOperation relational:
-                    var bound = Folded.OfConstant(relational.Value.Type, relational.Value.ConstantValue);
-                    if (!subject.IsNumber || !bound.IsNumber)
-                    {
-                        return Folded.Unknown;
-                    }
-
-                    return relational.OperatorKind switch
-                    {
-                        BinaryOperatorKind.LessThan => Folded.OfBoolean(subject.Number < bound.Number),
-                        BinaryOperatorKind.LessThanOrEqual => Folded.OfBoolean(subject.Number <= bound.Number),
-                        BinaryOperatorKind.GreaterThan => Folded.OfBoolean(subject.Number > bound.Number),
-                        BinaryOperatorKind.GreaterThanOrEqual => Folded.OfBoolean(subject.Number >= bound.Number),
-                        _ => Folded.Unknown,
-                    };
+                    values.Add(EvaluateRelationalPattern(relational, subject));
+                    break;
                 case INegatedPatternOperation negated:
-                    var inner = Pattern(negated.Pattern, subject);
-                    return inner.IsBoolean ? Folded.OfBoolean(!inner.Truth) : Folded.Unknown;
+                    frames.Add((FoldFrameKind.NegateBool, null, BinaryOperatorKind.None));
+                    frames.Add((FoldFrameKind.Pattern, negated.Pattern, BinaryOperatorKind.None));
+                    break;
                 case IBinaryPatternOperation combined when combined.OperatorKind is BinaryOperatorKind.And or BinaryOperatorKind.Or:
-                    var l = Pattern(combined.LeftPattern, subject);
-                    var r = Pattern(combined.RightPattern, subject);
-                    if (!l.IsBoolean || !r.IsBoolean)
-                    {
-                        return Folded.Unknown;
-                    }
-
-                    return Folded.OfBoolean(combined.OperatorKind == BinaryOperatorKind.And ? l.Truth && r.Truth : l.Truth || r.Truth);
+                    frames.Add((FoldFrameKind.Binary, null, combined.OperatorKind));
+                    frames.Add((FoldFrameKind.Pattern, combined.RightPattern, BinaryOperatorKind.None));
+                    frames.Add((FoldFrameKind.Pattern, combined.LeftPattern, BinaryOperatorKind.None));
+                    break;
                 default:
-                    return Folded.Unknown;
+                    values.Add(Folded.Unknown);
+                    break;
             }
+        }
+
+        private static Folded EvaluateRelationalPattern(IRelationalPatternOperation relational, Folded subject)
+        {
+            var bound = Folded.OfConstant(relational.Value.Type, relational.Value.ConstantValue);
+            if (!subject.IsNumber || !bound.IsNumber)
+            {
+                return Folded.Unknown;
+            }
+
+            return relational.OperatorKind switch
+            {
+                BinaryOperatorKind.LessThan => Folded.OfBoolean(subject.Number < bound.Number),
+                BinaryOperatorKind.LessThanOrEqual => Folded.OfBoolean(subject.Number <= bound.Number),
+                BinaryOperatorKind.GreaterThan => Folded.OfBoolean(subject.Number > bound.Number),
+                BinaryOperatorKind.GreaterThanOrEqual => Folded.OfBoolean(subject.Number >= bound.Number),
+                _ => Folded.Unknown,
+            };
+        }
+
+        private static void ApplyPatternFrame(FoldFrameKind kind, BinaryOperatorKind op, List<Folded> values)
+        {
+            int last = values.Count - 1;
+            var right = values[last];
+            values.RemoveAt(last);
+            if (kind == FoldFrameKind.NegateBool)
+            {
+                values.Add(right.IsBoolean ? Folded.OfBoolean(!right.Truth) : Folded.Unknown);
+                return;
+            }
+
+            last = values.Count - 1;
+            var left = values[last];
+            values.RemoveAt(last);
+            if (!left.IsBoolean || !right.IsBoolean)
+            {
+                values.Add(Folded.Unknown);
+                return;
+            }
+
+            values.Add(Folded.OfBoolean(op == BinaryOperatorKind.And ? left.Truth && right.Truth : left.Truth || right.Truth));
         }
 
         private static Folded Same(Folded subject, Folded expected)

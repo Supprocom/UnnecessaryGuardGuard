@@ -5,6 +5,8 @@ using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Analysis
 {
@@ -154,9 +156,11 @@ namespace UnnecessaryGuardGuard.Analysis
         {
             var limits = AnalysisLimits.Current;
             var dials = DialHits.Current;
+            var footprint = Footprint.Current;
+            var receipt = SolveReceipt.Current;
             var current = _current;
             using ExecutionContext? executionContext = ExecutionContext.Capture();
-            var work = new WorkItem(current, limits, dials, executionContext, action);
+            var work = new WorkItem(current, limits, dials, footprint, receipt, executionContext, action);
             var worker = Take();
             try
             {
@@ -193,12 +197,16 @@ namespace UnnecessaryGuardGuard.Analysis
                 int current,
                 AnalysisLimits limits,
                 DialHits? dials,
+                Footprint? footprint,
+                SolveReceipt.Builder? receipt,
                 ExecutionContext? executionContext,
                 Action action)
             {
                 Current = current;
                 Limits = limits;
                 Dials = dials;
+                Footprint = footprint;
+                Receipt = receipt;
                 ExecutionContext = executionContext;
                 Action = action;
             }
@@ -208,6 +216,10 @@ namespace UnnecessaryGuardGuard.Analysis
             public AnalysisLimits Limits { get; }
 
             public DialHits? Dials { get; }
+
+            public Footprint? Footprint { get; }
+
+            public SolveReceipt.Builder? Receipt { get; }
 
             public ExecutionContext? ExecutionContext { get; }
 
@@ -306,6 +318,8 @@ namespace UnnecessaryGuardGuard.Analysis
             {
                 using var limitScope = AnalysisLimits.Enter(work.Limits);
                 using var dialScope = work.Dials?.Enter();
+                using var footprintScope = Footprint.Enter(work.Footprint);
+                using var receiptScope = SolveReceipt.Enter(work.Receipt);
                 work.Action();
             }
         }

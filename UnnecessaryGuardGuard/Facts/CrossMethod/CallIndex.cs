@@ -639,7 +639,23 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
-        private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
+        private void Visit(IOperation rootOperation, IMethodSymbol? initialFunction, IOperation? initialRoot)
+        {
+            var pending = new List<(IOperation Operation, IMethodSymbol? Function, IOperation? Root)>
+            {
+                (rootOperation, initialFunction, initialRoot),
+            };
+            while (pending.Count > 0)
+            {
+                int last = pending.Count - 1;
+                var (operation, function, root) = pending[last];
+                pending.RemoveAt(last);
+                (function, root) = VisitOperation(operation, function, root);
+                PushChildrenReversed(pending, operation, function, root);
+            }
+        }
+
+        private (IMethodSymbol? Function, IOperation? Root) VisitOperation(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
             NoteSet(operation);
             NoteHandedOut(operation);
@@ -668,9 +684,31 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             NoteUses(operation, function);
 
             _collector?.Visit(operation, function, root);
-            foreach (var child in operation.ChildOperations)
+            return (function, root);
+        }
+
+        private static void PushChildrenReversed(
+            List<(IOperation Operation, IMethodSymbol? Function, IOperation? Root)> pending,
+            IOperation node,
+            IMethodSymbol? function,
+            IOperation? root)
+        {
+            if (node.ChildOperations.Count == 0)
             {
-                Visit(child, function, root);
+                return;
+            }
+
+            int start = pending.Count;
+            foreach (var child in node.ChildOperations)
+            {
+                pending.Add((child, function, root));
+            }
+
+            for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
+            {
+                var temp = pending[lo];
+                pending[lo] = pending[hi];
+                pending[hi] = temp;
             }
         }
 

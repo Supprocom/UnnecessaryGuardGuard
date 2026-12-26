@@ -77,11 +77,14 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private void Visit(IOperation operation)
         {
-            Inspect(operation);
-            foreach (var child in operation.ChildOperations)
-            {
-                Visit(child);
-            }
+            ConditionReads self = this;
+            OperationWalk.Visit(operation, ref self, VisitNode);
+        }
+
+        private static bool VisitNode(IOperation node, ref ConditionReads reads)
+        {
+            reads.Inspect(node);
+            return true;
         }
 
         private void Inspect(IOperation operation)

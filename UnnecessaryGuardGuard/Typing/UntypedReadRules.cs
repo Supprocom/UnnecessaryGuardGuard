@@ -304,27 +304,64 @@ namespace UnnecessaryGuardGuard.Typing
             return ContainsExclusiveLoudCount(compilation, failing, passingCounts);
         }
 
-        private static bool ContainsExclusiveLoudCount(Compilation compilation, IOperation node, HashSet<ISymbol> passingCounts)
+        private static bool ContainsExclusiveLoudCount(Compilation compilation, IOperation root, HashSet<ISymbol> passingCounts)
         {
-            var conditional = node as IConditionalOperation;
-            var fixedValue = conditional is null ? null : SiteColumnRules.ConstantTruth(conditional.Condition);
-            if (conditional is not null && fixedValue is null && !SiteColumnRules.IsConfigurationSwitch(compilation, conditional.Condition))
+            var pending = new List<IOperation> { root };
+            while (pending.Count > 0)
             {
-                return ContainsExclusiveLoudCount(compilation, conditional.Condition, passingCounts)
-                    || (conditional.WhenFalse is { } whenFalse
-                        && ContainsExclusiveLoudCount(compilation, conditional.WhenTrue, passingCounts)
-                        && ContainsExclusiveLoudCount(compilation, whenFalse, passingCounts));
+                int last = pending.Count - 1;
+                var node = pending[last];
+                pending.RemoveAt(last);
+                var conditional = node as IConditionalOperation;
+                var fixedValue = conditional is null ? null : SiteColumnRules.ConstantTruth(conditional.Condition);
+                if (conditional is not null && fixedValue is null && !SiteColumnRules.IsConfigurationSwitch(compilation, conditional.Condition))
+                {
+                    if (CheckUnswitchedConditional(compilation, conditional, passingCounts))
+                    {
+                        return true;
+                    }
+
+                    continue;
+                }
+
+                if (CountedSymbol(compilation, node) is { } symbol
+                    && !passingCounts.Contains(symbol)
+                    && IsLoudCount(compilation, node, symbol))
+                {
+                    return true;
+                }
+
+                if (node.ChildOperations.Count > 0)
+                {
+                    PushLoudCountChildrenReversed(pending, node, conditional, fixedValue);
+                }
             }
 
-            if (CountedSymbol(compilation, node) is { } symbol
-                && !passingCounts.Contains(symbol)
-                && IsLoudCount(compilation, node, symbol))
-            {
-                return true;
-            }
+            return false;
+        }
 
-            foreach (var child in node.ChildOperations.Where(static child => child is not (IAnonymousFunctionOperation or ILocalFunctionOperation)))
+        private static bool CheckUnswitchedConditional(Compilation compilation, IConditionalOperation conditional, HashSet<ISymbol> passingCounts)
+        {
+            bool Evaluate() =>
+                ContainsExclusiveLoudCount(compilation, conditional.Condition, passingCounts)
+                || (conditional.WhenFalse is { } whenFalse
+                    && ContainsExclusiveLoudCount(compilation, conditional.WhenTrue, passingCounts)
+                    && ContainsExclusiveLoudCount(compilation, whenFalse, passingCounts));
+            return DeepStack.HasSufficientExecutionStack()
+                ? Evaluate()
+                : DeepStack.RunOnSufficientStack(Evaluate);
+        }
+
+        private static void PushLoudCountChildrenReversed(List<IOperation> pending, IOperation node, IConditionalOperation? conditional, bool? fixedValue)
+        {
+            int start = pending.Count;
+            foreach (var child in node.ChildOperations)
             {
+                if (child is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    continue;
+                }
+
                 if (conditional is not null
                     && !ReferenceEquals(child, conditional.Condition)
                     && fixedValue is { } always
@@ -333,13 +370,15 @@ namespace UnnecessaryGuardGuard.Typing
                     continue;
                 }
 
-                if (ContainsExclusiveLoudCount(compilation, child, passingCounts))
-                {
-                    return true;
-                }
+                pending.Add(child);
             }
 
-            return false;
+            for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
+            {
+                var temp = pending[lo];
+                pending[lo] = pending[hi];
+                pending[hi] = temp;
+            }
         }
 
         private static ISymbol? CountedSymbol(Compilation compilation, IOperation node)

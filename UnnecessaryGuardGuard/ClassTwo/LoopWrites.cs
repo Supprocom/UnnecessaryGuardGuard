@@ -3,6 +3,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.ClassTwo
@@ -34,7 +35,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
         public static LoopWrites Of(ILoopOperation loop, UnnecessaryGuardGuard.Facts.Engine.ISymbolFacts? symbolFacts = null)
         {
             var writes = new LoopWrites(symbolFacts) { _compilation = loop.SemanticModel?.Compilation };
-            writes.Visit(loop, insideThrow: false);
+            writes.Visit(loop);
             return writes;
         }
 
@@ -89,18 +90,26 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 && InterfaceImplementations.MembersOf(compilation, accessor)
                     .Any(member => SymbolEqualityComparer.Default.Equals(member.AssociatedSymbol, contract.OriginalDefinition)));
 
-        private void Visit(IOperation operation, bool insideThrow)
+        private void Visit(IOperation root)
         {
-            // What a throw evaluates happens once, as the loop is left, so it can't change a later iteration.
-            var inThrow = insideThrow || operation is IThrowOperation;
-            if (!inThrow)
+            var pending = new List<IOperation> { root };
+            while (pending.Count > 0)
             {
-                Collect(operation);
-            }
+                int last = pending.Count - 1;
+                IOperation operation = pending[last];
+                pending.RemoveAt(last);
 
-            foreach (var child in operation.ChildOperations)
-            {
-                Visit(child, inThrow);
+                // What a throw evaluates happens once, as the loop is left, so it can't change a later iteration.
+                if (operation is IThrowOperation)
+                {
+                    continue;
+                }
+
+                Collect(operation);
+                if (operation.ChildOperations.Count > 0)
+                {
+                    OperationWalk.PushChildrenReversed(pending, operation);
+                }
             }
         }
 

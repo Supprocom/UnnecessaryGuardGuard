@@ -494,13 +494,34 @@ namespace UnnecessaryGuardGuard.Guards
             return result;
         }
 
-        private static void CollectTraceNodes(Compilation compilation, GuardKind kind, IOperation operation, ITypeSymbol? returnType, bool branchIsValue, List<IOperation> result)
+        private static void CollectTraceNodes(Compilation compilation, GuardKind kind, IOperation root, ITypeSymbol? returnType, bool branchIsValue, List<IOperation> result)
         {
-            result.Add(operation);
+            var pending = new List<IOperation> { root };
+            while (pending.Count > 0)
+            {
+                int last = pending.Count - 1;
+                var operation = pending[last];
+                pending.RemoveAt(last);
+                result.Add(operation);
+                if (operation.ChildOperations.Count > 0)
+                {
+                    PushTraceChildrenReversed(compilation, kind, operation, returnType, branchIsValue, pending);
+                }
+            }
+        }
+
+        private static void PushTraceChildrenReversed(Compilation compilation, GuardKind kind, IOperation operation, ITypeSymbol? returnType, bool branchIsValue, List<IOperation> pending)
+        {
             var conditional = operation as IConditionalOperation;
             var fixedValue = conditional is null ? null : ConstantTruth(conditional.Condition);
-            foreach (var child in operation.ChildOperations.Where(child => child is not (IAnonymousFunctionOperation or ILocalFunctionOperation)))
+            int start = pending.Count;
+            foreach (var child in operation.ChildOperations)
             {
+                if (child is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    continue;
+                }
+
                 if (conditional is not null && !ReferenceEquals(child, conditional.Condition))
                 {
                     // A condition that is always true runs its first arm every time (an unswitched trace) and never the other; always false is the reverse.
@@ -513,13 +534,22 @@ namespace UnnecessaryGuardGuard.Guards
                         }
                     }
                     else if (!IsConfigurationSwitch(compilation, conditional.Condition)
-                        && !BothArmsTrace(compilation, kind, conditional, returnType, branchIsValue))
+                        && !(DeepStack.HasSufficientExecutionStack()
+                            ? BothArmsTrace(compilation, kind, conditional, returnType, branchIsValue)
+                            : DeepStack.RunOnSufficientStack(() => BothArmsTrace(compilation, kind, conditional, returnType, branchIsValue))))
                     {
                         continue;
                     }
                 }
 
-                CollectTraceNodes(compilation, kind, child, returnType, branchIsValue, result);
+                pending.Add(child);
+            }
+
+            for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
+            {
+                var temp = pending[lo];
+                pending[lo] = pending[hi];
+                pending[hi] = temp;
             }
         }
 
@@ -528,37 +558,92 @@ namespace UnnecessaryGuardGuard.Guards
             && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(conditional.WhenTrue), returnType, branchIsValue, null).Trace, "none", StringComparison.Ordinal)
             && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(whenFalse), returnType, branchIsValue, null).Trace, "none", StringComparison.Ordinal);
 
+        private enum TruthFrameKind : byte
+        {
+            Eval,
+            Negate,
+            And,
+            Or,
+        }
+
         // The value of a condition that does not depend on anything run: Roslyn's constant, or ! && || folded over constant leaves.
         // Null when something non-constant decides it.
         internal static bool? ConstantTruth(IOperation operation)
         {
-            if (operation.ConstantValue is { HasValue: true, Value: bool constant })
+            var frames = new List<(TruthFrameKind Kind, IOperation? Node)> { (TruthFrameKind.Eval, operation) };
+            var values = new List<bool?>();
+            while (frames.Count > 0)
             {
-                return constant;
+                int last = frames.Count - 1;
+                var (kind, node) = frames[last];
+                frames.RemoveAt(last);
+                if (kind == TruthFrameKind.Eval)
+                {
+                    ExpandTruthNode(node!, frames, values);
+                }
+                else
+                {
+                    ApplyTruthFrame(kind, values);
+                }
             }
 
-            switch (ValidityTests.StripConversions(operation))
+            return values.Count > 0 ? values[0] : null;
+        }
+
+        private static void ExpandTruthNode(IOperation node, List<(TruthFrameKind Kind, IOperation? Node)> frames, List<bool?> values)
+        {
+            if (node.ConstantValue is { HasValue: true, Value: bool constant })
+            {
+                values.Add(constant);
+                return;
+            }
+
+            switch (ValidityTests.StripConversions(node))
             {
                 case IParenthesizedOperation parenthesized:
-                    return ConstantTruth(parenthesized.Operand);
+                    frames.Add((TruthFrameKind.Eval, parenthesized.Operand));
+                    break;
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
-                    return ConstantTruth(not.Operand) is { } inner ? !inner : null;
+                    frames.Add((TruthFrameKind.Negate, null));
+                    frames.Add((TruthFrameKind.Eval, not.Operand));
+                    break;
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And } and:
-                    {
-                        var left = ConstantTruth(and.LeftOperand);
-                        var right = ConstantTruth(and.RightOperand);
-                        return left == false || right == false ? false : left == true && right == true ? true : null;
-                    }
-
+                    frames.Add((TruthFrameKind.And, null));
+                    frames.Add((TruthFrameKind.Eval, and.RightOperand));
+                    frames.Add((TruthFrameKind.Eval, and.LeftOperand));
+                    break;
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or } or:
-                    {
-                        var left = ConstantTruth(or.LeftOperand);
-                        var right = ConstantTruth(or.RightOperand);
-                        return left == true || right == true ? true : left == false && right == false ? false : null;
-                    }
-
+                    frames.Add((TruthFrameKind.Or, null));
+                    frames.Add((TruthFrameKind.Eval, or.RightOperand));
+                    frames.Add((TruthFrameKind.Eval, or.LeftOperand));
+                    break;
                 default:
-                    return null;
+                    values.Add(null);
+                    break;
+            }
+        }
+
+        private static void ApplyTruthFrame(TruthFrameKind kind, List<bool?> values)
+        {
+            int last = values.Count - 1;
+            bool? right = values[last];
+            values.RemoveAt(last);
+            if (kind == TruthFrameKind.Negate)
+            {
+                values.Add(right is { } inner ? !inner : null);
+                return;
+            }
+
+            last = values.Count - 1;
+            bool? left = values[last];
+            values.RemoveAt(last);
+            if (kind == TruthFrameKind.And)
+            {
+                values.Add(left == false || right == false ? false : left == true && right == true ? true : null);
+            }
+            else
+            {
+                values.Add(left == true || right == true ? true : left == false && right == false ? false : null);
             }
         }
 
@@ -569,27 +654,49 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool ReadsOnlyConfiguration(Compilation compilation, IOperation operation)
         {
-            if (operation.ConstantValue.HasValue || ConstantTruth(operation) is not null)
+            var pending = new List<IOperation> { operation };
+            while (pending.Count > 0)
             {
-                return true;
+                int last = pending.Count - 1;
+                var current = pending[last];
+                pending.RemoveAt(last);
+                if (current.ConstantValue.HasValue || ConstantTruth(current) is not null)
+                {
+                    continue;
+                }
+
+                switch (ValidityTests.StripConversions(current))
+                {
+                    case IParenthesizedOperation parenthesized:
+                        pending.Add(parenthesized.Operand);
+                        break;
+                    case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
+                        pending.Add(not.Operand);
+                        break;
+                    case IBinaryOperation binary:
+                        pending.Add(binary.RightOperand);
+                        pending.Add(binary.LeftOperand);
+                        break;
+                    case IPropertyReferenceOperation property:
+                        if (!Limits.ConfigurationTypes.IsMemberOf(property.Property, Limits.ConfigurationTypes.Of(compilation)))
+                        {
+                            return false;
+                        }
+
+                        break;
+                    case IFieldReferenceOperation field:
+                        if (!Limits.ConfigurationTypes.IsMemberOf(field.Field, Limits.ConfigurationTypes.Of(compilation)))
+                        {
+                            return false;
+                        }
+
+                        break;
+                    default:
+                        return false;
+                }
             }
 
-            switch (ValidityTests.StripConversions(operation))
-            {
-                case IParenthesizedOperation parenthesized:
-                    return ReadsOnlyConfiguration(compilation, parenthesized.Operand);
-                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
-                    return ReadsOnlyConfiguration(compilation, not.Operand);
-                case IBinaryOperation binary:
-                    return ReadsOnlyConfiguration(compilation, binary.LeftOperand)
-                        && ReadsOnlyConfiguration(compilation, binary.RightOperand);
-                case IPropertyReferenceOperation property:
-                    return Limits.ConfigurationTypes.IsMemberOf(property.Property, Limits.ConfigurationTypes.Of(compilation));
-                case IFieldReferenceOperation field:
-                    return Limits.ConfigurationTypes.IsMemberOf(field.Field, Limits.ConfigurationTypes.Of(compilation));
-                default:
-                    return false;
-            }
+            return true;
         }
 
         private static LoudSinkOutcome EvaluateCountsOutcome(Compilation compilation, List<IOperation> nodes, List<IInvocationOperation> calls)
@@ -627,12 +734,32 @@ namespace UnnecessaryGuardGuard.Guards
 
         internal static IEnumerable<IOperation> Nodes(IOperation root)
         {
-            yield return root;
-            foreach (var child in root.ChildOperations.Where(child => child is not (IAnonymousFunctionOperation or ILocalFunctionOperation)))
+            var pending = new List<IOperation> { root };
+            while (pending.Count > 0)
             {
-                foreach (var node in Nodes(child))
+                int last = pending.Count - 1;
+                var current = pending[last];
+                pending.RemoveAt(last);
+                yield return current;
+                if (current.ChildOperations.Count == 0)
                 {
-                    yield return node;
+                    continue;
+                }
+
+                int start = pending.Count;
+                foreach (var child in current.ChildOperations)
+                {
+                    if (child is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
+                    {
+                        pending.Add(child);
+                    }
+                }
+
+                for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
+                {
+                    var temp = pending[lo];
+                    pending[lo] = pending[hi];
+                    pending[hi] = temp;
                 }
             }
         }

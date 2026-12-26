@@ -195,8 +195,34 @@ namespace UnnecessaryGuardGuard.ClassTwo
         }
 
         private static bool WalkCreations(
+            IOperation root,
+            bool initialNested,
+            ITypeSymbol type,
+            MemberTest test,
+            MethodFacts facts,
+            UggCompilationState state,
+            ref bool sawCreation)
+        {
+            var pending = new List<(IOperation Operation, bool Nested)> { (root, initialNested) };
+            while (pending.Count > 0)
+            {
+                int last = pending.Count - 1;
+                var (operation, nested) = pending[last];
+                pending.RemoveAt(last);
+                if (!CheckCreationNode(operation, ref nested, type, test, facts, state, ref sawCreation))
+                {
+                    return false;
+                }
+
+                PushChildrenReversed(pending, operation, nested);
+            }
+
+            return true;
+        }
+
+        private static bool CheckCreationNode(
             IOperation operation,
-            bool nested,
+            ref bool nested,
             ITypeSymbol type,
             MemberTest test,
             MethodFacts facts,
@@ -228,15 +254,28 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     break;
             }
 
-            foreach (var child in operation.ChildOperations)
+            return true;
+        }
+
+        private static void PushChildrenReversed(List<(IOperation Operation, bool Nested)> pending, IOperation node, bool nested)
+        {
+            if (node.ChildOperations.Count == 0)
             {
-                if (!WalkCreations(child, nested, type, test, facts, state, ref sawCreation))
-                {
-                    return false;
-                }
+                return;
             }
 
-            return true;
+            int start = pending.Count;
+            foreach (var child in node.ChildOperations)
+            {
+                pending.Add((child, nested));
+            }
+
+            for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
+            {
+                var temp = pending[lo];
+                pending[lo] = pending[hi];
+                pending[hi] = temp;
+            }
         }
 
         private static bool ElementMatches(IArrayTypeSymbol arrayType, ITypeSymbol type)
