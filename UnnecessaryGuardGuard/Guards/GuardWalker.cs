@@ -532,7 +532,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return;
                 }
 
-                if (IsBypassedResultOnlySkip(operation, firesWhenConditionFalse, region))
+                if (region is not null && IsBypassedResultOnlySkip(operation, firesWhenConditionFalse, region))
                 {
                     // Owner, 20 Dec (via Overwatch 18:59Z): "no branching paths, no narrowing". What the skip bypasses only puts the element, or a projection of it, into the method's result.
                     return;

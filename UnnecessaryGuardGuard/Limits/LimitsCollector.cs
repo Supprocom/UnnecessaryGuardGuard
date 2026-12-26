@@ -2626,7 +2626,7 @@ namespace UnnecessaryGuardGuard.Limits
                     && !ConstantReads.IsNull(initOp)
                     && !IsDefaultNotZeroNumber(initOp)
                     && !Literals.IsZero(initOp)
-                    && ContainsLiteral(initOp)
+                    && ContainsLiteralOrBareSize(initOp)
                     && IsLiteralInitializer(initOp))
                 {
                     var text = ConstantReads.DisplayOfOperationConstant(initOp) ?? initializer.Value.ToString();
