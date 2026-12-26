@@ -19,6 +19,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private readonly Type _type;
         private readonly List<string> _trace;
         private readonly FieldInfo _firedField;
+        private readonly HashSet<int> _hits;
+        private readonly Dictionary<int, int> _hitCounts;
+        private readonly Dictionary<int, int> _fireCounts;
         private readonly Dictionary<string, MethodInfo> _methods = new(StringComparer.Ordinal);
         private readonly object[] _arguments = new object[4];
 
@@ -31,6 +34,15 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             _trace = (List<string>)(traceField.GetValue(null) ?? throw new InvalidOperationException("Trace is null."));
             _firedField = type.GetField("GuardFired", BindingFlags.Public | BindingFlags.Static)
                 ?? throw new InvalidOperationException("No GuardFired field.");
+            FieldInfo hitsField = type.GetField("Hits", BindingFlags.Public | BindingFlags.Static)
+                ?? throw new InvalidOperationException("No Hits field.");
+            _hits = (HashSet<int>)(hitsField.GetValue(null) ?? throw new InvalidOperationException("Hits is null."));
+            FieldInfo hitCountsField = type.GetField("HitCounts", BindingFlags.Public | BindingFlags.Static)
+                ?? throw new InvalidOperationException("No HitCounts field.");
+            _hitCounts = (Dictionary<int, int>)(hitCountsField.GetValue(null) ?? throw new InvalidOperationException("HitCounts is null."));
+            FieldInfo fireCountsField = type.GetField("FireCounts", BindingFlags.Public | BindingFlags.Static)
+                ?? throw new InvalidOperationException("No FireCounts field.");
+            _fireCounts = (Dictionary<int, int>)(fireCountsField.GetValue(null) ?? throw new InvalidOperationException("FireCounts is null."));
         }
 
         public static LoadedProgram Load(string source) =>
@@ -67,6 +79,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         {
             _trace.Clear();
             _firedField.SetValue(null, false);
+            _hits.Clear();
+            _hitCounts.Clear();
+            _fireCounts.Clear();
             if (!_methods.TryGetValue(program.Name, out MethodInfo? method))
             {
                 method = _type.GetMethod(program.Name) ?? throw new InvalidOperationException("No method " + program.Name);
@@ -89,11 +104,11 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             try
             {
                 string output = (string?)method.Invoke(null, _arguments) ?? string.Empty;
-                return new RunOutcome(exceptionType: null, output, _trace.ToArray(), (bool)(_firedField.GetValue(null) ?? false));
+                return new RunOutcome(exceptionType: null, output, _trace.ToArray(), (bool)(_firedField.GetValue(null) ?? false), _hits.ToHashSet(), new Dictionary<int, int>(_hitCounts), new Dictionary<int, int>(_fireCounts));
             }
             catch (TargetInvocationException exception)
             {
-                return new RunOutcome(exception.InnerException?.GetType().FullName ?? "UnknownException", string.Empty, _trace.ToArray(), (bool)(_firedField.GetValue(null) ?? false));
+                return new RunOutcome(exception.InnerException?.GetType().FullName ?? "UnknownException", string.Empty, _trace.ToArray(), (bool)(_firedField.GetValue(null) ?? false), _hits.ToHashSet(), new Dictionary<int, int>(_hitCounts), new Dictionary<int, int>(_fireCounts));
             }
         }
 
