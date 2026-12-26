@@ -111,8 +111,11 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
 
         private async Task CompareAsync(string name)
         {
-            var small = (await _children.RanAsync(WindowsStack).ConfigureAwait(true))[name];
-            var big = (await _children.RanAsync(BigStack).ConfigureAwait(true))[name];
+            // Both children start now, so that they run beside each other.
+            var onSmall = _children.RanAsync(WindowsStack);
+            var onBig = _children.RanAsync(BigStack);
+            var small = (await onSmall.ConfigureAwait(true))[name];
+            var big = (await onBig.ConfigureAwait(true))[name];
             Assert.True(small.Failure is null, name + " with stack " + WindowsStack + " " + small.Failure);
             Assert.True(big.Failure is null, name + " with stack " + BigStack + " " + big.Failure);
             Assert.NotEmpty(big.Findings);
