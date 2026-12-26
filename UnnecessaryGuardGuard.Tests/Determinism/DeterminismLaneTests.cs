@@ -338,6 +338,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         // written here for each of the others. The test compiles them together before it runs them.
         private static ImmutableArray<SyntaxTree> RuleTrees()
         {
+            Targets.MsBuildRegistration.EnsureRegistered();
             // An example that declares a namespace also declares types outside it, which another source declares too.
             var sources = PublicExamples.PublicExamplesTests.Examples
                 .SelectMany(example => example.Make().Files.Values)
@@ -382,7 +383,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 {
                     public int Limit { get; }
 
-                    public Widget(int limit) { Limit = limit; }
+                    private Widget(int limit) { Limit = limit; }
 
                     [UnnecessaryGuardGuard.GuardBoundary]
                     public static Widget Make(int limit) => new Widget(limit);
@@ -398,7 +399,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             }
             """,
 
-            // UGG3101 (a refusal), 3102 (a reject), 3003 (an override without its Why) and 3004 (an override nothing needs).
+            // UGG3102 (a reject), 3003 (an override without its Why) and 3004 (an override nothing needs).
             """
             using System;
 
@@ -417,9 +418,9 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
                 internal void NoWhy(int x)
                 {
-                    // UGG override: UGG3101
+                    // UGG override: UGG3105
                     // some other line
-                    if (x < 0) throw new InvalidOperationException();
+                    if (x < 0) return;
                 }
 
                 internal void Stale(int x)
