@@ -15,7 +15,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactContext _context;
         private readonly FactEvaluator _evaluator;
         private readonly System.Func<IOperation, bool>? _isRemoved;
-        private readonly System.Collections.Generic.Dictionary<(TrackedValue Key, IOperation Value), StorePlan> _storePlans = new(StorePlanKeyComparer.Instance);
+        // Solved states are cached and read by every thread, and a read applies operations: so the plans are written by many threads. A
+        // plan reads the context's outside facts (which fields are shared), so each view of them keeps its own.
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<(TrackedValue Key, IOperation Value), StorePlan> _storePlans = new(StorePlanKeyComparer.Instance);
 
         private readonly record struct StorePlan(bool HasSideEffects, FactDefinition? Definition, bool CanHaveHalfRelation);
 
