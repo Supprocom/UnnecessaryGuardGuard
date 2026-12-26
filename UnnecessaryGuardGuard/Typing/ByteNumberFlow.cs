@@ -201,7 +201,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return Fate.Sizes;
             }
 
-            if (parameter.OriginalDefinition.DeclaringSyntaxReferences is not [var declared]
+            if (parameter.OriginalDefinition.DeclarationsIn(_state.Compilation) is not [var declared]
                 || declared.GetSyntax().FirstAncestorOrSelf<MemberDeclarationSyntax>() is not { } member)
             {
                 return Fate.Settled;
@@ -372,7 +372,7 @@ namespace UnnecessaryGuardGuard.Typing
         private Fate FollowArrayArgument(ArgumentSyntax argument, SemanticModel model, HashSet<ISymbol> entered)
         {
             if (model.GetOperation(argument) is not IArgumentOperation { Parameter: { Type: IArrayTypeSymbol } parameter }
-                || parameter.OriginalDefinition.DeclaringSyntaxReferences is not [var declared]
+                || parameter.OriginalDefinition.DeclarationsIn(_state.Compilation) is not [var declared]
                 || declared.GetSyntax().FirstAncestorOrSelf<MemberDeclarationSyntax>() is not { } member)
             {
                 return Fate.Settled;

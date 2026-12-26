@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -166,16 +167,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var writes = new Dictionary<StatementSyntax, (IFieldSymbol Field, ISymbol? Receiver, ExpressionSyntax Value)>();
-            foreach (SyntaxReference reference in pointer.ContainingType.DeclaringSyntaxReferences)
+            foreach (SyntaxReference reference in pointer.ContainingType.DeclarationsIn(_compilation))
             {
                 SyntaxNode type = reference.GetSyntax();
-
-                // A referenced project's writes can't be read here: nothing shows the pair is kept.
-                if (!_compilation.ContainsSyntaxTree(type.SyntaxTree))
-                {
-                    return false;
-                }
-
                 SemanticModel model = _bodies.ModelOf(type.SyntaxTree);
                 Footprint.Current?.Read(type.SyntaxTree, type.Span, removed: null);
                 if (type.DescendantNodes().OfType<VariableDeclaratorSyntax>().Any(declarator => declarator.Initializer is not null

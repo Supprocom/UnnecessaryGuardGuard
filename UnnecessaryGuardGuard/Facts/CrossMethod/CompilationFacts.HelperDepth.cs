@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -55,7 +56,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            Analysis.DialHits.Note(Analysis.DialKind.CrossMethodDepth, definition.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+            Analysis.DialHits.Note(Analysis.DialKind.CrossMethodDepth, definition.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax());
             return true;
         }
 

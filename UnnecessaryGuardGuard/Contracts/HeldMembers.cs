@@ -65,13 +65,13 @@ namespace UnnecessaryGuardGuard.Contracts
                 || !(field.Type.SpecialType == SpecialType.System_String || (field.Type.IsValueType && field.Type.SpecialType != SpecialType.None))
                 || contract.ClaimsElements(field.Type)
                 || facts.IsWrittenBehindTheCode(field)
-                || field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax declarator
+                || field.DeclarationsIn(compilation).FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax declarator
                 || !StartsMet(compilation, facts, field, declarator, contract))
             {
                 return false;
             }
 
-            foreach (SyntaxReference declaration in field.ContainingType.DeclaringSyntaxReferences)
+            foreach (SyntaxReference declaration in field.ContainingType.DeclarationsIn(compilation))
             {
                 SyntaxNode type = declaration.GetSyntax();
                 SemanticModel model = CompilationModels.Of(compilation, type.SyntaxTree);

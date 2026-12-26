@@ -155,7 +155,7 @@ namespace UnnecessaryGuardGuard.Typing
         // What a method that nothing else can stand in for returns at its end.
         private IOperation? Returned(IMethodSymbol method)
         {
-            if (method.DeclaringSyntaxReferences.IsEmpty
+            if (method.DeclarationsIn(_state.Compilation).IsEmpty
                 || method.ReturnsVoid || method.IsVirtual || method.IsAbstract || method.IsOverride
                 || method.ContainingType.TypeKind == TypeKind.Interface
                 || method.MethodKind is not (MethodKind.Ordinary or MethodKind.LocalFunction)
@@ -165,7 +165,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return null;
             }
 
-            var expression = method.DeclaringSyntaxReferences[0].GetSyntax() switch
+            var expression = method.DeclarationsIn(_state.Compilation)[0].GetSyntax() switch
             {
                 MethodDeclarationSyntax written => written.ExpressionBody?.Expression ?? Last(written.Body),
                 LocalFunctionStatementSyntax local => local.ExpressionBody?.Expression ?? Last(local.Body),

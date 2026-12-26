@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -188,7 +189,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return false;
                     }
 
-                    foreach (var tree in owner.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree).Distinct())
+                    foreach (var tree in owner.DeclarationsIn(_compilation).Select(reference => reference.SyntaxTree).Distinct())
                     {
                         if (!_compilation.ContainsSyntaxTree(tree))
                         {
@@ -278,7 +279,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var declared = method.OriginalDefinition;
-                if (declared.DeclaringSyntaxReferences.IsEmpty)
+                if (declared.DeclarationsIn(_compilation).IsEmpty)
                 {
                     if (IsContextRegistration(method))
                     {
@@ -288,7 +289,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                     // A method of a referenced assembly writes no field of the analysed code, except through a by-reference argument (checked on the argument)
                     // and except the field it is called on: a set's Add, a list's Add writes that field.
-                    if (call.Instance is { } receiver && StripToField(receiver) is { } field && !field.DeclaringSyntaxReferences.IsEmpty && !method.IsReadOnly && method.ContainingType.IsReferenceType)
+                    if (call.Instance is { } receiver && StripToField(receiver) is { } field && !field.DeclarationsIn(_compilation).IsEmpty && !method.IsReadOnly && method.ContainingType.IsReferenceType)
                     {
                         if (!_inCallee)
                         {
@@ -325,7 +326,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return true;
                 }
 
-                foreach (var reference in declared.DeclaringSyntaxReferences)
+                foreach (var reference in declared.DeclarationsIn(_compilation))
                 {
                     var syntax = reference.GetSyntax();
                     if (!_compilation.ContainsSyntaxTree(syntax.SyntaxTree))
@@ -384,7 +385,7 @@ namespace UnnecessaryGuardGuard.Guards
                 foreach (var type in Implementers.GetValue(_compilation, static key => new Lazy<ILookup<ISymbol, INamedTypeSymbol>>(() => ReadImplementers(key))).Value[interfaceMethod.ContainingType.OriginalDefinition])
                 {
                     if (type.FindImplementationForInterfaceMember(interfaceMethod) is IMethodSymbol implementation
-                        && !implementation.DeclaringSyntaxReferences.IsEmpty)
+                        && !implementation.DeclarationsIn(_compilation).IsEmpty)
                     {
                         found.Add(implementation.OriginalDefinition);
                     }
@@ -500,7 +501,7 @@ namespace UnnecessaryGuardGuard.Guards
                 try
                 {
                     bool sawCall = false;
-                    foreach (SyntaxTree tree in ownerType.DeclaringSyntaxReferences.Select(static r => r.SyntaxTree).Distinct())
+                    foreach (SyntaxTree tree in ownerType.DeclarationsIn(_compilation).Select(static r => r.SyntaxTree).Distinct())
                     {
                         if (!_compilation.ContainsSyntaxTree(tree))
                         {
@@ -572,7 +573,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 var reflection = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_compilation, "System.Reflection.FieldInfo")?.ContainingNamespace;
                 var systemType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_compilation, "System.Type");
-                foreach (var tree in owner.DeclaringSyntaxReferences.Select(reference => reference.SyntaxTree).Distinct())
+                foreach (var tree in owner.DeclarationsIn(_compilation).Select(reference => reference.SyntaxTree).Distinct())
                 {
                     if (!_compilation.ContainsSyntaxTree(tree))
                     {

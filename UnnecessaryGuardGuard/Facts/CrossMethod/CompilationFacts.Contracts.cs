@@ -192,7 +192,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private bool IsSourceTypeWithConstructors(INamedTypeSymbol? type) =>
             type is { TypeKind: TypeKind.Class, IsRecord: false }
-            && type.DeclaringSyntaxReferences.Any(r => _compilation.ContainsSyntaxTree(r.SyntaxTree));
+            && type.DeclarationsIn(_compilation).Any(r => _compilation.ContainsSyntaxTree(r.SyntaxTree));
 
         /// <summary>
         /// Reasons naming every uncertain open-to-outside entry (method caller or property setter in a non-packable project,
@@ -554,12 +554,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private bool GetterReturnsWithin(IPropertySymbol? property, IMethodSymbol? getter, ITypeSymbol type, Contract contract)
         {
-            if (getter is null || (property is not null && (IsAutoProperty(property) || TrackedValue.HandsOutItsField(property))))
+            if (getter is null || (property is not null && (IsAutoProperty(property) || TrackedValue.HandsOutItsField(property, _compilation))))
             {
                 return true;
             }
 
-            if (getter.DeclaringSyntaxReferences.IsEmpty)
+            if (getter.DeclarationsIn(_compilation).IsEmpty)
             {
                 return true;
             }

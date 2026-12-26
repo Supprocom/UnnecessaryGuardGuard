@@ -399,7 +399,7 @@ namespace UnnecessaryGuardGuard.Limits
             private SizeofVerdict? ByteApi(IArgumentOperation argument)
             {
                 var (method, receiver, others) = CallOf(argument);
-                if (method is null || method.DeclaringSyntaxReferences.Length > 0)
+                if (method is null || method.IsDeclaredIn(_compilation))
                 {
                     return null;
                 }
@@ -452,7 +452,7 @@ namespace UnnecessaryGuardGuard.Limits
                         : SizeofVerdict.Unshown;
                 }
 
-                if (method.DeclaringSyntaxReferences.Length > 0 && argument.Parameter is { } parameter)
+                if (!method.DeclarationsIn(_compilation).IsEmpty && argument.Parameter is { } parameter)
                 {
                     return Hand(parameter);
                 }
@@ -638,7 +638,7 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     found.Unit = true;
                 }
-                else if (argument.Parameter is { } passed && passed.DeclaringSyntaxReferences.Length > 0)
+                else if (argument.Parameter is { } passed && !passed.DeclarationsIn(_compilation).IsEmpty)
                 {
                     found.Stepped |= offset;
                     found.Follow(passed);

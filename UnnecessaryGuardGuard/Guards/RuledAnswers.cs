@@ -36,12 +36,12 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool AnswersEmptyOnlyRecorded(Compilation compilation, IMethodSymbol method, Func<IOperation, bool> traces, HashSet<ISymbol> asked)
         {
             if (method.IsVirtual || method.IsOverride || method.IsAbstract || method.IsAsync
-                || method.DeclaringSyntaxReferences.Length != 1 || !asked.Add(method.OriginalDefinition))
+                || method.DeclarationsIn(compilation).Length != 1 || !asked.Add(method.OriginalDefinition))
             {
                 return false;
             }
 
-            var syntax = method.DeclaringSyntaxReferences[0].GetSyntax();
+            var syntax = method.DeclarationsIn(compilation)[0].GetSyntax();
             if (CompilationModels.Of(compilation, syntax.SyntaxTree).GetOperation(syntax) is not { } body
                 || body.DescendantsAndSelf().OfType<IReturnOperation>().Any(exit => exit.Kind != OperationKind.Return))
             {

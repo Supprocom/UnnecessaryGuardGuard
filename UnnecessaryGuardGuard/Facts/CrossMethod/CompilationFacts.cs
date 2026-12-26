@@ -26,6 +26,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public int MaxDepth => _limits.CrossMethodDepth;
 
         private readonly Compilation _compilation;
+
+        /// <summary>The compilation these facts are of.</summary>
+        internal Compilation Compilation => _compilation;
         private readonly bool _isPackable;
         private readonly bool _hasInternalsVisibleTo;
         private readonly bool _hasContractAttributes;
@@ -219,7 +222,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public ThrowHelperSummary? ThrowHelperOf(IMethodSymbol method)
         {
             IMethodSymbol original = method.OriginalDefinition;
-            if (original.DeclaringSyntaxReferences.IsEmpty)
+            if (original.DeclarationsIn(_compilation).IsEmpty)
             {
                 return null;
             }

@@ -35,7 +35,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 {
                     stoppedAtLimit = true;
                     reason += "; " + HelperDepthReason(state.Facts);
-                    DialHits.Note(DialKind.CrossMethodDepth, method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                    DialHits.Note(DialKind.CrossMethodDepth, method.DeclarationsIn(state.Compilation).FirstOrDefault()?.GetSyntax());
                 }
 
                 if (stoppedAtLimit)

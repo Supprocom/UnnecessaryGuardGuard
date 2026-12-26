@@ -279,7 +279,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return true;
             }
 
-            if (!method.DeclaringSyntaxReferences.IsEmpty)
+            if (!method.DeclarationsIn(Compilation).IsEmpty)
             {
                 return argument.Parameter is { } held && ReadsTell(held.OriginalDefinition, signal);
             }

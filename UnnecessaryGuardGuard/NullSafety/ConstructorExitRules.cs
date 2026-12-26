@@ -34,7 +34,7 @@ namespace UnnecessaryGuardGuard.NullSafety
                 return;
             }
 
-            var members = TrackedMembers.Of(type);
+            var members = TrackedMembers.Of(type, context.Compilation);
             if (members.Members.IsEmpty
                 || context.SemanticModel.GetOperation(declaration, context.CancellationToken) is not IConstructorBodyOperation body
                 || ControlFlowGraph.Create(body, context.CancellationToken) is not { } graph)
@@ -63,18 +63,18 @@ namespace UnnecessaryGuardGuard.NullSafety
         private void AnalyzeType(SymbolAnalysisContext context)
         {
             var type = (INamedTypeSymbol)context.Symbol;
-            if (type.TypeKind != TypeKind.Class || type.DeclaringSyntaxReferences.IsEmpty)
+            if (type.TypeKind != TypeKind.Class || type.DeclarationsIn(context.Compilation).IsEmpty)
             {
                 return;
             }
 
-            var declaration = type.DeclaringSyntaxReferences[0].GetSyntax(context.CancellationToken) as TypeDeclarationSyntax;
-            if (declaration is null || !_state.IsAnalyzed(declaration.SyntaxTree) || !HasBodylessConstructor(type))
+            var declaration = type.DeclarationsIn(context.Compilation)[0].GetSyntax(context.CancellationToken) as TypeDeclarationSyntax;
+            if (declaration is null || !_state.IsAnalyzed(declaration.SyntaxTree) || !HasBodylessConstructor(type, context.Compilation))
             {
                 return;
             }
 
-            var members = TrackedMembers.Of(type);
+            var members = TrackedMembers.Of(type, context.Compilation);
             var unset = new List<string>();
             foreach (var member in members.Members)
             {
@@ -85,7 +85,7 @@ namespace UnnecessaryGuardGuard.NullSafety
         }
 
         /// <summary>True for an implicit parameterless constructor or a primary constructor: neither has a body that could assign a member.</summary>
-        private static bool HasBodylessConstructor(INamedTypeSymbol type)
+        private static bool HasBodylessConstructor(INamedTypeSymbol type, Compilation compilation)
         {
             foreach (var constructor in type.InstanceConstructors)
             {
@@ -97,8 +97,8 @@ namespace UnnecessaryGuardGuard.NullSafety
                         return true;
                     }
                 }
-                else if (constructor.DeclaringSyntaxReferences.Length > 0
-                    && constructor.DeclaringSyntaxReferences[0].GetSyntax() is TypeDeclarationSyntax)
+                else if (constructor.DeclarationsIn(compilation) is [var first, ..]
+                    && first.GetSyntax() is TypeDeclarationSyntax)
                 {
                     return true;
                 }
