@@ -98,6 +98,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             /// <summary>No UGG4002 at any severity.</summary>
             NoUntypedNumber,
+
+            /// <summary>UGG7006 at Information asking for a log or a throw.</summary>
+            MissingLimitTrace,
+
+            /// <summary>UGG7006 at Information asking for configuration.</summary>
+            MissingLimitConfiguration,
+
+            /// <summary>No UGG7006 at any severity on the target lines.</summary>
+            NoMissingLimitHalf,
+
+            /// <summary>UGG7001 (>= Warning) on the target line and no UGG7006 at any severity on the cited lines.</summary>
+            LiteralLimitWithoutMissingHalf,
         }
 
         private static readonly Lazy<PortableExecutableReference> AliasHelperReference = new(BuildAliasHelperReference);
@@ -418,7 +430,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.NoThrownAwayWorkOrSkip => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG8001") || IsId(d, "UGG3105")) ? "Expected no UGG8001 and no UGG3105 on target line." : null,
                 Expectation.StaleOverride => HasId(diagnostics, exactFireLines, "UGG3004", includeIfBody) ? null : "Expected UGG3004 on the cited lines.",
                 Expectation.NoStaleOverride => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3004")) ? "Expected no UGG3004 on the cited lines." : null,
-                _ => EvaluateUntypedNumber(expectation, diagnostics, exactFireLines, forbidLines, includeIfBody),
+                _ => EvaluateUntypedNumber(expectation, diagnostics, exactFireLines, forbidLines, wholeRegion),
             };
 
             return primary ?? SilentLinesBreach(verdict, expectation, diagnostics, mustNotFireLines);
@@ -429,14 +441,47 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             ImmutableArray<Diagnostic> diagnostics,
             HashSet<int> exactFireLines,
             HashSet<int> forbidLines,
-            bool includeIfBody) =>
+            HashSet<int> wholeRegion) =>
             expectation switch
             {
                 Expectation.UntypedNumberSizes => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG4002") && AtLeastWarning(d)) ? null : "Expected UGG4002 (>= Warning) on target line.",
                 Expectation.UntypedNumberIndexes => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG4002") && !AtLeastWarning(d)) ? null : "Expected UGG4002 (Information) on target line.",
                 Expectation.NoUntypedNumber => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG4002")) ? "Expected no UGG4002 on target line." : null,
+                _ => EvaluateMissingLimitHalf(expectation, diagnostics, exactFireLines, forbidLines, wholeRegion),
+            };
+
+        private static string? EvaluateMissingLimitHalf(
+            Expectation expectation,
+            ImmutableArray<Diagnostic> diagnostics,
+            HashSet<int> exactFireLines,
+            HashSet<int> forbidLines,
+            HashSet<int> wholeRegion) =>
+            expectation switch
+            {
+                Expectation.MissingLimitTrace => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG7006") && d.Severity == DiagnosticSeverity.Info && d.GetMessage(CultureInfo.InvariantCulture).Contains("Consider logging or throwing there.", StringComparison.Ordinal))
+                    ? null
+                    : "Expected UGG7006 (Information) asking to log or throw on target line.",
+                Expectation.MissingLimitConfiguration => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG7006") && d.Severity == DiagnosticSeverity.Info && d.GetMessage(CultureInfo.InvariantCulture).Contains("Consider taking it from configuration.", StringComparison.Ordinal))
+                    ? null
+                    : "Expected UGG7006 (Information) asking for configuration on target line.",
+                Expectation.NoMissingLimitHalf => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG7006"))
+                    ? "Expected no UGG7006 at any severity on target line."
+                    : null,
+                Expectation.LiteralLimitWithoutMissingHalf => EvaluateLiteralLimitWithoutMissingHalf(diagnostics, exactFireLines, wholeRegion),
                 _ => throw new InvalidOperationException("Unhandled expectation."),
             };
+
+        private static string? EvaluateLiteralLimitWithoutMissingHalf(
+            ImmutableArray<Diagnostic> diagnostics,
+            HashSet<int> exactFireLines,
+            HashSet<int> wholeRegion)
+        {
+            bool hasLiteral = HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG7001") && AtLeastWarning(d));
+            bool hasMissingHalf = HasOn(diagnostics, wholeRegion, d => IsId(d, "UGG7006"));
+            return hasLiteral && !hasMissingHalf
+                ? null
+                : string.Create(CultureInfo.InvariantCulture, $"Expected UGG7001 (>= Warning) (got={hasLiteral}) and no UGG7006 (got={hasMissingHalf}) on target lines.");
+        }
 
         // A must-fire case may also mark lines that stay silent.
         private static string? SilentLinesBreach(Verdict verdict, Expectation expectation, ImmutableArray<Diagnostic> diagnostics, HashSet<int> mustNotFireLines)

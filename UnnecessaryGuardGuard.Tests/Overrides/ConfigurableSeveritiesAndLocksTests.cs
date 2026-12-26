@@ -41,8 +41,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [Fact]
         public void AllIdsCoverEveryMainAndListingDiagnostic()
         {
-            Assert.Equal(33, UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
-            Assert.Equal(28, ListingDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(34, UggDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(29, ListingDescriptors.All.Select(d => d.Id).Distinct(StringComparer.Ordinal).Count());
         }
 
         [Theory]
@@ -148,6 +148,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [InlineData("UGG5001", DiagnosticSeverity.Info)]
         [InlineData("UGG6001", DiagnosticSeverity.Info)]
         [InlineData("UGG7001", DiagnosticSeverity.Warning)]
+        [InlineData("UGG7006", DiagnosticSeverity.Info)]
         [InlineData("UGG8001", DiagnosticSeverity.Warning)]
         [InlineData("UGGO1001", DiagnosticSeverity.Info)]
         public async Task LockedModePreservesEveryLockedClassFloorAgainstSuppressionAsync(string id, DiagnosticSeverity expectedFloor)

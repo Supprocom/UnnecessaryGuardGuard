@@ -16,6 +16,9 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>Values that reach a bound position: the properties or parameters they are read from (candidates for limit properties).</summary>
         public ConcurrentBag<Provenance> ReachedValues { get; } = new();
 
+        /// <summary>Bound sites whose value comes from a property or parameter, checked for configured limits without a log or throw (UGG7006).</summary>
+        public ConcurrentBag<(Location At, Provenance Value)> ConfiguredLimitCandidates { get; } = new();
+
         /// <summary>Bound positions held by a parameter, whose callers' arguments are looked at at the end of the compilation.</summary>
         public ConcurrentBag<ParameterBoundSite> ParameterBounds { get; } = new();
 

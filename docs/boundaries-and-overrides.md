@@ -62,4 +62,5 @@ the usual .NET settings: an `.editorconfig` or global config, a ruleset, `NoWarn
 By default:
 - unnecessary and misplaced guards (UGG1001-UGG2003) are warnings;
 - an override that is no longer needed (UGG3004) is a warning;
-- limit findings (UGG7001-UGG7004) are warnings.
+- limit findings (UGG7001-UGG7004) are warnings;
+- a limit missing configuration or a trace (UGG7006) is Information.

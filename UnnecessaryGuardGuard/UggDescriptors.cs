@@ -105,6 +105,7 @@ namespace UnnecessaryGuardGuard
         public static readonly DiagnosticDescriptor LiteralParameterDefaultBound = Limit(DiagnosticIds.LiteralParameterDefaultBound, "A literal parameter default is used as a bound", "{0}");
         public static readonly DiagnosticDescriptor LiteralWrittenIntoLimit = Limit(DiagnosticIds.LiteralWrittenIntoLimit, "A literal is written into a limit property", "{0}");
         public static readonly DiagnosticDescriptor ConfiguredValueNarrowed = Limit(DiagnosticIds.ConfiguredValueNarrowed, "A configured value is narrowed or replaced by a literal", "{0}");
+        public static readonly DiagnosticDescriptor MissingLimitHalf = Finding(DiagnosticIds.MissingLimitHalf, "A limit is missing configuration or a trace", "{0}", Category, DiagnosticSeverity.Info);
 
         public static readonly DiagnosticDescriptor ToolInputsMissing = Reported(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}", compilationEnd: true);
         public static readonly DiagnosticDescriptor LimitSettingRejected = Reported(DiagnosticIds.LimitSettingRejected, "A setting is not accepted", "{0}", compilationEnd: true);
