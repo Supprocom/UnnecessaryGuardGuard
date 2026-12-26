@@ -281,7 +281,8 @@ namespace UnnecessaryGuardGuard.Guards
             operation is IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false } prop } property
             && !IsSizeRead(property)
             && prop.ContainingType is { } containing
-            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(containing);
+            && property.SemanticModel?.Compilation is { } compilation
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(containing, compilation);
 
         // The read of the size of an array, a string or a span (Length, LongLength), or the Count that implements ICollection's (IdentityUse resolves each by symbol).
         private static bool IsSizeRead(IPropertyReferenceOperation property) =>
@@ -675,7 +676,7 @@ namespace UnnecessaryGuardGuard.Guards
         private bool HasImpureNonSdkArgumentCall(IInvocationOperation storeCall) =>
             storeCall.Arguments.Any(arg => arg.Value.DescendantsAndSelf().OfType<IInvocationOperation>().Any(inner =>
                 !UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(_model.Compilation, inner.TargetMethod.ContainingAssembly)
-                && !UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsDeclaredInMetadata(inner.TargetMethod)
+                && !UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsDeclaredInMetadata(inner.TargetMethod, _model.Compilation)
                 && _symbolFacts?.IsPure(inner.TargetMethod) != true
                 && !IsRestoredRecursionSetHelper(inner.TargetMethod, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))));
 
@@ -716,7 +717,7 @@ namespace UnnecessaryGuardGuard.Guards
         private bool IsAllowedRecursionSetCall(IInvocationOperation call, IOperation body, System.Collections.Generic.HashSet<IMethodSymbol> visited)
         {
             IMethodSymbol target = call.TargetMethod.OriginalDefinition;
-            if (!UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(target))
+            if (!UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(target, _model.Compilation))
             {
                 if (!UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Collections.Generic.HashSet`1"))
                 {
@@ -3091,9 +3092,9 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsUserDefinedMemberRead(IOperation operation) => operation switch
         {
             IFieldReferenceOperation { Field: { IsStatic: false, ContainingType: { } ft } } =>
-                UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(ft),
+                operation.SemanticModel?.Compilation is { } compilation && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(ft, compilation),
             IPropertyReferenceOperation { Property: { IsStatic: false, IsIndexer: false, ContainingType: { } pt } } property =>
-                !IsSizeRead(property) && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(pt),
+                !IsSizeRead(property) && operation.SemanticModel?.Compilation is { } owner && UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(pt, owner),
             _ => false,
         };
 
@@ -3712,9 +3713,9 @@ namespace UnnecessaryGuardGuard.Guards
                 (op is IBinaryOperation { IsChecked: true } or IConversionOperation { IsChecked: true })
                 && op.DescendantsAndSelf().OfType<IParameterReferenceOperation>().Any());
 
-        private static bool IsEnumSwitchWithoutDefault(ISwitchOperation switchStatement) =>
+        private bool IsEnumSwitchWithoutDefault(ISwitchOperation switchStatement) =>
             switchStatement.Value.Type is { TypeKind: TypeKind.Enum } enumType
-            && !enumType.DeclaringSyntaxReferences.IsEmpty
+            && !enumType.DeclarationsIn(_model.Compilation).IsEmpty
             && !switchStatement.Cases.Any(section => section.Clauses.Any(clause => clause is IDefaultCaseClauseOperation));
 
         private bool IsUnwrittenInternalBoolMember(ISymbol member)
@@ -3771,7 +3772,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (!firesWhenConditionFalse
                 && conditional.WhenFalse is null
                 && _containing is IMethodSymbol { ReturnType: { TypeKind: TypeKind.Enum } retEnum }
-                && !retEnum.DeclaringSyntaxReferences.IsEmpty
+                && !retEnum.DeclarationsIn(_model.Compilation).IsEmpty
                 && FindReturn(conditional.WhenTrue)?.ReturnedValue is { } retVal
                 && ValidityTests.StripConversions(retVal) is { ConstantValue.HasValue: true }
                 && ValidityTests.StripConversions(conditional.Condition) is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr }
@@ -4591,7 +4592,7 @@ namespace UnnecessaryGuardGuard.Guards
         private bool ConditionCallsSourceStubMethod(IOperation condition) =>
             TreeCallsExternOrOpaqueField(condition, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))
             || condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
-                UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod)
+                UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod, _model.Compilation)
                 && !call.TargetMethod.IsAbstract
                 && !call.TargetMethod.IsVirtual
                 && call.TargetMethod.ContainingType?.TypeKind != TypeKind.Interface
@@ -4606,7 +4607,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return true;
                 }
 
-                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod)
+                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod, _model.Compilation)
                     && visited.Add(call.TargetMethod.OriginalDefinition)
                     && TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody)
                     && calleeBody is not null
@@ -4637,7 +4638,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return true;
                     }
 
-                    if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod)
+                    if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(call.TargetMethod, _model.Compilation)
                         && visited.Add(call.TargetMethod.OriginalDefinition)
                         && TryGetCompilationMethodBody(call.TargetMethod, out var calleeBody)
                         && calleeBody is not null
@@ -4702,7 +4703,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 if (target.MethodKind == MethodKind.DelegateInvoke
-                    || !UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(target)
+                    || !UnnecessaryGuardGuard.Facts.Engine.WellKnown.HasSourceLocation(target, _model.Compilation)
                     || target.IsAbstract
                     || target.IsVirtual
                     || (target.IsOverride && !target.IsSealed)
@@ -4805,7 +4806,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || (ValidityTests.StripConversions(ret) is ILiteralOperation { ConstantValue: { HasValue: true, Value: null } });
         }
 
-        private static bool IsStaticEmptyCollectionFallback(IOperation operation)
+        private bool IsStaticEmptyCollectionFallback(IOperation operation)
         {
             var stripped = ValidityTests.StripConversions(operation);
             return stripped switch
@@ -4814,7 +4815,7 @@ namespace UnnecessaryGuardGuard.Guards
                 IArrayCreationOperation { Type: IArrayTypeSymbol { IsSZArray: true } } creation when ConstantReads.IsZero(creation.DimensionSizes[0]) => true,
                 IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } field } =>
                     field.Type is IArrayTypeSymbol
-                    && field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: var init }
+                    && field.DeclarationsIn(_model.Compilation).FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: var init }
                     && init.ToString().Contains("Empty", StringComparison.Ordinal),
                 IPropertyReferenceOperation { Property: { IsStatic: true, Name: "Empty" } } => true,
                 _ => false,
@@ -5388,7 +5389,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            foreach (var declarationReference in property.DeclaringSyntaxReferences)
+            foreach (var declarationReference in property.DeclarationsIn(_model.Compilation))
             {
                 if (declarationReference.GetSyntax() is not PropertyDeclarationSyntax { Initializer: { } initializer, AccessorList: { } accessors })
                 {
@@ -6332,7 +6333,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return null;
             }
 
-            foreach (var reference in symbol.DeclaringSyntaxReferences)
+            foreach (var reference in symbol.DeclarationsIn(_model.Compilation))
             {
                 ExpressionSyntax? initializer;
                 switch (reference.GetSyntax())
@@ -6369,12 +6370,12 @@ namespace UnnecessaryGuardGuard.Guards
                 || (definition.IsOverride && !definition.IsSealed)
                 || definition.ContainingType?.TypeKind == TypeKind.Interface
                 || !SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, _model.Compilation.Assembly)
-                || definition.DeclaringSyntaxReferences.IsEmpty)
+                || definition.DeclarationsIn(_model.Compilation).IsEmpty)
             {
                 return false;
             }
 
-            var syntax = definition.DeclaringSyntaxReferences[0].GetSyntax();
+            var syntax = definition.DeclarationsIn(_model.Compilation)[0].GetSyntax();
             if (!_model.Compilation.ContainsSyntaxTree(syntax.SyntaxTree))
             {
                 return false;

@@ -2574,9 +2574,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             if (stripped is IFieldReferenceOperation { Field: { IsConst: true } field }
-                && !field.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty
-                && field.OriginalDefinition.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } initValue }
-                && compilation.ContainsSyntaxTree(initValue.SyntaxTree))
+                && field.OriginalDefinition.DeclarationsIn(compilation).FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } initValue })
             {
                 visited ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
                 if (!visited.Add(field.OriginalDefinition))

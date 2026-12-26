@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
@@ -107,7 +108,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 // A setter runs after the value was computed, and one of the SDK may change what it counts (BitArray.Length).
                 // An indexer's write is judged where the write is.
-                _ when SetterOf(operation) is { SetMethod: { } accessor } setter && !setter.IsIndexer && !IsPlainAutoProperty(setter) =>
+                _ when SetterOf(operation) is { SetMethod: { } accessor } setter && !setter.IsIndexer && !(compilation is not null && IsPlainAutoProperty(setter, compilation)) =>
                     new[] { accessor },
                 IPropertyReferenceOperation read => ProgramGettersOf(read, compilation),
                 // The caller of an iterator runs between two of its values.
@@ -232,7 +233,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 if (current.GetMembers("ToString").OfType<IMethodSymbol>().FirstOrDefault(static method => method.IsOverride && method.Parameters.IsEmpty) is { } declared)
                 {
-                    return declared.DeclaringSyntaxReferences.IsEmpty && !declared.IsImplicitlyDeclared ? null : new[] { declared };
+                    return declared.DeclarationsIn(compilation).IsEmpty && !(declared.IsImplicitlyDeclared && declared.IsDeclaredIn(compilation)) ? null : new[] { declared };
                 }
             }
 
@@ -261,7 +262,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             return !type.AllInterfaces.Any(static contract => WellKnown.IsLibraryType(contract, "System.ISpanFormattable"))
                 && formattable.GetMembers("ToString").FirstOrDefault() is { } slot
-                && type.FindImplementationForInterfaceMember(slot) is IMethodSymbol { DeclaringSyntaxReferences.IsEmpty: false } implementation
+                && type.FindImplementationForInterfaceMember(slot) is IMethodSymbol implementation && compilation is not null && !implementation.DeclarationsIn(compilation).IsEmpty
                     ? new[] { implementation }
                     : null;
         }
@@ -438,7 +439,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IPropertySymbol property = read.Property.OriginalDefinition;
             if (compilation is null
                 || property.IsStatic
-                || !property.DeclaringSyntaxReferences.IsEmpty
+                || !property.DeclarationsIn(compilation).IsEmpty
                 || !(property.IsVirtual || property.IsAbstract || property.IsOverride || property.ContainingType.TypeKind == TypeKind.Interface)
                 || (read.Parent is ISimpleAssignmentOperation assignment && ReferenceEquals(assignment.Target, read))
                 || !IsNonKillingProperty(property, compilation))
@@ -451,7 +452,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 static _ => new System.Collections.Concurrent.ConcurrentDictionary<IPropertySymbol, IMethodSymbol[]>(SymbolEqualityComparer.Default));
             return cache.GetOrAdd(property, slot => SourceTypesOf(compilation)
                 .SelectMany(type => ImplementationsIn(type, slot))
-                .Where(static found => !found.DeclaringSyntaxReferences.IsEmpty && !TrackedValue.HandsOutItsField(found))
+                .Where(found => !found.DeclarationsIn(compilation).IsEmpty && !TrackedValue.HandsOutItsField(found, compilation))
                 .Select(static found => found.GetMethod)
                 .OfType<IMethodSymbol>()
                 .ToArray());
@@ -545,11 +546,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             TypeDeclarationSyntax? within = operation.Syntax.FirstAncestorOrSelf<TypeDeclarationSyntax>();
             IReadOnlyList<IMethodSymbol>? callees = NoCallee;
             for (INamedTypeSymbol? type = used.OriginalDefinition;
-                type is not null && !type.DeclaringSyntaxReferences.IsEmpty;
+                type is not null && !type.DeclarationsIn(compilation).IsEmpty;
                 type = operation is IObjectCreationOperation ? type.BaseType?.OriginalDefinition : null)
             {
                 // Without a static constructor the initializers may wait for the first static field access, in the type or out of it.
-                if (!type.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() == within)
+                if (!type.DeclarationsIn(compilation).Any(reference => reference.GetSyntax() == within)
                     || (operation is IFieldReferenceOperation && type.StaticConstructors.All(static made => made.IsImplicitlyDeclared)))
                 {
                     callees = Both(callees, TypeInitializerOf(type, compilation));
@@ -584,7 +585,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var run = new List<IMethodSymbol>(type.StaticConstructors.Where(static constructor => !constructor.IsImplicitlyDeclared));
-            IEnumerable<EqualsValueClauseSyntax> initializers = type.DeclaringSyntaxReferences
+            IEnumerable<EqualsValueClauseSyntax> initializers = type.DeclarationsIn(compilation)
                 .Select(static reference => reference.GetSyntax())
                 .OfType<TypeDeclarationSyntax>()
                 .SelectMany(static declaration => declaration.Members)
@@ -598,9 +599,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 .OfType<EqualsValueClauseSyntax>();
             foreach (EqualsValueClauseSyntax initializer in initializers)
             {
-                // An initializer of a referenced project's type can't be read here.
-                if (!compilation.ContainsSyntaxTree(initializer.SyntaxTree)
-                    || Analysis.CompilationModels.Of(compilation, initializer.SyntaxTree).GetOperation(initializer.Value) is not { } value)
+                if (Analysis.CompilationModels.Of(compilation, initializer.SyntaxTree).GetOperation(initializer.Value) is not { } value)
                 {
                     return null;
                 }
@@ -635,7 +634,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return false;
                 }
 
-                if (node is IMethodReferenceOperation { Method: { DeclaringSyntaxReferences.IsEmpty: false } handed } && !IsOnlyMade(node, value))
+                if (node is IMethodReferenceOperation { Method: { } handed } && !handed.DeclarationsIn(compilation).IsEmpty && !IsOnlyMade(node, value))
                 {
                     run.Add(handed);
                 }
@@ -651,8 +650,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
 
                 run.AddRange(hidden);
-                run.AddRange(WrittenCalleesOf(node));
-                if (TypeUsedBy(node) is { DeclaringSyntaxReferences.IsEmpty: false } used)
+                run.AddRange(WrittenCalleesOf(node, compilation));
+                if (TypeUsedBy(node) is { } used && !used.DeclarationsIn(compilation).IsEmpty)
                 {
                     if (InitializerCodeOf(used.OriginalDefinition, compilation, visited) is not { } nested)
                     {
@@ -679,12 +678,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         }
 
         // The methods of the program that a written call, creation or property use names.
-        private static IEnumerable<IMethodSymbol> WrittenCalleesOf(IOperation operation) =>
+        private static IEnumerable<IMethodSymbol> WrittenCalleesOf(IOperation operation, Compilation compilation) =>
             operation switch
             {
-                IInvocationOperation { TargetMethod: { DeclaringSyntaxReferences.IsEmpty: false } called } => new[] { called },
-                IObjectCreationOperation { Constructor: { } made } when !made.ContainingType.DeclaringSyntaxReferences.IsEmpty => new[] { made },
-                IPropertyReferenceOperation { Property: { DeclaringSyntaxReferences.IsEmpty: false } property } =>
+                IInvocationOperation { TargetMethod: { } called } when !called.DeclarationsIn(compilation).IsEmpty => new[] { called },
+                IObjectCreationOperation { Constructor: { } made } when !made.ContainingType.DeclarationsIn(compilation).IsEmpty => new[] { made },
+                IPropertyReferenceOperation { Property: { } property } when !property.DeclarationsIn(compilation).IsEmpty =>
                     new[] { property.GetMethod, property.SetMethod }.OfType<IMethodSymbol>(),
                 _ => Enumerable.Empty<IMethodSymbol>(),
             };
@@ -767,9 +766,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static bool IsNonKillingProperty(IPropertySymbol property, Compilation? compilation)
         {
+            // Without a compilation nothing is known to be declared here: only a library's property is known not to kill.
             if (compilation is null)
             {
-                return IsLibraryProperty(property, compilation: null) || IsPlainAutoProperty(property);
+                return IsLibraryProperty(property, compilation: null);
             }
 
             var cache = NonKillingPropertyCache.GetValue(
@@ -778,7 +778,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IPropertySymbol original = property.OriginalDefinition;
             return cache.TryGetValue(original, out bool nonKilling)
                 ? nonKilling
-                : cache.GetOrAdd(original, target => IsLibraryProperty(target, compilation) || IsPlainAutoProperty(target));
+                : cache.GetOrAdd(original, target => IsLibraryProperty(target, compilation) || IsPlainAutoProperty(target, compilation));
         }
 
         private static bool IsEmptyListCreation(IObjectCreationOperation creation) =>
@@ -791,7 +791,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             IMethodSymbol method = invocation.TargetMethod;
             INamedTypeSymbol? owner = method.ContainingType;
-            if (owner is null || !WellKnown.IsDeclaredInMetadata(owner))
+            if (owner is null || !WellKnown.IsFromABinary(owner))
             {
                 return false;
             }
@@ -959,17 +959,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// True for an auto-property that no subclass can replace: its accessors are generated and only read or write
         /// the backing field.
         /// </summary>
-        public static bool IsPlainAutoProperty(IPropertySymbol property) =>
+        public static bool IsPlainAutoProperty(IPropertySymbol property, Compilation compilation) =>
             !property.IsVirtual
             && !property.IsAbstract
             && !property.IsOverride
             && property.ExplicitInterfaceImplementations.IsEmpty
-            && TrackedValue.HandsOutItsField(property)
-            && TrackedValue.StoresInItsField(property);
+            && TrackedValue.HandsOutItsField(property, compilation)
+            && TrackedValue.StoresInItsField(property, compilation);
 
         /// <summary>True for a stateless property of an SDK-shipped library type other than the few that read changing state, such as Lazy.Value, Task.Result or IEnumerator.Current.</summary>
         public static bool IsLibraryProperty(IPropertySymbol property, Compilation? compilation) =>
-            !WellKnown.HasSourceLocation(property)
+            !WellKnown.IsWrittenInSource(property)
             && !IsImpureLibraryProperty(property)
             && ((compilation is not null && DotNetAssemblies.ShipsWithSdk(compilation, property.ContainingType))
                 || (property.SetMethod is null && IsReadOnlyRoslynMetadataOwner(property.ContainingType)));

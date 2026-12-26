@@ -176,7 +176,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (active.Count >= _limits.CrossMethodDepth)
             {
-                Analysis.DialHits.Note(Analysis.DialKind.CrossMethodDepth, parameter.ContainingSymbol.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                Analysis.DialHits.Note(Analysis.DialKind.CrossMethodDepth, parameter.ContainingSymbol.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax());
                 _activeMemberCuts++;
                 return ValueFact.Top;
             }

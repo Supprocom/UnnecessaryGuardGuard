@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.ClassOne
 {
@@ -24,11 +25,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             && IsSliceWithStart(slice);
 
         /// <summary>True when the call has the syntax/symbol shape of one of the modelled quiet calls before state evaluation.</summary>
-        internal static bool CanBeQuietModelledCallShape(IInvocationOperation invocation) =>
+        internal static bool CanBeQuietModelledCallShape(IInvocationOperation invocation, Compilation compilation) =>
             IsSliceWithStart(invocation)
             || IsSliceWithStartAndLength(invocation)
             || FrameworkApi.Is(invocation.TargetMethod, "System.Buffers.BuffersExtensions.CopyTo<T>(in System.Buffers.ReadOnlySequence<T>, System.Span<T>)")
-            || IsReturnOfTrivialValue(invocation);
+            || IsReturnOfTrivialValue(invocation, compilation);
 
         /// <summary>True when the node is one of the modelled operations, and does what the model says in the state.</summary>
         public static bool IsQuietModelled(IOperation node, MethodFacts facts, FactState state) =>
@@ -38,7 +39,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IInvocationOperation invocation => IsSliceFromZero(invocation, facts, state)
                     || IsEmptySlice(invocation, facts, state)
                     || IsCopyToOfEmpty(invocation, facts, state)
-                    || IsReturnOfTrivialValue(invocation),
+                    || IsReturnOfTrivialValue(invocation, facts.Context.Compilation),
                 _ => false,
             };
 
@@ -85,7 +86,7 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         // A method of the compilation whose body is `return <literal | default | default!>;` (a block or an expression body): kinds of syntax
         // that cannot write, call or throw. The value it returns comes from the facts of its return.
-        private static bool IsReturnOfTrivialValue(IInvocationOperation invocation)
+        private static bool IsReturnOfTrivialValue(IInvocationOperation invocation, Compilation compilation)
         {
             IMethodSymbol method = invocation.TargetMethod.OriginalDefinition;
             bool canBeOverridden = (method.IsVirtual || method.IsOverride) && !method.IsSealed && !method.ContainingType.IsSealed;
@@ -98,7 +99,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax? syntax = null;
-            foreach (SyntaxReference declaration in method.DeclaringSyntaxReferences)
+            foreach (SyntaxReference declaration in method.DeclarationsIn(compilation))
             {
                 if (declaration.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax candidate
                     && (candidate.Body is not null || candidate.ExpressionBody is not null))

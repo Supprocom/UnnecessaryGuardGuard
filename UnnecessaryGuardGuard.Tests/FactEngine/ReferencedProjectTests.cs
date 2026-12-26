@@ -1,4 +1,7 @@
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Tests.Harness;
@@ -7,8 +10,8 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.FactEngine
 {
     /// <summary>
-    /// A referenced project reaches the analyzer as its compilation in <c>ugg report</c> and an editor. Its symbols then have
-    /// syntax of their own, which no model here reads.
+    /// A referenced project reaches the analyzer as a dll in a build and as its compilation in <c>ugg report</c> and an editor.
+    /// Its symbols then have syntax of their own: no model here reads it, and the findings are the build's.
     /// </summary>
     public sealed class ReferencedProjectTests
     {
@@ -161,16 +164,30 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             """;
 
         [Fact]
-        public async Task AProjectReferenceRaisesNoAnalyzerExceptionAsync()
+        public async Task AProjectReferenceGivesTheFindingsOfTheDllAsync()
         {
             var library = AnalyzerHarness.Compile(HarnessOptions.Default with { AssemblyName = "Lib" }, Library);
             Assert.Empty(AnalyzerHarness.CompilerErrors(library));
-            var options = HarnessOptions.Default with { ExtraReferences = new List<MetadataReference> { library.ToMetadataReference() } };
+            using var image = new MemoryStream();
+            Assert.True(library.Emit(image).Success);
+
+            var asDll = await FindingsAsync(MetadataReference.CreateFromImage(image.ToArray())).ConfigureAwait(true);
+            var asProject = await FindingsAsync(library.ToMetadataReference()).ConfigureAwait(true);
+
+            Assert.DoesNotContain(asProject, line => line.StartsWith("AD0001", System.StringComparison.Ordinal));
+            Assert.NotEmpty(asDll);
+            Assert.Equal(asDll, asProject);
+        }
+
+        private static async Task<string[]> FindingsAsync(MetadataReference library)
+        {
+            var options = HarnessOptions.Default with { ExtraReferences = new List<MetadataReference> { library } };
             Assert.Empty(AnalyzerHarness.CompilerErrors(AnalyzerHarness.Compile(options, Application)));
-
             var diagnostics = await AnalyzerHarness.RunAsync(options, null, Application).ConfigureAwait(true);
-
-            Assert.DoesNotContain(diagnostics, found => string.Equals(found.Id, "AD0001", System.StringComparison.Ordinal));
+            return diagnostics.Where(found => found.Id != "UGG0001")
+                .Select(found => found.Id + " " + found.Location.GetLineSpan().StartLinePosition + " " + found.GetMessage(CultureInfo.InvariantCulture))
+                .OrderBy(line => line, System.StringComparer.Ordinal)
+                .ToArray();
         }
     }
 }

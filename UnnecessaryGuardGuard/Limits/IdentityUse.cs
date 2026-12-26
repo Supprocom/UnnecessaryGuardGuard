@@ -57,11 +57,10 @@ namespace UnnecessaryGuardGuard.Limits
 
         private bool ComputeIsOnlyComparedWithConstants(ISymbol definition)
         {
-            foreach (var reference in definition.DeclaringSyntaxReferences)
+            foreach (var reference in definition.DeclarationsIn(_compilation))
             {
                 // A pattern variable, an out variable, a foreach variable or a parameter gets its value from somewhere else: not proven.
-                // A referenced project's declaration can't be read here either.
-                if (!_compilation.ContainsSyntaxTree(reference.SyntaxTree) || reference.GetSyntax() is not VariableDeclaratorSyntax)
+                if (reference.GetSyntax() is not VariableDeclaratorSyntax)
                 {
                     return false;
                 }

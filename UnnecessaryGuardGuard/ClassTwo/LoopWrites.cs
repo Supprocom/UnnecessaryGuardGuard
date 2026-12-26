@@ -118,7 +118,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     AddTarget(argument.Value);
                     break;
                 case IInvocationOperation invocation:
-                    HasUnknownCall |= !PureCalls.IsAllowed(invocation, _symbolFacts);
+                    HasUnknownCall |= !PureCalls.IsAllowed(invocation, _symbolFacts, _compilation);
                     break;
                 case IObjectCreationOperation:
                 case IAwaitOperation:

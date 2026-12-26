@@ -3,6 +3,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -17,7 +18,7 @@ namespace UnnecessaryGuardGuard.Guards
         public static OtherRoute Find(Compilation compilation, IConditionalOperation conditional, IReadOnlyList<IOperation> bypassedRegion)
         {
             var scope = StateWrites.ScopeOf(conditional);
-            if (EnclosingLoopRerunsIt(conditional, scope))
+            if (EnclosingLoopRerunsIt(compilation, conditional, scope))
             {
                 return OtherRoute.EnclosingLoopRerunsIt;
             }
@@ -37,7 +38,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The condition compares the inner loop's element with a value that is new in each iteration of an outer loop: the outer loop
         // meets the same element again under another value.
-        private static bool EnclosingLoopRerunsIt(IConditionalOperation conditional, IOperation scope)
+        private static bool EnclosingLoopRerunsIt(Compilation compilation, IConditionalOperation conditional, IOperation scope)
         {
             var loops = StateWrites.EnclosingLoops(conditional, scope);
             // UGG override: UGG7001
@@ -54,7 +55,7 @@ namespace UnnecessaryGuardGuard.Guards
             var arms = SplitOrArms(conditional.Condition);
             foreach (var outer in loops.Where(loop => !ReferenceEquals(loop, inner)))
             {
-                if (innerCollectionSymbols.Any(sym => sym.DeclaringSyntaxReferences.Any(r => outer.Syntax.Span.Contains(r.Span) && !inner.Syntax.Span.Contains(r.Span))))
+                if (innerCollectionSymbols.Any(sym => sym.DeclarationsIn(compilation).Any(r => r.SyntaxTree == outer.Syntax.SyntaxTree && outer.Syntax.Span.Contains(r.Span) && !inner.Syntax.Span.Contains(r.Span))))
                 {
                     continue;
                 }
@@ -62,10 +63,10 @@ namespace UnnecessaryGuardGuard.Guards
                 var armHasElementAndOuter = arms.All(arm =>
                 {
                     var tested = OtherCodeHandles.TestedSymbols(arm, scope);
-                    var hasElement = tested.Any(symbol => symbol.DeclaringSyntaxReferences.Any(reference => inner.Syntax.Span.Contains(reference.Span)));
+                    var hasElement = tested.Any(symbol => symbol.DeclarationsIn(compilation).Any(reference => reference.SyntaxTree == inner.Syntax.SyntaxTree && inner.Syntax.Span.Contains(reference.Span)));
                     var hasOuter = tested.Any(symbol =>
                         symbol is ILocalSymbol or IParameterSymbol
-                        && symbol.DeclaringSyntaxReferences.Any(reference => outer.Syntax.Span.Contains(reference.Span) && !inner.Syntax.Span.Contains(reference.Span)));
+                        && symbol.DeclarationsIn(compilation).Any(reference => reference.SyntaxTree == outer.Syntax.SyntaxTree && outer.Syntax.Span.Contains(reference.Span) && !inner.Syntax.Span.Contains(reference.Span)));
                     return hasElement && hasOuter;
                 });
                 if (armHasElementAndOuter)
@@ -176,7 +177,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static System.Collections.Immutable.ImmutableArray<(IMethodSymbol Method, HashSet<ISymbol> CollectionRefs)> ComputeTypeForEachLoops(Compilation compilation, INamedTypeSymbol type)
         {
             var builder = System.Collections.Immutable.ImmutableArray.CreateBuilder<(IMethodSymbol Method, HashSet<ISymbol> CollectionRefs)>();
-            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            foreach (var syntaxReference in type.DeclarationsIn(compilation))
             {
                 var declaration = syntaxReference.GetSyntax();
                 if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))

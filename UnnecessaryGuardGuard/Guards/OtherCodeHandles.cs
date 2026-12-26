@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -40,7 +41,7 @@ namespace UnnecessaryGuardGuard.Guards
                 (HandledBy.TheConditionDoesTheWork, () => ConditionDoesTheWork(compilation, conditional, exitingBranch)),
                 (HandledBy.BranchOwnWork, () => BranchDoesOwnWork(compilation, conditional, exitingBranch)),
                 (HandledBy.LaterLoopOverTheSame, () => LaterLoopHandles(conditional, scope)),
-                (HandledBy.CountedBeforeTheExit, () => CountedBefore(conditional, scope, writes, bypassedRegion)),
+                (HandledBy.CountedBeforeTheExit, () => CountedBefore(compilation, conditional, scope, writes, bypassedRegion)),
                 (HandledBy.BitmaskSetByTheMethod, () => TestsABitSetByTheMethod(conditional, scope)),
                 (HandledBy.LaterCallIteratesTheSame, () => LaterCallIteratesTheSame(compilation, conditional, scope)),
                 (HandledBy.EntriesWrittenExplicitly, () => EntriesWrittenBefore(conditional, scope, writes, bypassedRegion)),
@@ -227,7 +228,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static ImmutableArray<(IMethodSymbol Method, bool Reached, ImmutableArray<ISymbol> Kinds)> ComputeHandledKindsByType(Compilation compilation, INamedTypeSymbol type)
         {
             var builder = ImmutableArray.CreateBuilder<(IMethodSymbol Method, bool Reached, ImmutableArray<ISymbol> Kinds)>();
-            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            foreach (var syntaxReference in type.DeclarationsIn(compilation))
             {
                 var declaration = syntaxReference.GetSyntax();
                 if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))
@@ -407,7 +408,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            foreach (var syntaxReference in type.DeclarationsIn(compilation))
             {
                 var decl = syntaxReference.GetSyntax();
                 if (!compilation.ContainsSyntaxTree(decl.SyntaxTree))
@@ -483,7 +484,7 @@ namespace UnnecessaryGuardGuard.Guards
                 case IInvocationOperation call when positive
                     && call.TargetMethod.ReturnType.SpecialType == SpecialType.System_Boolean
                     && !UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(compilation, call.TargetMethod)
-                    && !call.TargetMethod.DeclaringSyntaxReferences.IsEmpty:
+                    && !call.TargetMethod.DeclarationsIn(compilation).IsEmpty:
                     kinds.Add(call.TargetMethod.OriginalDefinition);
                     break;
                 case IIsTypeOperation isType when positive:
@@ -523,7 +524,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+            foreach (var syntaxReference in type.DeclarationsIn(compilation))
             {
                 var declaration = syntaxReference.GetSyntax();
                 if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))
@@ -606,7 +607,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                if (writes.Any(write => SymbolEqualityComparer.Default.Equals(write.Symbol, symbol) && Persists(write, symbol, conditional, arm, bypassedRegion, loops, isConstructor))
+                if (writes.Any(write => SymbolEqualityComparer.Default.Equals(write.Symbol, symbol) && Persists(write, symbol, conditional, arm, bypassedRegion, loops, isConstructor, compilation))
                     || (!IsNonZeroCounterGate(arm, symbol) && CalleeWrites(compilation, scope, conditional.Condition, symbol)))
                 {
                     return true;
@@ -700,7 +701,7 @@ namespace UnnecessaryGuardGuard.Guards
             IOperation arm,
             IReadOnlyList<IOperation> bypassedRegion,
             List<ILoopOperation> loops,
-            bool isConstructor)
+            bool isConstructor, Compilation compilation)
         {
             switch (symbol)
             {
@@ -737,7 +738,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            var declared = symbol.DeclaringSyntaxReferences.FirstOrDefault()?.Span ?? default;
+            var declared = symbol.DeclarationsIn(compilation).FirstOrDefault()?.Span ?? default;
             return loops.Any(loop => StateWrites.IsInside(write.Node, loop) && !loop.Syntax.Span.Contains(declared));
         }
 
@@ -917,14 +918,14 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The statements before the if, in the blocks around it, count something (++, +=, Add) that lives outside the loop and is read
         // after the region: the skipped input was counted before it was passed over.
-        private static bool CountedBefore(IConditionalOperation conditional, IOperation scope, List<StateWrite> writes, IReadOnlyList<IOperation> region)
+        private static bool CountedBefore(Compilation compilation, IConditionalOperation conditional, IOperation scope, List<StateWrite> writes, IReadOnlyList<IOperation> region)
         {
             var loops = EnclosingLoops(conditional, scope);
             foreach (var write in writes)
             {
                 if (write.Node is not (IIncrementOrDecrementOperation or ICompoundAssignmentOperation)
                     || write.Node.Syntax.SpanStart >= conditional.Syntax.SpanStart
-                    || !(write.Symbol is IFieldSymbol || loops.All(loop => !loop.Syntax.Span.Contains(write.Symbol.DeclaringSyntaxReferences.FirstOrDefault()?.Span ?? default)))
+                    || !(write.Symbol is IFieldSymbol || loops.All(loop => !write.Symbol.DeclarationsIn(compilation).Any(reference => reference.SyntaxTree == loop.Syntax.SyntaxTree && loop.Syntax.Span.Contains(reference.Span))))
                     || !loops.Any(loop => StateWrites.IsInside(write.Node, loop)))
                 {
                     continue;

@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.NullSafety
 {
@@ -25,12 +26,12 @@ namespace UnnecessaryGuardGuard.NullSafety
 
         public ImmutableArray<ISymbol> Members { get; }
 
-        public static TrackedMembers Of(INamedTypeSymbol type)
+        public static TrackedMembers Of(INamedTypeSymbol type, Compilation compilation)
         {
             var builder = ImmutableArray.CreateBuilder<ISymbol>();
             foreach (var member in type.GetMembers())
             {
-                if (IsTracked(member))
+                if (IsTracked(member, compilation))
                 {
                     builder.Add(member);
                 }
@@ -55,7 +56,7 @@ namespace UnnecessaryGuardGuard.NullSafety
             }
         }
 
-        private static bool IsTracked(ISymbol member)
+        private static bool IsTracked(ISymbol member, Compilation compilation)
         {
             switch (member)
             {
@@ -65,8 +66,8 @@ namespace UnnecessaryGuardGuard.NullSafety
                         && !field.IsImplicitlyDeclared
                         && !field.IsRequired
                         && NullFlow.IsNonNullDeclaration(field.Type, field.NullableAnnotation)
-                        && field.DeclaringSyntaxReferences.Length > 0
-                        && field.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer: null };
+                        && field.DeclarationsIn(compilation) is [var fieldDeclared, ..]
+                        && fieldDeclared.GetSyntax() is VariableDeclaratorSyntax { Initializer: null };
                 case IPropertySymbol property:
                     return !property.IsStatic
                         && !property.IsIndexer
@@ -74,8 +75,8 @@ namespace UnnecessaryGuardGuard.NullSafety
                         && !property.IsRequired
                         && property.ExplicitInterfaceImplementations.IsEmpty
                         && NullFlow.IsNonNullDeclaration(property.Type, property.NullableAnnotation)
-                        && property.DeclaringSyntaxReferences.Length > 0
-                        && property.DeclaringSyntaxReferences[0].GetSyntax() is PropertyDeclarationSyntax { Initializer: null } declaration
+                        && property.DeclarationsIn(compilation) is [var propertyDeclared, ..]
+                        && propertyDeclared.GetSyntax() is PropertyDeclarationSyntax { Initializer: null } declaration
                         && IsAutoProperty(declaration);
                 default:
                     return false;

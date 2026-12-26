@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -93,10 +94,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            foreach (var reference in method.DeclaringSyntaxReferences)
+            foreach (var reference in method.DeclarationsIn(_compilation))
             {
                 var node = reference.GetSyntax();
-                if (_compilation.ContainsSyntaxTree(node.SyntaxTree) && HasBody(node))
+                if (HasBody(node))
                 {
                     if (_seededDeclarations.TryGetValue(node, out (IOperation Operation, IMethodSymbol? Function) seeded))
                     {

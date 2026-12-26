@@ -380,7 +380,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             NeededBlocks needed)
         {
             BodyShape shape = ShapeOf(root);
-            if (shape.Graph is not { } graph)
+
+            // A body is read with its model: a root without one has no compilation to tell what is declared here.
+            if (shape.Graph is not { } graph || root.SemanticModel?.Compilation is not { } compilation)
             {
                 return null;
             }
@@ -396,7 +398,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
 
-            return SolveAndPublishBody(method, root, shape, graph, symbolFacts, stepLimit, removedConditions, needed, useBank, bankKey);
+            return SolveAndPublishBody(method, root, shape, graph, symbolFacts, stepLimit, removedConditions, needed, useBank, bankKey, compilation);
         }
 
         private static MethodFacts SolveAndPublishBody(
@@ -409,10 +411,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removedConditions,
             NeededBlocks needed,
             bool useBank,
-            SolveBankKey bankKey)
+            SolveBankKey bankKey,
+            Compilation compilation)
         {
             var recordedFacts = new RecordedSymbolFacts(symbolFacts);
-            FactContext context = CreateSolveContext(method, root, shape, recordedFacts);
+            FactContext context = CreateSolveContext(method, root, shape, recordedFacts, compilation);
             var facts = new MethodFacts(shape, graph, context, recordedFacts, stepLimit, removedConditions ?? Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>(), needed);
             SolveReceipt.Builder? receiptBuilder = useBank ? new SolveReceipt.Builder() : null;
             DialHits? dials = DialHits.Current;
@@ -446,9 +449,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return facts;
         }
 
-        private static FactContext CreateSolveContext(IMethodSymbol method, IOperation root, BodyShape shape, RecordedSymbolFacts recordedFacts)
+        private static FactContext CreateSolveContext(IMethodSymbol method, IOperation root, BodyShape shape, RecordedSymbolFacts recordedFacts, Compilation compilation)
         {
-            var context = new FactContext(method, recordedFacts, shape.Untracked, root.SemanticModel?.Compilation)
+            var context = new FactContext(method, recordedFacts, shape.Untracked, compilation)
             {
                 Root = root,
                 HeldField = (recordedFacts.Inner as CrossMethod.StartingValueFacts)?.Field,

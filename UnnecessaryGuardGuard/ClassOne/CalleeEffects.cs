@@ -8,6 +8,7 @@ using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.ClassOne
 {
@@ -270,8 +271,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                 case IPropertyReferenceOperation prop:
                     return (FactContext.IsSpanIndexer(prop) && StatementSafety.SpanIndexIsInRange(prop, facts, state))
                         || (prop.Arguments.IsEmpty
-                            && (FactCalls.IsLibraryProperty(prop.Property, facts.Context.Compilation ?? WellKnown.CompilationOf(prop))
-                                || FactCalls.IsPlainAutoProperty(prop.Property))
+                            && (FactCalls.IsLibraryProperty(prop.Property, facts.Context.Compilation)
+                                || FactCalls.IsPlainAutoProperty(prop.Property, facts.Context.Compilation))
                             && IsNonNullReceiver(prop.Instance, facts, state));
                 case IFieldReferenceOperation field:
                     return IsNonNullReceiver(field.Instance, facts, state);
@@ -285,8 +286,8 @@ namespace UnnecessaryGuardGuard.ClassOne
                         && !StatementSafety.MayThrowInState(conv, facts, state);
                 // A library method given a delegate may call it, and then what the delegate does happens here. A parameter typed
                 // object or Delegate can hold one, unless the value's own type can hold no delegate and runs no code of the analysed assembly.
-                case IInvocationOperation { TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty: true } outside
-                    when outside.Arguments.Any(CanHandOverADelegate):
+                case IInvocationOperation { TargetMethod: { } target } outside when target.OriginalDefinition.DeclarationsIn(facts.Context.Compilation).IsEmpty
+                    && outside.Arguments.Any(CanHandOverADelegate):
                     return false;
                 case IInvocationOperation inv:
                     return !StatementSafety.MayThrowInState(inv, facts, state)

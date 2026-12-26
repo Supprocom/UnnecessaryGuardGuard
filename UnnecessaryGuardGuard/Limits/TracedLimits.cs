@@ -621,7 +621,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return LimitReach.NotABound;
             }
 
-            if (!method.DeclaringSyntaxReferences.IsEmpty)
+            if (!method.DeclarationsIn(_state.Compilation).IsEmpty)
             {
                 return argument.Parameter is { } held ? OfBoundUses(held.OriginalDefinition) : LimitReach.NoMoment;
             }

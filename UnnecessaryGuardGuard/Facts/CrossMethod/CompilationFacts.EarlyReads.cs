@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             bool writtenOnce = member switch
             {
                 IFieldSymbol field => field.IsReadOnly && !field.IsConst,
-                IPropertySymbol property => TrackedValue.BackingFieldOf(property) is not null,
+                IPropertySymbol property => TrackedValue.BackingFieldOf(property, _compilation) is not null,
                 _ => false,
             };
             INamedTypeSymbol owner = member.ContainingType;
@@ -44,17 +44,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // A contract's fact holds only where StartsWithin found no early reader. A constructor of the type is solved in order.
             if (!writtenOnce
                 || owner.TypeKind != TypeKind.Class
-                || member.DeclaringSyntaxReferences.IsEmpty
+                || member.DeclarationsIn(_compilation).IsEmpty
                 || !ContractFactOf(member).SameAs(ValueFact.Top)
                 || (reader.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor && IsOrDerivesFrom(reader.ContainingType, owner)))
             {
                 return false;
-            }
-
-            // A referenced project's constructors can't be read here: the member may be read before it is set.
-            if (member.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree)))
-            {
-                return true;
             }
 
             EarlyReaders early = _earlyReaders.GetOrAdd(member, FindEarlyReaders);
@@ -77,7 +71,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             // A lambda or local function written where the member is not yet set.
-            return reader.DeclaringSyntaxReferences.Any(reference =>
+            return reader.DeclarationsIn(_compilation).Any(reference =>
                 early.Regions.Any(region => region.Tree == reference.SyntaxTree && region.Span.Contains(reference.Span)));
         }
 
@@ -85,12 +79,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             var found = new EarlyReaders();
             INamedTypeSymbol owner = member.ContainingType;
-            SyntaxNode? declaration = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
+            SyntaxNode? declaration = member.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax();
             bool initialized = declaration is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null };
             var writes = new List<(SyntaxNode Constructor, int End)>();
             foreach (IMethodSymbol constructor in member.IsStatic ? owner.StaticConstructors : owner.InstanceConstructors)
             {
-                if (constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ConstructorDeclarationSyntax body
+                if (constructor.DeclarationsIn(_compilation).FirstOrDefault()?.GetSyntax() is ConstructorDeclarationSyntax body
                     && LastWrite(body, member) is { } end)
                 {
                     writes.Add((body, end));
@@ -137,15 +131,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             for (INamedTypeSymbol? type = owner.BaseType; type is not null && type.SpecialType is not (SpecialType.System_Object or SpecialType.System_ValueType); type = type.BaseType)
             {
-                if (type.DeclaringSyntaxReferences.IsEmpty
-                    || type.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree)))
+                if (type.DeclarationsIn(_compilation).IsEmpty)
                 {
                     RunOverridesOfLibraries(found, owner);
                     Drain(found, owner);
                     continue;
                 }
 
-                foreach (SyntaxReference reference in type.InstanceConstructors.SelectMany(static constructor => constructor.DeclaringSyntaxReferences))
+                foreach (SyntaxReference reference in type.InstanceConstructors.SelectMany(constructor => constructor.DeclarationsIn(_compilation)))
                 {
                     if (reference.GetSyntax() is ConstructorDeclarationSyntax body)
                     {
@@ -159,7 +152,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private void FindStaticEarlyReaders(EarlyReaders found, ISymbol member, SyntaxNode own, bool initialized, List<(SyntaxNode Constructor, int End)> writes)
         {
             INamedTypeSymbol owner = member.ContainingType;
-            foreach (SyntaxReference reference in owner.DeclaringSyntaxReferences)
+            foreach (SyntaxReference reference in owner.DeclarationsIn(_compilation))
             {
                 if (reference.GetSyntax() is not TypeDeclarationSyntax declaration)
                 {
@@ -276,7 +269,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             // A library's own method on the object can call back only what overrides something of a library.
-            if (called.DeclaringSyntaxReferences.IsEmpty && !called.IsVirtual && !called.IsAbstract)
+            if (called.DeclarationsIn(_compilation).IsEmpty && !called.IsVirtual && !called.IsAbstract)
             {
                 if (called.ContainingType.SpecialType != SpecialType.System_Object && !called.IsImplicitlyDeclared)
                 {
@@ -301,8 +294,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 if (!ReferenceEquals(slot, member)
                     && slot is { ContainingType.SpecialType: not (SpecialType.System_Object or SpecialType.System_ValueType) }
-                    && (slot.DeclaringSyntaxReferences.IsEmpty
-                        || slot.DeclaringSyntaxReferences.Any(reference => !_compilation.ContainsSyntaxTree(reference.SyntaxTree))))
+                    && !slot.IsDeclaredIn(_compilation))
                 {
                     Run(found, member, isStatic: false);
                 }
@@ -340,15 +332,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _ = found.Methods.Add(method.OriginalDefinition);
             }
 
-            foreach (SyntaxReference reference in called.OriginalDefinition.DeclaringSyntaxReferences)
+            foreach (SyntaxReference reference in called.OriginalDefinition.DeclarationsIn(_compilation))
             {
-                // A referenced project's body can't be read here: like a library's, it can call back what overrides it.
-                if (!_compilation.ContainsSyntaxTree(reference.SyntaxTree))
-                {
-                    RunOverridesOfLibraries(found, owner);
-                    continue;
-                }
-
                 ReadRegion(found, owner, reference.GetSyntax(), int.MaxValue, isStatic);
             }
 

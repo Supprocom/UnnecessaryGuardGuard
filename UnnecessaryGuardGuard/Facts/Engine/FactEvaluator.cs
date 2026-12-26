@@ -5,6 +5,7 @@ using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
@@ -209,7 +210,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            foreach (SyntaxReference syntaxRef in field.DeclaringSyntaxReferences)
+            foreach (SyntaxReference syntaxRef in field.DeclarationsIn(compilation))
             {
                 if (compilation.ContainsSyntaxTree(syntaxRef.SyntaxTree)
                     && syntaxRef.GetSyntax() is Microsoft.CodeAnalysis.CSharp.Syntax.VariableDeclaratorSyntax { Initializer.Value: { } initSyntax })

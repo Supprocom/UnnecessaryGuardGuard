@@ -98,7 +98,7 @@ namespace UnnecessaryGuardGuard.Typing
             var method = member is IPropertySymbol property ? property.GetMethod : member as IMethodSymbol;
             // Only a member written in source can be one, and asking about the others costs.
             if (method is null
-                || method.DeclaringSyntaxReferences.IsEmpty
+                || method.DeclarationsIn(_state.Compilation).IsEmpty
                 || method.ReturnsVoid || method.IsVirtual || method.IsAbstract || method.IsOverride || method.IsAsync
                 || method.ContainingType.TypeKind == TypeKind.Interface
                 || method.MethodKind is not (MethodKind.Ordinary or MethodKind.PropertyGet)
@@ -109,7 +109,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return null;
             }
 
-            var declaration = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
+            var declaration = method.DeclarationsIn(_state.Compilation).FirstOrDefault()?.GetSyntax();
             var expression = declaration switch
             {
                 MethodDeclarationSyntax written => written.ExpressionBody?.Expression ?? Returned(written.Body),

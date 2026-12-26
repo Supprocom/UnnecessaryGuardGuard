@@ -95,9 +95,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         // A cheap syntactic test first, so most methods never reach the operation tree.
-        private static bool HasOnlyThrowingTests(IMethodSymbol method)
+        private bool HasOnlyThrowingTests(IMethodSymbol method)
         {
-            foreach (var declarationReference in method.DeclaringSyntaxReferences)
+            foreach (var declarationReference in method.DeclarationsIn(_compilation))
             {
                 if (declarationReference.GetSyntax() is MethodDeclarationSyntax { Body: { } body })
                 {
