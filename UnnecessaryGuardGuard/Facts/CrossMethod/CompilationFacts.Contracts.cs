@@ -29,6 +29,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         internal bool HasContractAttributes => _hasContractAttributes;
 
+        internal IEnumerable<(IOperation Element, IOperation? Value, IMethodSymbol Add)> CollectionAddCallsOf(ICollectionExpressionOperation collection) =>
+            Index.CollectionAddCallsOf(_compilation, collection);
+
         /// <summary>
         /// True when the symbol's contract attributes count: it is declared in this compilation, or in an assembly that
         /// carries the analyzed marker (spec 18). Otherwise they are ignored: no fact and no error.
@@ -85,16 +88,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            bool strict = Routes.IsReached(key, RouteMode.Strict);
-            bool missed = Routes.IsReached(key, RouteMode.AssumeUnresolvedMiss);
-            bool closed = Routes.IsReached(key, RouteMode.AssumeEntriesClosed);
-            Footprint.Current?.ReadMode(strict, missed, closed);
-            return _mode switch
-            {
-                RouteMode.AssumeUnresolvedMiss => missed,
-                RouteMode.AssumeEntriesClosed => closed,
-                _ => strict,
-            };
+            BreakRoutes routes = Routes;
+            ISymbol routeKey = BreakRoutes.KeyOf(key);
+            bool resolved = routes.HasEdgesForKey(routeKey);
+            bool strict = resolved || routes.HasUnresolvedForKey(routeKey);
+            Footprint.Current?.ReadMode(strict, resolved, strict);
+            return _mode == RouteMode.AssumeUnresolvedMiss ? resolved : strict;
         }
 
         // The symbols a request asked a fact about, and the fields it asked about as shared: the members of its closure that hold them.

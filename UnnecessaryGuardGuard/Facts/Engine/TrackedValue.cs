@@ -23,6 +23,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Kind = kind;
             Symbol = symbol;
             Type = type;
+            IsWriteOncePropertyOrBacking = kind == TrackedKind.Field
+                && symbol is IFieldSymbol { AssociatedSymbol: IPropertySymbol } backing
+                && (backing.IsReadOnly || IsBackingOfWriteOnceProperty(backing));
             _hash = ComputeHash(kind, symbol, default, null, null, null);
         }
 
@@ -41,6 +44,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Symbol = property;
             Instance = instance;
             Type = property.Type;
+            IsWriteOncePropertyOrBacking = true;
             _hash = ComputeHash(TrackedKind.Member, property, default, null, instance, null);
         }
 
@@ -115,9 +119,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Kind == TrackedKind.Element || (Kind == TrackedKind.Field && Symbol is IFieldSymbol { IsReadOnly: false } mutable && !IsBackingOfWriteOnceProperty(mutable));
 
         /// <summary>True for a property member key or the backing field of a get-only or init-only property.</summary>
-        public bool IsWriteOncePropertyOrBacking =>
-            (Kind == TrackedKind.Member && Symbol is IPropertySymbol)
-            || (Kind == TrackedKind.Field && Symbol is IFieldSymbol { AssociatedSymbol: IPropertySymbol } backing && (backing.IsReadOnly || IsBackingOfWriteOnceProperty(backing)));
+        public bool IsWriteOncePropertyOrBacking { get; }
 
         /// <summary>
         /// The backing field a get-only or init-only property's value is: null when an accessor does more than hand the field out

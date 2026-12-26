@@ -36,12 +36,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private Dictionary<TrackedValue, ValueFact>? _solveDefaults;
         private Dictionary<IOperation, TrackedValue?>? _solveOpKeys;
+        private Dictionary<TrackedValue, bool>? _solveMayChangeByRoute;
+        private List<TrackedValue>? _solveRouteChangeable;
+        private int _solveRouteScannedCount;
         private Dictionary<TrackedValue, int>? _frozenIds;
         private TrackedValue[] _frozenKeys = System.Array.Empty<TrackedValue>();
         private IReadOnlyList<TrackedValue> _frozenNonLocals = System.Array.Empty<TrackedValue>();
         private IReadOnlyList<TrackedValue> _frozenRouteChecked = System.Array.Empty<TrackedValue>();
         private Dictionary<TrackedValue, TrackedValue[]>? _frozenDerived;
         private Dictionary<TrackedValue, TrackedValue[]>? _frozenReaders;
+        private bool _frozenRouteAllNone;
         private bool _hasPostSolveIds;
         private bool _hasPostSolveDerived;
         private bool _solving;
@@ -99,6 +103,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _solving = true;
             _solveDefaults = new Dictionary<TrackedValue, ValueFact>();
             _solveOpKeys = new Dictionary<IOperation, TrackedValue?>(OperationReferenceComparer.Instance);
+            _solveMayChangeByRoute = new Dictionary<TrackedValue, bool>();
+            _solveRouteChangeable = null;
+            _solveRouteScannedCount = 0;
         }
 
         /// <summary>Clears the single-thread solve caches and publishes lock-free read snapshots before the engine is shared.</summary>
@@ -118,6 +125,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _solving = false;
             _solveDefaults = null;
             _solveOpKeys = null;
+            _solveMayChangeByRoute = null;
+            _solveRouteChangeable = null;
+            _solveRouteScannedCount = 0;
         }
 
         private static Dictionary<TrackedValue, TrackedValue[]>? FreezeLinkLists(Dictionary<TrackedValue, List<TrackedValue>> source)
@@ -409,12 +419,112 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
+        /// <summary>The route-changeable write-once property and backing-field keys noted so far under this context's route mode.</summary>
+        internal IReadOnlyList<TrackedValue> RouteChangeableKeys
+        {
+            get
+            {
+                if (_solving)
+                {
+                    int total = _routeCheckedList.Count;
+                    if (total == 0)
+                    {
+                        return System.Array.Empty<TrackedValue>();
+                    }
+
+                    for (int i = _solveRouteScannedCount; i < total; i++)
+                    {
+                        TrackedValue candidate = _routeCheckedList[i];
+                        if (MayChangeByRoute(candidate))
+                        {
+                            (_solveRouteChangeable ??= new List<TrackedValue>()).Add(candidate);
+                        }
+                    }
+
+                    _solveRouteScannedCount = total;
+                    return _solveRouteChangeable is null ? System.Array.Empty<TrackedValue>() : _solveRouteChangeable;
+                }
+
+                bool fromFrozen = _frozenIds is not null && !System.Threading.Volatile.Read(ref _hasPostSolveDerived);
+                if (fromFrozen && System.Threading.Volatile.Read(ref _frozenRouteAllNone))
+                {
+                    return System.Array.Empty<TrackedValue>();
+                }
+
+                IReadOnlyList<TrackedValue> candidates = fromFrozen ? _frozenRouteChecked : RouteCheckedKeys;
+                if (candidates.Count == 0 || CompilationFacts is not { } compFacts || !compFacts.Routes.HasPotentialMemberWriteRoutes)
+                {
+                    return System.Array.Empty<TrackedValue>();
+                }
+
+                return ScanPostSolveRouteChangeable(candidates, compFacts, fromFrozen);
+            }
+        }
+
+        private IReadOnlyList<TrackedValue> ScanPostSolveRouteChangeable(
+            IReadOnlyList<TrackedValue> candidates,
+            CrossMethod.CompilationFacts compFacts,
+            bool fromFrozen)
+        {
+            CrossMethod.BreakRoutes routes = compFacts.Routes;
+            bool allNone = fromFrozen;
+            List<TrackedValue>? changeable = null;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                TrackedValue candidate = candidates[i];
+                if (!candidate.IsWriteOncePropertyOrBacking || candidate.Symbol is not { } symbol)
+                {
+                    continue;
+                }
+
+                CrossMethod.RouteWriteKind status = routes.WriteKindOfKey(CrossMethod.BreakRoutes.KeyOf(symbol));
+                if (status == CrossMethod.RouteWriteKind.Definite)
+                {
+                    allNone = false;
+                    (changeable ??= new List<TrackedValue>()).Add(candidate);
+                }
+                else if (status == CrossMethod.RouteWriteKind.UnresolvedOnly)
+                {
+                    allNone = false;
+                    SolveReceipt.NoteUncacheable();
+                    CrossMethod.Footprint.Current?.ReadMode(strict: true, missed: false, closed: true);
+                    if (compFacts.Mode != CrossMethod.RouteMode.AssumeUnresolvedMiss)
+                    {
+                        (changeable ??= new List<TrackedValue>()).Add(candidate);
+                    }
+                }
+            }
+
+            if (allNone)
+            {
+                System.Threading.Volatile.Write(ref _frozenRouteAllNone, true);
+            }
+
+            return changeable is null ? System.Array.Empty<TrackedValue>() : changeable;
+        }
+
         /// <summary>True when a reflection, backing-field, or deserialization route in the analysed code can write this property or backing field.</summary>
-        public bool MayChangeByRoute(TrackedValue key) =>
-            key.IsWriteOncePropertyOrBacking
-            && key.Symbol is { } symbol
-            && CompilationFacts is { } compFacts
-            && compFacts.MayBeWrittenByRoute(symbol);
+        public bool MayChangeByRoute(TrackedValue key)
+        {
+            if (!key.IsWriteOncePropertyOrBacking || key.Symbol is not { } symbol || CompilationFacts is not { } compFacts)
+            {
+                return false;
+            }
+
+            if (_solveMayChangeByRoute is { } cache)
+            {
+                if (cache.TryGetValue(key, out bool cached))
+                {
+                    return cached;
+                }
+
+                bool mayChange = compFacts.MayBeWrittenByRoute(symbol);
+                cache[key] = mayChange;
+                return mayChange;
+            }
+
+            return compFacts.MayBeWrittenByRoute(symbol);
+        }
 
         /// <summary>Notes the definition a state holds for a key, so that it is found from the values it reads.</summary>
         public void NoteDefinition(TrackedValue key, FactDefinition definition)

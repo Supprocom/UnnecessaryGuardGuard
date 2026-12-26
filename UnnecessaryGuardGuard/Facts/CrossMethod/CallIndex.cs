@@ -16,12 +16,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     /// </summary>
     internal sealed class CallIndex
     {
+        private const int MinExtensionAddParameters = 2;
+        private static readonly List<(int ElementIndex, IMethodSymbol Add)> NoIndexedCollectionAddCalls = new();
+
         private readonly Dictionary<ISymbol, List<CallSite>> _sites = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _escaped = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _directEscaped = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<IMethodSymbol, HashSet<IMethodSymbol>> _delegateTargets = new(SymbolEqualityComparer.Default);
         private readonly HashSet<IMethodSymbol> _untypedDelegates = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<IMethodSymbol, List<CollectionAddSite>> _collectionAdds = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<SyntaxNode, List<(int ElementIndex, IMethodSymbol Add)>> _collectionAddCallsBySyntax = new();
         private readonly HashSet<ISymbol> _handedOut = new(SymbolEqualityComparer.Default);
 
         internal readonly record struct CollectionAddSite(IOperation Element, IOperation? Value, IMethodSymbol? Function, IOperation? FunctionRoot);
@@ -33,6 +37,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly HashSet<ITypeParameterSymbol> _castTypeParameters = new(SymbolEqualityComparer.Default);
         private readonly List<(ITypeParameterSymbol Parameter, ITypeSymbol Argument)> _instantiations = new();
         private Compilation? _compilation;
+        private bool _hasContracts;
+        private bool _hasSourceAdd;
+        private bool _hasSourceExtensionAdd;
 
         private BreakRoutes.Collector? _collector;
 
@@ -429,11 +436,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _ => false,
             };
 
-        public static CallIndex Build(Compilation compilation, BodySource bodies, bool isPackable = false)
+        public static CallIndex Build(Compilation compilation, BodySource bodies, bool isPackable = false, bool hasContracts = true)
         {
             var trees = System.Linq.Enumerable.ToList(compilation.SyntaxTrees);
             var boundTrees = Guards.ProgramIndex.InParallel(trees, tree => BindTreeDeclarations(bodies, tree));
-            var index = new CallIndex { _compilation = compilation, _collector = new BreakRoutes.Collector(compilation, isPackable) };
+            (bool hasSourceAdd, bool hasSourceExtensionAdd) = hasContracts ? (false, false) : DetectSourceAddMethods(compilation);
+            var index = new CallIndex
+            {
+                _compilation = compilation,
+                _hasContracts = hasContracts,
+                _hasSourceAdd = hasSourceAdd,
+                _hasSourceExtensionAdd = hasSourceExtensionAdd,
+                _collector = new BreakRoutes.Collector(compilation, isPackable),
+            };
             for (int i = 0; i < boundTrees.Length; i++)
             {
                 List<(IOperation Operation, IMethodSymbol? Function)> items = boundTrees[i];
@@ -447,6 +462,30 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             index.Routes = index._collector.Complete(index);
             index._collector = null;
             return index;
+        }
+
+        private static (bool HasSourceAdd, bool HasSourceExtensionAdd) DetectSourceAddMethods(Compilation compilation)
+        {
+            if (!compilation.ContainsSymbolsWithName(WellKnownMemberNames.CollectionInitializerAddMethodName, SymbolFilter.Member))
+            {
+                return (false, false);
+            }
+
+            bool hasAdd = false;
+            foreach (ISymbol symbol in compilation.GetSymbolsWithName(WellKnownMemberNames.CollectionInitializerAddMethodName, SymbolFilter.Member))
+            {
+                if (symbol is IMethodSymbol { Parameters.IsEmpty: false } method)
+                {
+                    hasAdd = true;
+                    if ((method.IsExtensionMethod && method.Parameters.Length >= MinExtensionAddParameters)
+                        || method.ContainingType is { IsExtension: true })
+                    {
+                        return (true, true);
+                    }
+                }
+            }
+
+            return (hasAdd, false);
         }
 
         private static List<(IOperation Operation, IMethodSymbol? Function)> BindTreeDeclarations(BodySource bodies, SyntaxTree tree)
@@ -602,25 +641,101 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
+        private bool CanCallSourceAdd(ITypeSymbol? type) =>
+            _hasSourceAdd && type is not null && (_hasSourceExtensionAdd || IsDeclaredHere(type));
+
         // A collection expression built by a constructor is filled through Add, which has no invocation node of its own.
         private void NoteCollectionAdd(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
-            if (operation is not ICollectionExpressionOperation { ConstructMethod.MethodKind: MethodKind.Constructor } collection
+            if (operation is not ICollectionExpressionOperation { ConstructMethod.MethodKind: MethodKind.Constructor, Elements.IsEmpty: false } collection
                 || (_compilation ?? collection.SemanticModel?.Compilation) is not { } compilation)
             {
                 return;
             }
 
-            foreach (var (element, value, add) in CollectionAddCalls(compilation, collection))
+            if (!_hasContracts && !CanCallSourceAdd(collection.Type))
             {
-                IMethodSymbol key = (add.ReducedFrom ?? add).OriginalDefinition;
-                if (!_collectionAdds.TryGetValue(key, out List<CollectionAddSite>? sites))
+                return;
+            }
+
+            IMethodSymbol[]? adds = ResolveAddMethods(collection);
+            if (adds is null || adds.Length == 0)
+            {
+                if (_hasContracts)
                 {
-                    sites = new List<CollectionAddSite>();
-                    _collectionAdds.Add(key, sites);
+                    _collectionAddCallsBySyntax[collection.Syntax] = NoIndexedCollectionAddCalls;
                 }
 
-                sites.Add(new CollectionAddSite(element, value, function, root));
+                return;
+            }
+
+            List<(int ElementIndex, IMethodSymbol Add)>? indexed = null;
+            for (int elementIndex = 0; elementIndex < collection.Elements.Length; elementIndex++)
+            {
+                IOperation element = collection.Elements[elementIndex];
+                IOperation? value = UnwrapCollectionElement(element);
+                foreach (IMethodSymbol add in TakenBy(compilation, adds, value?.Type))
+                {
+                    IMethodSymbol key = (add.ReducedFrom ?? add).OriginalDefinition;
+                    if (_hasContracts)
+                    {
+                        (indexed ??= new List<(int ElementIndex, IMethodSymbol Add)>()).Add((elementIndex, add));
+                        AddCollectionAddSite(key, new CollectionAddSite(element, value, function, root));
+                    }
+                    else if (IsDeclaredHere(key) && !_collectionAdds.ContainsKey(key))
+                    {
+                        AddCollectionAddSite(key, new CollectionAddSite(element, value, function, root));
+                    }
+                }
+            }
+
+            if (_hasContracts)
+            {
+                _collectionAddCallsBySyntax[collection.Syntax] = indexed ?? NoIndexedCollectionAddCalls;
+            }
+        }
+
+        private void AddCollectionAddSite(IMethodSymbol key, CollectionAddSite site)
+        {
+            if (!_collectionAdds.TryGetValue(key, out List<CollectionAddSite>? sites))
+            {
+                sites = new List<CollectionAddSite>();
+                _collectionAdds.Add(key, sites);
+            }
+
+            sites.Add(site);
+        }
+
+        internal IEnumerable<(IOperation Element, IOperation? Value, IMethodSymbol Add)> CollectionAddCallsOf(
+            Compilation compilation,
+            ICollectionExpressionOperation collection)
+        {
+            if (collection.Elements.IsEmpty)
+            {
+                return Array.Empty<(IOperation Element, IOperation? Value, IMethodSymbol Add)>();
+            }
+
+            if (_hasContracts && _collectionAddCallsBySyntax.TryGetValue(collection.Syntax, out List<(int ElementIndex, IMethodSymbol Add)>? indexed))
+            {
+                return indexed.Count == 0
+                    ? Array.Empty<(IOperation Element, IOperation? Value, IMethodSymbol Add)>()
+                    : RebindIndexedCollectionAddCalls(collection, indexed);
+            }
+
+            return CollectionAddCalls(compilation, collection);
+        }
+
+        private static IEnumerable<(IOperation Element, IOperation? Value, IMethodSymbol Add)> RebindIndexedCollectionAddCalls(
+            ICollectionExpressionOperation collection,
+            List<(int ElementIndex, IMethodSymbol Add)> indexed)
+        {
+            foreach ((int elementIndex, IMethodSymbol add) in indexed)
+            {
+                if ((uint)elementIndex < (uint)collection.Elements.Length)
+                {
+                    IOperation element = collection.Elements[elementIndex];
+                    yield return (element, UnwrapCollectionElement(element), add);
+                }
             }
         }
 
@@ -628,12 +743,29 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             Compilation compilation,
             ICollectionExpressionOperation collection)
         {
-            if (collection.Type is not { } type || collection.SemanticModel is not { } model)
+            if (collection.Elements.IsEmpty || ResolveAddMethods(collection) is not { Length: > 0 } adds)
             {
                 yield break;
             }
 
-            IMethodSymbol[] adds = model.LookupSymbols(
+            foreach (IOperation element in collection.Elements)
+            {
+                IOperation? value = UnwrapCollectionElement(element);
+                foreach (IMethodSymbol add in TakenBy(compilation, adds, value?.Type))
+                {
+                    yield return (element, value, add);
+                }
+            }
+        }
+
+        private static IMethodSymbol[]? ResolveAddMethods(ICollectionExpressionOperation collection)
+        {
+            if (collection.Type is not { } type || collection.SemanticModel is not { } model)
+            {
+                return null;
+            }
+
+            return model.LookupSymbols(
                     collection.Syntax.SpanStart,
                     type,
                     WellKnownMemberNames.CollectionInitializerAddMethodName,
@@ -641,21 +773,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 .OfType<IMethodSymbol>()
                 .Where(static add => !add.Parameters.IsEmpty)
                 .ToArray();
-            foreach (IOperation element in collection.Elements)
-            {
-                // What a spread puts in is not written out, so nothing proves it.
-                IOperation? value = element switch
-                {
-                    ISpreadOperation => null,
-                    IConversionOperation { IsImplicit: true, Type.SpecialType: SpecialType.System_Object } boxed => boxed.Operand,
-                    _ => element,
-                };
-                foreach (IMethodSymbol add in TakenBy(compilation, adds, value?.Type))
-                {
-                    yield return (element, value, add);
-                }
-            }
         }
+
+        // What a spread puts in is not written out, so nothing proves it.
+        private static IOperation? UnwrapCollectionElement(IOperation element) =>
+            element switch
+            {
+                ISpreadOperation => null,
+                IConversionOperation { IsImplicit: true, Type.SpecialType: SpecialType.System_Object } boxed => boxed.Operand,
+                _ => element,
+            };
 
         // The overloads an element can bind to: the one of its own type, or else every one it converts to.
         private static IMethodSymbol[] TakenBy(Compilation compilation, IMethodSymbol[] adds, ITypeSymbol? type)

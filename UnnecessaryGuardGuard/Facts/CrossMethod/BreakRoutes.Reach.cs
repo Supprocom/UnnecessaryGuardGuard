@@ -18,7 +18,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private const int StaticFlag = 8;
             private const int DeclaredOnlyFlag = 2;
 
+            private static readonly List<INamedTypeSymbol> NoTypes = new();
+
             private List<INamedTypeSymbol>? _sourceTypes;
+            private Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>>? _derivedByAncestor;
+            private List<INamedTypeSymbol>? _allExceptObject;
 
             /// <summary>The members a route reaches: the Type it works on, and the Type's kind of members.</summary>
             private enum MemberKinds
@@ -162,23 +166,57 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private List<INamedTypeSymbol> DerivedFrom(INamedTypeSymbol baseType)
             {
                 INamedTypeSymbol original = baseType.OriginalDefinition;
-                bool everything = original.SpecialType == SpecialType.System_Object;
-                return SourceTypes
-                    .Where(type => !SymbolEqualityComparer.Default.Equals(type, original) && (everything || Derives(type, original)))
-                    .ToList();
+                if (original.SpecialType == SpecialType.System_Object)
+                {
+                    return _allExceptObject ??= SourceTypes
+                        .Where(type => !SymbolEqualityComparer.Default.Equals(type, original))
+                        .ToList();
+                }
+
+                Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> map = _derivedByAncestor ??= BuildDerivedByAncestor();
+                return map.TryGetValue(original, out List<INamedTypeSymbol>? derived) ? derived : NoTypes;
             }
 
-            private static bool Derives(INamedTypeSymbol type, INamedTypeSymbol baseType)
+            private Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> BuildDerivedByAncestor()
             {
-                for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
+                var map = new Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
+                var seenParents = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+                foreach (INamedTypeSymbol type in SourceTypes)
                 {
-                    if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, baseType))
+                    seenParents.Clear();
+                    for (INamedTypeSymbol? current = type.BaseType; current is not null; current = current.BaseType)
                     {
-                        return true;
+                        INamedTypeSymbol ancestor = current.OriginalDefinition;
+                        if (ancestor.SpecialType != SpecialType.System_Object
+                            && !SymbolEqualityComparer.Default.Equals(ancestor, type)
+                            && seenParents.Add(ancestor))
+                        {
+                            AddDerived(map, ancestor, type);
+                        }
+                    }
+
+                    foreach (INamedTypeSymbol contract in type.AllInterfaces)
+                    {
+                        INamedTypeSymbol ancestor = contract.OriginalDefinition;
+                        if (!SymbolEqualityComparer.Default.Equals(ancestor, type) && seenParents.Add(ancestor))
+                        {
+                            AddDerived(map, ancestor, type);
+                        }
                     }
                 }
 
-                return baseType.TypeKind == TypeKind.Interface && type.AllInterfaces.Any(contract => SymbolEqualityComparer.Default.Equals(contract.OriginalDefinition, baseType));
+                return map;
+            }
+
+            private static void AddDerived(Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>> map, INamedTypeSymbol ancestor, INamedTypeSymbol type)
+            {
+                if (!map.TryGetValue(ancestor, out List<INamedTypeSymbol>? list))
+                {
+                    list = new List<INamedTypeSymbol>();
+                    map.Add(ancestor, list);
+                }
+
+                list.Add(type);
             }
 
             internal static bool IsExternallyVisible(INamedTypeSymbol type)

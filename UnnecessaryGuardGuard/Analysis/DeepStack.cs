@@ -25,10 +25,10 @@ namespace UnnecessaryGuardGuard.Analysis
         // multiplies the measured depth and bounds no finding.
         private const int BytesPerLevel = 16 * 1024;
 
-        private static readonly ConditionalWeakTable<Compilation, StrongBox<int>> Sizes = new();
+        private static readonly ConditionalWeakTable<Compilation, Lazy<int>> Sizes = new();
 
         // The threads that wait for an action; locked for every use.
-        private static readonly Stack<Worker> Idle = new();
+        private static readonly List<Worker> Idle = new();
 
         [ThreadStatic]
         private static int _current;
@@ -40,7 +40,8 @@ namespace UnnecessaryGuardGuard.Analysis
         public static int Current => _current;
 
         /// <summary>The stack an action of <paramref name="compilation"/> needs; 0 where any thread will do.</summary>
-        public static int SizeFor(Compilation compilation) => Sizes.GetValue(compilation, Measure).Value;
+        public static int SizeFor(Compilation compilation) =>
+            Sizes.GetValue(compilation, static key => new Lazy<int>(() => Measure(key), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
         /// <summary>Runs <paramref name="action"/> with at least <paramref name="size"/> bytes of stack.</summary>
         public static void Run(int size, Action action)
@@ -64,7 +65,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 {
                     lock (Idle)
                     {
-                        Idle.Push(worker);
+                        Idle.Add(worker);
                     }
                 }
             }
@@ -74,7 +75,7 @@ namespace UnnecessaryGuardGuard.Analysis
             }
         }
 
-        // A waiting thread with enough stack, or a new one. One with too little ends, so that there are no more threads than have run at once.
+        // A waiting thread with enough stack (best fit), or a new one. If none is big enough, the smallest waiting thread ends, so that there are no more threads than have run at once.
         private static Worker Take(int size)
         {
             Worker? smaller = null;
@@ -82,13 +83,34 @@ namespace UnnecessaryGuardGuard.Analysis
             {
                 if (Idle.Count > 0)
                 {
-                    var waiting = Idle.Pop();
-                    if (waiting.Size >= size)
+                    Worker? best = null;
+                    int bestIndex = 0;
+                    Worker smallest = Idle[0];
+                    int smallestIndex = 0;
+                    for (int i = 0; i < Idle.Count; i++)
                     {
-                        return waiting;
+                        Worker candidate = Idle[i];
+                        if (candidate.Size < smallest.Size)
+                        {
+                            smallest = candidate;
+                            smallestIndex = i;
+                        }
+
+                        if (candidate.Size >= size && (best is null || candidate.Size < best.Size))
+                        {
+                            best = candidate;
+                            bestIndex = i;
+                        }
                     }
 
-                    smaller = waiting;
+                    if (best is not null)
+                    {
+                        Idle.RemoveAt(bestIndex);
+                        return best;
+                    }
+
+                    smaller = smallest;
+                    Idle.RemoveAt(smallestIndex);
                 }
             }
 
@@ -96,14 +118,14 @@ namespace UnnecessaryGuardGuard.Analysis
             return new Worker(size);
         }
 
-        private static StrongBox<int> Measure(Compilation compilation)
+        private static int Measure(Compilation compilation)
         {
             var depth = DepthOf(compilation);
 
             // A stack size is an int. Past it, 131,071 levels at 16 KB a level, the checked conversion throws inside the action; the
             // compiler reports that as AD0001, a warning: the findings are missing, and the build does not fail by that alone. The code
             // is never walked on a stack smaller than asked for.
-            return new StrongBox<int>(depth <= ShallowLevels ? 0 : checked((int)((long)depth * BytesPerLevel)));
+            return depth <= ShallowLevels ? 0 : checked((int)((long)depth * BytesPerLevel));
         }
 
         /// <summary>The deepest nesting of any tree of <paramref name="compilation"/>, measured with a stack of its own, not by recursion.</summary>
