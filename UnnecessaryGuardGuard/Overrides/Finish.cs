@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -272,10 +274,36 @@ namespace UnnecessaryGuardGuard.Overrides
                 message += " " + CouldNotFinish(unfinished);
             }
 
-            if (state.Policy.Apply(Diagnostic.Create(UggDescriptors.Summary, Location.None, message)) is { } summary)
+            var unreported = Guards.UnreportedGuardCounter.Count(state.Compilation, state.IsAnalyzed, ReportedBy(state.Sink.ReportedNeverFires()));
+            var properties = UnreportedProperties(unreported);
+            if (state.Policy.Apply(Diagnostic.Create(UggDescriptors.Summary, Location.None, additionalLocations: null, properties: properties, message)) is { } summary)
             {
                 context.ReportDiagnostic(summary);
             }
+        }
+
+        private static ImmutableDictionary<string, string?> UnreportedProperties(Guards.UnreportedGuards unreported) =>
+            ImmutableDictionary<string, string?>.Empty
+                .Add(DiagnosticProperties.UnreportedCoalesceDefaults, unreported.CoalesceDefaults.ToString(CultureInfo.InvariantCulture))
+                .Add(DiagnosticProperties.UnreportedConditionalAccesses, unreported.ConditionalAccesses.ToString(CultureInfo.InvariantCulture))
+                .Add(DiagnosticProperties.UnreportedWhereCalls, unreported.WhereCalls.ToString(CultureInfo.InvariantCulture))
+                .Add(DiagnosticProperties.UnreportedLazyInits, unreported.LazyInits.ToString(CultureInfo.InvariantCulture));
+
+        private static Func<Guards.UnreportedSite, bool>? ReportedBy(IReadOnlyList<(string File, int Line, string Message)> findings)
+        {
+            if (findings.Count == 0)
+            {
+                return null;
+            }
+
+            var messages = findings.ToLookup(finding => (finding.File, finding.Line), finding => finding.Message);
+            return site =>
+            {
+                var span = site.Node.GetLocation().GetMappedLineSpan();
+                return !string.IsNullOrEmpty(span.Path)
+                    && Guards.UnreportedGuardCounter.FindingStart(site) is { } start
+                    && messages[(Path.GetFullPath(span.Path), span.StartLinePosition.Line + 1)].Any(message => message.StartsWith(start, StringComparison.Ordinal));
+            };
         }
     }
 }

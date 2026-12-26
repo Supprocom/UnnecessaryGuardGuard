@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Cli
 {
@@ -15,13 +17,24 @@ namespace UnnecessaryGuardGuard.Cli
 
         /// <summary>Every UGG or UGGO result in one SARIF document, with its rule ID, level, file, 1-based line and message. The SARIF file is the compiler's ErrorLog output of the report build, read from disk by ReportCommand.ReadSarifFindingsAsync; its JSON is untyped, and this is where it is read.</summary>
         [GuardBoundary]
-        public static IReadOnlyList<ReportFinding> ReadFindings(string sarifJson, string project)
+        public static IReadOnlyList<ReportFinding> ReadFindings(string sarifJson, string project) =>
+            ReadReport(sarifJson, project).Findings;
+
+        /// <summary>Reads the unreported-guard counts carried on the <c>UGG0001</c> result's <c>properties</c> in one SARIF document, or null when absent or incomplete.</summary>
+        [GuardBoundary]
+        public static UnreportedGuards? ReadUnreportedGuards(string sarifJson) =>
+            ReadReport(sarifJson, string.Empty).Unreported;
+
+        /// <summary>Reads every UGG or UGGO result and any unreported-guard counts carried on <c>UGG0001</c>'s <c>properties</c> in a single JSON parse.</summary>
+        [GuardBoundary]
+        public static (IReadOnlyList<ReportFinding> Findings, UnreportedGuards? Unreported) ReadReport(string sarifJson, string project)
         {
             var findings = new List<ReportFinding>();
+            UnreportedGuards? unreported = null;
             using var document = JsonDocument.Parse(sarifJson);
             if (!document.RootElement.TryGetProperty("runs", out var runs) || runs.ValueKind != JsonValueKind.Array)
             {
-                return findings;
+                return (findings, null);
             }
 
             foreach (var run in runs.EnumerateArray())
@@ -37,10 +50,15 @@ namespace UnnecessaryGuardGuard.Cli
                     {
                         findings.Add(finding);
                     }
+
+                    if (unreported is null && ReadUnreportedFromResult(result) is { } counted)
+                    {
+                        unreported = counted;
+                    }
                 }
             }
 
-            return findings;
+            return (findings, unreported);
         }
 
         /// <summary>How many results each UGG rule has in one SARIF document. Other rules are left out.</summary>
@@ -151,6 +169,38 @@ namespace UnnecessaryGuardGuard.Cli
 
             var (file, line) = ReadLocation(result);
             return new ReportFinding(project, id, level, file, line, message);
+        }
+
+        // Structured unreported-guard counts attached to UGG0001 by the analyzer.
+        [GuardBoundary]
+        private static UnreportedGuards? ReadUnreportedFromResult(JsonElement result)
+        {
+            if (!result.TryGetProperty("ruleId", out var rule)
+                || !string.Equals(rule.GetString(), DiagnosticIds.Summary, StringComparison.Ordinal)
+                || !result.TryGetProperty("properties", out var properties)
+                || properties.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            if (!TryReadCount(properties, DiagnosticProperties.UnreportedCoalesceDefaults, out var coalesce)
+                || !TryReadCount(properties, DiagnosticProperties.UnreportedConditionalAccesses, out var access)
+                || !TryReadCount(properties, DiagnosticProperties.UnreportedWhereCalls, out var where)
+                || !TryReadCount(properties, DiagnosticProperties.UnreportedLazyInits, out var lazy))
+            {
+                return null;
+            }
+
+            return new UnreportedGuards(coalesce, access, where, lazy);
+        }
+
+        [GuardBoundary]
+        private static bool TryReadCount(JsonElement properties, string key, out int value)
+        {
+            value = 0;
+            return properties.TryGetProperty(key, out var element)
+                && element.ValueKind == JsonValueKind.String
+                && int.TryParse(element.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out value);
         }
 
         // The location of one result in that SARIF file: its properties are read here from untyped JSON.

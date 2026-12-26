@@ -47,5 +47,17 @@ namespace UnnecessaryGuardGuard.Analysis
 
         /// <summary>"true" when a finding rests on an unchecked assumption (Owner's Bar): reported as Info ("consider") unless the Uncertainty category is raised.</summary>
         public const string UnprovenMaybe = "UggUnprovenMaybe";
+
+        /// <summary>For UGG0001: count of unreported <c>??</c> default and <c>??=</c> guards (invariant integer).</summary>
+        public const string UnreportedCoalesceDefaults = "UggUnreportedCoalesceDefaults";
+
+        /// <summary>For UGG0001: count of unreported <c>?.</c> guards (invariant integer).</summary>
+        public const string UnreportedConditionalAccesses = "UggUnreportedConditionalAccesses";
+
+        /// <summary>For UGG0001: count of unreported LINQ <c>Where</c> calls (invariant integer).</summary>
+        public const string UnreportedWhereCalls = "UggUnreportedWhereCalls";
+
+        /// <summary>For UGG0001: count of unreported lazy initializations (invariant integer).</summary>
+        public const string UnreportedLazyInits = "UggUnreportedLazyInits";
     }
 }
