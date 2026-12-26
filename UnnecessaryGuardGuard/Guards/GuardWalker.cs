@@ -5381,7 +5381,7 @@ namespace UnnecessaryGuardGuard.Guards
             return declarator is not null;
         }
 
-        private bool TryRecordLocalWriteNode(IOperation node, IOperation body, ILocalSymbol local, System.Collections.Generic.List<IOperation> values, ref IVariableDeclaratorOperation? declarator)
+        private static bool TryRecordLocalWriteNode(IOperation node, IOperation body, ILocalSymbol local, System.Collections.Generic.List<IOperation> values, ref IVariableDeclaratorOperation? declarator)
         {
             switch (node)
             {

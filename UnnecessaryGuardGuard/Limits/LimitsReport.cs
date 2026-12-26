@@ -529,7 +529,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private bool ShouldSkipLiteralBound(LiteralBoundSite site, ILookup<ISymbol, IOperation> laterWrites) =>
+        private bool ShouldSkipLiteralBound(LiteralBoundSite site, ILookup<ISymbol, bool?> laterWrites) =>
             (site.GuardLocation is { } clamp && _state.IsClassOneGuard(clamp))
             || _state.IsInsideClassOnePart(site.At)
             || _identityUse.IsIdentityOnlyConstant(site.Origin)
