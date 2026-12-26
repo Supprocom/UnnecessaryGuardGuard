@@ -183,8 +183,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            if (_bodies.BodyOf(constructor)?.Root is not { } root
-                || MethodFacts.Create(constructor, root, _isPackable, new StartingValueFacts(this, field)) is not { } facts
+            if (_bodies.BodyOf(constructor)?.Root is not { } root)
+            {
+                return false;
+            }
+
+            using var scope = EnterLimitsOf(root);
+            if (MethodFacts.Create(constructor, root, _isPackable, new StartingValueFacts(this, field)) is not { } facts
                 || !facts.TryGetExitState(out FactState? exit))
             {
                 return false;
