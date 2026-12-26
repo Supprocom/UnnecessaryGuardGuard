@@ -1,17 +1,16 @@
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using UnnecessaryGuardGuard.Tests.Harness;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace UnnecessaryGuardGuard.Tests.Soundness
 {
     /// <summary>Counts, per fact source, the generated programs that use it, and prints the count.</summary>
     internal static class FactSourceTally
     {
-        /// <summary>Adds the programs of one batch to the tally.</summary>
-        public static void Record(string source, IReadOnlyList<ProgramSpan> programSpans, LaneTally tally)
+        /// <summary>Adds the programs of one batch to the tally using an existing compilation.</summary>
+        public static void Record(string source, IReadOnlyList<ProgramSpan> programSpans, LaneTally tally, CSharpCompilation compilation)
         {
-            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
             foreach (FactSourceProbe probe in FactSourceProbe.Read(source, programSpans, compilation))
             {
                 foreach (FactSourceRow row in FactSourceCatalog.Rows)

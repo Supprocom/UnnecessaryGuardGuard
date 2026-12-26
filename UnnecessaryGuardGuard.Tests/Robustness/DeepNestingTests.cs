@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Cli;
 using UnnecessaryGuardGuard.Guards;
@@ -137,10 +139,32 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
             }
         }
 
+        private const int ShardCount = 4;
+
         private static async Task<Dictionary<string, Outcome>> RunAllAsync(string stack)
         {
+            var allCases = Sources.Keys.Concat(Shapes.Keys.Select(shape => LimitPrefix + shape)).ToList();
+            var shards = Enumerable.Range(0, ShardCount)
+                .Select(shard => allCases.Where((_, index) => index % ShardCount == shard).ToList())
+                .Where(shard => shard.Count > 0)
+                .ToList();
+            var shardOutcomes = await Task.WhenAll(shards.Select(shard => RunShardAsync(shard, stack))).ConfigureAwait(false);
             var outcomes = new Dictionary<string, Outcome>(StringComparer.Ordinal);
-            var left = Sources.Keys.Concat(Shapes.Keys.Select(shape => LimitPrefix + shape)).ToList();
+            foreach (var shardOutcome in shardOutcomes)
+            {
+                foreach (var pair in shardOutcome)
+                {
+                    outcomes.Add(pair.Key, pair.Value);
+                }
+            }
+
+            return outcomes;
+        }
+
+        private static async Task<Dictionary<string, Outcome>> RunShardAsync(IReadOnlyList<string> initialCases, string stack)
+        {
+            var outcomes = new Dictionary<string, Outcome>(StringComparer.Ordinal);
+            var left = initialCases.ToList();
             while (left.Count > 0)
             {
                 var (exit, log, written) = await RunChildAsync(left, stack).ConfigureAwait(false);
@@ -243,7 +267,7 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
                 List<string> lines;
                 try
                 {
-                    lines = (await FindingsOfAsync(name).ConfigureAwait(true)).Select(line => Finding + line).ToList();
+                    lines = (await FindingsOfAsync(name, TestContext.Current.CancellationToken).ConfigureAwait(true)).Select(line => Finding + line).ToList();
                 }
                 catch (Exception failure)
                 {
@@ -255,11 +279,11 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
             }
         }
 
-        private static async Task<List<string>> FindingsOfAsync(string name)
+        private static async Task<List<string>> FindingsOfAsync(string name, CancellationToken cancellationToken)
         {
             var options = HarnessOptions.Default;
             var atLimit = name.StartsWith(LimitPrefix, StringComparison.Ordinal);
-            var source = atLimit ? AtShallowDepth(options, Shapes[name.Substring(LimitPrefix.Length)]) : Sources[name];
+            var source = atLimit ? AtShallowDepth(Shapes[name.Substring(LimitPrefix.Length)], cancellationToken) : Sources[name];
             var compilation = AnalyzerHarness.Compile(options, source);
             if (atLimit)
             {
@@ -298,16 +322,36 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
         }
 
         // The source of a shape nested as often as fits, padded to exactly the depth.
-        private static string AtShallowDepth(HarnessOptions options, Func<int, int, string> shape)
+        private static string AtShallowDepth(Func<int, int, string> shape, CancellationToken cancellationToken)
         {
+            var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
             string Source(int times, int pad) => LimitHead + shape(times, pad) + " " + Tail + " } }";
-            int Depth(int times) => DeepStack.DepthOf(AnalyzerHarness.Compile(options, Source(times, 0)));
+            int Depth(int times) => DepthOf(CSharpSyntaxTree.ParseText(Source(times, 0), parseOptions, cancellationToken: cancellationToken), cancellationToken);
 
             // Every further copy adds the same number of levels. A statement list grows longer and not deeper, so there the parentheses give the depth.
             var measured = Depth(MeasuredCopies);
             var levelsPerCopy = Depth(MeasuredCopies + 1) - measured;
             var count = levelsPerCopy == 0 ? LongList : MeasuredCopies + ((ShallowDepth - measured) / levelsPerCopy);
             return Source(count, ShallowDepth - Depth(count));
+        }
+
+        // Matches DeepStack.DepthOf(Compilation) for a single syntax tree, measured with an explicit stack.
+        private static int DepthOf(SyntaxTree tree, CancellationToken cancellationToken)
+        {
+            var deepest = 0;
+            var pending = new Stack<(SyntaxNode Node, int Depth)>();
+            pending.Push((tree.GetRoot(cancellationToken), 1));
+            while (pending.Count > 0)
+            {
+                var (node, depth) = pending.Pop();
+                deepest = Math.Max(deepest, depth);
+                foreach (var child in node.ChildNodes())
+                {
+                    pending.Push((child, depth + 1));
+                }
+            }
+
+            return deepest;
         }
 
         private static string Wrap(string expression, int parentheses) => new string('(', parentheses) + expression + new string(')', parentheses);

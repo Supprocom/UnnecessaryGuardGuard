@@ -45,6 +45,66 @@ namespace UnnecessaryGuardGuard.Cli
             "-getProperty:WarningsNotAsErrors",
         };
 
+        /// <summary>
+        /// Holds an opened <see cref="MSBuildWorkspace"/> and its prepared projects so a follow-up in-process command
+        /// on the same solution can reuse the loaded solution without running MSBuild design-time evaluation again.
+        /// </summary>
+        internal sealed class SharedWorkspace : IDisposable
+        {
+            private IDisposable? _workspace;
+            private string? _injectTargetsFile;
+
+            public Solution? Solution { get; private set; }
+
+            public string? TargetFile { get; private set; }
+
+            public bool HasInjectedTargets { get; private set; }
+
+            public bool TreatWarningsAsErrorsFalse { get; private set; }
+
+            public IReadOnlyDictionary<ProjectId, PreparedWorkspaceProject>? PreparedProjects { get; private set; }
+
+            public void Set(
+                string targetFile,
+                bool hasInjectedTargets,
+                bool treatWarningsAsErrorsFalse,
+                IDisposable workspace,
+                Solution solution,
+                string? injectTargetsFile,
+                IReadOnlyDictionary<ProjectId, PreparedWorkspaceProject> preparedProjects)
+            {
+                Dispose();
+                TargetFile = targetFile;
+                HasInjectedTargets = hasInjectedTargets;
+                TreatWarningsAsErrorsFalse = treatWarningsAsErrorsFalse;
+                _workspace = workspace;
+                _injectTargetsFile = injectTargetsFile;
+                Solution = solution;
+                PreparedProjects = preparedProjects;
+            }
+
+            public Solution? SolutionFor(string fullPath, bool inject) =>
+                string.Equals(TargetFile, fullPath, StringComparison.Ordinal) && HasInjectedTargets == inject
+                    ? Solution
+                    : null;
+
+            public Dictionary<string, string> CreateProperties(bool treatWarningsAsErrorsFalse) =>
+                CreateWorkspaceProperties(treatWarningsAsErrorsFalse, _injectTargetsFile);
+
+            public void Dispose()
+            {
+                _workspace?.Dispose();
+                _workspace = null;
+                Solution = null;
+                PreparedProjects = null;
+                TargetFile = null;
+                HasInjectedTargets = false;
+                TreatWarningsAsErrorsFalse = false;
+                DeleteIfExists(_injectTargetsFile);
+                _injectTargetsFile = null;
+            }
+        }
+
         public static async Task<WorkspaceAnalysisResult> AnalyzeAsync(
             string path,
             bool inject,
@@ -52,14 +112,15 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlySet<string> reachedProjects,
             CancellationToken cancellationToken,
             TextWriter? error = null,
-            IReadOnlyList<ReportFinding>? buildFindings = null)
+            IReadOnlyList<ReportFinding>? buildFindings = null,
+            SharedWorkspace? sharedWorkspace = null)
         {
             if (!MSBuildLocator.IsRegistered)
             {
                 MSBuildLocator.RegisterDefaults();
             }
 
-            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, error, buildFindings ?? Array.Empty<ReportFinding>(), cancellationToken).ConfigureAwait(false);
+            return await AnalyzeRegisteredAsync(path, inject, reachedCompilations, reachedProjects, error, buildFindings ?? Array.Empty<ReportFinding>(), sharedWorkspace, cancellationToken).ConfigureAwait(false);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -70,24 +131,35 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlySet<string> reachedProjects,
             TextWriter? error,
             IReadOnlyList<ReportFinding> buildFindings,
+            SharedWorkspace? sharedWorkspace,
             CancellationToken cancellationToken)
         {
             var targetFile = ResolveTargetFile(path);
             var isProject = targetFile.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
             var injectFile = inject ? WriteInjectTargetsFile() : null;
+            MSBuildWorkspace? workspace = null;
             try
             {
                 var properties = CreateWorkspaceProperties(treatWarningsAsErrorsFalse: true, injectFile);
                 var openProperties = new Dictionary<string, string>(properties, StringComparer.Ordinal) { [ChildExecSkipVariable] = "0" };
-                using var workspace = MSBuildWorkspace.Create(openProperties);
+                workspace = MSBuildWorkspace.Create(openProperties);
                 var solution = isProject
                     ? (await workspace.OpenProjectAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false)).Solution
                     : await workspace.OpenSolutionAsync(targetFile, progress: null, cancellationToken).ConfigureAwait(false);
                 await WorkspaceLoadCheck.EnsureLoadedAsync(workspace.Diagnostics, error).ConfigureAwait(false);
-                return await AnalyzeSolutionAsync(solution, targetFile, isProject, inject, properties, reachedCompilations, reachedProjects, buildFindings, cancellationToken).ConfigureAwait(false);
+                var (result, prepared) = await AnalyzeSolutionCoreAsync(solution, targetFile, isProject, inject, properties, reachedCompilations, reachedProjects, buildFindings, cancellationToken).ConfigureAwait(false);
+                if (sharedWorkspace is not null)
+                {
+                    sharedWorkspace.Set(targetFile, injectFile is not null, treatWarningsAsErrorsFalse: true, workspace, solution, injectFile, prepared);
+                    workspace = null;
+                    injectFile = null;
+                }
+
+                return result;
             }
             finally
             {
+                workspace?.Dispose();
                 DeleteIfExists(injectFile);
             }
         }
@@ -143,7 +215,7 @@ namespace UnnecessaryGuardGuard.Cli
             }
         }
 
-        private static async Task<WorkspaceAnalysisResult> AnalyzeSolutionAsync(
+        private static async Task<(WorkspaceAnalysisResult Result, IReadOnlyDictionary<ProjectId, PreparedWorkspaceProject> Prepared)> AnalyzeSolutionCoreAsync(
             Solution solution,
             string targetFile,
             bool isProject,
@@ -159,13 +231,92 @@ namespace UnnecessaryGuardGuard.Cli
                 .OfType<string>()
                 .GroupBy(p => p, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-            var compilations = new Dictionary<ProjectId, Compilation>();
+            var needTfmByProject = new Dictionary<ProjectId, bool>();
+            foreach (var project in ordered)
+            {
+                if (project.FilePath is { } projectFile)
+                {
+                    // UGG override: UGG7001
+                    // Why: the source of the 1 is the definition of multi-targeted: tfmCount is how many target frameworks this project file lists (perFileCount), and a project is multi-targeted exactly when it lists more than one, so 1 is the boundary between one framework and several by the definition of the term, not a limit; no symbol or API reports the multi-targeted fact, which is why the count is compared.
+                    needTfmByProject[project.Id] = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
+                }
+            }
+
+            var prepared = await PrepareProjectsAsync(solution, ordered, workspaceProperties, forceTargets: inject, needTfmByProject, cancellationToken).ConfigureAwait(false);
             var findings = new List<ReportFinding>();
             var analyzedProjects = new SortedSet<string>(StringComparer.Ordinal);
             var unreported = new SortedDictionary<string, UnreportedGuards>(StringComparer.Ordinal);
             var countedFiles = new HashSet<string>(StringComparer.Ordinal);
             var projects = new SortedDictionary<string, ProjectUse>(StringComparer.Ordinal);
+            var unreachedTasks = new List<Task<(string ProjectPath, IReadOnlyList<ReportFinding> Findings)>>();
+            var toCount = new List<(string ProjectPath, PreparedWorkspaceProject Ready)>();
 
+            foreach (var project in ordered)
+            {
+                if (project.FilePath is not { } projectFile || !prepared.TryGetValue(project.Id, out var ready))
+                {
+                    continue;
+                }
+
+                var multiTargeted = needTfmByProject[project.Id];
+                var projectPath = Path.GetFullPath(projectFile);
+                bool hasAnalyzer = inject || HasUggAnalyzer(project) || (projects.TryGetValue(projectPath, out var seen) && seen.HasAnalyzer);
+                projects[projectPath] = new ProjectUse(hasAnalyzer, ready.Build.IsTestProject && !ready.Build.IsPackable);
+                var reached = multiTargeted && ready.TargetFramework.Length > 0
+                    ? reachedCompilations.Contains(projectPath + SarifReader.FrameworkSeparator + ready.TargetFramework)
+                    : reachedProjects.Contains(projectPath);
+                if (!reached && (inject || ready.Build.TargetsImported || HasUggAnalyzer(project)))
+                {
+                    unreachedTasks.Add(RunAnalyzersForProjectAsync(ready.Compilation, ready.Options, projectPath, cancellationToken));
+                }
+
+                // Counted after the analysis: a site that has a finding is not counted as unreported as well.
+                if ((!isProject || string.Equals(projectPath, targetFile, StringComparison.Ordinal))
+                    && !(ready.Build.IsTestProject && !ready.Build.IsPackable)
+                    && countedFiles.Add(projectFile))
+                {
+                    toCount.Add((projectPath, ready));
+                }
+            }
+
+            var unreachedResults = await Task.WhenAll(unreachedTasks).ConfigureAwait(false);
+            foreach (var (projectPath, projectFindings) in unreachedResults)
+            {
+                findings.AddRange(projectFindings);
+                analyzedProjects.Add(projectPath);
+            }
+
+            var reported = ReportedBy(findings.Concat(buildFindings));
+            foreach (var (projectPath, ready) in toCount)
+            {
+                unreported[projectPath] = UnreportedGuardCounter.Count(
+                    ready.Compilation,
+                    tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal),
+                    reported);
+            }
+
+            return (new WorkspaceAnalysisResult(findings, analyzedProjects, unreported, projects), prepared);
+        }
+
+        internal static async Task<IReadOnlyDictionary<ProjectId, PreparedWorkspaceProject>> PrepareProjectsAsync(
+            Solution solution,
+            IReadOnlyList<Project> ordered,
+            IReadOnlyDictionary<string, string> workspaceProperties,
+            bool forceTargets,
+            IReadOnlyDictionary<ProjectId, bool>? needTfmByProject,
+            CancellationToken cancellationToken)
+        {
+            var configTasks = ordered
+                .Where(project => project.FilePath is not null)
+                .Select(async project => (project.Id, Configs: await LoadConfigSetAsync(project, cancellationToken).ConfigureAwait(false)))
+                .ToArray();
+            var loadedConfigs = (await Task.WhenAll(configTasks).ConfigureAwait(false))
+                .ToDictionary(item => item.Id, item => item.Configs);
+
+            var queriedByFile = await LoadMissingBuildPropertiesAsync(ordered, loadedConfigs, workspaceProperties, needTfmByProject, cancellationToken).ConfigureAwait(false);
+
+            var compilations = new Dictionary<ProjectId, Compilation>();
+            var prepared = new Dictionary<ProjectId, PreparedWorkspaceProject>();
             foreach (var project in ordered)
             {
                 if (project.FilePath is not { } projectFile)
@@ -173,52 +324,79 @@ namespace UnnecessaryGuardGuard.Cli
                     continue;
                 }
 
-                // UGG override: UGG7001
-                // Why: the source of the 1 is the definition of multi-targeted: tfmCount is how many target frameworks this project file lists (perFileCount), and a project is multi-targeted exactly when it lists more than one, so 1 is the boundary between one framework and several by the definition of the term, not a limit; no symbol or API reports the multi-targeted fact, which is why the count is compared.
-                var multiTargeted = perFileCount.TryGetValue(projectFile, out var tfmCount) && tfmCount > 1;
-                var projectPath = Path.GetFullPath(projectFile);
-                bool hasAnalyzer = inject || HasUggAnalyzer(project) || (projects.TryGetValue(projectPath, out var seen) && seen.HasAnalyzer);
-                projects[projectPath] = new ProjectUse(hasAnalyzer, IsTestProject: false);
-                var prepared = await PrepareProjectAsync(project, solution, compilations, workspaceProperties, forceTargets: inject, needTfm: multiTargeted, cancellationToken).ConfigureAwait(false);
-                if (prepared is not { } ready)
+                var needTfm = needTfmByProject is not null && needTfmByProject.TryGetValue(project.Id, out var value) && value;
+                var queried = queriedByFile.TryGetValue(projectFile, out var found) ? found : null;
+                var ready = await PrepareProjectCoreAsync(
+                    project,
+                    solution,
+                    compilations,
+                    workspaceProperties,
+                    forceTargets,
+                    needTfm,
+                    loadedConfigs[project.Id],
+                    queried,
+                    cancellationToken).ConfigureAwait(false);
+                if (ready is null)
                 {
                     continue;
                 }
 
                 compilations[project.Id] = ready.Compilation;
-                projects[projectPath] = new ProjectUse(hasAnalyzer, ready.Build.IsTestProject && !ready.Build.IsPackable);
-                var reached = multiTargeted && ready.TargetFramework.Length > 0
-                    ? reachedCompilations.Contains(projectPath + SarifReader.FrameworkSeparator + ready.TargetFramework)
-                    : reachedProjects.Contains(projectPath);
-                if (!reached && (inject || ready.Build.TargetsImported || HasUggAnalyzer(project)))
+                prepared[project.Id] = ready;
+            }
+
+            return prepared;
+        }
+
+        private static async Task<Dictionary<string, ImmutableDictionary<string, string>>> LoadMissingBuildPropertiesAsync(
+            IReadOnlyList<Project> ordered,
+            Dictionary<ProjectId, AnalyzerConfigSet> loadedConfigs,
+            IReadOnlyDictionary<string, string> workspaceProperties,
+            IReadOnlyDictionary<ProjectId, bool>? needTfmByProject,
+            CancellationToken cancellationToken)
+        {
+            var propertyFiles = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var project in ordered)
+            {
+                if (project.FilePath is not { } projectFile)
                 {
-                    var projectFindings = await RunAnalyzersAsync(ready.Compilation, ready.Options, projectPath, cancellationToken).ConfigureAwait(false);
-                    findings.AddRange(projectFindings);
-                    analyzedProjects.Add(projectPath);
+                    continue;
                 }
 
-                // Counted after the analysis: a site that has a finding is not counted as unreported as well.
-                if ((!isProject || string.Equals(Path.GetFullPath(projectFile), targetFile, StringComparison.Ordinal))
-                    && !(ready.Build.IsTestProject && !ready.Build.IsPackable)
-                    && countedFiles.Add(projectFile))
+                var hasTargets = HasTargetsVersion(loadedConfigs[project.Id]);
+                var needTfm = needTfmByProject is not null && needTfmByProject.TryGetValue(project.Id, out var value) && value;
+                if ((!hasTargets || needTfm) && project.SupportsCompilation)
                 {
-                    unreported[projectPath] = UnreportedGuardCounter.Count(
-                        ready.Compilation,
-                        tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal),
-                        ReportedBy(findings.Concat(buildFindings)));
+                    propertyFiles.Add(projectFile);
                 }
             }
 
-            return new WorkspaceAnalysisResult(findings, analyzedProjects, unreported, projects);
+            var propertyTasks = propertyFiles
+                .Select(async file => (File: file, Properties: await ReadMsBuildPropertiesAsync(file, workspaceProperties, cancellationToken).ConfigureAwait(false)))
+                .ToArray();
+            return (await Task.WhenAll(propertyTasks).ConfigureAwait(false))
+                .ToDictionary(item => item.File, item => item.Properties, StringComparer.Ordinal);
         }
 
-        internal static async Task<PreparedWorkspaceProject?> PrepareProjectAsync(
+        internal static Task<PreparedWorkspaceProject?> PrepareProjectAsync(
             Project project,
             Solution solution,
             IReadOnlyDictionary<ProjectId, Compilation> compilations,
             IReadOnlyDictionary<string, string> workspaceProperties,
             bool forceTargets,
             bool needTfm,
+            CancellationToken cancellationToken) =>
+            PrepareProjectCoreAsync(project, solution, compilations, workspaceProperties, forceTargets, needTfm, preloadedConfigs: null, preloadedProperties: null, cancellationToken);
+
+        private static async Task<PreparedWorkspaceProject?> PrepareProjectCoreAsync(
+            Project project,
+            Solution solution,
+            IReadOnlyDictionary<ProjectId, Compilation> compilations,
+            IReadOnlyDictionary<string, string> workspaceProperties,
+            bool forceTargets,
+            bool needTfm,
+            AnalyzerConfigSet? preloadedConfigs,
+            ImmutableDictionary<string, string>? preloadedProperties,
             CancellationToken cancellationToken)
         {
             if (project.FilePath is not { } projectFile
@@ -227,10 +405,9 @@ namespace UnnecessaryGuardGuard.Cli
                 return null;
             }
 
-            var configs = await LoadConfigSetAsync(project, cancellationToken).ConfigureAwait(false);
-            var hasGeneratedConfig = configs.GlobalConfigOptions.AnalyzerOptions.TryGetValue(BuildProperties.TargetsVersionKey, out var existingTargets)
-                && !string.IsNullOrWhiteSpace(existingTargets);
-            var (overlays, tfm) = await BuildOverlaysAsync(project, solution, configs, workspaceProperties, forceTargets, needTfm, cancellationToken).ConfigureAwait(false);
+            var configs = preloadedConfigs ?? await LoadConfigSetAsync(project, cancellationToken).ConfigureAwait(false);
+            var hasGeneratedConfig = HasTargetsVersion(configs);
+            var (overlays, tfm) = await BuildOverlaysAsync(project, solution, configs, workspaceProperties, forceTargets, needTfm, preloadedProperties, cancellationToken).ConfigureAwait(false);
             var compilation = WithWorkspaceReferences(rawCompilation, project, compilations);
             if (compilation.Options.SyntaxTreeOptionsProvider is null)
             {
@@ -254,6 +431,10 @@ namespace UnnecessaryGuardGuard.Cli
             var options = new WorkspaceOptionsProvider(configs, overlays, compilePaths, markCompileItems: build.TargetsImported);
             return new PreparedWorkspaceProject(compilation, options, build, tfm, markerPath);
         }
+
+        private static bool HasTargetsVersion(AnalyzerConfigSet configs) =>
+            configs.GlobalConfigOptions.AnalyzerOptions.TryGetValue(BuildProperties.TargetsVersionKey, out var existingTargets)
+            && !string.IsNullOrWhiteSpace(existingTargets);
 
         private static bool IsSdkGeneratedFile(string path) =>
             path.EndsWith(".AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase)
@@ -314,16 +495,17 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlyDictionary<string, string> workspaceProperties,
             bool forceTargets,
             bool needTfm,
+            ImmutableDictionary<string, string>? preloadedProperties,
             CancellationToken cancellationToken)
         {
             var baseGlobal = configs.GlobalConfigOptions.AnalyzerOptions;
             var builder = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.OrdinalIgnoreCase);
-            var hasTargets = baseGlobal.TryGetValue(BuildProperties.TargetsVersionKey, out var existingTargets) && !string.IsNullOrWhiteSpace(existingTargets);
+            var hasTargets = HasTargetsVersion(configs);
             var tfm = string.Empty;
 
             if ((!hasTargets || needTfm) && project.FilePath is { } projectFile)
             {
-                var queried = await ReadMsBuildPropertiesAsync(projectFile, workspaceProperties, cancellationToken).ConfigureAwait(false);
+                var queried = preloadedProperties ?? await ReadMsBuildPropertiesAsync(projectFile, workspaceProperties, cancellationToken).ConfigureAwait(false);
                 queried.TryGetValue("TargetFramework", out var readTfm);
                 tfm = readTfm ?? string.Empty;
                 CopyProperty(queried, "UnnecessaryGuardGuardTargets", BuildProperties.TargetsVersionKey, builder);
@@ -473,6 +655,13 @@ namespace UnnecessaryGuardGuard.Cli
             project.AnalyzerReferences.Any(r =>
                 string.Equals(r.Display, ReportCommand.AnalyzerAssemblyName, StringComparison.Ordinal)
                 || string.Equals(Path.GetFileNameWithoutExtension(r.FullPath), ReportCommand.AnalyzerAssemblyName, StringComparison.Ordinal));
+
+        private static async Task<(string ProjectName, IReadOnlyList<ReportFinding> Findings)> RunAnalyzersForProjectAsync(
+            Compilation compilation,
+            AnalyzerConfigOptionsProvider optionsProvider,
+            string projectName,
+            CancellationToken cancellationToken) =>
+            (projectName, await RunAnalyzersAsync(compilation, optionsProvider, projectName, cancellationToken).ConfigureAwait(false));
 
         private static async Task<IReadOnlyList<ReportFinding>> RunAnalyzersAsync(
             Compilation compilation,

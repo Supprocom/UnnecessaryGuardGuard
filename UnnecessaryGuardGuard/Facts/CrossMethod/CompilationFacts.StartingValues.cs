@@ -104,10 +104,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 && !SourceNamedTypes().Any(other => !SymbolEqualityComparer.Default.Equals(other, owner)
                     && IsOrDerivesFrom(other, owner)
                     && other.InstanceConstructors.Any(SaysItSetsRequiredMembers));
-            // A record's own copy constructor only copies what another instance already holds.
+            // A record's own copy constructor only copies what another instance already holds; C# synthesizes only the parameterless and single-parameter copy constructors.
             IMethodSymbol[] constructors = owner.InstanceConstructors
-                .Where(constructor => !(owner.IsRecord && constructor.IsImplicitlyDeclared && constructor.Parameters.Length == 1
-                    && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type, owner)))
+                .Where(constructor => !(owner.IsRecord && constructor.IsImplicitlyDeclared
+                    && constructor.Parameters.FirstOrDefault() is { } single
+                    && SymbolEqualityComparer.Default.Equals(single.Type, owner)))
                 .ToArray();
             return constructors.Length > 0 && constructors.All(constructor =>
                 (required && !SaysItSetsRequiredMembers(constructor) && !ConstructorReads(constructor, member))
@@ -120,7 +121,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool AnEarlierInitializerSees(ISymbol member)
         {
             SyntaxNode? own = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
-            bool initialized = own is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null };
+            SyntaxNode? initialized = own is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null } ? own : null;
             foreach (SyntaxReference reference in member.ContainingType.DeclaringSyntaxReferences)
             {
                 if (reference.GetSyntax() is not TypeDeclarationSyntax declaration)
@@ -137,12 +138,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 });
                 foreach (EqualsValueClauseSyntax initializer in initializers.OfType<EqualsValueClauseSyntax>())
                 {
-                    if (initialized && own!.Span.Contains(initializer.Span) && own.SyntaxTree == initializer.SyntaxTree)
+                    if (initialized is { } ownNode && ownNode.Span.Contains(initializer.Span) && ownNode.SyntaxTree == initializer.SyntaxTree)
                     {
                         continue;
                     }
 
-                    bool later = initialized && own!.SyntaxTree == initializer.SyntaxTree && initializer.SpanStart > own.SpanStart;
+                    bool later = initialized is { } afterNode && afterNode.SyntaxTree == initializer.SyntaxTree && initializer.SpanStart > afterNode.SpanStart;
                     if (!later && initializer.Value.DescendantNodesAndSelf().Any(node => Sees(model, node, member)))
                     {
                         return true;
@@ -466,10 +467,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return false;
         }
 
-        private INamedTypeSymbol[]? _sourceNamedTypes;
-
         // Listed once: the walks ask for them again at every virtual member they follow.
-        private IReadOnlyList<INamedTypeSymbol> SourceNamedTypes() => _sourceNamedTypes ??= ListSourceNamedTypes().ToArray();
+        private INamedTypeSymbol[] SourceNamedTypes() => _sourceNamedTypes.Value;
 
         private IEnumerable<INamedTypeSymbol> ListSourceNamedTypes()
         {

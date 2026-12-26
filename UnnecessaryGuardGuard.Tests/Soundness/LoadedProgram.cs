@@ -17,27 +17,38 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     {
         private readonly CollectibleContext _context;
         private readonly Type _type;
-        private readonly FieldInfo _traceField;
+        private readonly List<string> _trace;
         private readonly FieldInfo _firedField;
+        private readonly Dictionary<string, MethodInfo> _methods = new(StringComparer.Ordinal);
+        private readonly object[] _arguments = new object[4];
 
         private LoadedProgram(CollectibleContext context, Type type)
         {
             _context = context;
             _type = type;
-            _traceField = type.GetField("Trace", BindingFlags.Public | BindingFlags.Static)
+            FieldInfo traceField = type.GetField("Trace", BindingFlags.Public | BindingFlags.Static)
                 ?? throw new InvalidOperationException("No Trace field.");
+            _trace = (List<string>)(traceField.GetValue(null) ?? throw new InvalidOperationException("Trace is null."));
             _firedField = type.GetField("GuardFired", BindingFlags.Public | BindingFlags.Static)
                 ?? throw new InvalidOperationException("No GuardFired field.");
         }
 
-        public static LoadedProgram Load(string source)
+        public static LoadedProgram Load(string source) =>
+            Load(AnalyzerHarness.Compile(HarnessOptions.Default, source));
+
+        public static LoadedProgram Load(CSharpCompilation compilation)
         {
-            CSharpCompilation compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
             using var stream = new MemoryStream();
             EmitResult result = compilation.Emit(stream);
-            Assert.True(
-                result.Success,
-                "The generated program does not compile:\n" + string.Join("\n", result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)) + "\n" + source);
+            if (!result.Success)
+            {
+                string sourceText = compilation.SyntaxTrees.Length > 0 ? "\n" + compilation.SyntaxTrees[0] : string.Empty;
+                Assert.Fail(
+                    "The generated program does not compile:\n"
+                        + string.Join("\n", result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
+                        + sourceText);
+            }
+
             stream.Position = 0;
             var context = new CollectibleContext();
             Assembly assembly = context.LoadFromStream(stream);
@@ -54,22 +65,47 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         /// <summary>The return value or thrown exception type, with the recorded side-effect trace and guard-fired flag.</summary>
         public RunOutcome RunDetailed(ProgramSpec program, ProgramInput input)
         {
-            var trace = (List<string>)(_traceField.GetValue(null) ?? throw new InvalidOperationException("Trace is null."));
-            trace.Clear();
+            _trace.Clear();
             _firedField.SetValue(null, false);
-            MethodInfo method = _type.GetMethod(program.Name) ?? throw new InvalidOperationException("No method " + program.Name);
-            object[] arguments = string.Equals(program.ElementType, "float", StringComparison.Ordinal)
-                ? new object[] { input.A.Select(value => (float)value).ToArray(), input.B.Select(value => (float)value).ToArray(), input.K, input.Op }
-                : new object[] { input.A, input.B, input.K, input.Op };
+            if (!_methods.TryGetValue(program.Name, out MethodInfo? method))
+            {
+                method = _type.GetMethod(program.Name) ?? throw new InvalidOperationException("No method " + program.Name);
+                _methods[program.Name] = method;
+            }
+
+            if (string.Equals(program.ElementType, "float", StringComparison.Ordinal))
+            {
+                _arguments[0] = ToFloatArray(input.A);
+                _arguments[1] = ToFloatArray(input.B);
+            }
+            else
+            {
+                _arguments[0] = input.A;
+                _arguments[1] = input.B;
+            }
+
+            _arguments[2] = input.K;
+            _arguments[3] = input.Op;
             try
             {
-                string output = (string?)method.Invoke(null, arguments) ?? string.Empty;
-                return new RunOutcome(exceptionType: null, output, trace.ToArray(), (bool)(_firedField.GetValue(null) ?? false));
+                string output = (string?)method.Invoke(null, _arguments) ?? string.Empty;
+                return new RunOutcome(exceptionType: null, output, _trace.ToArray(), (bool)(_firedField.GetValue(null) ?? false));
             }
             catch (TargetInvocationException exception)
             {
-                return new RunOutcome(exception.InnerException?.GetType().FullName ?? "UnknownException", string.Empty, trace.ToArray(), (bool)(_firedField.GetValue(null) ?? false));
+                return new RunOutcome(exception.InnerException?.GetType().FullName ?? "UnknownException", string.Empty, _trace.ToArray(), (bool)(_firedField.GetValue(null) ?? false));
             }
+        }
+
+        private static float[] ToFloatArray(double[] values)
+        {
+            var floats = new float[values.Length];
+            for (int i = 0; i < values.Length; i++)
+            {
+                floats[i] = (float)values[i];
+            }
+
+            return floats;
         }
 
         public void Dispose() => _context.Unload();

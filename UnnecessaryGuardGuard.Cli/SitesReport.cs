@@ -22,8 +22,15 @@ namespace UnnecessaryGuardGuard.Cli
     /// </summary>
     internal static class SitesReport
     {
-        /// <summary>Runs the listing (after the build step unless <paramref name="build"/> is false) and returns the exit code: 0 when it ran, 1 when a project has no compilation or its references do not resolve (the listing is still written), 2 for a bad path or a project the workspace could not load as the compiler builds it.</summary>
-        public static async Task<int> RunAsync(string path, string? previousPath, TextWriter output, TextWriter error, CancellationToken cancellationToken, bool build = true)
+        /// <summary>Runs the listing (after the build step unless <paramref name="build"/> is false, reusing <paramref name="sharedWorkspace"/> when it holds the same loaded solution) and returns the exit code: 0 when it ran, 1 when a project has no compilation or its references do not resolve (the listing is still written), 2 for a bad path or a project the workspace could not load as the compiler builds it.</summary>
+        public static async Task<int> RunAsync(
+            string path,
+            string? previousPath,
+            TextWriter output,
+            TextWriter error,
+            CancellationToken cancellationToken,
+            bool build = true,
+            WorkspaceReport.SharedWorkspace? sharedWorkspace = null)
         {
             var full = Path.GetFullPath(path);
             if (!File.Exists(full))
@@ -62,7 +69,7 @@ namespace UnnecessaryGuardGuard.Cli
                     _ = await ReportCommand.BuildOnlyAsync(full, cancellationToken).ConfigureAwait(false);
                 }
 
-                (sites, failures, unresolved) = await CollectAsync(full, error, cancellationToken).ConfigureAwait(false);
+                (sites, failures, unresolved) = await CollectAsync(full, error, sharedWorkspace, cancellationToken).ConfigureAwait(false);
             }
             catch (WorkspaceIncompleteException incomplete)
             {
@@ -132,14 +139,31 @@ namespace UnnecessaryGuardGuard.Cli
 
         // MSBuild types stay out of the caller's method so the locator has registered before they load.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures, IReadOnlyList<string> Unresolved)> CollectAsync(string path, TextWriter error, CancellationToken cancellationToken)
+        private static async Task<(IReadOnlyList<SiteRow> Sites, IReadOnlyList<string> Failures, IReadOnlyList<string> Unresolved)> CollectAsync(
+            string path,
+            TextWriter error,
+            WorkspaceReport.SharedWorkspace? sharedWorkspace,
+            CancellationToken cancellationToken)
         {
+            var isProject = path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
+            if (sharedWorkspace is not null && sharedWorkspace.SolutionFor(path, inject: true) is { } sharedSolution)
+            {
+                var sharedOrdered = WorkspaceReport.OrderByDependencies(sharedSolution);
+                if (sharedOrdered.Count == 0)
+                {
+                    return (Array.Empty<SiteRow>(), new[] { "no projects loaded from " + path }, Array.Empty<string>());
+                }
+
+                var sharedProperties = sharedWorkspace.CreateProperties(treatWarningsAsErrorsFalse: false);
+                var reusedPrepared = sharedWorkspace.TreatWarningsAsErrorsFalse ? null : sharedWorkspace.PreparedProjects;
+                return await CollectFromProjectsAsync(sharedSolution, sharedOrdered, path, isProject, sharedProperties, reusedPrepared, cancellationToken).ConfigureAwait(false);
+            }
+
             var (targetsFile, properties) = WorkspaceSetup();
             try
             {
                 var openProperties = new Dictionary<string, string>(properties, StringComparer.Ordinal) { [WorkspaceReport.ChildExecSkipVariable] = "0" };
                 using var workspace = MSBuildWorkspace.Create(openProperties);
-                var isProject = path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
                 var solution = isProject
                     ? (await workspace.OpenProjectAsync(path, progress: null, cancellationToken).ConfigureAwait(false)).Solution
                     : await workspace.OpenSolutionAsync(path, progress: null, cancellationToken).ConfigureAwait(false);
@@ -156,7 +180,7 @@ namespace UnnecessaryGuardGuard.Cli
                     return (Array.Empty<SiteRow>(), loadFailures, Array.Empty<string>());
                 }
 
-                return await CollectFromProjectsAsync(solution, ordered, path, isProject, properties, cancellationToken).ConfigureAwait(false);
+                return await CollectFromProjectsAsync(solution, ordered, path, isProject, properties, reusedPrepared: null, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -170,14 +194,15 @@ namespace UnnecessaryGuardGuard.Cli
             string path,
             bool isProject,
             IReadOnlyDictionary<string, string> properties,
+            IReadOnlyDictionary<ProjectId, PreparedWorkspaceProject>? reusedPrepared,
             CancellationToken cancellationToken)
         {
             var root = Path.GetDirectoryName(path) ?? string.Empty;
-            var compilations = new Dictionary<ProjectId, Compilation>();
+            var prepared = reusedPrepared
+                ?? await WorkspaceReport.PrepareProjectsAsync(solution, ordered, properties, forceTargets: true, needTfmByProject: null, cancellationToken).ConfigureAwait(false);
             var visitedFiles = new HashSet<string>(StringComparer.Ordinal);
-            var sites = new List<SiteRow>();
-            var unresolved = new List<string>();
             var failures = new List<string>();
+            var targets = new List<(string ProjectName, PreparedWorkspaceProject Ready)>();
             foreach (var project in ordered)
             {
                 if (project.FilePath is not { } file)
@@ -185,14 +210,12 @@ namespace UnnecessaryGuardGuard.Cli
                     continue;
                 }
 
-                var prepared = await WorkspaceReport.PrepareProjectAsync(project, solution, compilations, properties, forceTargets: true, needTfm: false, cancellationToken).ConfigureAwait(false);
-                if (prepared is not { } ready)
+                if (!prepared.TryGetValue(project.Id, out var ready))
                 {
                     failures.Add("no compilation for " + file);
                     continue;
                 }
 
-                compilations[project.Id] = ready.Compilation;
                 if ((isProject && !string.Equals(Path.GetFullPath(file), path, StringComparison.Ordinal))
                     || (ready.Build.IsTestProject && !ready.Build.IsPackable)
                     || !visitedFiles.Add(file))
@@ -200,23 +223,42 @@ namespace UnnecessaryGuardGuard.Cli
                     continue;
                 }
 
-                if (CompilationErrors.LineFor(project.Name, ready.Compilation) is { } unresolvedLine)
+                targets.Add((project.Name, ready));
+            }
+
+            var results = await Task.WhenAll(targets.Select(target => Task.Run(
+                () => AnalyzeProjectSitesAsync(target.ProjectName, target.Ready, root, cancellationToken),
+                cancellationToken))).ConfigureAwait(false);
+            var sites = new List<SiteRow>();
+            var unresolved = new List<string>();
+            foreach (var result in results)
+            {
+                if (result.Unresolved is { } unresolvedLine)
                 {
                     unresolved.Add(unresolvedLine);
                 }
 
-                var narrowings = new ConcurrentQueue<NarrowingSite>();
-                var options = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, ready.Options);
-                var analyzer = new UggAnalyzer(narrowings.Enqueue);
-                var diagnostics = await ready.Compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(analyzer), options).GetAnalyzerDiagnosticsAsync(cancellationToken).ConfigureAwait(false);
-                var reported = WorkspaceReport.ReportedBy(diagnostics.Select(diagnostic => WorkspaceReport.ToFinding(project.Name, diagnostic)));
-                var counted = UnreportedGuardCounter.Sites(
-                    ready.Compilation,
-                    tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal));
-                sites.AddRange(SiteRows.From(ready.Compilation, narrowings, counted.Where(site => !reported(site)), root));
+                sites.AddRange(result.Sites);
             }
 
             return (sites, failures, unresolved);
+        }
+
+        private static async Task<(IReadOnlyList<SiteRow> Sites, string? Unresolved)> AnalyzeProjectSitesAsync(
+            string projectName,
+            PreparedWorkspaceProject ready,
+            string root,
+            CancellationToken cancellationToken)
+        {
+            var unresolvedLine = CompilationErrors.LineFor(projectName, ready.Compilation);
+            var narrowings = new ConcurrentQueue<NarrowingSite>();
+            var options = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, ready.Options);
+            var analyzer = new UggAnalyzer(narrowings.Enqueue);
+            await ready.Compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(analyzer), options).GetAnalyzerDiagnosticsAsync(cancellationToken).ConfigureAwait(false);
+            var counted = UnreportedGuardCounter.Sites(
+                ready.Compilation,
+                tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal));
+            return (SiteRows.From(ready.Compilation, narrowings, counted, root), unresolvedLine);
         }
     }
 }

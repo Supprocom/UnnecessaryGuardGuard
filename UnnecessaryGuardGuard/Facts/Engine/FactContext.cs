@@ -26,6 +26,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly Dictionary<TrackedValue, List<TrackedValue>> _readerLists = new();
         private readonly HashSet<TrackedValue> _nonLocalSet = new();
         private readonly List<TrackedValue> _nonLocalList = new();
+        private readonly HashSet<TrackedValue> _routeCheckedSet = new();
+        private readonly List<TrackedValue> _routeCheckedList = new();
         private readonly HashSet<CaptureId> _thisCaptures = new();
         private readonly Dictionary<CaptureId, IOperation> _locations = new();
         private readonly Dictionary<ILocalSymbol, TrackedValue?> _localKeys = new(SymbolEqualityComparer.Default);
@@ -34,11 +36,16 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private Dictionary<TrackedValue, ValueFact>? _solveDefaults;
         private Dictionary<IOperation, TrackedValue?>? _solveOpKeys;
+        private Dictionary<TrackedValue, bool>? _solveMayChangeByRoute;
+        private List<TrackedValue>? _solveRouteChangeable;
+        private int _solveRouteScannedCount;
         private Dictionary<TrackedValue, int>? _frozenIds;
         private TrackedValue[] _frozenKeys = System.Array.Empty<TrackedValue>();
         private IReadOnlyList<TrackedValue> _frozenNonLocals = System.Array.Empty<TrackedValue>();
+        private IReadOnlyList<TrackedValue> _frozenRouteChecked = System.Array.Empty<TrackedValue>();
         private Dictionary<TrackedValue, TrackedValue[]>? _frozenDerived;
         private Dictionary<TrackedValue, TrackedValue[]>? _frozenReaders;
+        private bool _frozenRouteAllNone;
         private bool _hasPostSolveIds;
         private bool _hasPostSolveDerived;
         private bool _solving;
@@ -70,6 +77,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _readerLists = source._readerLists;
             _nonLocalSet = source._nonLocalSet;
             _nonLocalList = source._nonLocalList;
+            _routeCheckedSet = source._routeCheckedSet;
+            _routeCheckedList = source._routeCheckedList;
             _thisCaptures = source._thisCaptures;
             _locations = source._locations;
             _localKeys = source._localKeys;
@@ -78,6 +87,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _frozenIds = source._frozenIds;
             _frozenKeys = source._frozenKeys;
             _frozenNonLocals = source._frozenNonLocals;
+            _frozenRouteChecked = source._frozenRouteChecked;
             _frozenDerived = source._frozenDerived;
             _frozenReaders = source._frozenReaders;
             _hasPostSolveIds = source._hasPostSolveIds;
@@ -93,6 +103,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _solving = true;
             _solveDefaults = new Dictionary<TrackedValue, ValueFact>();
             _solveOpKeys = new Dictionary<IOperation, TrackedValue?>(OperationReferenceComparer.Instance);
+            _solveMayChangeByRoute = new Dictionary<TrackedValue, bool>();
+            _solveRouteChangeable = null;
+            _solveRouteScannedCount = 0;
         }
 
         /// <summary>Clears the single-thread solve caches and publishes lock-free read snapshots before the engine is shared.</summary>
@@ -106,11 +119,15 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _frozenIds = new Dictionary<TrackedValue, int>(_ids);
             _frozenKeys = _keys.Count == 0 ? System.Array.Empty<TrackedValue>() : _keys.ToArray();
             _frozenNonLocals = _nonLocalList.Count == 0 ? System.Array.Empty<TrackedValue>() : _nonLocalList.ToArray();
+            _frozenRouteChecked = _routeCheckedList.Count == 0 ? System.Array.Empty<TrackedValue>() : _routeCheckedList.ToArray();
             _frozenDerived = FreezeLinkLists(_derivedLists);
             _frozenReaders = FreezeLinkLists(_readerLists);
             _solving = false;
             _solveDefaults = null;
             _solveOpKeys = null;
+            _solveMayChangeByRoute = null;
+            _solveRouteChangeable = null;
+            _solveRouteScannedCount = 0;
         }
 
         private static Dictionary<TrackedValue, TrackedValue[]>? FreezeLinkLists(Dictionary<TrackedValue, List<TrackedValue>> source)
@@ -317,7 +334,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return;
             }
 
-            if ((!key.IsNonLocal && key.Array is null && key.Index is null && key.Instance is null)
+            if ((!key.IsNonLocal && !key.IsWriteOncePropertyOrBacking && key.Array is null && key.Index is null && key.Instance is null)
                 || (_frozenIds is { } frozen && frozen.ContainsKey(key)))
             {
                 return;
@@ -335,6 +352,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (key.IsNonLocal && _nonLocalSet.Add(key))
             {
                 _nonLocalList.Add(key);
+            }
+
+            if (key.IsWriteOncePropertyOrBacking && _routeCheckedSet.Add(key))
+            {
+                _routeCheckedList.Add(key);
             }
 
             if (key.Array is { } array)
@@ -373,6 +395,135 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return _nonLocalList.Count == 0 ? System.Array.Empty<TrackedValue>() : _nonLocalList.ToArray();
                 }
             }
+        }
+
+        /// <summary>The get-only/init-only property and backing-field keys any state of this engine has noted.</summary>
+        public IReadOnlyList<TrackedValue> RouteCheckedKeys
+        {
+            get
+            {
+                if (_solving)
+                {
+                    return _routeCheckedList.Count == 0 ? System.Array.Empty<TrackedValue>() : _routeCheckedList;
+                }
+
+                if (_frozenIds is not null && !System.Threading.Volatile.Read(ref _hasPostSolveDerived))
+                {
+                    return _frozenRouteChecked;
+                }
+
+                lock (_derived)
+                {
+                    return _routeCheckedList.Count == 0 ? System.Array.Empty<TrackedValue>() : _routeCheckedList.ToArray();
+                }
+            }
+        }
+
+        /// <summary>The route-changeable write-once property and backing-field keys noted so far under this context's route mode.</summary>
+        internal IReadOnlyList<TrackedValue> RouteChangeableKeys
+        {
+            get
+            {
+                if (_solving)
+                {
+                    int total = _routeCheckedList.Count;
+                    if (total == 0)
+                    {
+                        return System.Array.Empty<TrackedValue>();
+                    }
+
+                    for (int i = _solveRouteScannedCount; i < total; i++)
+                    {
+                        TrackedValue candidate = _routeCheckedList[i];
+                        if (MayChangeByRoute(candidate))
+                        {
+                            (_solveRouteChangeable ??= new List<TrackedValue>()).Add(candidate);
+                        }
+                    }
+
+                    _solveRouteScannedCount = total;
+                    return _solveRouteChangeable is null ? System.Array.Empty<TrackedValue>() : _solveRouteChangeable;
+                }
+
+                bool fromFrozen = _frozenIds is not null && !System.Threading.Volatile.Read(ref _hasPostSolveDerived);
+                if (fromFrozen && System.Threading.Volatile.Read(ref _frozenRouteAllNone))
+                {
+                    return System.Array.Empty<TrackedValue>();
+                }
+
+                IReadOnlyList<TrackedValue> candidates = fromFrozen ? _frozenRouteChecked : RouteCheckedKeys;
+                if (candidates.Count == 0 || CompilationFacts is not { } compFacts || !compFacts.Routes.HasPotentialMemberWriteRoutes)
+                {
+                    return System.Array.Empty<TrackedValue>();
+                }
+
+                return ScanPostSolveRouteChangeable(candidates, compFacts, fromFrozen);
+            }
+        }
+
+        private IReadOnlyList<TrackedValue> ScanPostSolveRouteChangeable(
+            IReadOnlyList<TrackedValue> candidates,
+            CrossMethod.CompilationFacts compFacts,
+            bool fromFrozen)
+        {
+            CrossMethod.BreakRoutes routes = compFacts.Routes;
+            bool allNone = fromFrozen;
+            List<TrackedValue>? changeable = null;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                TrackedValue candidate = candidates[i];
+                if (!candidate.IsWriteOncePropertyOrBacking || candidate.Symbol is not { } symbol)
+                {
+                    continue;
+                }
+
+                CrossMethod.RouteWriteKind status = routes.WriteKindOfKey(CrossMethod.BreakRoutes.KeyOf(symbol));
+                if (status == CrossMethod.RouteWriteKind.Definite)
+                {
+                    allNone = false;
+                    (changeable ??= new List<TrackedValue>()).Add(candidate);
+                }
+                else if (status == CrossMethod.RouteWriteKind.UnresolvedOnly)
+                {
+                    allNone = false;
+                    SolveReceipt.NoteUncacheable();
+                    CrossMethod.Footprint.Current?.ReadMode(strict: true, missed: false, closed: true);
+                    if (compFacts.Mode != CrossMethod.RouteMode.AssumeUnresolvedMiss)
+                    {
+                        (changeable ??= new List<TrackedValue>()).Add(candidate);
+                    }
+                }
+            }
+
+            if (allNone)
+            {
+                System.Threading.Volatile.Write(ref _frozenRouteAllNone, true);
+            }
+
+            return changeable is null ? System.Array.Empty<TrackedValue>() : changeable;
+        }
+
+        /// <summary>True when a reflection, backing-field, or deserialization route in the analysed code can write this property or backing field.</summary>
+        public bool MayChangeByRoute(TrackedValue key)
+        {
+            if (!key.IsWriteOncePropertyOrBacking || key.Symbol is not { } symbol || CompilationFacts is not { } compFacts)
+            {
+                return false;
+            }
+
+            if (_solveMayChangeByRoute is { } cache)
+            {
+                if (cache.TryGetValue(key, out bool cached))
+                {
+                    return cached;
+                }
+
+                bool mayChange = compFacts.MayBeWrittenByRoute(symbol);
+                cache[key] = mayChange;
+                return mayChange;
+            }
+
+            return compFacts.MayBeWrittenByRoute(symbol);
         }
 
         /// <summary>Notes the definition a state holds for a key, so that it is found from the values it reads.</summary>
@@ -484,6 +635,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                         : FactState.WithoutLength(passed);
                 case TrackedKind.Field when key.Symbol is IFieldSymbol field:
                     ValueFact baseFieldFact = unknown.Meet(AsRead(field, SymbolFacts.FactOf(field)));
+                    if (field.AssociatedSymbol is IPropertySymbol && MayChangeByRoute(key))
+                    {
+                        return unknown;
+                    }
+
                     // What the calls a reader's instance saw say of a field is not so for a method that waits while others are made.
                     return !field.IsReadOnly && !SymbolFacts.SeedsFields && !Method.IsAsync && !IsIterator && CompilationFacts is { } compFacts
                         ? baseFieldFact.Meet(compFacts.ReceiverScopedPrivateFieldFact(Method, field))
@@ -495,6 +651,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case TrackedKind.Member when key.Symbol is IPropertySymbol property:
                     // What every constructor leaves in the property, and, for a parameter of a method whose every caller is in the code, what the callers' own checks say of it.
                     ValueFact built = unknown.Meet(AsRead(property, SymbolFacts.FactOf(property)));
+                    if (MayChangeByRoute(key))
+                    {
+                        return unknown;
+                    }
                     if (key.Instance is not { Kind: TrackedKind.Parameter, Symbol: IParameterSymbol owner })
                     {
                         return built;
@@ -589,7 +749,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 case IFieldReferenceOperation field:
                     return IsTrackedField(field) ? InternFieldKey(field.Field) : TryGetStructFieldKey(field);
                 case IPropertyReferenceOperation property:
-                    return IsSpanIndexer(property) ? TryGetSpanElementKey(property) : TryGetBackingKey(property) ?? TryGetMemberKey(property);
+                    return IsSpanIndexer(property) ? TryGetSpanElementKey(property) : TryGetHeldBackingKey(property) ?? TryGetBackingKey(property) ?? TryGetMemberKey(property);
                 case IArrayElementReferenceOperation element:
                     return TryGetElementKey(element);
                 case IFlowCaptureReferenceOperation capture:
@@ -599,6 +759,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 default:
                     return null;
             }
+        }
+
+        // A constructor solved for one field reads and writes a settable property backed by it (when its setter stores directly) as that field.
+        private TrackedValue? TryGetHeldBackingKey(IPropertyReferenceOperation reference)
+        {
+            if (HeldField is not { } held)
+            {
+                return null;
+            }
+
+            IPropertySymbol property = reference.Property;
+            bool thisOrStatic = property.IsStatic
+                ? reference.Instance is null
+                : IsThisInstance(reference.Instance);
+            if (!thisOrStatic
+                || !property.Parameters.IsEmpty
+                || !WellKnown.HasSourceLocation(property)
+                || !SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)
+                || !TrackedValue.StoresInItsField((IPropertySymbol)property.OriginalDefinition))
+            {
+                return null;
+            }
+
+            return _untracked.Contains(held) ? null : InternFieldKey(held);
         }
 
         /// <summary>

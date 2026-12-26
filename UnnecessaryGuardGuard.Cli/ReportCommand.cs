@@ -74,8 +74,15 @@ namespace UnnecessaryGuardGuard.Cli
                 + "\" Lines=\"$([MSBuild]::Escape($(MSBuildProjectFullPath)))\" Overwrite=\"true\" /></Target></Project>";
         }
 
-        /// <summary>Runs the report (when <paramref name="collectedFindings"/> is given, every finding of every project is also added to it) and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed, UGG checked no project or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
-        public static async Task<int> RunAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken, List<ReportFinding>? collectedFindings = null)
+        /// <summary>Runs the report (when <paramref name="collectedFindings"/> is given, every finding of every project is also added to it; when <paramref name="sharedWorkspace"/> is given, the opened workspace is retained in it for reuse) and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed, UGG checked no project or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
+        public static async Task<int> RunAsync(
+            string path,
+            bool inject,
+            TextWriter output,
+            TextWriter error,
+            CancellationToken cancellationToken,
+            List<ReportFinding>? collectedFindings = null,
+            WorkspaceReport.SharedWorkspace? sharedWorkspace = null)
         {
             var full = Path.GetFullPath(path);
             if (!File.Exists(full) && !Directory.Exists(full))
@@ -96,11 +103,19 @@ namespace UnnecessaryGuardGuard.Cli
             Directory.CreateDirectory(work);
             var targetsFile = Path.Combine(work, "ugg-report.targets");
             await File.WriteAllTextAsync(targetsFile, inject ? ReportTargets(work, analyzerPath, uggTargets) : ReportTargets(work), cancellationToken).ConfigureAwait(false);
-            return await BuildAndReportAsync(full, inject, work, output, error, collectedFindings, cancellationToken).ConfigureAwait(false);
+            return await BuildAndReportAsync(full, inject, work, output, error, collectedFindings, sharedWorkspace, cancellationToken).ConfigureAwait(false);
         }
 
         // The build, the analysis in the tool and the report, in the work folder.
-        private static async Task<int> BuildAndReportAsync(string full, bool inject, string work, TextWriter output, TextWriter error, List<ReportFinding>? collectedFindings, CancellationToken cancellationToken)
+        private static async Task<int> BuildAndReportAsync(
+            string full,
+            bool inject,
+            string work,
+            TextWriter output,
+            TextWriter error,
+            List<ReportFinding>? collectedFindings,
+            WorkspaceReport.SharedWorkspace? sharedWorkspace,
+            CancellationToken cancellationToken)
         {
             var targetsFile = Path.Combine(work, "ugg-report.targets");
             var logFile = Path.Combine(work, "build.log");
@@ -114,7 +129,7 @@ namespace UnnecessaryGuardGuard.Cli
             WorkspaceAnalysisResult? workspaceResult;
             try
             {
-                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, buildFindings, error, cancellationToken).ConfigureAwait(false);
+                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, buildFindings, error, sharedWorkspace, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception problem) when (problem is WorkspaceLoadException or WorkspaceIncompleteException)
             {
@@ -247,13 +262,14 @@ namespace UnnecessaryGuardGuard.Cli
             string[] sarifFiles,
             IReadOnlyList<ReportFinding> buildFindings,
             TextWriter error,
+            WorkspaceReport.SharedWorkspace? sharedWorkspace,
             CancellationToken cancellationToken)
         {
             var reachedCompilations = new HashSet<string>(sarifFiles.Select(ProjectNames.CompilationOf), StringComparer.Ordinal);
             var reachedProjects = new HashSet<string>(sarifFiles.Select(ProjectNames.Of), StringComparer.Ordinal);
             try
             {
-                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error, buildFindings).ConfigureAwait(false);
+                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error, buildFindings, sharedWorkspace).ConfigureAwait(false);
                 return (result, null);
             }
             catch (InvalidOperationException problem)

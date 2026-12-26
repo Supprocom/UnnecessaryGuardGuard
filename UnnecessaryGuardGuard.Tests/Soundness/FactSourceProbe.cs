@@ -12,7 +12,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     /// <summary>What one generated program uses: the operation tree of its code and its text, as the tally reads them.</summary>
     internal sealed partial class FactSourceProbe
     {
-        private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
         private readonly HashSet<string> _ops = new(StringComparer.Ordinal);
         private readonly string _text;

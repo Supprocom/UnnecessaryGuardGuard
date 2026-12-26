@@ -34,6 +34,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly ConcurrentDictionary<ISymbol, Tracked<ThrowHelperSummary?>> _helpers = new(SymbolEqualityComparer.Default);
         private readonly Answers _across;
         private readonly Lazy<CallIndex> _index;
+        private readonly Lazy<INamedTypeSymbol[]> _sourceNamedTypes;
         private readonly RouteMode _mode;
         private readonly IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>>? _removedByTree;
         private readonly ConcurrentDictionary<RouteMode, CompilationFacts> _viewsByMode;
@@ -57,7 +58,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _hasContractAttributes = Contract.ExistsIn(compilation);
             _limits = limits;
             _bodies = new BodySource(compilation);
-            _index = new Lazy<CallIndex>(() => CallIndex.Build(compilation, _bodies, isPackable), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+            _index = new Lazy<CallIndex>(() => CallIndex.Build(compilation, _bodies, isPackable, _hasContractAttributes), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+            _sourceNamedTypes = new Lazy<INamedTypeSymbol[]>(() => ListSourceNamedTypes().ToArray(), System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
             _mode = RouteMode.Strict;
             _across = new Answers();
             _viewsByMode = new ConcurrentDictionary<RouteMode, CompilationFacts>();
@@ -79,6 +81,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             _limits = core._limits;
             _bodies = core._bodies;
             _index = core._index;
+            _sourceNamedTypes = core._sourceNamedTypes;
             _mode = mode;
             _removedByTree = removedByTree is { Count: > 0 } ? removedByTree : null;
             ProofObserver = core.ProofObserver;
@@ -152,6 +155,34 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         /// <summary>The routes in the code that can break a caller or write fact.</summary>
         public BreakRoutes Routes => Index.Routes;
+
+        /// <summary>
+        /// True when a reflection, backing-field, or deserialization route in the analysed code can write this property
+        /// (or its backing field) under the current route mode.
+        /// </summary>
+        internal bool MayBeWrittenByRoute(ISymbol member)
+        {
+            BreakRoutes routes = Routes;
+            if (!routes.HasPotentialMemberWriteRoutes)
+            {
+                return false;
+            }
+
+            RouteWriteKind status = routes.WriteKindOfKey(BreakRoutes.KeyOf(member));
+            if (status == RouteWriteKind.Definite)
+            {
+                return true;
+            }
+
+            if (status == RouteWriteKind.UnresolvedOnly)
+            {
+                SolveReceipt.NoteUncacheable();
+                Footprint.Current?.ReadMode(strict: true, missed: false, closed: true);
+                return _mode != RouteMode.AssumeUnresolvedMiss;
+            }
+
+            return false;
+        }
 
         /// <summary>True when the compilation grants <c>[InternalsVisibleTo]</c> to another assembly.</summary>
         public bool HasInternalsVisibleTo => _hasInternalsVisibleTo;

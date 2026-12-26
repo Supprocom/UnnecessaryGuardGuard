@@ -26,7 +26,7 @@ namespace UnnecessaryGuardGuard.Contracts
 
             foreach (var parameter in method.Parameters)
             {
-                if (Contract.Of(parameter) is not { PropagatesNonFinite: true } || WhyNotProven(state, method, block, parameter, out bool stoppedAtLimit, out IOperation? unproven) is not { } reason)
+                if (!RequiresNonFinitePropagation(state, method, parameter) || WhyNotProven(state, method, block, parameter, out bool stoppedAtLimit, out IOperation? unproven) is not { } reason)
                 {
                     continue;
                 }
@@ -55,6 +55,13 @@ namespace UnnecessaryGuardGuard.Contracts
 
         internal static string HelperDepthReason(CompilationFacts facts) =>
             "the cross-method depth cap was reached (setting ugg_limit_cross_method_depth = " + facts.MaxDepth.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+
+        private static bool RequiresNonFinitePropagation(UggCompilationState state, IMethodSymbol method, IParameterSymbol parameter) =>
+            InterfaceImplementations.CalledThrough(state.Compilation, method).Any(member =>
+                parameter.Ordinal < member.Parameters.Length
+                && member.Parameters[parameter.Ordinal].OriginalDefinition is { } there
+                && state.Facts.ContractVisible(there)
+                && Contract.Of(there) is { PropagatesNonFinite: true });
 
         private static string? WhyNotProven(UggCompilationState state, IMethodSymbol method, IOperation block, IParameterSymbol parameter, out bool stoppedAtLimit, out IOperation? unproven)
         {

@@ -56,14 +56,23 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         // A finalizer runs although the constructor threw before the write, the base's one too.
         [InlineData("internal sealed class K { [InRange(1, 5)] internal int P; internal K() { P = 2; } ~K() { _ = P; } }", false)]
         [InlineData("internal class B { ~B() { Touch(); } internal virtual void Touch() { } } internal sealed class K : B { [InRange(1, 5)] internal int P; internal int Seen; internal K() { P = 2; } internal override void Touch() { Seen = P; } }", false)]
-        // A setter that stores only sometimes leaves the field as it started.
-        [InlineData("internal sealed class K { [InRange(1, 5)] internal int P { get => field; set { if (value > 100) { field = 3; } } } internal K() { P = 2; } }", false)]
         public async Task TheRangeIsAFactOnlyWhereTheValueAMemberStartsWithIsInItAsync(string members, bool trusted)
         {
             var diagnostics = await AnalyzerHarness.RunAsync(Wrap(
                 members + "\ninternal int Run(K k) { if (k.P < 1) { throw new InvalidOperationException(); } return k.P; }")).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, d => d.Id is "UGG6002");
             Assert.Equal(trusted, diagnostics.Any(d => d.Id is "UGG1001"));
+        }
+
+        // A setter that stores only sometimes leaves the field at 0, so get_P violates [InRange(1, 5)] (UGG6002) and Run's guard stays.
+        [Fact]
+        public async Task ASetterThatStoresOnlySometimesLeavesGetUnprovenAndGivesNoRangeAsync()
+        {
+            var diagnostics = await AnalyzerHarness.RunAsync(Wrap(
+                "internal sealed class K { [InRange(1, 5)] internal int P { get => field; set { if (value > 100) { field = 3; } } } internal K() { P = 2; } }\n"
+                + "internal int Run(K k) { if (k.P < 1) { throw new InvalidOperationException(); } return k.P; }")).ConfigureAwait(true);
+            Assert.Contains(diagnostics, d => d.Id is "UGG6002");
+            Assert.DoesNotContain(diagnostics, d => d.Id is "UGG1001");
         }
 
         // Code outside a library writes P as it likes, so the test of it stays; inside an internal class only checked writes reach it.

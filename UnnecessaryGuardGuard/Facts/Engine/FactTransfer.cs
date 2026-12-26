@@ -489,10 +489,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return narrowed;
         }
 
-        private static bool IsPreservedAcrossCall(TrackedValue key, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
-            !key.IsNonLocal
-            || (key is { Kind: TrackedKind.Field, Symbol: IFieldSymbol field }
-                && compFacts.CanPreservePrivateFieldAcrossCall(field, callee));
+        private bool IsPreservedAcrossCall(TrackedValue key, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
+            !_context.MayChangeByRoute(key)
+            && (!key.IsNonLocal
+                || (key is { Kind: TrackedKind.Field, Symbol: IFieldSymbol field }
+                    && compFacts.CanPreservePrivateFieldAcrossCall(field, callee)));
 
         private bool TryApplyOutFacts(FactState beforeCall, IInvocationOperation inv, out FactState updated)
         {
