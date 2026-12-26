@@ -276,7 +276,7 @@ namespace UnnecessaryGuardGuard.Guards
             var graph = inspected is IMethodBodyOperation or IBlockOperation ? Facts.Engine.MethodFacts.SharedGraph(inspected) : null;
             var found = graph is null
                 ? SiteColumnRules.Nodes(inspected).OfType<IInvocationOperation>().Select(inner => (Block: -1, Inner: inner))
-                : graph.Blocks.SelectMany(block => block.Operations.Concat(block.BranchValue is { } value ? new[] { value } : Array.Empty<IOperation>())
+                : graph.Blocks.Where(static block => block.IsReachable).SelectMany(block => block.Operations.Concat(block.BranchValue is { } value ? new[] { value } : Array.Empty<IOperation>())
                     .SelectMany(operation => operation.DescendantsAndSelf()).OfType<IInvocationOperation>().Select(inner => (Block: block.Ordinal, Inner: inner)));
             var calls = new List<Call>();
             foreach (var (block, inner) in found)
@@ -289,7 +289,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (SiteColumnRules.IsKnownLoggingApi(_compilation, inner))
                 {
-                    if (!SiteColumnRules.IsBelowInformation(_compilation, inner))
+                    if (!SiteColumnRules.IsAtNoLevel(_compilation, inner))
                     {
                         calls.Add(new Call(block, null, CallSink.Every, new ChainLink(SiteColumnRules.PlaceOf(inner.Syntax.GetLocation()), null)));
                     }
@@ -301,7 +301,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var successors = graph?.Blocks.Select(block => new[] { block.FallThroughSuccessor?.Destination, block.ConditionalSuccessor?.Destination }
-                .OfType<BasicBlock>().Select(next => next.Ordinal).ToArray()).ToArray();
+                .OfType<BasicBlock>().Where(static next => next.IsReachable).Select(next => next.Ordinal).ToArray()).ToArray();
             var exit = graph?.Blocks.First(block => block.Kind == BasicBlockKind.Exit).Ordinal ?? 0;
             return new Summary(SiteColumnRules.PlaceOf(method.Locations.FirstOrDefault(location => location.IsInSource)), successors, exit, calls);
         }

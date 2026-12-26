@@ -10,7 +10,7 @@ it did?**
 
 - **Yes.** Nothing is reported. The branch does one of these:
   - throws;
-  - logs at Information level or above, or writes to the console;
+  - logs at any level but None, or writes to the console; a switch that configuration can turn on counts, a switch fixed in code does not, and neither does a [Conditional] call that the build leaves out;
   - counts what it dropped, or stores the reason, and the code then throws on that count or reason, logs it or prints it.
 - **No.** This is reported as a warning, because a problem that leaves no trace is the hardest kind to find. The branch
   does one of these, and nothing records it:

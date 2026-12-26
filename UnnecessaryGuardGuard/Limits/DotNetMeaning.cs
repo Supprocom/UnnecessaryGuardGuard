@@ -224,7 +224,7 @@ namespace UnnecessaryGuardGuard.Limits
         //                     "The index of the occurrence of the value in the span. If not found, returns -1."
         //   Task.WaitAny      https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.waitany
         //                     "The index of the completed task in the tasks array argument, or -1 if the timeout occurred."
-        // The -1 of a timeout parameter (Task.Wait, WaitHandle.WaitOne, Task.WaitAny, SemaphoreSlim.Wait, ...) is matched by the word "timeout" in the parameter's name:
+        // The -1 of a timeout parameter (Task.Wait, WaitHandle.WaitOne, Task.WaitAny, SemaphoreSlim.Wait, ...) is matched by the exact entries of DocumentedTimeouts:
         //   Task.Wait         https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.wait
         //                     "The number of milliseconds to wait, or Infinite (-1) to wait indefinitely."
         //   WaitHandle.WaitOne https://learn.microsoft.com/en-us/dotnet/api/system.threading.waithandle.waitone

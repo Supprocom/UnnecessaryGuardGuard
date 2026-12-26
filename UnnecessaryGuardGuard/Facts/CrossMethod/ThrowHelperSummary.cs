@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -71,7 +72,28 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            ImmutableArray<ValueFact> defaults = tracked.Value.ParameterDefaults;
+            FactState state = Entry(helper, tracked.Value.ParameterDefaults, callerFacts, callerState, call);
+            return !state.IsBottom && !helper.AssumeIsolated(state, Conditions[index], truth: true).IsBottom;
+        }
+
+        /// <summary>True when the call can be shown always to throw: with the arguments' facts on the parameters, one condition cannot be false.</summary>
+        public bool MustFire(MethodFacts callerFacts, FactState callerState, IInvocationOperation call)
+        {
+            Tracked<(MethodFacts? Facts, ImmutableArray<ValueFact> ParameterDefaults)> tracked = _facts.Value;
+            Footprint.Current?.Add(tracked.Reads);
+            MethodFacts? helper = tracked.Value.Facts;
+            if (helper is null || callerState.IsBottom)
+            {
+                return false;
+            }
+
+            FactState state = Entry(helper, tracked.Value.ParameterDefaults, callerFacts, callerState, call);
+            return !state.IsBottom && Conditions.Any(condition => helper.AssumeIsolated(state, condition, truth: false).IsBottom);
+        }
+
+        // The helper's entry state with what the caller knows of each argument on its parameter.
+        private FactState Entry(MethodFacts helper, ImmutableArray<ValueFact> defaults, MethodFacts callerFacts, FactState callerState, IInvocationOperation call)
+        {
             FactState state = helper.EntryState;
             foreach (IArgumentOperation argument in call.Arguments)
             {
@@ -84,7 +106,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
-            return !state.IsBottom && !helper.AssumeIsolated(state, Conditions[index], truth: true).IsBottom;
+            return state;
         }
     }
 }

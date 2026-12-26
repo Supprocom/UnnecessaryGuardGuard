@@ -9,7 +9,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>Forwarded into an unresolvable call or past the hop cap: unproven (Owner's Bar: Info worded consider).</summary>
         Unproven = 1,
 
-        /// <summary>Reaches a throw, console output, logger at Information or above, or non-Hidden ReportDiagnostic.</summary>
+        /// <summary>Reaches a throw, console output, logger call at any level but None, or non-Hidden ReportDiagnostic.</summary>
         ProvenLoud = 2,
     }
 }

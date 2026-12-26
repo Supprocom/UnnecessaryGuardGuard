@@ -391,7 +391,7 @@ namespace UnnecessaryGuardGuard.Guards
             var allNodes = branch.SelectMany(Nodes).ToList();
             var nodes = TraceNodes(compilation, kind, branch, returnType, branchIsValue);
             var calls = nodes.OfType<IInvocationOperation>().ToList();
-            if (nodes.Any(node => IsThrowing(compilation, node)))
+            if (nodes.Any(node => IsThrowing(compilation, node) || IsImpliedThrow(compilation, kind, branch, node)))
             {
                 return ("throws", null);
             }
@@ -440,6 +440,44 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The nodes that can trace the branch. A node on one arm of a conditional counts only when the conditional is a switch
         // the code base's own configuration holds; a conditional whose arms both trace switches neither.
+        // A helper call the facts make certain to throw records the skip only where it runs whenever the branch does, and what it
+        // throws is not dropped.
+        private static bool IsImpliedThrow(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, IOperation node) =>
+            node is IInvocationOperation call
+            && RunsWithBranch(branch, call)
+            && !IsCaughtSilently(compilation, kind, call)
+            && ImpliedThrows.Certain(compilation, call);
+
+        // No `?.`, loop, switch or catch handler between the call and the branch it stands in.
+        private static bool RunsWithBranch(ImmutableArray<IOperation> branch, IOperation node)
+        {
+            for (var current = node; !branch.Contains(current) && current.Parent is { } parent; current = parent)
+            {
+                if (parent is ILoopOperation or ISwitchOperation or ICatchClauseOperation
+                    || (parent is IConditionalAccessOperation access && access.WhenNotNull == current))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // A try around the call, in the branch or around the guard, with a catch that neither rethrows nor records.
+        private static bool IsCaughtSilently(Compilation compilation, GuardKind kind, IOperation node)
+        {
+            for (var current = node; current.Parent is { } parent && current is not (IAnonymousFunctionOperation or ILocalFunctionOperation); current = parent)
+            {
+                if (parent is ITryOperation attempt && attempt.Body == current
+                    && attempt.Catches.Any(clause => string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create<IOperation>(clause.Handler), null, false, null).Trace, "none", StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static List<IOperation> TraceNodes(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue)
         {
             var result = new List<IOperation>();
@@ -601,7 +639,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return true;
             }
 
-            if (node is not IInvocationOperation call)
+            if (node is not IInvocationOperation call || IsCompiledOut(compilation, call))
             {
                 return false;
             }
@@ -1206,8 +1244,10 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A call is logging by what it does. A known logging API: Microsoft.Extensions.Logging, System.Console (also through Console.Out
         // and Console.Error), a [LoggerMessage] method. A callee whose source UGG has counts only when it reaches such a call on every
-        // path from its entry (its control flow graph); on some paths only, the call is an unproven trace. Followed to the end of every
-        // chain (LogReach). A call below Information level, or [Conditional], is not.
+        // and Console.Error, and a TextWriter that is always one of them), a [LoggerMessage] method, and the errors and warnings of an
+        // MSBuild task's TaskLoggingHelper. A callee whose source UGG has counts only when it reaches such a call on every path from its
+        // entry (its control flow graph); on some paths only, the call is an unproven trace. Followed to the end of every chain (LogReach).
+        // A call at LogLevel.None, or one [Conditional] leaves out of the build, is not.
         internal static bool IsLogging(Compilation compilation, IInvocationOperation call) =>
             FollowCall(compilation, call).Level == CallSink.Every;
 
@@ -1221,7 +1261,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (IsKnownLoggingApi(compilation, call))
             {
-                return IsBelowInformation(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, new ChainLink(PlaceOf(call.Syntax.GetLocation()), null));
+                return IsAtNoLevel(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, new ChainLink(PlaceOf(call.Syntax.GetLocation()), null));
             }
 
             return HasInspectableBody(compilation, call.TargetMethod)
@@ -1347,8 +1387,8 @@ namespace UnnecessaryGuardGuard.Guards
                 && SymbolEqualityComparer.Default.Equals(method.ContainingType?.OriginalDefinition, visitorType));
 
         // The logging APIs, each one a symbol: ILogger.Log and the LoggerExtensions methods that log (they return void; BeginScope returns the
-        // scope), System.Console (also through Console.Out and Console.Error), System.Diagnostics.Trace and Debug, a [LoggerMessage] method, and the
-        // errors and warnings of an MSBuild task's TaskLoggingHelper.
+        // scope), System.Console (also through Console.Out and Console.Error, and a TextWriter that is always one of them), System.Diagnostics.Trace
+        // and Debug, a [LoggerMessage] method, and the errors and warnings of an MSBuild task's TaskLoggingHelper.
         internal static bool IsKnownLoggingApi(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
@@ -1358,6 +1398,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || IsDiagnosticsTrace(compilation, method.ContainingType)
                 || (ValidityTests.StripConversions(call.Instance) is IPropertyReferenceOperation { Property.ContainingType: { } owner }
                     && IsConsole(compilation, owner))
+                || ConsoleWriters.IsConsoleWrite(compilation, call)
                 || Facts.Engine.WellKnown.HasAttribute(method, "Microsoft.Extensions.Logging.LoggerMessageAttribute", compilation);
         }
 
@@ -1379,25 +1420,24 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsConsole(Compilation compilation, INamedTypeSymbol? type) =>
             Facts.Engine.WellKnown.IsType(type, compilation, "System.Console");
 
-        // The level is below Information when its enum is Microsoft.Extensions.Logging.LogLevel, found by its full name, and its value is below the value
-        // that enum gives to its own Information member. A user enum that is also called LogLevel is not that enum.
+        // The level is None when its enum is Microsoft.Extensions.Logging.LogLevel, found by its full name, and its value is the one that enum gives to
+        // its own None member. A user enum that is also called LogLevel is not that enum.
         // The value comes from IOperation.ConstantValue or an attribute argument's TypedConstant.Value, both untyped objects, and this is where it is read.
         [GuardBoundary]
-        private static bool IsLevelBelowInformation(Compilation compilation, ITypeSymbol? type, object? value) =>
+        private static bool IsNoneLevel(Compilation compilation, ITypeSymbol? type, object? value) =>
             type is INamedTypeSymbol { TypeKind: TypeKind.Enum } named
             && Facts.Engine.WellKnown.IsType(named, compilation, "Microsoft.Extensions.Logging.LogLevel")
             && value is int level
-            && named.GetMembers("Information").OfType<IFieldSymbol>().Select(field => field.ConstantValue).OfType<int>().Any(information => level < information);
+            && named.GetMembers("None").OfType<IFieldSymbol>().Select(field => field.ConstantValue).OfType<int>().Any(none => level == none);
 
-
-        // LogTrace, LogDebug, Log(LogLevel.Trace, ...) and a [LoggerMessage] method whose level is Trace or Debug.
-        internal static bool IsBelowInformation(Compilation compilation, IInvocationOperation call) =>
-            (Facts.Engine.WellKnown.IsType(call.TargetMethod.ContainingType, compilation, "Microsoft.Extensions.Logging.LoggerExtensions") && call.TargetMethod.Name is "LogTrace" or "LogDebug")
-            || call.Arguments.Any(argument => IsLevelBelowInformation(compilation, argument.Value.Type, argument.Value.ConstantValue.Value))
+        // Log(LogLevel.None, ...) and a [LoggerMessage] method at that level: no configuration turns it on. Every other level is a trace,
+        // switched on or not.
+        internal static bool IsAtNoLevel(Compilation compilation, IInvocationOperation call) =>
+            call.Arguments.Any(argument => IsNoneLevel(compilation, argument.Value.Type, argument.Value.ConstantValue.Value))
             || call.TargetMethod.GetAttributes()
                 .Where(attribute => Facts.Engine.WellKnown.IsType(attribute.AttributeClass, compilation, "Microsoft.Extensions.Logging.LoggerMessageAttribute"))
                 .SelectMany(attribute => attribute.ConstructorArguments.Concat(attribute.NamedArguments.Select(named => named.Value)))
-                .Any(argument => IsLevelBelowInformation(compilation, argument.Type, argument.Value));
+                .Any(argument => IsNoneLevel(compilation, argument.Type, argument.Value));
 
         internal static bool IsEmptyValue(IOperation? value) =>
             value is ICollectionExpressionOperation { Elements.IsEmpty: true }
