@@ -29,7 +29,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         internal readonly record struct CollectionAddSite(IOperation Element, IOperation? Value, IMethodSymbol? Function, IOperation? FunctionRoot);
         private readonly HashSet<ISymbol> _foreignInitWrites = new(SymbolEqualityComparer.Default);
-        private readonly HashSet<ISymbol> _handedOut = new(SymbolEqualityComparer.Default);
 
         private readonly List<CreationSite> _creations = new();
         private readonly HashSet<ISymbol> _setMembers = new(SymbolEqualityComparer.Default);

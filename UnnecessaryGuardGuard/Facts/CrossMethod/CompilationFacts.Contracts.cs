@@ -27,8 +27,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         [ThreadStatic]
         private static HashSet<ISymbol>? _checkingFields;
 
-        private readonly ConcurrentDictionary<IPropertySymbol, bool> _overridesStartWithin = new(SymbolEqualityComparer.Default);
-
         internal bool HasContractAttributes => _hasContractAttributes;
 
         internal IEnumerable<(IOperation Element, IOperation? Value, IMethodSymbol Add)> CollectionAddCallsOf(ICollectionExpressionOperation collection) =>
