@@ -134,6 +134,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         [Fact]
         public async Task TwoRunsOnUggsOwnSourceAndItsCutCopiesGiveTheSameFindingsAsync()
         {
+            using var heavyGate = await HeavyTestGate.AcquireAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
             var concurrent = await RunConcurrentOwnSourceAsync().ConfigureAwait(true);
             GC.Collect();
             var (asItIs, budget, depth) = await RunCopiesAsync().ConfigureAwait(true);
@@ -157,6 +158,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         [Fact]
         public async Task ForwardAndReversedOwnSourceGiveTheSameFindingsAsync()
         {
+            using var heavyGate = await HeavyTestGate.AcquireAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
             var forward = await RunOwnSourceOrderAsync(backward: false).ConfigureAwait(true);
             GC.Collect();
             var reversed = await RunOwnSourceOrderAsync(backward: true).ConfigureAwait(true);
