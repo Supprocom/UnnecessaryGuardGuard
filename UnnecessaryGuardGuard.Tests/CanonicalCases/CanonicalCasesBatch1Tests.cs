@@ -4623,7 +4623,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
             // BEGIN_CITED
 
-            var value7 = Math.Max(1, value5 / Name1);   // <- MUST-NOT-FIRE here
+            var value7 = Math.Max(1, value5 / Name1);   // <- MUST-FIRE here
             // END_CITED
                         return null;
                     }
@@ -5806,10 +5806,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-0041")]
         public Task CC0041Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                // 22 Dec 2026 (OSN-1, 513156a): a constant that only divides a varying value in Math.Max is not reported at its declaration or call.
+                // OSN-1 (513156a) silences Name1 = 8 (MUST-NOT-FIRE), while Math.Max(1, ...) still flags the literal 1 clamp (MUST-FIRE).
                 "CC-0041",
-                CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source0041);
 
         [Fact(DisplayName = "CC-0042")]

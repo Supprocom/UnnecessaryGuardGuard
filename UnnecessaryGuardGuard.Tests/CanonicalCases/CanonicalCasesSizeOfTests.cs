@@ -1436,7 +1436,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.LimitOrChoice,
                 Source1568);
 
-        // CC-1569: a bit width that is only compared: nothing shows bits
+        // CC-1569: sizeof(long) * 8 converts bytes to bits, not a limit (owner 15/20 Dec, Ruling 3, matching CC-1506).
         private const string Source1569 =
             """"
             using System;
@@ -1449,7 +1449,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
                     private static bool Fits(int bits)
                     {
-                        return bits <= sizeof(long) * 8;   // <- MUST-FIRE here
+                        return bits <= sizeof(long) * 8;   // <- MUST-NOT-FIRE here
                     }
 
                     internal static bool Both(int width) => Fits(width);
@@ -1462,8 +1462,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1569Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1569",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.InfoOnlyClass7,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source1569);
 
         // CC-1560: a depth against eight sizes, beside an unrelated value compared with the size of a type parameter
