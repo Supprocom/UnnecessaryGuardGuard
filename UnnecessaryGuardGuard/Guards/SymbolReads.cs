@@ -22,7 +22,9 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<SimpleNameSyntax>>> ReferenceCache = new();
 
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<SyntaxNode>>> Reads = new();
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, ReadList>> Reads = new();
+
+        private static readonly ConditionalWeakTable<IMethodSymbol, string> CalleeTexts = new();
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<string, Lazy<Dictionary<ISymbol, List<SimpleNameSyntax>>>>> ByText = new();
 
@@ -34,11 +36,11 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>Follows <paramref name="symbol"/> outside <paramref name="writingStatement"/> to determine whether it reaches a loud sink.</summary>
         public static LoudSinkOutcome EvaluateLoudSink(Compilation compilation, ISymbol symbol, SyntaxNode writingStatement)
         {
-            var state = new TraversalState();
-            return FollowSymbol(compilation, symbol, writingStatement, state, depth: 0);
+            var walk = new Traversal(compilation);
+            walk.Follow(walk.Root, symbol, writingStatement, depth: 0);
+            return walk.Answer();
         }
 
-        /// <summary>Follows a value expression (such as a tuple member read) to determine whether it reaches a loud sink.</summary>
         public static LoudSinkOutcome EvaluateExpressionLoudSink(Compilation compilation, SyntaxNode expressionSyntax)
         {
             var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, expressionSyntax.SyntaxTree);
@@ -47,19 +49,285 @@ namespace UnnecessaryGuardGuard.Guards
                 return LoudSinkOutcome.ProvenSilent;
             }
 
-            var state = new TraversalState();
-            return EvaluateOperationSink(compilation, operation, state, depth: 0);
+            var walk = new Traversal(compilation);
+            EvaluateOperationSink(walk, walk.Root, operation, depth: 0);
+            return walk.Answer();
         }
 
-        private sealed class TraversalState
+        // One question: what a symbol reaches (the best of its reads), what one read or one call of a returning method reaches (the
+        // best of what takes the value), or, with a tally of parts, what a method's return reaches (the worst of its calls).
+        private sealed class Question
         {
-            public HashSet<ISymbol> Active { get; } = new(SymbolEqualityComparer.Default);
+            private List<Question>? _users;
 
-            public Dictionary<ISymbol, LoudSinkOutcome> Memo { get; } = new(SymbolEqualityComparer.Default);
+            public Question(bool everyPart = false) => Parts = everyPart ? new SortedDictionary<LoudSinkOutcome, int>(OutcomeOrder.Instance) : null;
 
-            public Dictionary<IMethodSymbol, LoudSinkOutcome> MethodReturnMemo { get; } = new(SymbolEqualityComparer.Default);
+            public LoudSinkOutcome Value { get; set; } = LoudSinkOutcome.ProvenSilent;
 
-            public HashSet<IMethodSymbol> ActiveMethods { get; } = new(SymbolEqualityComparer.Default);
+            // How many parts of a question that needs every part have each answer; null for a question that takes the best.
+            public SortedDictionary<LoudSinkOutcome, int>? Parts { get; }
+
+            // What is done when its turn comes, and the fewest calls from the start to here.
+            public Action<Question>? Ask { get; set; }
+
+            public int Depth { get; set; } = int.MaxValue;
+
+            public bool Asked { get; set; }
+
+            // Every call of a question that needs every part is in the tally; until then it has no answer.
+            public bool Complete { get; set; }
+
+            // Something this question waits for can still raise it.
+            public bool Waits { get; set; }
+
+            public List<Question> Users => _users ??= new List<Question>();
+
+            public bool HasUsers => _users is not null;
+
+            public void Count(LoudSinkOutcome part, int change)
+            {
+                var tally = Parts!;
+                tally.TryGetValue(part, out var count);
+                if (count + change == 0)
+                {
+                    tally.Remove(part);
+                }
+                else
+                {
+                    tally[part] = count + change;
+                }
+            }
+        }
+
+        private sealed class OutcomeOrder : IComparer<LoudSinkOutcome>
+        {
+            public static readonly OutcomeOrder Instance = new();
+
+            public int Compare(LoudSinkOutcome x, LoudSinkOutcome y) => SymbolReads.Compare(x, y);
+        }
+
+        // What one start knows of one symbol. A statement that writes the symbol and reads it too leaves its own reads out, and there
+        // may be as many such statements as reads: so each read is one question of its own, and the answer for a statement joins the
+        // best of the reads before it and the best of the reads after it.
+        private sealed class Subject
+        {
+            private readonly Dictionary<int, Question> _read = new();
+            private readonly List<Question> _before = new();
+            private readonly List<Question> _after = new();
+
+            public Subject(ISymbol symbol, ReadList reads)
+            {
+                Symbol = symbol;
+                Reads = reads;
+            }
+
+            public ISymbol Symbol { get; }
+
+            public ReadList Reads { get; }
+
+            public Dictionary<(int From, int To), Question> Without { get; } = new();
+
+            // The reads below Next are evaluated, but for those in LeftOut.
+            public int Next { get; set; }
+
+            public List<int> LeftOut { get; } = new();
+
+            public Question? Callers { get; set; }
+
+            public Question Read(int index)
+            {
+                if (!_read.TryGetValue(index, out var question))
+                {
+                    question = new Question();
+                    _read.Add(index, question);
+                }
+
+                return question;
+            }
+
+            // The best of the reads below end.
+            public Question Before(Traversal walk, int end)
+            {
+                while (_before.Count <= end)
+                {
+                    var next = new Question();
+                    if (_before.Count > 0)
+                    {
+                        walk.Join(next, _before[_before.Count - 1]);
+                        walk.Join(next, Read(_before.Count - 1));
+                    }
+
+                    _before.Add(next);
+                }
+
+                return _before[end];
+            }
+
+            // The best of the reads from start on.
+            public Question After(Traversal walk, int start)
+            {
+                var count = Reads.All.Count;
+                while (_after.Count <= count - start)
+                {
+                    var next = new Question();
+                    if (_after.Count > 0)
+                    {
+                        walk.Join(next, _after[_after.Count - 1]);
+                        walk.Join(next, Read(count - _after.Count));
+                    }
+
+                    _after.Add(next);
+                }
+
+                return _after[count - start];
+            }
+        }
+
+        // The questions of one start, asked breadth first, so that each is asked once, at its fewest calls from the start. All start at
+        // silent and answers only go up, so the result is the least one: it depends on no order of files, reads or calls, and a circle
+        // costs each of its questions once.
+        private sealed class Traversal
+        {
+            private readonly Dictionary<ISymbol, Subject> _symbols = new(SymbolEqualityComparer.Default);
+
+            private readonly Dictionary<IMethodSymbol, Question> _returns = new(SymbolEqualityComparer.Default);
+
+            private readonly SortedDictionary<int, Queue<Question>> _open = new();
+
+            public Traversal(Compilation compilation) => Compilation = compilation;
+
+            public Compilation Compilation { get; }
+
+            public Question Root { get; } = new();
+
+            // Nothing is above loud, so nothing more is asked once the start has it.
+            public bool Settled => Root.Value == LoudSinkOutcome.ProvenLoud;
+
+            public LoudSinkOutcome Answer()
+            {
+                while (!Settled && _open.Count > 0)
+                {
+                    var nearest = _open.First();
+                    var question = nearest.Value.Dequeue();
+                    if (nearest.Value.Count == 0)
+                    {
+                        _open.Remove(nearest.Key);
+                    }
+
+                    if (!question.Asked)
+                    {
+                        question.Asked = true;
+                        question.Ask!(question);
+                    }
+                }
+
+                return Root.Value;
+            }
+
+            // The reads of a symbol outside the statement that writes it.
+            public void Follow(Question user, ISymbol symbol, SyntaxNode excluded, int depth)
+            {
+                var definition = symbol.OriginalDefinition;
+                if (!_symbols.TryGetValue(definition, out var subject))
+                {
+                    subject = new Subject(definition, ReadListOf(Compilation, definition));
+                    _symbols.Add(definition, subject);
+                }
+
+                var within = subject.Reads.Within(excluded);
+                if (!subject.Without.TryGetValue(within, out var question))
+                {
+                    question = new Question { Ask = asked => AskReads(this, subject, within, asked) };
+                    subject.Without.Add(within, question);
+                }
+
+                Open(question, depth);
+                Join(user, question);
+            }
+
+            // Where the value a method returns goes: every call must record it.
+            public void FollowReturn(Question user, IMethodSymbol method, int depth)
+            {
+                if (!_returns.TryGetValue(method, out var question))
+                {
+                    question = new Question(everyPart: true) { Ask = asked => AskCallers(this, method, asked) };
+                    _returns.Add(method, question);
+                }
+
+                Open(question, depth);
+                Join(user, question);
+            }
+
+            public void Join(Question user, Question part)
+            {
+                user.Waits = true;
+                part.Users.Add(user);
+                if (user.Parts is not null)
+                {
+                    user.Count(part.Value, 1);
+                }
+                else
+                {
+                    Raise(user, part.Value);
+                }
+            }
+
+            public void Raise(Question question, LoudSinkOutcome outcome)
+            {
+                if (Compare(outcome, question.Value) <= 0)
+                {
+                    return;
+                }
+
+                var raised = new Stack<(Question Target, LoudSinkOutcome Outcome)>();
+                raised.Push((question, outcome));
+                while (raised.Count > 0)
+                {
+                    var (target, offered) = raised.Pop();
+                    var held = target.Value;
+                    if (Compare(offered, held) <= 0)
+                    {
+                        continue;
+                    }
+
+                    target.Value = offered;
+                    if (!target.HasUsers)
+                    {
+                        continue;
+                    }
+
+                    foreach (var user in target.Users)
+                    {
+                        if (user.Parts is null)
+                        {
+                            raised.Push((user, offered));
+                            continue;
+                        }
+
+                        user.Count(held, -1);
+                        user.Count(offered, 1);
+                        if (user.Complete)
+                        {
+                            raised.Push((user, user.Parts.Keys.First()));
+                        }
+                    }
+                }
+            }
+
+            private void Open(Question question, int depth)
+            {
+                if (!question.Asked && depth < question.Depth)
+                {
+                    question.Depth = depth;
+                    if (!_open.TryGetValue(depth, out var queue))
+                    {
+                        queue = new Queue<Question>();
+                        _open.Add(depth, queue);
+                    }
+
+                    queue.Enqueue(question);
+                }
+            }
         }
 
         // An out or ref parameter reaches the caller; a field or property does when it and every type around it is public or protected.
@@ -75,76 +343,90 @@ namespace UnnecessaryGuardGuard.Guards
         internal static IEnumerable<SyntaxNode> ReadsOutside(Compilation compilation, ISymbol symbol, SyntaxNode excluded) =>
             ReadsOf(compilation, symbol).Where(read => !(read.SyntaxTree == excluded.SyntaxTree && excluded.Span.Contains(read.Span)));
 
-        private static LoudSinkOutcome FollowSymbol(
-            Compilation compilation,
-            ISymbol symbol,
-            SyntaxNode excludedSyntax,
-            TraversalState state,
-            int depth)
+        // Questions are asked nearest first, so a read is evaluated at the fewest calls of any question that holds it.
+        private static void AskReads(Traversal walk, Subject subject, (int From, int To) without, Question question)
         {
+            var depth = question.Depth;
             if (depth > AnalysisLimits.Current.CrossMethodDepth)
             {
-                return new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.HopCap);
+                walk.Raise(question, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.HopCap));
+                return;
             }
 
-            var definition = symbol.OriginalDefinition;
-            if (depth > 0 && state.Memo.TryGetValue(definition, out var cached))
+            var reads = subject.Reads.All;
+            for (var i = subject.LeftOut.Count - 1; i >= 0 && !walk.Settled; i--)
             {
-                return cached;
-            }
-
-            if (!state.Active.Add(definition))
-            {
-                return LoudSinkOutcome.ProvenSilent;
-            }
-
-            try
-            {
-                var best = LoudSinkOutcome.ProvenSilent;
-                foreach (var read in ReadsOutside(compilation, definition, excludedSyntax))
+                var index = subject.LeftOut[i];
+                if (index < without.From || index >= without.To)
                 {
-                    best = Max(best, EvaluateReadSyntax(compilation, read, state, depth));
-                    if (best == LoudSinkOutcome.ProvenLoud)
-                    {
-                        break;
-                    }
+                    subject.LeftOut.RemoveAt(i);
+                    Evaluate(index);
+                }
+            }
+
+            while (subject.Next < reads.Count && !walk.Settled)
+            {
+                var index = subject.Next++;
+                if (index >= without.From && index < without.To)
+                {
+                    subject.LeftOut.Add(index);
+                }
+                else
+                {
+                    Evaluate(index);
+                }
+            }
+
+            if (walk.Settled)
+            {
+                return;
+            }
+
+            if (without.From < without.To)
+            {
+                walk.Join(question, subject.Before(walk, without.From));
+                walk.Join(question, subject.After(walk, without.To));
+            }
+            else
+            {
+                walk.Join(question, subject.Before(walk, reads.Count));
+            }
+
+            if (subject.Symbol is IParameterSymbol parameter
+                && (parameter.RefKind is RefKind.Out or RefKind.Ref || parameter.Type.IsReferenceType))
+            {
+                if (subject.Callers is null)
+                {
+                    subject.Callers = new Question();
+                    FollowCallerArgumentsOfParameter(walk, subject.Callers, parameter, depth);
                 }
 
-                if (best != LoudSinkOutcome.ProvenLoud
-                    && definition is IParameterSymbol parameter
-                    && (parameter.RefKind is RefKind.Out or RefKind.Ref || parameter.Type.IsReferenceType))
-                {
-                    best = Max(best, FollowCallerArgumentsOfParameter(compilation, parameter, state, depth));
-                }
-
-                if (depth > 0)
-                {
-                    state.Memo[definition] = best;
-                }
-
-                return best;
+                walk.Join(question, subject.Callers);
             }
-            finally
+
+            // Raised here at once, so that a loud read ends the start before anything is built over the other reads.
+            void Evaluate(int index)
             {
-                state.Active.Remove(definition);
+                var read = subject.Read(index);
+                EvaluateReadSyntax(walk, read, reads[index], depth);
+                walk.Raise(question, read.Value);
             }
         }
 
-        private static LoudSinkOutcome FollowCallerArgumentsOfParameter(
-            Compilation compilation,
+        private static void FollowCallerArgumentsOfParameter(
+            Traversal walk,
+            Question into,
             IParameterSymbol parameter,
-            TraversalState state,
             int depth)
         {
             if (parameter.ContainingSymbol is not IMethodSymbol method)
             {
-                return LoudSinkOutcome.ProvenSilent;
+                return;
             }
 
-            var best = LoudSinkOutcome.ProvenSilent;
-            foreach (var callSyntax in CallSitesOf(compilation, method))
+            foreach (var callSyntax in CallSitesOf(walk.Compilation, method))
             {
-                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, callSyntax.SyntaxTree);
+                var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(walk.Compilation, callSyntax.SyntaxTree);
                 if (model.GetOperation(callSyntax) is not IInvocationOperation invocation)
                 {
                     continue;
@@ -153,15 +435,9 @@ namespace UnnecessaryGuardGuard.Guards
                 var matching = invocation.Arguments.FirstOrDefault(arg => SymbolEqualityComparer.Default.Equals(arg.Parameter?.OriginalDefinition, parameter));
                 if (matching is not null && ExtractArgumentSymbol(matching.Value) is { } callerSymbol)
                 {
-                    best = Max(best, FollowSymbol(compilation, callerSymbol, callSyntax, state, depth + 1));
-                    if (best == LoudSinkOutcome.ProvenLoud)
-                    {
-                        return LoudSinkOutcome.ProvenLoud;
-                    }
+                    walk.Follow(into, callerSymbol, callSyntax, depth + 1);
                 }
             }
-
-            return best;
         }
 
         private static ISymbol? ExtractArgumentSymbol(IOperation value)
@@ -182,46 +458,65 @@ namespace UnnecessaryGuardGuard.Guards
             };
         }
 
-        private static LoudSinkOutcome EvaluateReadSyntax(
-            Compilation compilation,
+        private static void EvaluateReadSyntax(
+            Traversal walk,
+            Question into,
             SyntaxNode readSyntax,
-            TraversalState state,
             int depth)
         {
             var operationNode = readSyntax.Parent is MemberAccessExpressionSyntax access && access.Name == readSyntax
                 ? access
                 : readSyntax;
-            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, operationNode.SyntaxTree);
-            if (model.GetOperation(operationNode) is not { } operation)
+            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(walk.Compilation, operationNode.SyntaxTree);
+            if (model.GetOperation(operationNode) is { } operation)
             {
-                return LoudSinkOutcome.ProvenSilent;
+                EvaluateOperationSink(walk, into, operation, depth);
             }
-
-            return EvaluateOperationSink(compilation, operation, state, depth);
         }
 
-        private static LoudSinkOutcome EvaluateOperationSink(
-            Compilation compilation,
+        private static void EvaluateOperationSink(
+            Traversal walk,
+            Question into,
             IOperation start,
-            TraversalState state,
             int depth)
         {
             var top = ClimbValueChain(start);
-            return top.Parent switch
+            switch (top.Parent)
             {
-                IThrowOperation => LoudSinkOutcome.ProvenLoud,
-                IArgumentOperation argument => EvaluateArgumentSink(compilation, argument, state, depth),
-                IConditionalOperation conditional when ReferenceEquals(conditional.Condition, top) => EvaluateConditionalSink(compilation, conditional, state, depth),
-                ISwitchOperation switchOp when ReferenceEquals(switchOp.Value, top) => EvaluateSwitchSink(compilation, switchOp, state, depth),
-                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => FollowSymbol(compilation, declarator.Symbol, declarator.Syntax, state, depth + 1),
-                IVariableDeclaratorOperation declarator => FollowSymbol(compilation, declarator.Symbol, declarator.Syntax, state, depth + 1),
-                IAssignmentOperation assignment when ReferenceEquals(assignment.Value, top) => FollowAssignedTargets(compilation, assignment, state, depth),
-                IFieldInitializerOperation fieldInit => FollowAll(compilation, fieldInit.InitializedFields, fieldInit.Syntax, state, depth),
-                IPropertyInitializerOperation propInit => FollowAll(compilation, propInit.InitializedProperties, propInit.Syntax, state, depth),
-                IReturnOperation { Kind: OperationKind.Return } => EvaluateEnclosingMemberReturn(compilation, top.Syntax, state, depth),
-                IBlockOperation or IMethodBodyBaseOperation or IPropertyReferenceOperation => EvaluatePossibleExpressionBody(compilation, top.Syntax, state, depth),
-                _ => EvaluatePossibleExpressionBody(compilation, top.Syntax, state, depth),
-            };
+                case IThrowOperation:
+                    walk.Raise(into, LoudSinkOutcome.ProvenLoud);
+                    break;
+                case IArgumentOperation argument:
+                    EvaluateArgumentSink(walk, into, argument, depth);
+                    break;
+                case IConditionalOperation conditional when ReferenceEquals(conditional.Condition, top):
+                    EvaluateConditionalSink(walk, into, conditional, depth);
+                    break;
+                case ISwitchOperation switchOp when ReferenceEquals(switchOp.Value, top):
+                    EvaluateSwitchSink(walk, into, switchOp, depth);
+                    break;
+                case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:
+                    walk.Follow(into, declarator.Symbol, declarator.Syntax, depth + 1);
+                    break;
+                case IVariableDeclaratorOperation declarator:
+                    walk.Follow(into, declarator.Symbol, declarator.Syntax, depth + 1);
+                    break;
+                case IAssignmentOperation assignment when ReferenceEquals(assignment.Value, top):
+                    FollowAssignedTargets(walk, into, assignment, depth);
+                    break;
+                case IFieldInitializerOperation fieldInit:
+                    FollowAll(walk, into, fieldInit.InitializedFields, fieldInit.Syntax, depth);
+                    break;
+                case IPropertyInitializerOperation propInit:
+                    FollowAll(walk, into, propInit.InitializedProperties, propInit.Syntax, depth);
+                    break;
+                case IReturnOperation { Kind: OperationKind.Return }:
+                    EvaluateEnclosingMemberReturn(walk, into, top.Syntax, depth);
+                    break;
+                default:
+                    EvaluatePossibleExpressionBody(walk, into, top.Syntax, depth);
+                    break;
+            }
         }
 
         private static IOperation ClimbValueChain(IOperation start)
@@ -273,150 +568,140 @@ namespace UnnecessaryGuardGuard.Guards
                 && call.TargetMethod.Name is "Join" or "Concat" or "Format" or "Create";
         }
 
-        private static LoudSinkOutcome EvaluateArgumentSink(
-            Compilation compilation,
+        private static void EvaluateArgumentSink(
+            Traversal walk,
+            Question into,
             IArgumentOperation argument,
-            TraversalState state,
             int depth)
         {
             if (argument.Parent is IObjectCreationOperation creation)
             {
-                return EvaluateCreationArgument(compilation, argument, creation.Syntax, state, depth);
+                EvaluateCreationArgument(walk, into, argument, creation.Syntax, depth);
+                return;
             }
 
             if (argument.Parent is not IInvocationOperation call)
             {
-                return LoudSinkOutcome.ProvenSilent;
+                return;
             }
 
-            if (SiteColumnRules.IsThrowing(compilation, call)
-                || SiteColumnRules.IsLogging(compilation, call)
-                || SiteColumnRules.IsDiagnosticReport(compilation, call))
+            if (SiteColumnRules.IsThrowing(walk.Compilation, call)
+                || SiteColumnRules.IsLogging(walk.Compilation, call)
+                || SiteColumnRules.IsDiagnosticReport(walk.Compilation, call))
             {
-                return LoudSinkOutcome.ProvenLoud;
+                walk.Raise(into, LoudSinkOutcome.ProvenLoud);
+                return;
             }
 
-            if (CollectionStores.IsStore(compilation, call.TargetMethod)
+            if (CollectionStores.IsStore(walk.Compilation, call.TargetMethod)
                 && SiteColumnRules.SymbolOfCollection(call.Instance) is { } collectionSymbol)
             {
-                return FollowSymbol(compilation, collectionSymbol, call.Syntax, state, depth + 1);
+                walk.Follow(into, collectionSymbol, call.Syntax, depth + 1);
+                return;
             }
 
-            return EvaluateForwardedCallArgument(compilation, call, argument, state, depth);
+            EvaluateForwardedCallArgument(walk, into, call, argument, depth);
         }
 
-        private static LoudSinkOutcome EvaluateCreationArgument(
-            Compilation compilation,
+        private static void EvaluateCreationArgument(
+            Traversal walk,
+            Question into,
             IArgumentOperation argument,
             SyntaxNode creationSyntax,
-            TraversalState state,
             int depth)
         {
             if (argument.Parameter is not { } parameter)
             {
-                return LoudSinkOutcome.ProvenSilent;
+                return;
             }
 
-            var stored = ResultReason.StoredMembersOfParameter(compilation, parameter.OriginalDefinition);
-            var followed = stored.IsEmpty ? LoudSinkOutcome.ProvenSilent : FollowAll(compilation, stored.Members, creationSyntax, state, depth);
-            return stored.Unknown ? Max(followed, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, Kind: UnprovenKind.Reason)) : followed;
+            var stored = ResultReason.StoredMembersOfParameter(walk.Compilation, parameter.OriginalDefinition);
+            if (!stored.IsEmpty)
+            {
+                FollowAll(walk, into, stored.Members, creationSyntax, depth);
+            }
+
+            if (stored.Unknown)
+            {
+                walk.Raise(into, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, Kind: UnprovenKind.Reason));
+            }
         }
 
-        private static LoudSinkOutcome EvaluateForwardedCallArgument(
-            Compilation compilation,
+        private static void EvaluateForwardedCallArgument(
+            Traversal walk,
+            Question into,
             IInvocationOperation call,
             IArgumentOperation argument,
-            TraversalState state,
             int depth)
         {
-            var best = LoudSinkOutcome.ProvenSilent;
             if (argument.Parameter is { } parameter)
             {
-                var stored = ResultReason.StoredMembersOfParameter(compilation, parameter.OriginalDefinition);
+                var stored = ResultReason.StoredMembersOfParameter(walk.Compilation, parameter.OriginalDefinition);
                 if (!stored.IsEmpty)
                 {
-                    best = Max(best, FollowAll(compilation, stored.Members, call.Syntax, state, depth));
+                    FollowAll(walk, into, stored.Members, call.Syntax, depth);
                 }
 
-                if (SiteColumnRules.HasInspectableBody(compilation, call.TargetMethod))
+                if (SiteColumnRules.HasInspectableBody(walk.Compilation, call.TargetMethod))
                 {
-                    return Max(best, FollowSymbol(compilation, parameter.OriginalDefinition, call.Syntax, state, depth + 1));
+                    walk.Follow(into, parameter.OriginalDefinition, call.Syntax, depth + 1);
+                    return;
                 }
-            }
-
-            if (best == LoudSinkOutcome.ProvenLoud)
-            {
-                return LoudSinkOutcome.ProvenLoud;
             }
 
             // A callee UGG can't read is opaque: whether it reports what it is given is unknown, whichever library it is in.
-            return Max(best, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, call.TargetMethod));
+            walk.Raise(into, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, call.TargetMethod));
         }
 
-        private static LoudSinkOutcome EvaluateConditionalSink(
-            Compilation compilation,
+        private static void EvaluateConditionalSink(
+            Traversal walk,
+            Question into,
             IConditionalOperation conditional,
-            TraversalState state,
             int depth)
         {
-            var thenOutcome = EvaluateBranchSink(compilation, conditional.WhenTrue, state, depth);
-            if (thenOutcome == LoudSinkOutcome.ProvenLoud || conditional.WhenFalse is null)
+            EvaluateBranchSink(walk, into, conditional.WhenTrue, depth);
+            if (conditional.WhenFalse is { } whenFalse)
             {
-                return thenOutcome;
+                EvaluateBranchSink(walk, into, whenFalse, depth);
             }
-
-            return Max(thenOutcome, EvaluateBranchSink(compilation, conditional.WhenFalse, state, depth));
         }
 
-        private static LoudSinkOutcome EvaluateSwitchSink(
-            Compilation compilation,
+        private static void EvaluateSwitchSink(
+            Traversal walk,
+            Question into,
             ISwitchOperation switchOperation,
-            TraversalState state,
             int depth)
         {
-            var best = LoudSinkOutcome.ProvenSilent;
             foreach (var section in switchOperation.Cases)
             {
                 foreach (var statement in section.Body)
                 {
-                    best = Max(best, EvaluateBranchSink(compilation, statement, state, depth));
-                    if (best == LoudSinkOutcome.ProvenLoud)
-                    {
-                        return LoudSinkOutcome.ProvenLoud;
-                    }
+                    EvaluateBranchSink(walk, into, statement, depth);
                 }
             }
-
-            return best;
         }
 
-        private static LoudSinkOutcome EvaluateBranchSink(
-            Compilation compilation,
+        private static void EvaluateBranchSink(
+            Traversal walk,
+            Question into,
             IOperation branch,
-            TraversalState state,
             int depth)
         {
             var nodes = SiteColumnRules.Nodes(branch).ToList();
-            if (nodes.Any(node => SiteColumnRules.IsThrowing(compilation, node))
-                || nodes.OfType<IInvocationOperation>().Any(call => SiteColumnRules.IsLogging(compilation, call) || SiteColumnRules.IsDiagnosticReport(compilation, call)))
+            if (nodes.Any(node => SiteColumnRules.IsThrowing(walk.Compilation, node))
+                || nodes.OfType<IInvocationOperation>().Any(call => SiteColumnRules.IsLogging(walk.Compilation, call) || SiteColumnRules.IsDiagnosticReport(walk.Compilation, call)))
             {
-                return LoudSinkOutcome.ProvenLoud;
+                walk.Raise(into, LoudSinkOutcome.ProvenLoud);
+                return;
             }
 
-            var best = LoudSinkOutcome.ProvenSilent;
             foreach (var node in nodes)
             {
                 if (WrittenBranchSymbol(node) is { } target)
                 {
-                    best = Max(best, FollowSymbol(compilation, target, branch.Syntax, state, depth + 1));
-                    if (best == LoudSinkOutcome.ProvenLoud)
-                    {
-                        return LoudSinkOutcome.ProvenLoud;
-                    }
+                    walk.Follow(into, target, branch.Syntax, depth + 1);
                 }
             }
-
-            return best;
         }
 
         private static ISymbol? WrittenBranchSymbol(IOperation node) =>
@@ -427,15 +712,16 @@ namespace UnnecessaryGuardGuard.Guards
                 _ => null,
             };
 
-        private static LoudSinkOutcome FollowAssignedTargets(
-            Compilation compilation,
+        private static void FollowAssignedTargets(
+            Traversal walk,
+            Question into,
             IAssignmentOperation assignment,
-            TraversalState state,
             int depth)
         {
             if (ExtractArgumentSymbol(assignment.Target) is { } single)
             {
-                return FollowSymbol(compilation, single, assignment.Syntax, state, depth + 1);
+                walk.Follow(into, single, assignment.Syntax, depth + 1);
+                return;
             }
 
             var targets = assignment.Target.DescendantsAndSelf()
@@ -443,111 +729,83 @@ namespace UnnecessaryGuardGuard.Guards
                 .OfType<ISymbol>()
                 .Distinct(SymbolEqualityComparer.Default)
                 .ToList();
-            return FollowAll(compilation, targets, assignment.Syntax, state, depth);
+            FollowAll(walk, into, targets, assignment.Syntax, depth);
         }
 
-        private static LoudSinkOutcome FollowAll(
-            Compilation compilation,
+        private static void FollowAll(
+            Traversal walk,
+            Question into,
             IEnumerable<ISymbol> symbols,
             SyntaxNode excluded,
-            TraversalState state,
             int depth)
         {
-            var best = LoudSinkOutcome.ProvenSilent;
             foreach (var target in symbols)
             {
-                best = Max(best, FollowSymbol(compilation, target, excluded, state, depth + 1));
-                if (best == LoudSinkOutcome.ProvenLoud)
-                {
-                    return LoudSinkOutcome.ProvenLoud;
-                }
+                walk.Follow(into, target, excluded, depth + 1);
             }
-
-            return best;
         }
 
-        private static LoudSinkOutcome EvaluatePossibleExpressionBody(
-            Compilation compilation,
+        private static void EvaluatePossibleExpressionBody(
+            Traversal walk,
+            Question into,
             SyntaxNode syntax,
-            TraversalState state,
-            int depth) =>
-            syntax.Parent is ArrowExpressionClauseSyntax
-                ? EvaluateEnclosingMemberReturn(compilation, syntax, state, depth)
-                : LoudSinkOutcome.ProvenSilent;
-
-        private static LoudSinkOutcome EvaluateEnclosingMemberReturn(
-            Compilation compilation,
-            SyntaxNode syntax,
-            TraversalState state,
             int depth)
         {
-            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, syntax.SyntaxTree);
+            if (syntax.Parent is ArrowExpressionClauseSyntax)
+            {
+                EvaluateEnclosingMemberReturn(walk, into, syntax, depth);
+            }
+        }
+
+        private static void EvaluateEnclosingMemberReturn(
+            Traversal walk,
+            Question into,
+            SyntaxNode syntax,
+            int depth)
+        {
+            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(walk.Compilation, syntax.SyntaxTree);
             var enclosing = model.GetEnclosingSymbol(syntax.SpanStart);
             if (enclosing is IPropertySymbol property)
             {
-                return FollowSymbol(compilation, property, syntax, state, depth + 1);
+                walk.Follow(into, property, syntax, depth + 1);
             }
-
-            if (enclosing is IMethodSymbol { AssociatedSymbol: IPropertySymbol associatedProperty })
+            else if (enclosing is IMethodSymbol { AssociatedSymbol: IPropertySymbol associatedProperty })
             {
-                return FollowSymbol(compilation, associatedProperty, syntax, state, depth + 1);
+                walk.Follow(into, associatedProperty, syntax, depth + 1);
             }
-
-            if (enclosing is not IMethodSymbol method)
+            else if (enclosing is IMethodSymbol method)
             {
-                return LoudSinkOutcome.ProvenSilent;
-            }
-
-            var methodDef = method.OriginalDefinition;
-            if (state.MethodReturnMemo.TryGetValue(methodDef, out var cached))
-            {
-                return cached;
-            }
-
-            if (!state.ActiveMethods.Add(methodDef))
-            {
-                return LoudSinkOutcome.ProvenSilent;
-            }
-
-            try
-            {
-                var outcome = EvaluateMethodCallers(compilation, methodDef, state, depth);
-                state.MethodReturnMemo[methodDef] = outcome;
-                return outcome;
-            }
-            finally
-            {
-                state.ActiveMethods.Remove(methodDef);
+                walk.FollowReturn(into, method.OriginalDefinition, depth);
             }
         }
 
-        private static LoudSinkOutcome EvaluateMethodCallers(
-            Compilation compilation,
-            IMethodSymbol methodDef,
-            TraversalState state,
-            int depth)
+        // One part for each call, each the best of what takes the value there; the method's answer is the worst of them.
+        private static void AskCallers(Traversal walk, IMethodSymbol method, Question question)
         {
-            var calls = CallSitesOf(compilation, methodDef);
-            if (calls.Count == 0)
-            {
-                return LoudSinkOutcome.ProvenSilent;
-            }
-
-            var allCallers = LoudSinkOutcome.ProvenLoud;
+            var calls = CallSitesOf(walk.Compilation, method);
             foreach (var call in calls)
             {
-                var callModel = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, call.SyntaxTree);
-                var outcome = callModel.GetOperation(call) is { } callOp
-                    ? EvaluateOperationSink(compilation, callOp, state, depth + 1)
-                    : LoudSinkOutcome.ProvenSilent;
-                allCallers = Min(allCallers, outcome);
-                if (allCallers == LoudSinkOutcome.ProvenSilent)
+                var part = new Question();
+                var callModel = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(walk.Compilation, call.SyntaxTree);
+                if (callModel.GetOperation(call) is { } callOp)
                 {
-                    return LoudSinkOutcome.ProvenSilent;
+                    EvaluateOperationSink(walk, part, callOp, question.Depth + 1);
                 }
+
+                // A call that drops the value and waits for nothing settles it: the answer stays silent.
+                if (!part.Waits && part.Value == LoudSinkOutcome.ProvenSilent)
+                {
+                    return;
+                }
+
+                walk.Join(question, part);
             }
 
-            return allCallers;
+            if (calls.Count > 0)
+            {
+                question.Complete = true;
+                walk.Raise(question, question.Parts!.Keys.First());
+            }
         }
 
         internal static List<InvocationExpressionSyntax> CallSitesOf(Compilation compilation, IMethodSymbol method) =>
@@ -563,19 +821,97 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         internal static LoudSinkOutcome Max(LoudSinkOutcome left, LoudSinkOutcome right) =>
-            right.Level > left.Level ? right : left;
+            Compare(right, left) > 0 ? right : left;
 
         internal static LoudSinkOutcome Min(LoudSinkOutcome left, LoudSinkOutcome right) =>
-            right.Level < left.Level ? right : left;
+            Compare(right, left) < 0 ? right : left;
 
-        private static List<SyntaxNode> ReadsOf(Compilation compilation, ISymbol symbol)
+        // A callee as text, made once, and only when two answers differ in nothing but the callee.
+        private static string TextOf(IMethodSymbol? callee) =>
+            callee is null ? string.Empty : CalleeTexts.GetValue(callee, static method => method.ToDisplayString());
+
+        // By level. Two unproven answers are told apart too, so that which one a message gives doesn't depend on which was found first.
+        private static int Compare(LoudSinkOutcome left, LoudSinkOutcome right)
         {
-            var cache = Reads.GetValue(compilation, _ => new ConcurrentDictionary<ISymbol, List<SyntaxNode>>(SymbolEqualityComparer.Default));
-            return cache.GetOrAdd(symbol, key => FindReads(compilation, key));
+            var order = left.Level.CompareTo(right.Level);
+            if (order != 0 || left.Level != LoudLevel.Unproven)
+            {
+                return order;
+            }
+
+            order = Nullable.Compare(right.Reason, left.Reason);
+            if (order != 0)
+            {
+                return order;
+            }
+
+            order = SymbolEqualityComparer.Default.Equals(left.Callee, right.Callee) ? 0 : string.CompareOrdinal(TextOf(left.Callee), TextOf(right.Callee));
+            return order != 0 ? order : Nullable.Compare(left.Kind, right.Kind);
         }
 
-        private static List<SyntaxNode> FindReads(Compilation compilation, ISymbol symbol) =>
-            ReferencesTo(compilation, symbol).Where(name => !IsOnlyWritten(compilation, name)).Cast<SyntaxNode>().ToList();
+        private static IReadOnlyList<SyntaxNode> ReadsOf(Compilation compilation, ISymbol symbol) => ReadListOf(compilation, symbol).All;
+
+        private static ReadList ReadListOf(Compilation compilation, ISymbol symbol)
+        {
+            var cache = Reads.GetValue(compilation, _ => new ConcurrentDictionary<ISymbol, ReadList>(SymbolEqualityComparer.Default));
+            return cache.GetOrAdd(symbol, key => new ReadList(FindReads(compilation, key)));
+        }
+
+        private static IEnumerable<SyntaxNode> FindReads(Compilation compilation, ISymbol symbol) =>
+            ReferencesTo(compilation, symbol).Where(name => !IsOnlyWritten(compilation, name));
+
+        // The reads of one symbol, those of one tree together and by their place in it, so that the reads inside a statement are one run.
+        private sealed class ReadList
+        {
+            private readonly Dictionary<SyntaxTree, (int Start, int End)> _trees = new();
+
+            public ReadList(IEnumerable<SyntaxNode> reads)
+            {
+                var all = new List<SyntaxNode>();
+                foreach (var tree in reads.GroupBy(read => read.SyntaxTree))
+                {
+                    var start = all.Count;
+                    all.AddRange(tree.OrderBy(read => read.SpanStart));
+                    _trees.Add(tree.Key, (start, all.Count));
+                }
+
+                All = all;
+            }
+
+            public IReadOnlyList<SyntaxNode> All { get; }
+
+            /// <summary>The run of reads inside <paramref name="statement"/>, its end excluded; (0, 0) when it holds none.</summary>
+            public (int From, int To) Within(SyntaxNode statement)
+            {
+                if (!_trees.TryGetValue(statement.SyntaxTree, out var tree))
+                {
+                    return (0, 0);
+                }
+
+                var from = FirstFrom(tree.Start, tree.End, statement.SpanStart);
+                var to = FirstFrom(from, tree.End, statement.Span.End);
+                return from == to ? (0, 0) : (from, to);
+            }
+
+            // The first read in the range that starts at or after the position; high when there is none.
+            private int FirstFrom(int low, int high, int position)
+            {
+                while (low < high)
+                {
+                    var middle = low + ((high - low) / 2);
+                    if (All[middle].SpanStart < position)
+                    {
+                        low = middle + 1;
+                    }
+                    else
+                    {
+                        high = middle;
+                    }
+                }
+
+                return low;
+            }
+        }
 
         /// <summary>Every simple name in the compilation that refers to <paramref name="symbol"/>, written or read.</summary>
         internal static List<SimpleNameSyntax> ReferencesTo(Compilation compilation, ISymbol symbol)
