@@ -26,9 +26,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactAssumer _assumer;
         private readonly FactTransfer _transfer;
         private readonly FactState?[] _inStates;
-        private readonly int[] _visits;
-        private readonly int[] _backVisits;
-        private readonly SortedSet<int> _pending = new();
         private readonly int? _stepLimit;
         private readonly IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> _removedConditions;
         private readonly NeededBlocks _needed;
@@ -48,8 +45,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _assumer = new FactAssumer(context, _evaluator);
             _transfer = new FactTransfer(context, _evaluator, IsRemoved);
             _inStates = new FactState?[graph.Blocks.Length];
-            _visits = new int[graph.Blocks.Length];
-            _backVisits = new int[graph.Blocks.Length];
         }
 
         // A second run over the same graph, with the same engines and its own states: see RunForward.
@@ -67,8 +62,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _assumer = source._assumer;
             _transfer = source._transfer;
             _inStates = new FactState?[_graph.Blocks.Length];
-            _visits = new int[_graph.Blocks.Length];
-            _backVisits = new int[_graph.Blocks.Length];
             _stops = stops;
         }
 
@@ -86,8 +79,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _assumer = new FactAssumer(_context, _evaluator);
             _transfer = new FactTransfer(_context, _evaluator, IsRemoved);
             _inStates = states;
-            _visits = new int[_graph.Blocks.Length];
-            _backVisits = new int[_graph.Blocks.Length];
             Converged = source.Converged;
         }
 
@@ -134,8 +125,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             _assumer = new FactAssumer(_context, _evaluator);
             _transfer = new FactTransfer(_context, _evaluator, IsRemoved);
             _inStates = RebindStates(source._inStates, _context);
-            _visits = (int[])source._visits.Clone();
-            _backVisits = (int[])source._backVisits.Clone();
             _solveQueried = source._solveQueried;
             _solveAsked = source._solveAsked;
             _solveCuts = source._solveCuts;
@@ -307,25 +296,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var run = new MethodFacts(this, new HashSet<int> { stop });
+            var scratch = SolveScratch.Create(_graph.Blocks.Length);
             run._inStates[seed] = state;
-            run._pending.Add(seed);
+            scratch.Pending.Add(seed);
             var limits = AnalysisLimits.Current;
             int steps = _stepLimit ?? Math.Max(limits.MinimumSteps, _graph.Blocks.Length * limits.StepsPerBlock);
-            while (run._pending.Count > 0)
+            while (scratch.Pending.Count > 0)
             {
                 if (--steps < 0)
                 {
                     return new ForwardRun(false, Array.Empty<ForwardBlock>(), Array.Empty<ForwardBlock>());
                 }
 
-                int ordinal = run._pending.Min;
-                run._pending.Remove(ordinal);
+                int ordinal = scratch.Pending.Min;
+                scratch.Pending.Remove(ordinal);
                 if (ordinal != stop && canReachBlock is not null && !canReachBlock(_graph.Blocks[ordinal]))
                 {
                     return null;
                 }
 
-                run.Process(_graph.Blocks[ordinal]);
+                run.Process(_graph.Blocks[ordinal], scratch);
             }
 
             var reached = new List<ForwardBlock>();
@@ -1273,15 +1263,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+        private readonly record struct SolveScratch(SortedSet<int> Pending, int[] Visits, int[] BackVisits)
+        {
+            public static SolveScratch Create(int blockCount) => new(new SortedSet<int>(), new int[blockCount], new int[blockCount]);
+
+            // A loop head is widened after a few changes that arrive along its back edges, never because the code before the
+            // loop changed: that would throw away what the outer loops know. Any block is widened after many changes, so
+            // that the iteration always ends.
+            public bool ShouldWiden(int ordinal, bool backEdge) =>
+                Visits[ordinal] >= AnalysisLimits.Current.WidenEverywhereAfterVisits
+                || (backEdge && BackVisits[ordinal] >= AnalysisLimits.Current.WidenAfterVisits);
+        }
+
         private void Solve()
         {
+            var scratch = SolveScratch.Create(_graph.Blocks.Length);
             FactState entry = FactState.Entry(_context);
             _inStates[0] = entry;
-            _pending.Add(0);
-            SeedHandlers(_graph.Root, entry);
+            scratch.Pending.Add(0);
+            SeedHandlers(_graph.Root, entry, scratch);
             var limits = AnalysisLimits.Current;
             int steps = _stepLimit ?? Math.Max(limits.MinimumSteps, _graph.Blocks.Length * limits.StepsPerBlock);
-            while (_pending.Count > 0)
+            while (scratch.Pending.Count > 0)
             {
                 if (--steps < 0)
                 {
@@ -1290,32 +1294,32 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return;
                 }
 
-                int ordinal = _pending.Min;
-                _pending.Remove(ordinal);
+                int ordinal = scratch.Pending.Min;
+                scratch.Pending.Remove(ordinal);
                 Steps++;
-                Process(_graph.Blocks[ordinal]);
+                Process(_graph.Blocks[ordinal], scratch);
             }
 
             Converged = true;
         }
 
-        private void SeedHandlers(ControlFlowRegion region, FactState entry)
+        private void SeedHandlers(ControlFlowRegion region, FactState entry, SolveScratch scratch)
         {
             if (region.Kind is ControlFlowRegionKind.Catch or ControlFlowRegionKind.Filter or ControlFlowRegionKind.Finally
                 && _needed.Contains(region.FirstBlockOrdinal))
             {
                 // A handler is reached after any part of its block ran, calls included.
                 _inStates[region.FirstBlockOrdinal] = entry.ForgetMutableLengths();
-                _pending.Add(region.FirstBlockOrdinal);
+                scratch.Pending.Add(region.FirstBlockOrdinal);
             }
 
             foreach (ControlFlowRegion nested in region.NestedRegions)
             {
-                SeedHandlers(nested, entry);
+                SeedHandlers(nested, entry, scratch);
             }
         }
 
-        private void Process(BasicBlock block)
+        private void Process(BasicBlock block, SolveScratch scratch)
         {
             FactState? incoming = _inStates[block.Ordinal];
             if (incoming is null)
@@ -1335,21 +1339,21 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             {
                 if (IsRemoved(branchValue))
                 {
-                    Propagate(block, block.ConditionalSuccessor, afterOperations);
-                    Propagate(block, block.FallThroughSuccessor, afterOperations);
+                    Propagate(block, block.ConditionalSuccessor, afterOperations, scratch);
+                    Propagate(block, block.FallThroughSuccessor, afterOperations, scratch);
                     return;
                 }
 
                 bool whenTrue = block.ConditionKind == ControlFlowConditionKind.WhenTrue;
-                Propagate(block, block.ConditionalSuccessor, _assumer.Assume(afterOperations, branchValue, whenTrue));
-                Propagate(block, block.FallThroughSuccessor, _assumer.Assume(afterOperations, branchValue, !whenTrue));
+                Propagate(block, block.ConditionalSuccessor, _assumer.Assume(afterOperations, branchValue, whenTrue), scratch);
+                Propagate(block, block.FallThroughSuccessor, _assumer.Assume(afterOperations, branchValue, !whenTrue), scratch);
                 return;
             }
 
-            Propagate(block, block.FallThroughSuccessor, afterOperations);
+            Propagate(block, block.FallThroughSuccessor, afterOperations, scratch);
         }
 
-        private void Propagate(BasicBlock source, ControlFlowBranch? branch, FactState edge)
+        private void Propagate(BasicBlock source, ControlFlowBranch? branch, FactState edge, SolveScratch scratch)
         {
             if (branch?.Destination is not { } destination || edge.IsBottom || !_needed.Contains(destination.Ordinal))
             {
@@ -1361,7 +1365,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             FactState? existing = _inStates[ordinal];
             FactState merged = existing is null ? outgoing : existing.Join(outgoing);
             bool backEdge = source.Ordinal >= ordinal;
-            if (existing is not null && ShouldWiden(ordinal, backEdge))
+            if (existing is not null && scratch.ShouldWiden(ordinal, backEdge))
             {
                 merged = merged.Widen(existing);
             }
@@ -1369,24 +1373,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (existing is null || !merged.SameAs(existing))
             {
                 _inStates[ordinal] = merged;
-                _visits[ordinal]++;
+                scratch.Visits[ordinal]++;
                 if (backEdge)
                 {
-                    _backVisits[ordinal]++;
+                    scratch.BackVisits[ordinal]++;
                 }
 
                 if (_stops is null || !_stops.Contains(ordinal))
                 {
-                    _pending.Add(ordinal);
+                    scratch.Pending.Add(ordinal);
                 }
             }
         }
-
-        // A loop head is widened after a few changes that arrive along its back edges, never because the code before the
-        // loop changed: that would throw away what the outer loops know. Any block is widened after many changes, so
-        // that the iteration always ends.
-        private bool ShouldWiden(int ordinal, bool backEdge) =>
-            _visits[ordinal] >= AnalysisLimits.Current.WidenEverywhereAfterVisits || (backEdge && _backVisits[ordinal] >= AnalysisLimits.Current.WidenAfterVisits);
 
         private FactState HavocFinally(FactState state, ImmutableArray<ControlFlowRegion> regions)
         {

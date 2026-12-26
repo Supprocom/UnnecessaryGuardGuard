@@ -42,6 +42,14 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         /// <summary>The measured numbers as report lines.</summary>
         public async Task<(string Report, int CompilerErrors, int Findings, double AddedOverCompile)> RunAsync(CancellationToken cancellationToken)
         {
+            using (await HeavyTestGate.AcquireAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return await RunCoreAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        private async Task<(string Report, int CompilerErrors, int Findings, double AddedOverCompile)> RunCoreAsync(CancellationToken cancellationToken)
+        {
             // Warm-up: one compile and one full analyzer run, so JIT and first-use costs are not in the numbers.
             Fresh().GetDiagnostics(cancellationToken);
             await TimeAnalyzerAsync(new UggAnalyzer(), cancellationToken).ConfigureAwait(false);
@@ -49,22 +57,18 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             // Compile only (A) and the analyzer run (B, which compiles too) in rotation, compared pair by pair.
             var pairs = new TimedPairs();
             var errors = 0;
-            (TimeSpan Wall, TimeSpan Execution, int Findings, ImmutableArray<Diagnostic> List) whole = default;
+            (TimeSpan Wall, TimeSpan Execution, int Findings) whole = default;
             for (var round = 0; round < Rounds; round++)
             {
                 GC.Collect();
-                var cpuBefore = TimedPairs.OwnCpuSeconds();
-                var compile = Stopwatch.StartNew();
-                var diagnostics = Fresh().GetDiagnostics(cancellationToken);
-                compile.Stop();
-                var compileCpu = TimedPairs.OwnCpuSeconds() - cpuBefore;
-                errors = diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error);
+                var (compileWall, compileCpu, roundErrors) = MeasureCompileRound(cancellationToken);
+                errors = roundErrors;
 
                 GC.Collect();
-                cpuBefore = TimedPairs.OwnCpuSeconds();
+                var cpuBefore = TimedPairs.OwnCpuSeconds();
                 whole = await TimeAnalyzerAsync(new UggAnalyzer(), cancellationToken).ConfigureAwait(false);
                 var analyzerCpu = TimedPairs.OwnCpuSeconds() - cpuBefore;
-                pairs.Add(compile.Elapsed.TotalSeconds, whole.Wall.TotalSeconds, compileCpu, analyzerCpu);
+                pairs.Add(compileWall, whole.Wall.TotalSeconds, compileCpu, analyzerCpu);
             }
 
             var addedOverCompile = pairs.MedianOf((compileWall, analyzerWall) => (analyzerWall - compileWall) / compileWall);
@@ -77,6 +81,17 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             await TimeAreasAsync(report, compileWallMinimum, cancellationToken).ConfigureAwait(false);
             return (report.ToString(), errors, whole.Findings, addedOverCompile);
+        }
+
+        private (double WallSeconds, double CpuSeconds, int Errors) MeasureCompileRound(CancellationToken cancellationToken)
+        {
+            var cpuBefore = TimedPairs.OwnCpuSeconds();
+            var compile = Stopwatch.StartNew();
+            var diagnostics = Fresh().GetDiagnostics(cancellationToken);
+            compile.Stop();
+            var compileCpu = TimedPairs.OwnCpuSeconds() - cpuBefore;
+            var errors = diagnostics.Count(d => d.Severity == DiagnosticSeverity.Error);
+            return (compile.Elapsed.TotalSeconds, compileCpu, errors);
         }
 
         private async Task TimeAreasAsync(StringBuilder report, TimeSpan compileWallMinimum, CancellationToken cancellationToken)
@@ -124,7 +139,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
         private CSharpCompilation Fresh() => CSharpCompilation.Create("CostAssembly", _trees, _references, _options);
 
-        private async Task<(TimeSpan Wall, TimeSpan Execution, int Findings, ImmutableArray<Diagnostic> List)> TimeAnalyzerAsync(DiagnosticAnalyzer analyzer, CancellationToken cancellationToken)
+        private async Task<(TimeSpan Wall, TimeSpan Execution, int Findings)> TimeAnalyzerAsync(DiagnosticAnalyzer analyzer, CancellationToken cancellationToken)
         {
             var withAnalyzers = Fresh().WithAnalyzers(
                 ImmutableArray.Create(analyzer),
@@ -134,7 +149,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             AnalyzerHarness.FailOnAnalyzerCrash(findings);
             wall.Stop();
             var telemetry = await withAnalyzers.GetAnalyzerTelemetryInfoAsync(analyzer, cancellationToken).ConfigureAwait(false);
-            return (wall.Elapsed, telemetry.ExecutionTime, findings.Length, findings);
+            return (wall.Elapsed, telemetry.ExecutionTime, findings.Length);
         }
 
         private static string Ms(TimeSpan time) => time.TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture);

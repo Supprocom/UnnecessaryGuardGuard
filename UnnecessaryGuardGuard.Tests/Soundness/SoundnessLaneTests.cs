@@ -57,15 +57,18 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             // Batches across all seeds share no mutable state, so a single bounded pool runs them concurrently; tallies merge in (seed, batchIndex) order.
             var parallelOptions = new ParallelOptions
             {
-                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 8),
+                MaxDegreeOfParallelism = HeavyTestGate.InnerParallelism,
                 CancellationToken = TestContext.Current.CancellationToken,
             };
-            await Parallel.ForEachAsync(workItems, parallelOptions, async (item, _) =>
+            using (await HeavyTestGate.AcquireAsync(TestContext.Current.CancellationToken).ConfigureAwait(false))
             {
-                var (batchTally, started, ended) = await RunBatchAsync(item).ConfigureAwait(false);
-                batchTimings[item.SeedIndex][item.BatchIndex] = (started, ended);
-                seedBatchTallies[item.SeedIndex][item.BatchIndex] = batchTally;
-            }).ConfigureAwait(false);
+                await Parallel.ForEachAsync(workItems, parallelOptions, async (item, _) =>
+                {
+                    var (batchTally, started, ended) = await RunBatchAsync(item).ConfigureAwait(false);
+                    batchTimings[item.SeedIndex][item.BatchIndex] = (started, ended);
+                    seedBatchTallies[item.SeedIndex][item.BatchIndex] = batchTally;
+                }).ConfigureAwait(false);
+            }
 
             return (seedBatchTallies, batchTimings);
         }
@@ -318,6 +321,24 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return merged;
         }
 
+        private sealed class RoundReports : IDisposable
+        {
+            public RoundReports(LoadedProgram original, List<Diagnostic> classOneReports, List<Diagnostic> classTwoReports)
+            {
+                Original = original;
+                ClassOneReports = classOneReports;
+                ClassTwoReports = classTwoReports;
+            }
+
+            public LoadedProgram Original { get; }
+
+            public List<Diagnostic> ClassOneReports { get; }
+
+            public List<Diagnostic> ClassTwoReports { get; }
+
+            public void Dispose() => Original.Dispose();
+        }
+
         private static async Task CheckBatchAsync(List<ProgramSpec> batch, SoundnessRandom inputRandom, LaneTally tally)
         {
             // Class 1 reports one finding per body, so a later guard is hidden until the earlier one is removed. Round 0 checks
@@ -328,28 +349,48 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 var spans = new List<PartSpan>();
                 var programSpans = new List<ProgramSpan>();
                 string source = ProgramRenderer.RenderBatch(batch, spans, programSpans, round.Removed);
-                var (compilation, diagnostics) = await AnalyzeAsync(source, programSpans).ConfigureAwait(false);
-                if (round.Number == 0)
-                {
-                    FactSourceTally.Record(source, programSpans, tally, compilation);
-                }
-
-                var classOneReports = diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003").ToList();
-                var classTwoReports = round.Number == 0 ? diagnostics.Where(d => d.Id is "UGG2001" or "UGG2002" or "UGG2003").ToList() : new List<Diagnostic>();
-                if (classOneReports.Count == 0 && classTwoReports.Count == 0)
+                using RoundReports? prepared = await AnalyzeAndPrepareAsync(source, programSpans, round, tally).ConfigureAwait(false);
+                if (prepared is null)
                 {
                     return;
                 }
 
-                using LoadedProgram original = LoadedProgram.Load(compilation);
-                int removed = CheckClassOneBatch(original, source, spans, classOneReports, inputRandom, tally, round);
-                CheckClassTwoBatch(original, source, programSpans, classTwoReports, inputRandom, tally);
+                int removed = CheckClassOneBatch(prepared.Original, source, spans, prepared.ClassOneReports, inputRandom, tally, round);
+                CheckClassTwoBatch(prepared.Original, source, programSpans, prepared.ClassTwoReports, inputRandom, tally);
                 if (removed == 0)
                 {
                     return;
                 }
 
                 round.Number++;
+            }
+        }
+
+        private static async Task<RoundReports?> AnalyzeAndPrepareAsync(string source, List<ProgramSpan> programSpans, RoundState round, LaneTally tally)
+        {
+            var (compilation, diagnostics) = await AnalyzeAsync(source, programSpans).ConfigureAwait(false);
+            if (round.Number == 0)
+            {
+                FactSourceTally.Record(source, programSpans, tally, compilation);
+            }
+
+            var classOneReports = diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003").ToList();
+            var classTwoReports = round.Number == 0 ? diagnostics.Where(d => d.Id is "UGG2001" or "UGG2002" or "UGG2003").ToList() : new List<Diagnostic>();
+            if (classOneReports.Count == 0 && classTwoReports.Count == 0)
+            {
+                return null;
+            }
+
+            // Emit immediately so the compilation and full diagnostic list go out of scope before executing paired variants.
+            LoadedProgram original = LoadedProgram.Load(compilation);
+            try
+            {
+                return new RoundReports(original, classOneReports, classTwoReports);
+            }
+            catch
+            {
+                original.Dispose();
+                throw;
             }
         }
 
@@ -375,14 +416,24 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
             // A program marked packable is analysed as part of a packable library: its reports come from that run.
             // Clone gives each analysis its own Compilation identity while sharing the parsed SyntaxTree.
-            CSharpCompilation packableCompilation = compilation.Clone();
-            Task<ImmutableArray<Diagnostic>> defaultTask = RunOnCompilationAsync(compilation, HarnessOptions.Default);
-            Task<ImmutableArray<Diagnostic>> packableTask = RunOnCompilationAsync(packableCompilation, HarnessOptions.Default with { IsPackable = true });
-            ImmutableArray<Diagnostic>[] results = await Task.WhenAll(defaultTask, packableTask).ConfigureAwait(false);
-            bool InPackableProgram(Diagnostic d) => programSpans.Any(span => span.Program.Packable && d.Location.IsInSource && span.Contains(d.Location.SourceSpan.Start));
-            List<Diagnostic> merged = results[0].Where(d => !InPackableProgram(d)).Concat(results[1].Where(InPackableProgram)).ToList();
+            // Run both sequentially so only one full analyzer state is live for the batch at a time.
+            ImmutableArray<Diagnostic> defaultResults = await RunOnCompilationAsync(compilation, HarnessOptions.Default).ConfigureAwait(false);
+            ImmutableArray<Diagnostic> packableResults = await RunPackableCloneAsync(compilation).ConfigureAwait(false);
+            List<Diagnostic> merged = defaultResults
+                .Where(d => !IsInPackableProgram(d, programSpans))
+                .Concat(packableResults.Where(d => IsInPackableProgram(d, programSpans)))
+                .ToList();
             return (compilation, merged);
         }
+
+        private static Task<ImmutableArray<Diagnostic>> RunPackableCloneAsync(CSharpCompilation compilation)
+        {
+            CSharpCompilation packableCompilation = compilation.Clone();
+            return RunOnCompilationAsync(packableCompilation, HarnessOptions.Default with { IsPackable = true });
+        }
+
+        private static bool IsInPackableProgram(Diagnostic diagnostic, List<ProgramSpan> programSpans) =>
+            diagnostic.Location.IsInSource && programSpans.Any(span => span.Program.Packable && span.Contains(diagnostic.Location.SourceSpan.Start));
 
         /// <summary>The rounds of one batch: what is already checked, and which parts are out of the program.</summary>
         private sealed class RoundState

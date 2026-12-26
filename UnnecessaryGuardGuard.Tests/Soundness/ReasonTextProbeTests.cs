@@ -174,12 +174,15 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var batchResults = new BatchProbeResult[batches.Count];
             var parallelOptions = new ParallelOptions
             {
-                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 8),
+                MaxDegreeOfParallelism = HeavyTestGate.InnerParallelism,
             };
-            await Parallel.ForEachAsync(Enumerable.Range(0, batches.Count), parallelOptions, async (batchIndex, _) =>
+            using (await HeavyTestGate.AcquireAsync(CancellationToken.None).ConfigureAwait(false))
             {
-                batchResults[batchIndex] = await ProcessBatchAsync(batches[batchIndex]).ConfigureAwait(false);
-            }).ConfigureAwait(false);
+                await Parallel.ForEachAsync(Enumerable.Range(0, batches.Count), parallelOptions, async (batchIndex, _) =>
+                {
+                    batchResults[batchIndex] = await ProcessBatchAsync(batches[batchIndex]).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            }
 
             return AggregateDefaultSeedResults(batchResults);
         }

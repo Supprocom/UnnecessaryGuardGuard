@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
+using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.SelfCheck
@@ -38,7 +39,11 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
             LeaveOneFileOfTheTestProject(Root);
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
-            Exit = await ReportCommand.RunAsync(Path.Combine(Root, SelfCheckLaneTests.SolutionFile), inject: true, output, error, CancellationToken.None, Findings, Workspace).ConfigureAwait(false);
+            using (await HeavyTestGate.AcquireAsync(CancellationToken.None).ConfigureAwait(false))
+            {
+                Exit = await ReportCommand.RunAsync(Path.Combine(Root, SelfCheckLaneTests.SolutionFile), inject: true, output, error, CancellationToken.None, Findings, Workspace).ConfigureAwait(false);
+            }
+
             Report = output.ToString();
             Errors = error.ToString();
         }
