@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Limits;
 using UnnecessaryGuardGuard.Tests.Harness;
 using UnnecessaryGuardGuard.Tests.Typing;
 using Xunit;
@@ -51,6 +52,23 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Fact]
         public async Task ATypeMarkedWithTheProjectsOwnDeclarationIsConfigurationAsync() =>
             Assert.Empty(await LimitsAsync("[UnnecessaryGuardGuard.Configuration]", ImmutableArray<MetadataReference>.Empty, Declaration).ConfigureAwait(true));
+
+        // A referenced project: an editor has it with its source, a build as an emitted image.
+        private const string Marking = Declaration + "\n[UnnecessaryGuardGuard.Configuration] public sealed class Settings { public int Max { get; set; } }";
+
+        [Fact]
+        public void AMarkedTypeOfAProjectReferencedWithItsSourceIsAConfigurationType()
+        {
+            var project = AnalyzerHarness.Compile(new HarnessOptions { AssemblyName = "Marking" }, Marking).ToMetadataReference();
+
+            Assert.Equal("Settings", Assert.Single(Resolved(project)).Name);
+        }
+
+        [Fact]
+        public void TheSameProjectReferencedAsAnImageGivesNoConfigurationType() => Assert.Empty(Resolved(InMemoryLibrary.Build("Marking", Marking)));
+
+        private static ImmutableHashSet<INamedTypeSymbol> Resolved(MetadataReference reference) =>
+            ConfigurationTypes.Resolve(AnalyzerHarness.Compile(HarnessOptions.Default with { ExtraReferences = new[] { reference } }, "class C { }"), [], []);
 
         [Fact]
         public async Task ATypeMarkedWithOneLibrarysDeclarationIsConfigurationAsync() =>

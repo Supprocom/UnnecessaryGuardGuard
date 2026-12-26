@@ -270,14 +270,19 @@ namespace UnnecessaryGuardGuard.Limits
         private static List<INamedTypeSymbol> MarkedTypes(Compilation compilation) =>
             Marked.GetValue(compilation, static key => new Lazy<List<INamedTypeSymbol>>(() => FindMarked(key))).Value;
 
-        // Only a type declared in the analysed code can become a configuration type (Visit), so only the analysed code is walked, and
-        // only when some assembly declares the marker at all.
+        // Only a type declared in source can become a configuration type (Visit), so only the analysed code and the references that are
+        // there with their source (a referenced project in an editor, retargeted ones too) are walked, never one from metadata, and only
+        // when some assembly declares the marker at all.
         private static List<INamedTypeSymbol> FindMarked(Compilation compilation)
         {
             var found = new List<INamedTypeSymbol>();
             if (!compilation.GetTypesByMetadataName(MarkerAttributeName).IsEmpty)
             {
                 VisitMarked(compilation.Assembly.GlobalNamespace, found);
+                foreach (var referenced in compilation.SourceModule.ReferencedAssemblySymbols.Where(assembly => assembly.GlobalNamespace.Locations.Any(location => location.IsInSource)))
+                {
+                    VisitMarked(referenced.GlobalNamespace, found);
+                }
             }
 
             return found;
