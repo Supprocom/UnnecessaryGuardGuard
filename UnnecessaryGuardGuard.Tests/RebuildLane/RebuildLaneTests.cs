@@ -23,6 +23,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
     {
         // A target that starts a process on every build: what the comparison of the two builds must report.
         private const string PlantedProcess = "<Target Name=\"PlantedProcess\" BeforeTargets=\"CoreCompile\"><Exec Command=\"dotnet --version\" /></Target>";
+        private static readonly bool[] WithoutAndWithUgg = { false, true };
 
         private readonly PreparedSolutions _prepared;
 
@@ -87,8 +88,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [Fact]
         public async Task ABodyOnlyEditRecompilesLibAloneAsync()
         {
-            var outcomes = await Task.WhenAll(new[] { false, true }.Select(withUgg => EditAndBuildAsync(withUgg, solution => solution.Edit("Lib/Calc.cs", "return x * 2;", "return x + x;")))).ConfigureAwait(true);
-            foreach (var (outcome, withUgg) in outcomes.Zip(new[] { false, true }))
+            var outcomes = await Task.WhenAll(WithoutAndWithUgg.Select(withUgg => EditAndBuildAsync(withUgg, solution => solution.Edit("Lib/Calc.cs", "return x * 2;", "return x + x;")))).ConfigureAwait(true);
+            foreach (var (outcome, withUgg) in outcomes.Zip(WithoutAndWithUgg))
             {
                 Assert.True(outcome.Recompiled("Lib"), $"Lib did not recompile (UGG: {withUgg}): {outcome}");
                 Assert.True(outcome.SkippedAsUpToDate("App"), $"App did not skip (UGG: {withUgg}): {outcome}");
@@ -99,10 +100,10 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [Fact]
         public async Task APublicApiEditRecompilesLibAndAppAloneAsync()
         {
-            var outcomes = await Task.WhenAll(new[] { false, true }.Select(withUgg => EditAndBuildAsync(
+            var outcomes = await Task.WhenAll(WithoutAndWithUgg.Select(withUgg => EditAndBuildAsync(
                 withUgg,
                 solution => solution.Edit("Lib/Calc.cs", "public static int Twice", "public static int Thrice(int x) { return x * 3; }\n    public static int Twice")))).ConfigureAwait(true);
-            foreach (var (outcome, withUgg) in outcomes.Zip(new[] { false, true }))
+            foreach (var (outcome, withUgg) in outcomes.Zip(WithoutAndWithUgg))
             {
                 Assert.True(outcome.Recompiled("Lib"), $"Lib did not recompile (UGG: {withUgg}): {outcome}");
                 Assert.True(outcome.Recompiled("App"), $"App did not recompile (UGG: {withUgg}): {outcome}");

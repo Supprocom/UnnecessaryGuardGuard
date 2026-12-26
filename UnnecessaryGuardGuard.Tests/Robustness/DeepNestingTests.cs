@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -19,7 +18,7 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
     /// analyzer in a child process whose threads have the stack of a thread on Windows. One child for each stack size runs all the
     /// cases one after another; a case that ends its child is that case's failure, and a new child goes on with the cases after it.
     /// </summary>
-    public sealed class DeepNestingTests : IClassFixture<DeepNestingTests.Children>
+    public sealed class DeepNestingTests
     {
         private const string CasesVariable = "UGG_DEEP_NESTING_CASES";
 
@@ -33,10 +32,6 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
         private const string Finding = "finding ";
         private const string Failed = "failed ";
         private const string Done = "done";
-
-        private readonly Children _children;
-
-        public DeepNestingTests(Children children) => _children = children;
 
         public static TheoryData<string> Cases() => new(Sources.Keys.ToArray());
 
@@ -109,11 +104,11 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
         [MemberData(nameof(LimitCases))]
         public Task TheDeepestCodeThatKeepsItsThreadGivesTheSameFindingsAsync(string shape) => CompareAsync(LimitPrefix + shape);
 
-        private async Task CompareAsync(string name)
+        private static async Task CompareAsync(string name)
         {
             // Both children start now, so that they run beside each other.
-            var onSmall = _children.RanAsync(WindowsStack);
-            var onBig = _children.RanAsync(BigStack);
+            var onSmall = RanAsync(WindowsStack);
+            var onBig = RanAsync(BigStack);
             var small = (await onSmall.ConfigureAwait(true))[name];
             var big = (await onBig.ConfigureAwait(true))[name];
             Assert.True(small.Failure is null, name + " with stack " + WindowsStack + " " + small.Failure);
@@ -123,108 +118,116 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
             Assert.Equal(big.Findings, small.Findings);
         }
 
-        /// <summary>One case in one child: its findings, or why there are none.</summary>
-        public sealed record Outcome(IReadOnlyList<string> Findings, string? Failure);
+        private sealed record Outcome(IReadOnlyList<string> Findings, string? Failure);
 
-        /// <summary>The children of the class: all cases run once for each stack size, on first use.</summary>
-        public sealed class Children
+        private static readonly Lock RanLock = new();
+        private static readonly Dictionary<string, Task<Dictionary<string, Outcome>>> Ran = new(StringComparer.Ordinal);
+
+        private static Task<Dictionary<string, Outcome>> RanAsync(string stack)
         {
-            private readonly ConcurrentDictionary<string, Lazy<Task<Dictionary<string, Outcome>>>> _ran = new(StringComparer.Ordinal);
-
-            public Task<Dictionary<string, Outcome>> RanAsync(string stack) =>
-                _ran.GetOrAdd(stack, static key => new Lazy<Task<Dictionary<string, Outcome>>>(() => RunAllAsync(key))).Value;
-
-            private static async Task<Dictionary<string, Outcome>> RunAllAsync(string stack)
+            lock (RanLock)
             {
-                var outcomes = new Dictionary<string, Outcome>(StringComparer.Ordinal);
-                var left = Sources.Keys.Concat(Shapes.Keys.Select(shape => LimitPrefix + shape)).ToList();
-                while (left.Count > 0)
+                if (!Ran.TryGetValue(stack, out var task))
                 {
-                    var (exit, log, written) = await RunChildAsync(left, stack).ConfigureAwait(false);
-                    Read(written, outcomes);
-                    var ended = "exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + log.Substring(0, Math.Min(log.Length, 6000));
-
-                    // The case that began and isn't done ended the child. A child that began none ran nothing: that is every case's failure.
-                    var begun = written.LastOrDefault(line => line.StartsWith(Begins, StringComparison.Ordinal))?.Substring(Begins.Length);
-                    if (begun is null)
-                    {
-                        foreach (var name in left)
-                        {
-                            outcomes.Add(name, new Outcome(Array.Empty<string>(), "never began; the child " + ended));
-                        }
-                    }
-                    else if (!outcomes.ContainsKey(begun))
-                    {
-                        outcomes.Add(begun, new Outcome(Array.Empty<string>(), ended));
-                    }
-
-                    left = left.Where(name => !outcomes.ContainsKey(name)).ToList();
+                    task = RunAllAsync(stack);
+                    Ran.Add(stack, task);
                 }
 
-                return outcomes;
+                return task;
+            }
+        }
+
+        private static async Task<Dictionary<string, Outcome>> RunAllAsync(string stack)
+        {
+            var outcomes = new Dictionary<string, Outcome>(StringComparer.Ordinal);
+            var left = Sources.Keys.Concat(Shapes.Keys.Select(shape => LimitPrefix + shape)).ToList();
+            while (left.Count > 0)
+            {
+                var (exit, log, written) = await RunChildAsync(left, stack).ConfigureAwait(false);
+                Read(written, outcomes);
+                var ended = string.Create(CultureInfo.InvariantCulture, $"exited with {exit}:\n{log.AsSpan(0, Math.Min(log.Length, 6000))}");
+
+                // The case that began and isn't done ended the child. A child that began none ran nothing: that is every case's failure.
+                var begun = written.LastOrDefault(line => line.StartsWith(Begins, StringComparison.Ordinal))?.Substring(Begins.Length);
+                if (begun is null)
+                {
+                    foreach (var name in left)
+                    {
+                        outcomes.Add(name, new Outcome(Array.Empty<string>(), "never began; the child " + ended));
+                    }
+                }
+                else if (!outcomes.ContainsKey(begun))
+                {
+                    outcomes.Add(begun, new Outcome(Array.Empty<string>(), ended));
+                }
+
+                left = left.Where(name => !outcomes.ContainsKey(name)).ToList();
             }
 
-            private static void Read(IReadOnlyList<string> written, Dictionary<string, Outcome> outcomes)
+            return outcomes;
+        }
+
+        private static void Read(IReadOnlyList<string> written, Dictionary<string, Outcome> outcomes)
+        {
+            var name = string.Empty;
+            var findings = new List<string>();
+            string? failure = null;
+            foreach (var line in written)
             {
-                var name = string.Empty;
-                var findings = new List<string>();
-                string? failure = null;
-                foreach (var line in written)
+                if (line.StartsWith(Begins, StringComparison.Ordinal))
                 {
-                    if (line.StartsWith(Begins, StringComparison.Ordinal))
-                    {
-                        name = line.Substring(Begins.Length);
-                        findings = new List<string>();
-                        failure = null;
-                    }
-                    else if (line.StartsWith(Finding, StringComparison.Ordinal))
-                    {
-                        findings.Add(line.Substring(Finding.Length));
-                    }
-                    else if (line.StartsWith(Failed, StringComparison.Ordinal))
-                    {
-                        failure = "failed: " + line.Substring(Failed.Length);
-                    }
-                    else if (string.Equals(line, Done, StringComparison.Ordinal))
-                    {
-                        outcomes.Add(name, new Outcome(findings, failure));
-                    }
+                    name = line.Substring(Begins.Length);
+                    findings = new List<string>();
+                    failure = null;
+                }
+                else if (line.StartsWith(Finding, StringComparison.Ordinal))
+                {
+                    findings.Add(line.Substring(Finding.Length));
+                }
+                else if (line.StartsWith(Failed, StringComparison.Ordinal))
+                {
+                    failure = string.Concat("failed: ", line.AsSpan(Failed.Length));
+                }
+                else if (string.Equals(line, Done, StringComparison.Ordinal))
+                {
+                    outcomes.Add(name, new Outcome(findings, failure));
                 }
             }
+        }
 
-            // The named cases in one process whose threads have the given stack.
-            private static async Task<(int Exit, string Log, string[] Written)> RunChildAsync(IReadOnlyList<string> names, string stack)
+        // The named cases in one process whose threads have the given stack.
+        private static async Task<(int Exit, string Log, string[] Written)> RunChildAsync(IReadOnlyList<string> names, string stack)
+        {
+            var cases = Path.GetTempFileName();
+            var findings = Path.GetTempFileName();
+            try
             {
-                var cases = Path.GetTempFileName();
-                var findings = Path.GetTempFileName();
-                try
+                await File.WriteAllLinesAsync(cases, names).ConfigureAwait(false);
+                var environment = new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    await File.WriteAllLinesAsync(cases, names).ConfigureAwait(false);
-                    var environment = new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["DOTNET_Thread_DefaultStackSize"] = stack,
-                        [CasesVariable] = cases,
-                        [FindingsVariable] = findings,
-                    };
-                    using var log = new StringWriter(CultureInfo.InvariantCulture);
-                    var exit = await ProcessRunner.RunAsync(
-                        "dotnet",
-                        new[] { typeof(DeepNestingTests).Assembly.Location, "-method", "*" + nameof(TheChildRunsOneCaseAsync) },
-                        log,
-                        CancellationToken.None,
-                        environment).ConfigureAwait(false);
-                    return (exit, log.ToString(), await File.ReadAllLinesAsync(findings).ConfigureAwait(false));
-                }
-                finally
-                {
-                    File.Delete(cases);
-                    File.Delete(findings);
-                }
+                    ["DOTNET_Thread_DefaultStackSize"] = stack,
+                    [CasesVariable] = cases,
+                    [FindingsVariable] = findings,
+                };
+                using var log = new StringWriter(CultureInfo.InvariantCulture);
+                var exit = await ProcessRunner.RunAsync(
+                    "dotnet",
+                    new[] { typeof(DeepNestingTests).Assembly.Location, "-method", "*" + nameof(TheChildRunsOneCaseAsync) },
+                    log,
+                    CancellationToken.None,
+                    environment).ConfigureAwait(false);
+                return (exit, log.ToString(), await File.ReadAllLinesAsync(findings).ConfigureAwait(false));
+            }
+            finally
+            {
+                File.Delete(cases);
+                File.Delete(findings);
             }
         }
 
         /// <summary>The body of the child process, one case after another; without the variables there is nothing to do.</summary>
         [Fact]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Whatever one case throws is that case's failure; the cases after it still run.")]
         public async Task TheChildRunsOneCaseAsync()
         {
             if (Environment.GetEnvironmentVariable(CasesVariable) is not { } cases

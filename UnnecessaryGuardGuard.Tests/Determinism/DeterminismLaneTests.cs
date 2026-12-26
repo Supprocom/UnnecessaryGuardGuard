@@ -196,11 +196,11 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         {
             Assert.Empty(AnalyzerHarness.CompilerErrors(CutSource()));
             var full = await RunAsync(CutSource(), concurrent: true, busyThreads: 0, minimumThreads: null).ConfigureAwait(true);
-            await VerifyForcedCutAsync(CutSource, full, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null), "cut by cross-method budget", expectAddedContracts: true).ConfigureAwait(true);
-            await VerifyForcedCutAsync(CutSource, full, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1), "cut by refinement depth", expectAddedContracts: true).ConfigureAwait(true);
+            await RunAndVerifyForcedCutAsync(CutSource, full, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null), "cut by cross-method budget", expectAddedContracts: true).ConfigureAwait(true);
+            await RunAndVerifyForcedCutAsync(CutSource, full, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1), "cut by refinement depth", expectAddedContracts: true).ConfigureAwait(true);
         }
 
-        private static async Task VerifyForcedCutAsync(
+        private static async Task RunAndVerifyForcedCutAsync(
             Func<CSharpCompilation> source,
             IReadOnlyList<string> full,
             DiagnosticAnalyzer cutAnalyzer,
@@ -307,7 +307,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
         private static object? ValueOf(object holder, string property) => holder.GetType().GetProperty(property)!.GetValue(holder);
 
-        private static IReadOnlyList<string> Lines(IEnumerable<Diagnostic> diagnostics) =>
+        private static List<string> Lines(IEnumerable<Diagnostic> diagnostics) =>
             diagnostics
                 .Select(d => string.Create(CultureInfo.InvariantCulture, $"{d.Id} {d.Severity} {d.Location.SourceTree?.FilePath}:{d.Location.SourceSpan.Start}-{d.Location.SourceSpan.End} {d.GetMessage(CultureInfo.InvariantCulture)}"))
                 .OrderBy(line => line, StringComparer.Ordinal)
@@ -526,7 +526,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
             var unit = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: TestContext.Current.CancellationToken).GetCompilationUnitRoot(TestContext.Current.CancellationToken);
             var start = unit.Usings.Count == 0 ? 0 : unit.Usings[unit.Usings.Count - 1].FullSpan.End;
-            return source.Substring(0, start) + string.Create(CultureInfo.InvariantCulture, $"namespace Rules{number}\n{{\n") + source.Substring(start) + "\n}\n";
+            return string.Create(CultureInfo.InvariantCulture, $"{source.AsSpan(0, start)}namespace Rules{number}\n{{\n{source.AsSpan(start)}\n}}\n");
         }
 
         private static async Task<IReadOnlyList<string>> RunAsync(Compilation compilation, bool concurrent, int busyThreads, int? minimumThreads, DiagnosticAnalyzer? analyzer = null)

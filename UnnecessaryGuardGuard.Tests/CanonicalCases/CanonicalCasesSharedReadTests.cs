@@ -24,6 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         private const int Rounds = 20;
 
         [Fact(DisplayName = "CC-2302")]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031:Do not catch general exception types", Justification = "Whatever a reader thread throws is the result; left to escape it would end the test process.")]
         public void SolvedStatesThatManyThreadsReadAtOnceThrowNothing()
         {
             var body = string.Concat(Enumerable.Range(0, Stores).Select(i => string.Create(CultureInfo.InvariantCulture, $"int v{i} = a + {i}; ")));
@@ -31,7 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             var call = probe.Root.DescendantsAndSelf().OfType<IInvocationOperation>().Single();
             var model = probe.Root.SemanticModel!;
             var facts = new CompilationFacts(model.Compilation, isPackable: false, AnalysisLimits.Defaults);
-            var method = (IMethodSymbol)model.GetDeclaredSymbol(probe.Root.Syntax)!;
+            var method = (IMethodSymbol)model.GetDeclaredSymbol(probe.Root.Syntax, TestContext.Current.CancellationToken)!;
             var solved = MethodFacts.Create(method, probe.Root, isPackable: false, facts)!;
 
             // A round is the solved states as another view of the facts takes them: engines of its own, nothing applied yet. The build

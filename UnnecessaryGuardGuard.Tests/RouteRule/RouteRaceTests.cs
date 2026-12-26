@@ -74,6 +74,7 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
 
         [Theory]
         [MemberData(nameof(Names))]
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "VSTHRD003:Avoid awaiting foreign Tasks", Justification = "The runs are started once for the class, on the thread pool; a test has no synchronization context to deadlock on.")]
         public async Task WriterAgainstCheckThenUse(string name)
         {
             string counts = await Runs.Value[name].ConfigureAwait(true);

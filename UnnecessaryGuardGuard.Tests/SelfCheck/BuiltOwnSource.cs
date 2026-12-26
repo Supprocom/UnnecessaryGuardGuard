@@ -53,7 +53,7 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
             foreach (var file in projects)
             {
                 var text = File.ReadAllText(file);
-                removed += AnalyzerPackage.Matches(text).Count;
+                removed += AnalyzerPackage.Count(text);
                 text = AnalyzerPackage.Replace(text, string.Empty);
                 text = BannedList.Replace(text, string.Empty);
                 File.WriteAllText(file, text.Replace("<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>", "<EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild><EnableNETAnalyzers>false</EnableNETAnalyzers><TestReadyToRun>false</TestReadyToRun>", StringComparison.Ordinal));

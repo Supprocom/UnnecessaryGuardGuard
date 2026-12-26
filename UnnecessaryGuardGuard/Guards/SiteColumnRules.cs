@@ -828,14 +828,14 @@ namespace UnnecessaryGuardGuard.Guards
                 && !definition.DeclaringSyntaxReferences.IsEmpty
                 ? definition.DeclaringSyntaxReferences[0].GetSyntax()
                 : null;
-            var hasBody = written switch
+            SyntaxNode? withBody = written switch
             {
-                BaseMethodDeclarationSyntax declared => declared.Body is not null || declared.ExpressionBody is not null,
-                LocalFunctionStatementSyntax local => local.Body is not null || local.ExpressionBody is not null,
-                AccessorDeclarationSyntax accessor => accessor.Body is not null || accessor.ExpressionBody is not null,
-                _ => false,
+                BaseMethodDeclarationSyntax declared when declared.Body is not null || declared.ExpressionBody is not null => declared,
+                LocalFunctionStatementSyntax local when local.Body is not null || local.ExpressionBody is not null => local,
+                AccessorDeclarationSyntax accessor when accessor.Body is not null || accessor.ExpressionBody is not null => accessor,
+                _ => null,
             };
-            return (written is not null && hasBody && compilation.ContainsSyntaxTree(written.SyntaxTree)) || CanInspectHelperBody(compilation, method, out _);
+            return (withBody is not null && compilation.ContainsSyntaxTree(withBody.SyntaxTree)) || CanInspectHelperBody(compilation, method, out _);
         }
 
         internal static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)
