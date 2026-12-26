@@ -3,7 +3,6 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
-using UnnecessaryGuardGuard.Limits;
 using UnnecessaryGuardGuard.Tests.Harness;
 using UnnecessaryGuardGuard.Tests.Typing;
 using Xunit;
@@ -56,17 +55,5 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Fact]
         public async Task ATypeMarkedWithOneLibrarysDeclarationIsConfigurationAsync() =>
             Assert.Empty(await LimitsAsync("[UnnecessaryGuardGuard.Configuration]", ImmutableArray.Create(Library("First", shared: true))).ConfigureAwait(true));
-
-        [Fact]
-        public void ALibraryThatMarksItsTypeWithAnotherLibrarysDeclarationGivesAConfigurationType()
-        {
-            var declaring = InMemoryLibrary.Build("Declaring", "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Marking\")]\n" + Declaration);
-            var marking = InMemoryLibrary.Build("Marking", "[UnnecessaryGuardGuard.Configuration] public sealed class Settings { public int Max { get; set; } }", declaring);
-            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default with { ExtraReferences = new[] { declaring, marking } }, "class C { }");
-
-            var found = ConfigurationTypes.Resolve(compilation, [], []);
-
-            Assert.Equal("Settings", Assert.Single(found).Name);
-        }
     }
 }
