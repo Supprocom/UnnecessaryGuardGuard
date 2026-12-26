@@ -10,14 +10,6 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
-    /// <summary>Whether a member can be written by a resolved/uninvited route, only by an unresolved route, or by neither.</summary>
-    internal enum RouteWriteKind : byte
-    {
-        None = 0,
-        UnresolvedOnly = 1,
-        Definite = 2,
-    }
-
     /// <summary>
     /// The routes in the analysed code that can break a fact about a member (spec: the route rule). A caller or write fact about a
     /// member stops proving a guard unnecessary only where one of these can reach the member. A route whose target is known is

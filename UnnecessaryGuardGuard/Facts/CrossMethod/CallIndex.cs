@@ -682,7 +682,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         (indexed ??= new List<(int ElementIndex, IMethodSymbol Add)>()).Add((elementIndex, add));
                         AddCollectionAddSite(key, new CollectionAddSite(element, value, function, root));
                     }
-                    else if (IsDeclaredHere(key) && !_collectionAdds.ContainsKey(key))
+                    else if (key.ContainingType is { } owner && IsDeclaredHere(owner) && !_collectionAdds.ContainsKey(key))
                     {
                         AddCollectionAddSite(key, new CollectionAddSite(element, value, function, root));
                     }
