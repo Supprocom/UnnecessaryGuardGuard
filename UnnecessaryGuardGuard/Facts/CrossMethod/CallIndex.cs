@@ -227,12 +227,13 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
-        // True when what the source hands out is of types declared in the code: an array of one, or every IEnumerable<T> it is.
+        // True when what the source hands out is of types declared in the code (or KeyValuePair values holding only those,
+        // strings, or non-generic Microsoft.NETCore.App structs): an array of one, or every IEnumerable<T> it is.
         private bool HandsOutOnlyDeclared(ITypeSymbol? source)
         {
             if (source is IArrayTypeSymbol array)
             {
-                return IsDeclaredHere(array.ElementType);
+                return IsDeclaredOrPair(array.ElementType);
             }
 
             if (source is not INamedTypeSymbol named)
@@ -244,7 +245,40 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 .Where(static type => Engine.WellKnown.IsLibraryType(type, "System.Collections.Generic.IEnumerable`1"))
                 .Select(static type => type.TypeArguments[0])
                 .ToList();
-            return elements.Count > 0 && elements.All(IsDeclaredHere);
+            return elements.Count > 0 && elements.All(IsDeclaredOrPair);
+        }
+
+        private bool IsDeclaredOrPair(ITypeSymbol type) =>
+            IsDeclaredHere(type)
+            || (type is INamedTypeSymbol pair
+                && Engine.WellKnown.IsLibraryType(pair, "System.Collections.Generic.KeyValuePair`2")
+                && pair.TypeArguments.All(IsDeclaredOrClosedPairPart));
+
+        private bool IsDeclaredOrClosedPairPart(ITypeSymbol type) =>
+            type is not ITypeParameterSymbol
+            && (IsDeclaredOrPair(type)
+                || (type is IArrayTypeSymbol array && IsDeclaredOrClosedPairPart(array.ElementType))
+                || type.SpecialType == SpecialType.System_String
+                || IsClosedNetCoreStruct(type));
+
+        private bool IsClosedNetCoreStruct(ITypeSymbol type)
+        {
+            if (type is not INamedTypeSymbol { TypeKind: TypeKind.Struct } named
+                || _compilation is null
+                || !Engine.DotNetAssemblies.IsNetCoreApp(_compilation, named.ContainingAssembly))
+            {
+                return false;
+            }
+
+            for (INamedTypeSymbol? current = named; current is not null; current = current.ContainingType)
+            {
+                if (!current.TypeArguments.IsEmpty)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         // A lambda or method group that loses its signature can be called later by whoever makes the arguments.

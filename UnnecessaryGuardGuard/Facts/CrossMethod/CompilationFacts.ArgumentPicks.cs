@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     Picks(compilation, conditional.WhenTrue, inProgress) && Picks(compilation, whenFalse, inProgress),
                 IInvocationOperation call when IsNaNFromBits(compilation, call) => true,
                 IInvocationOperation call =>
-                    call.Arguments.All(static argument => FactContext.Unwrap(argument.Value) is IParameterReferenceOperation)
+                    call.Arguments.All(argument => Picks(compilation, argument.Value, inProgress))
                     && ((FactCalls.IsMathType(call.TargetMethod.ContainingType)
                             && (FactCalls.NameIs(call.TargetMethod.Name, "Min") || FactCalls.NameIs(call.TargetMethod.Name, "Max")))
                         || Read(compilation, call.TargetMethod.OriginalDefinition, inProgress)),
