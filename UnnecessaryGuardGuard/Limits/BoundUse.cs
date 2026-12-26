@@ -684,12 +684,28 @@ namespace UnnecessaryGuardGuard.Limits
                 return ReferenceEquals(binary.Right, node) ? Bound("default") : default;
             }
 
+            if (binary.IsKind(SyntaxKind.LeftShiftExpression) && ReferenceEquals(binary.Right, node) && IsJoinedByBitwiseOr(binary))
+            {
+                return Bound("shift");
+            }
+
             if (!IsArithmetic(binary))
             {
                 return default;
             }
 
             return Classify(binary, model, Through(walk, binary, node, model), ref cuts, direct: false);
+        }
+
+        private static bool IsJoinedByBitwiseOr(SyntaxNode node)
+        {
+            var current = node;
+            while (current.Parent is ParenthesizedExpressionSyntax or CastExpressionSyntax or CheckedExpressionSyntax)
+            {
+                current = current.Parent;
+            }
+
+            return current.Parent is BinaryExpressionSyntax orBinary && orBinary.IsKind(SyntaxKind.BitwiseOrExpression);
         }
 
         private static Walk Through(Walk walk, BinaryExpressionSyntax binary, SyntaxNode node, SemanticModel model)
@@ -839,7 +855,7 @@ namespace UnnecessaryGuardGuard.Limits
                     AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) => ReferenceEquals(assignment.Left, node),
                     BinaryExpressionSyntax binary => binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression),
                     ConstantPatternSyntax or CaseSwitchLabelSyntax => true,
-                    SwitchStatementSyntax or SwitchExpressionSyntax => true,
+                    SwitchStatementSyntax or SwitchExpressionSyntax or IsPatternExpressionSyntax => true,
                     _ => false,
                 };
                 if (!isIdentity)

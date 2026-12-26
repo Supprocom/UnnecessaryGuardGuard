@@ -206,7 +206,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         // The guard, when given, is the guard whose own finding this limits error replaces (one cause, one error). It is
         // replaced only while the limits error stands: an override of the limits error leaves the guard's own verdict to the guard.
-        private void Emit(DiagnosticDescriptor descriptor, Location location, string message, Location? replaces = null)
+        private void Emit(DiagnosticDescriptor descriptor, Location location, string message, Location? replaces = null, IOperation? origin = null)
         {
             // A limit that throws, logs or prints when it is reached is no finding, and the guard keeps its own verdict.
             if (_traced.Of(location) == LimitReach.Traced)
@@ -214,7 +214,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            if (string.Equals(descriptor.Id, UggDescriptors.LiteralBound.Id, StringComparison.Ordinal) && Literals.IsUnshownSizeAt(location, _state.Compilation))
+            if (string.Equals(descriptor.Id, UggDescriptors.LiteralBound.Id, StringComparison.Ordinal) && Literals.IsUnshownSizeAt(location, _state.Compilation, origin))
             {
                 EmitInfo(DiagnosticIds.LiteralBound, location, message, replaces);
                 return;
@@ -538,7 +538,8 @@ namespace UnnecessaryGuardGuard.Limits
                     Emit(
                         UggDescriptors.LiteralBound,
                         site.At,
-                        LiteralBoundMessage(site, phrase));
+                        LiteralBoundMessage(site, phrase),
+                        origin: site.Origin);
                 }
             }
         }
@@ -643,7 +644,8 @@ namespace UnnecessaryGuardGuard.Limits
             Emit(
                 UggDescriptors.LiteralBound,
                 site.At,
-                BoundMessage(site.At, site.Position, phrase));
+                BoundMessage(site.At, site.Position, phrase),
+                origin: site.Origin);
         }
 
         // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).

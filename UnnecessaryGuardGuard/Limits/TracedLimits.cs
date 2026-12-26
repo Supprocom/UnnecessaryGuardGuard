@@ -225,11 +225,17 @@ namespace UnnecessaryGuardGuard.Limits
             return current.Parent switch
             {
                 IIsPatternOperation test => Decided(test, kind, test.Value, anyPlace, PastOf(pattern, test)),
-                ISwitchExpressionArmOperation arm => Reached(Traces(ImmutableArray.Create(arm.Value))),
+                ISwitchExpressionArmOperation arm => Reached(ArmPatternTraces(arm)),
                 IPatternCaseClauseOperation { Parent: ISwitchCaseOperation section } => Reached(Traces(section.Body)),
                 _ => LimitReach.Silent,
             };
         }
+
+        private bool ArmPatternTraces(ISwitchExpressionArmOperation arm) =>
+            Traces(ImmutableArray.Create(arm.Value))
+            || (arm.Parent is ISwitchExpressionOperation choice
+                && choice.Arms.Any(other => other is { Guard: null, Pattern: IDiscardPatternOperation } && Traces(ImmutableArray.Create(other.Value))))
+            || Tells(arm, new Signal(Sign.Answer));
 
         // The condition a test is part of, and the branch the limit's side of it takes. `kind` reads "value kind limit" when the test is true.
         private LimitReach Decided(IOperation test, BinaryOperatorKind kind, IOperation compared, bool anyPlace, bool? past = null)
@@ -237,7 +243,7 @@ namespace UnnecessaryGuardGuard.Limits
             var (current, asked, sufficient, necessary) = ConditionOf(test, kind);
             (sufficient, necessary) = (sufficient || anyPlace, necessary || anyPlace);
             // A part of a condition that throws takes part in a refusal (PatternResearcher PR-8b), whatever is asked after it.
-            sufficient |= current.Parent is IConditionalOperation refusing && ReferenceEquals(refusing.Condition, current) && ThrowExits.EndsInThrow(refusing.WhenTrue);
+            sufficient |= current.Parent is IConditionalOperation refusing && ReferenceEquals(refusing.Condition, current) && EndsInThrow(refusing.WhenTrue);
             return current.Parent switch
             {
                 IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) =>
@@ -280,6 +286,12 @@ namespace UnnecessaryGuardGuard.Limits
                         break;
                     case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or } either:
                         necessary &= !ReferenceEquals(either.LeftOperand, current);
+                        break;
+                    case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } boolEq
+                        when boolEq.LeftOperand.Type?.SpecialType == SpecialType.System_Boolean
+                            && boolEq.RightOperand.Type?.SpecialType == SpecialType.System_Boolean:
+                        sufficient = false;
+                        necessary = false;
                         break;
                     // An arm of a `?:` that is itself the condition.
                     case IConditionalOperation { Type.SpecialType: SpecialType.System_Boolean } choice when !ReferenceEquals(choice.Condition, current):
@@ -462,9 +474,13 @@ namespace UnnecessaryGuardGuard.Limits
                     _ => false,
                 });
 
+        // A conditional throw expression can be wrapped in a conversion to the ternary's result type.
+        private static bool EndsInThrow(IOperation? branch) =>
+            ThrowExits.EndsInThrow(ValidityTests.StripConversions(branch) ?? branch);
+
         // A branch that leaves and hands out no computed work: what a guard does with the value it turns away.
         private static bool Diverts(IOperation branch) =>
-            ThrowExits.EndsInThrow(branch)
+            EndsInThrow(branch)
             || LastOf(branch) is IBranchOperation
             || (LastOf(branch) is IReturnOperation returned && (returned.ReturnedValue is not { } value || value.ConstantValue.HasValue));
 
@@ -480,7 +496,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             var statement = conditional.Parent is IExpressionStatementOperation expression ? expression : (IOperation)conditional;
-            return (ThrowExits.EndsInThrow(conditional.WhenTrue) || LastOf(conditional.WhenTrue) is IBranchOperation or IReturnOperation)
+            return (EndsInThrow(conditional.WhenTrue) || LastOf(conditional.WhenTrue) is IBranchOperation or IReturnOperation)
                 && statement.Parent is IBlockOperation block
                 && Traces(block.Operations.SkipWhile(other => !ReferenceEquals(other, statement)).Where(other => !ReferenceEquals(other, statement)).ToImmutableArray());
         }
