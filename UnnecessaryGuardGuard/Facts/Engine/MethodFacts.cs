@@ -772,26 +772,39 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             BasicBlock block = _graph.Blocks[position.Block];
-            FactState state = start;
-            int from = 0;
-            if (memo is not null && memo.TryTake(this, position.Block, position.Index, out int kept, out FactState? reached))
+            if (memo is not null)
             {
-                from = kept;
-                state = reached;
+                return WalkOn(memo, block, position.Block, position.Index, start);
             }
 
-            bool free = memo is not null;
-            for (int i = from; i < position.Index; i++)
+            FactState state = start;
+            for (int i = 0; i < position.Index; i++)
             {
-                (long, int, int) before = free ? memo!.Cost() : default;
                 state = _transfer.Apply(state, block.Operations[i]);
+            }
+
+            return state;
+        }
+
+        // From the furthest state the memo holds, keeping each further one for as long as applying the operations costs nothing.
+        private FactState WalkOn(WalkMemo memo, BasicBlock block, int number, int end, FactState start)
+        {
+            int from = 0;
+            FactState state = start;
+            if (memo.Reached(this, number, end) is { } kept)
+            {
+                (from, state) = kept;
+            }
+
+            bool free = true;
+            for (int i = from; i < end; i++)
+            {
+                (long, int, int) before = memo.Cost();
+                state = _transfer.Apply(state, block.Operations[i]);
+                free = free && memo.Cost() == before;
                 if (free)
                 {
-                    free = memo!.Cost() == before;
-                    if (free)
-                    {
-                        memo.Keep(this, position.Block, i + 1, state);
-                    }
+                    memo.Keep(this, number, i + 1, state);
                 }
             }
 
@@ -811,17 +824,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
             public Func<(long Steps, int Refinement, int NonConvergence)> Cost { get; }
 
-            internal bool TryTake(MethodFacts facts, int block, int end, out int index, out FactState state)
-            {
-                if (_reached.TryGetValue((facts, block), out (int Index, FactState State) kept) && kept.Index <= end)
-                {
-                    (index, state) = kept;
-                    return true;
-                }
-
-                (index, state) = (0, null!);
-                return false;
-            }
+            // The state kept for the block, when it lies no further than end.
+            internal (int Index, FactState State)? Reached(MethodFacts facts, int block, int end) =>
+                _reached.TryGetValue((facts, block), out (int Index, FactState State) kept) && kept.Index <= end ? kept : null;
 
             internal void Keep(MethodFacts facts, int block, int index, FactState state)
             {

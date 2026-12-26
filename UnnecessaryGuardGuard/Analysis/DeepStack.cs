@@ -140,6 +140,8 @@ namespace UnnecessaryGuardGuard.Analysis
             public Worker(int size)
             {
                 Size = size;
+                // UGG override: UGG7001
+                // Why: the size is the measured depth of the code times 16 KB a level (BytesPerLevel), room for the walkers' frames; it bounds no finding. A size past int.MaxValue throws where it is computed and the compiler reports AD0001; if a level needs more than 16 KB, the stack overflows, which can't be caught and ends the compiler.
                 var thread = new Thread(Work, size) { IsBackground = true };
                 thread.Start();
             }
