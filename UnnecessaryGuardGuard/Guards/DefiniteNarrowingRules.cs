@@ -1,0 +1,1467 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
+
+namespace UnnecessaryGuardGuard.Guards
+{
+    /// <summary>
+    /// Narrower checks that turn unproven Informations into definite answers (a Warning or nothing) where the fact is provable
+    /// from exact symbols, local control flow, and intra-compilation writes without raising default analysis limits.
+    /// </summary>
+    internal static class DefiniteNarrowingRules
+    {
+        private static readonly string[] BuiltInStringComparerProperties =
+        {
+            "Ordinal",
+            "OrdinalIgnoreCase",
+            "InvariantCulture",
+            "InvariantCultureIgnoreCase",
+            "CurrentCulture",
+            "CurrentCultureIgnoreCase",
+        };
+
+        private static readonly string[] SealedCompareValueTypes =
+        {
+            "System.Guid",
+            "System.DateTime",
+            "System.DateTimeOffset",
+            "System.TimeSpan",
+            "System.Decimal",
+            "System.Int32",
+            "System.Int64",
+            "System.Double",
+            "System.Single",
+            "System.Boolean",
+            "System.Char",
+            "System.Byte",
+            "System.SByte",
+            "System.Int16",
+            "System.UInt16",
+            "System.UInt32",
+            "System.UInt64",
+            "System.IntPtr",
+            "System.UIntPtr",
+        };
+
+        private static readonly ConditionalWeakTable<Compilation, Lazy<Dictionary<INamedTypeSymbol, List<ImplicitObjectCreationExpressionSyntax>>>> ImplicitCreations = new();
+
+        private enum ProducerOrigin : byte
+        {
+            Unknown,
+            NonNull,
+            TypeTestNull,
+        }
+
+        /// <summary>
+        /// True when an early-return refusal or replacement returns a non-boolean, non-null failure value (such as <c>0</c>, <c>""</c>,
+        /// or <c>[]</c>) while the skipped code reads a parameter tested by the condition and can return a value indistinguishable from
+        /// that failure value.
+        /// </summary>
+        internal static bool IsIndistinguishableFailureReturn(
+            GuardKind kind,
+            IOperation operation,
+            bool firesWhenConditionFalse,
+            IReadOnlyList<IOperation>? bypassedRegion,
+            ISymbol? containing)
+        {
+            if (kind is not (GuardKind.Reject or GuardKind.Replace)
+                || firesWhenConditionFalse
+                || bypassedRegion is not { Count: > 0 }
+                || operation is not IConditionalOperation { Syntax: IfStatementSyntax, WhenFalse: null } conditional
+                || containing is not IMethodSymbol { ReturnsVoid: false, IsAsync: false } method
+                || method.Parameters.Any(static parameter => parameter.RefKind is RefKind.Out or RefKind.Ref))
+            {
+                return false;
+            }
+
+            var failureValue = BareReturnedValue(conditional.WhenTrue);
+            if (failureValue is null || !IsNonBoolNonNullFailureValue(failureValue))
+            {
+                return false;
+            }
+
+            var root = BodyRootOf(conditional);
+            var localInits = CollectSingleInitializerLocals(root);
+            var testedParameters = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
+            CollectParameters(conditional.Condition, localInits, testedParameters, new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default));
+            if (testedParameters.Count == 0)
+            {
+                return false;
+            }
+
+            var readsTestedInput = false;
+            var hasIndistinguishableReturn = false;
+            foreach (var statement in bypassedRegion)
+            {
+                foreach (var node in NodesWithoutNestedFunctions(statement))
+                {
+                    if (!readsTestedInput && ReadsAnyParameter(node, localInits, testedParameters))
+                    {
+                        readsTestedInput = true;
+                    }
+
+                    if (!hasIndistinguishableReturn
+                        && node is IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } returned }
+                        && !IsProvablyDistinctFromFailure(returned, failureValue))
+                    {
+                        hasIndistinguishableReturn = true;
+                    }
+
+                    if (readsTestedInput && hasIndistinguishableReturn)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// True when <paramref name="call"/> is an exact SDK .NET comparison or hashing operation that only inspects its receiver
+        /// and arguments without retaining, mutating, or substituting them.
+        /// </summary>
+        internal static bool IsCompareOrHashOnlyCall(Compilation compilation, IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            if (method.ContainingType is not { } owner
+                || method.Parameters.Any(static parameter => parameter.RefKind is RefKind.Ref or RefKind.Out))
+            {
+                return false;
+            }
+
+            if (owner.SpecialType == SpecialType.System_String && WellKnown.IsSdkType(compilation, owner, "System.String"))
+            {
+                return method.Name is "Equals" or "Compare" or "CompareOrdinal" or "CompareTo" or "GetHashCode";
+            }
+
+            if (owner.SpecialType == SpecialType.System_Object && WellKnown.IsSdkType(compilation, owner, "System.Object"))
+            {
+                return method.IsStatic && string.Equals(method.Name, "ReferenceEquals", StringComparison.Ordinal);
+            }
+
+            if (WellKnown.IsSdkType(compilation, owner, "System.StringComparer"))
+            {
+                return !method.IsStatic
+                    && method.Name is "Equals" or "Compare" or "GetHashCode"
+                    && IsBuiltInStringComparerInstance(compilation, call.Instance);
+            }
+
+            if (WellKnown.IsSdkType(compilation, owner, "System.HashCode"))
+            {
+                return method.IsStatic && string.Equals(method.Name, "Combine", StringComparison.Ordinal);
+            }
+
+            if (IsSealedCompareValueType(compilation, owner))
+            {
+                return method.Name is "Equals" or "Compare" or "CompareTo" or "GetHashCode";
+            }
+
+            return !method.IsStatic
+                && method.Name is "Equals" or "GetHashCode"
+                && IsDefaultBuiltInEqualityComparer(compilation, call.Instance);
+        }
+
+        /// <summary>
+        /// True when the null side of <paramref name="value"/> (a property, a call, or a conditional access rooted at one) comes only
+        /// from an explicit <c>return null</c> behind a type test, with every write of the property known inside <paramref name="compilation"/>.
+        /// When <paramref name="isPackable"/> is <c>true</c>, members whose setters or constructors are exposed outside the assembly stay unproven.
+        /// </summary>
+        internal static bool IsNullOnlyFromTypeTestReturn(Compilation compilation, IOperation value, bool isPackable = true)
+        {
+            var visited = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            var unwrapped = ValidityTests.StripConversions(value);
+            if (unwrapped is IConditionalAccessOperation access)
+            {
+                var left = ClassifyProducer(compilation, access.Operation, isPackable, visited, depth: 0);
+                var right = ClassifyConditionalAccessMember(compilation, access.WhenNotNull, isPackable, visited, depth: 0);
+                return left != ProducerOrigin.Unknown
+                    && right != ProducerOrigin.Unknown
+                    && (left == ProducerOrigin.TypeTestNull || right == ProducerOrigin.TypeTestNull);
+            }
+
+            return ClassifyProducer(compilation, unwrapped, isPackable, visited, depth: 0) == ProducerOrigin.TypeTestNull;
+        }
+
+        /// <summary>
+        /// Reads whether a skip's tested value or bypassed region reaches an input (a parameter or an enclosing loop element) through
+        /// any chain of locals inside <paramref name="body"/>, using iterative linear graph traversal without a depth cap.
+        /// </summary>
+        internal static bool ReadsInputPastCap(
+            IOperation body,
+            IOperation operation,
+            IReadOnlyList<IOperation>? bypassedRegion,
+            ImmutableArray<LoopContext> loops)
+        {
+            var writes = CollectAllLocalWrites(body);
+            var queue = new Queue<ILocalSymbol>();
+            var visited = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+
+            var tested = operation switch
+            {
+                IConditionalOperation conditional => conditional.Condition,
+                ISwitchOperation switchStatement => switchStatement.Value,
+                ISwitchExpressionArmOperation { Parent: ISwitchExpressionOperation switchExpr } => switchExpr.Value,
+                _ => null,
+            };
+            if (tested is not null && ScanForInput(tested, loops, queue, visited))
+            {
+                return true;
+            }
+
+            if (bypassedRegion is not null)
+            {
+                for (var i = 0; i < bypassedRegion.Count; i++)
+                {
+                    if (ScanForInput(bypassedRegion[i], loops, queue, visited))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            while (queue.Count > 0)
+            {
+                var local = queue.Dequeue();
+                if (!writes.TryGetValue(local, out var values))
+                {
+                    continue;
+                }
+
+                for (var i = 0; i < values.Count; i++)
+                {
+                    if (ScanForInput(values[i], loops, queue, visited))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static IOperation? BareReturnedValue(IOperation branch) =>
+            branch switch
+            {
+                IBlockOperation when BlockShapes.LoneStatementOf(branch) is { } only => BareReturnedValue(only),
+                IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } value } => ValidityTests.StripConversions(value),
+                _ => null,
+            };
+
+        private static bool IsNonBoolNonNullFailureValue(IOperation value)
+        {
+            if (value.Type?.SpecialType == SpecialType.System_Boolean || ValidityTests.IsNullConstant(value))
+            {
+                return false;
+            }
+
+            if (value.ConstantValue.HasValue || SiteColumnRules.IsEmptyValue(value))
+            {
+                return true;
+            }
+
+            return value is IDefaultValueOperation { Type: { IsValueType: true } defaultType }
+                && defaultType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+        }
+
+        private static bool IsProvablyDistinctFromFailure(IOperation returned, IOperation failureValue)
+        {
+            var stripped = ValidityTests.StripConversions(returned);
+            if (stripped is null)
+            {
+                return false;
+            }
+
+            if (failureValue.ConstantValue.HasValue && stripped.ConstantValue.HasValue)
+            {
+                if (ConstantReads.CompareNumbers(failureValue.ConstantValue.Value, stripped.ConstantValue.Value) is { } compared)
+                {
+                    return compared != 0;
+                }
+
+                return AreDistinctNonNumericConstants(failureValue, stripped);
+            }
+
+            if (SiteColumnRules.IsEmptyValue(failureValue))
+            {
+                return (stripped is ICollectionExpressionOperation { Elements.IsEmpty: false } collection
+                        && collection.Elements.All(static element => element is not ISpreadOperation))
+                    || stripped is IArrayCreationOperation { Initializer.ElementValues.Length: > 0 };
+            }
+
+            return false;
+        }
+
+        // IOperation.ConstantValue.Value is an untyped object; string constants are compared directly here.
+        [GuardBoundary]
+        private static bool AreDistinctNonNumericConstants(IOperation first, IOperation second) =>
+            first.Type?.SpecialType == SpecialType.System_String
+            && second.Type?.SpecialType == SpecialType.System_String
+            && first.ConstantValue.Value is string firstText
+            && second.ConstantValue.Value is string secondText
+            && !string.Equals(firstText, secondText, StringComparison.Ordinal);
+
+        private static IOperation BodyRootOf(IOperation start)
+        {
+            var current = start;
+            while (current.Parent is { } parent && parent is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
+            {
+                current = parent;
+            }
+
+            return current;
+        }
+
+        private static Dictionary<ILocalSymbol, IOperation> CollectSingleInitializerLocals(IOperation root)
+        {
+            var candidates = new Dictionary<ILocalSymbol, IOperation>(SymbolEqualityComparer.Default);
+            var multiple = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+            foreach (var node in NodesWithoutNestedFunctions(root))
+            {
+                switch (node)
+                {
+                    case IVariableDeclaratorOperation { Initializer.Value: { } init } declarator:
+                        RecordSingleWrite(declarator.Symbol, init, candidates, multiple);
+                        break;
+                    case IAssignmentOperation assignment:
+                        foreach (var target in assignment.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>())
+                        {
+                            multiple.Add(target.Local);
+                            candidates.Remove(target.Local);
+                        }
+
+                        break;
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
+                        foreach (var target in argument.Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>())
+                        {
+                            multiple.Add(target.Local);
+                            candidates.Remove(target.Local);
+                        }
+
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            return candidates;
+        }
+
+        private static void RecordSingleWrite(
+            ILocalSymbol local,
+            IOperation value,
+            Dictionary<ILocalSymbol, IOperation> candidates,
+            HashSet<ILocalSymbol> multiple)
+        {
+            if (multiple.Contains(local))
+            {
+                return;
+            }
+
+            if (candidates.ContainsKey(local))
+            {
+                multiple.Add(local);
+                candidates.Remove(local);
+                return;
+            }
+
+            candidates[local] = value;
+        }
+
+        private static void CollectParameters(
+            IOperation root,
+            Dictionary<ILocalSymbol, IOperation> localInits,
+            HashSet<IParameterSymbol> parameters,
+            HashSet<ILocalSymbol> seenLocals)
+        {
+            foreach (var node in NodesWithoutNestedFunctions(root))
+            {
+                if (node is IParameterReferenceOperation parameter)
+                {
+                    parameters.Add(parameter.Parameter);
+                }
+                else if (node is ILocalReferenceOperation local
+                    && seenLocals.Add(local.Local)
+                    && localInits.TryGetValue(local.Local, out var init))
+                {
+                    CollectParameters(init, localInits, parameters, seenLocals);
+                }
+            }
+        }
+
+        private static bool ReadsAnyParameter(
+            IOperation root,
+            Dictionary<ILocalSymbol, IOperation> localInits,
+            HashSet<IParameterSymbol> testedParameters)
+        {
+            var seen = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+            var queue = new Queue<IOperation>();
+            queue.Enqueue(root);
+            while (queue.Count > 0)
+            {
+                var current = queue.Dequeue();
+                foreach (var node in NodesWithoutNestedFunctions(current))
+                {
+                    if (node is IParameterReferenceOperation parameter && testedParameters.Contains(parameter.Parameter))
+                    {
+                        return true;
+                    }
+
+                    if (node is ILocalReferenceOperation local
+                        && seen.Add(local.Local)
+                        && localInits.TryGetValue(local.Local, out var init))
+                    {
+                        queue.Enqueue(init);
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static IEnumerable<IOperation> NodesWithoutNestedFunctions(IOperation root)
+        {
+            yield return root;
+            foreach (var child in root.ChildOperations)
+            {
+                if (child is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                {
+                    continue;
+                }
+
+                foreach (var nested in NodesWithoutNestedFunctions(child))
+                {
+                    yield return nested;
+                }
+            }
+        }
+
+        private static bool IsBuiltInStringComparerInstance(Compilation compilation, IOperation? instance) =>
+            ValidityTests.StripConversions(instance) is IPropertyReferenceOperation { Property: { IsStatic: true } property }
+            && WellKnown.IsSdkType(compilation, property.ContainingType, "System.StringComparer")
+            && BuiltInStringComparerProperties.Contains(property.Name, StringComparer.Ordinal);
+
+        private static bool IsDefaultBuiltInEqualityComparer(Compilation compilation, IOperation? instance) =>
+            ValidityTests.StripConversions(instance) is IPropertyReferenceOperation { Property: { IsStatic: true, Name: "Default", ContainingType: { } owner } }
+            && WellKnown.IsSdkType(compilation, owner, "System.Collections.Generic.EqualityComparer`1")
+            && owner.TypeArguments.Length == 1
+            && IsSealedCompareValueTypeOrString(compilation, owner.TypeArguments[0]);
+
+        private static bool IsSealedCompareValueTypeOrString(Compilation compilation, ITypeSymbol type) =>
+            (type.SpecialType == SpecialType.System_String && WellKnown.IsSdkType(compilation, type, "System.String"))
+            || IsSealedCompareValueType(compilation, type);
+
+        private static bool IsSealedCompareValueType(Compilation compilation, ITypeSymbol type)
+        {
+            for (var i = 0; i < SealedCompareValueTypes.Length; i++)
+            {
+                if (WellKnown.IsSdkType(compilation, type, SealedCompareValueTypes[i]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static ProducerOrigin ClassifyConditionalAccessMember(
+            Compilation compilation,
+            IOperation member,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth) =>
+            ValidityTests.StripConversions(member) switch
+            {
+                IInvocationOperation call => ClassifyMethodReturns(compilation, call.TargetMethod, isPackable, visited, depth + 1),
+                IPropertyReferenceOperation property => ClassifyProperty(compilation, property.Property, isPackable, visited, depth + 1),
+                _ => ProducerOrigin.Unknown,
+            };
+
+        private static ProducerOrigin ClassifyProducer(
+            Compilation compilation,
+            IOperation? operation,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth)
+        {
+            if (depth > AnalysisLimits.Current.CrossMethodDepth)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var stripped = ValidityTests.StripConversions(operation);
+            if (stripped is null)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            if (IsDefinitelyNonNullExpression(compilation, stripped))
+            {
+                return ProducerOrigin.NonNull;
+            }
+
+            return stripped switch
+            {
+                IInvocationOperation call => ClassifyMethodReturns(compilation, call.TargetMethod, isPackable, visited, depth + 1),
+                IPropertyReferenceOperation property => ClassifyProperty(compilation, property.Property, isPackable, visited, depth + 1),
+                ILocalReferenceOperation local => ClassifyLocal(compilation, local.Local, isPackable, visited, depth + 1),
+                IConditionalOperation conditional => ClassifyConditional(compilation, conditional, isPackable, visited, depth + 1),
+                ISwitchExpressionOperation switchExpr => ClassifySwitchExpression(compilation, switchExpr, isPackable, visited, depth + 1),
+                _ => ProducerOrigin.Unknown,
+            };
+        }
+
+        private static bool IsDefinitelyNonNullExpression(Compilation compilation, IOperation expr)
+        {
+            switch (expr)
+            {
+                case IObjectCreationOperation:
+                case IArrayCreationOperation:
+                case ICollectionExpressionOperation:
+                case ITypeOfOperation:
+                case INameOfOperation:
+                case IDelegateCreationOperation:
+                case IAnonymousFunctionOperation:
+                case IInterpolatedStringOperation:
+                case IAnonymousObjectCreationOperation:
+                case ITupleOperation:
+                    return true;
+                case ILiteralOperation:
+                    return !ValidityTests.IsNullConstant(expr);
+                case IDefaultValueOperation defaultOp:
+                    return defaultOp.Type is { IsValueType: true } vt
+                        && vt.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+                case IInvocationOperation call when WellKnown.IsSdkType(compilation, call.TargetMethod.ContainingType, "System.Array")
+                    && string.Equals(call.TargetMethod.Name, "Empty", StringComparison.Ordinal):
+                    return true;
+                default:
+                    return expr.Type is { IsValueType: true } type
+                        && type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T
+                        && expr is not IConditionalOperation
+                        && expr is not ISwitchExpressionOperation;
+            }
+        }
+
+        private static ProducerOrigin ClassifyConditional(
+            Compilation compilation,
+            IConditionalOperation conditional,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth)
+        {
+            if (conditional.WhenFalse is not { } whenFalse)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var whenTrue = ClassifyConditionalArm(compilation, conditional.Condition, conditional.WhenTrue, armIsTrue: true, isPackable, visited, depth);
+            if (whenTrue == ProducerOrigin.Unknown)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var other = ClassifyConditionalArm(compilation, conditional.Condition, whenFalse, armIsTrue: false, isPackable, visited, depth);
+            return JoinOrigins(whenTrue, other);
+        }
+
+        private static ProducerOrigin ClassifyConditionalArm(
+            Compilation compilation,
+            IOperation condition,
+            IOperation arm,
+            bool armIsTrue,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth)
+        {
+            var stripped = ValidityTests.StripConversions(arm);
+            if (ValidityTests.IsNullConstant(stripped))
+            {
+                return ConditionImpliesTypeTest(condition, armIsTrue) ? ProducerOrigin.TypeTestNull : ProducerOrigin.Unknown;
+            }
+
+            return ClassifyProducer(compilation, stripped, isPackable, visited, depth);
+        }
+
+        private static ProducerOrigin ClassifySwitchExpression(
+            Compilation compilation,
+            ISwitchExpressionOperation switchExpr,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth)
+        {
+            if (switchExpr.Arms.IsEmpty)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var hasTypePatternArm = switchExpr.Arms.Any(static arm => arm.Guard is null && IsTypePattern(arm.Pattern));
+            var result = ProducerOrigin.NonNull;
+            var allNonNullAreTypePatterns = true;
+            foreach (var arm in switchExpr.Arms)
+            {
+                var value = ValidityTests.StripConversions(arm.Value);
+                if (ValidityTests.IsNullConstant(value))
+                {
+                    if (!(arm.Guard is null && IsTypePattern(arm.Pattern)) && !IsDiscardOrVarPattern(arm.Pattern))
+                    {
+                        return ProducerOrigin.Unknown;
+                    }
+
+                    if (IsDiscardOrVarPattern(arm.Pattern) && (!hasTypePatternArm || !allNonNullAreTypePatterns))
+                    {
+                        return ProducerOrigin.Unknown;
+                    }
+
+                    result = JoinOrigins(result, ProducerOrigin.TypeTestNull);
+                    continue;
+                }
+
+                if (arm.Guard is not null || !IsTypePattern(arm.Pattern))
+                {
+                    allNonNullAreTypePatterns = false;
+                }
+
+                result = JoinOrigins(result, ClassifyProducer(compilation, value, isPackable, visited, depth));
+                if (result == ProducerOrigin.Unknown)
+                {
+                    return ProducerOrigin.Unknown;
+                }
+            }
+
+            return result;
+        }
+
+        private static ProducerOrigin ClassifyLocal(
+            Compilation compilation,
+            ILocalSymbol local,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth)
+        {
+            if (local.IsRef || local.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var declaration = local.DeclaringSyntaxReferences[0].GetSyntax();
+            if (!compilation.ContainsSyntaxTree(declaration.SyntaxTree))
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var scopeSyntax = declaration.FirstAncestorOrSelf<BaseMethodDeclarationSyntax>() is { } method
+                ? (SyntaxNode?)method.Body ?? method.ExpressionBody
+                : declaration.FirstAncestorOrSelf<LocalFunctionStatementSyntax>() is { } localFn
+                    ? (SyntaxNode?)localFn.Body ?? localFn.ExpressionBody
+                    : null;
+            if (scopeSyntax is null || CompilationModels.Of(compilation, scopeSyntax.SyntaxTree).GetOperation(scopeSyntax) is not { } scope)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var writes = new List<IOperation>();
+            foreach (var node in NodesWithoutNestedFunctions(scope))
+            {
+                switch (node)
+                {
+                    case IVariableDeclaratorOperation { Initializer.Value: { } init } declarator
+                        when SymbolEqualityComparer.Default.Equals(declarator.Symbol, local):
+                        writes.Add(init);
+                        break;
+                    case ISimpleAssignmentOperation assignment
+                        when ValidityTests.StripConversions(assignment.Target) is ILocalReferenceOperation target
+                            && SymbolEqualityComparer.Default.Equals(target.Local, local):
+                        writes.Add(assignment.Value);
+                        break;
+                    case IAssignmentOperation other
+                        when other.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local)):
+                        return ProducerOrigin.Unknown;
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg
+                        when arg.Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local)):
+                        return ProducerOrigin.Unknown;
+                    default:
+                        break;
+                }
+            }
+
+            foreach (var nested in scope.DescendantsAndSelf().Where(static n => n is IAnonymousFunctionOperation or ILocalFunctionOperation))
+            {
+                if (nested.DescendantsAndSelf().OfType<IAssignmentOperation>().Any(a =>
+                        a.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local)))
+                    || nested.DescendantsAndSelf().OfType<IArgumentOperation>().Any(a =>
+                        a.Parameter?.RefKind is RefKind.Ref or RefKind.Out
+                        && a.Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local))))
+                {
+                    return ProducerOrigin.Unknown;
+                }
+            }
+
+            if (writes.Count == 0)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var joined = ProducerOrigin.NonNull;
+            for (var i = 0; i < writes.Count; i++)
+            {
+                joined = JoinOrigins(joined, ClassifyProducer(compilation, writes[i], isPackable, visited, depth));
+                if (joined == ProducerOrigin.Unknown)
+                {
+                    return ProducerOrigin.Unknown;
+                }
+            }
+
+            return joined;
+        }
+
+        private static ProducerOrigin ClassifyMethodReturns(
+            Compilation compilation,
+            IMethodSymbol method,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth)
+        {
+            var definition = method.OriginalDefinition;
+            if (depth > AnalysisLimits.Current.CrossMethodDepth
+                || definition.ContainingType is not { } owner
+                || definition.IsAbstract
+                || definition.IsVirtual
+                || (definition.IsOverride && !definition.IsSealed && !owner.IsSealed && !owner.IsValueType)
+                || owner.TypeKind == TypeKind.Interface
+                || definition.IsExtern
+                || definition.IsAsync
+                || definition.ReturnsVoid
+                || !SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, compilation.Assembly)
+                || definition.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            if (!visited.Add(definition))
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            try
+            {
+                var syntax = definition.DeclaringSyntaxReferences[0].GetSyntax();
+                if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+                {
+                    return ProducerOrigin.Unknown;
+                }
+
+                var model = CompilationModels.Of(compilation, syntax.SyntaxTree);
+                if (ExpressionBodyOf(syntax) is { } arrowExpr)
+                {
+                    var exprOp = model.GetOperation(arrowExpr);
+                    return ClassifyProducer(compilation, exprOp, isPackable, visited, depth);
+                }
+
+                if (BlockBodyOf(syntax) is not { } blockSyntax || model.GetOperation(blockSyntax) is not { } body)
+                {
+                    return ProducerOrigin.Unknown;
+                }
+
+                return ClassifyBodyReturns(compilation, body, isPackable, visited, depth);
+            }
+            finally
+            {
+                visited.Remove(definition);
+            }
+        }
+
+        private static ProducerOrigin ClassifyBodyReturns(
+            Compilation compilation,
+            IOperation body,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth)
+        {
+            var returns = new List<IReturnOperation>();
+            foreach (var node in NodesWithoutNestedFunctions(body))
+            {
+                if (node is IReturnOperation ret)
+                {
+                    returns.Add(ret);
+                }
+            }
+
+            if (returns.Count == 0)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var joined = ProducerOrigin.NonNull;
+            for (var i = 0; i < returns.Count; i++)
+            {
+                var ret = returns[i];
+                if (ret.Kind != OperationKind.Return || ret.ReturnedValue is not { } returned)
+                {
+                    return ProducerOrigin.Unknown;
+                }
+
+                var stripped = ValidityTests.StripConversions(returned);
+                if (ValidityTests.IsNullConstant(stripped))
+                {
+                    if (!IsReturnNullBehindTypeTest(ret, body))
+                    {
+                        return ProducerOrigin.Unknown;
+                    }
+
+                    joined = JoinOrigins(joined, ProducerOrigin.TypeTestNull);
+                }
+                else
+                {
+                    joined = JoinOrigins(joined, ClassifyProducer(compilation, stripped, isPackable, visited, depth));
+                }
+
+                if (joined == ProducerOrigin.Unknown)
+                {
+                    return ProducerOrigin.Unknown;
+                }
+            }
+
+            return joined;
+        }
+
+        private static ProducerOrigin ClassifyProperty(
+            Compilation compilation,
+            IPropertySymbol property,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth)
+        {
+            var definition = property.OriginalDefinition;
+            if (depth > AnalysisLimits.Current.CrossMethodDepth
+                || definition.IsIndexer
+                || definition.ContainingType is not { } owner
+                || definition.IsAbstract
+                || definition.IsVirtual
+                || (definition.IsOverride && !definition.IsSealed && !owner.IsSealed && !owner.IsValueType)
+                || owner.TypeKind == TypeKind.Interface
+                || owner.DeclaringSyntaxReferences.IsEmpty
+                || owner.DeclaringSyntaxReferences.Any(reference => !compilation.ContainsSyntaxTree(reference.SyntaxTree))
+                || definition.DeclaringSyntaxReferences.IsEmpty
+                || !compilation.ContainsSyntaxTree(definition.DeclaringSyntaxReferences[0].SyntaxTree))
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            if (!visited.Add(definition))
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            try
+            {
+                var declaration = definition.DeclaringSyntaxReferences[0].GetSyntax();
+                if (declaration is PropertyDeclarationSyntax propSyntax && !IsAutoPropertyDeclaration(propSyntax))
+                {
+                    return definition.GetMethod is { } getter
+                        ? ClassifyMethodReturns(compilation, getter, isPackable, visited, depth)
+                        : ProducerOrigin.Unknown;
+                }
+
+                if (isPackable && definition.SetMethod is { } setter && SymbolReads.IsExposed(setter))
+                {
+                    return ProducerOrigin.Unknown;
+                }
+
+                return ClassifyAutoPropertyWrites(compilation, definition, owner, declaration, isPackable, visited, depth);
+            }
+            finally
+            {
+                visited.Remove(definition);
+            }
+        }
+
+        private static ProducerOrigin ClassifyAutoPropertyWrites(
+            Compilation compilation,
+            IPropertySymbol property,
+            INamedTypeSymbol owner,
+            SyntaxNode declaration,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth)
+        {
+            var sawWrite = false;
+            var result = ProducerOrigin.NonNull;
+
+            if (declaration is PropertyDeclarationSyntax { Initializer.Value: { } initExpr })
+            {
+                var initOp = CompilationModels.Of(compilation, initExpr.SyntaxTree).GetOperation(initExpr);
+                result = JoinOrigins(result, ClassifyProducer(compilation, initOp, isPackable, visited, depth));
+                if (result == ProducerOrigin.Unknown)
+                {
+                    return ProducerOrigin.Unknown;
+                }
+
+                sawWrite = true;
+            }
+
+            if (declaration is ParameterSyntax parameterSyntax)
+            {
+                var ctorParam = CompilationModels.Of(compilation, parameterSyntax.SyntaxTree).GetDeclaredSymbol(parameterSyntax) as IParameterSymbol;
+                if (ctorParam is null)
+                {
+                    return ProducerOrigin.Unknown;
+                }
+
+                var ctorWrites = ClassifyRecordParameterWrites(compilation, owner, ctorParam, isPackable, visited, depth, ref sawWrite);
+                result = JoinOrigins(result, ctorWrites);
+                if (result == ProducerOrigin.Unknown)
+                {
+                    return ProducerOrigin.Unknown;
+                }
+            }
+            else if (!sawWrite)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var refWrites = ClassifyExplicitPropertyWrites(compilation, property, isPackable, visited, depth, ref sawWrite);
+            result = JoinOrigins(result, refWrites);
+            return sawWrite ? result : ProducerOrigin.Unknown;
+        }
+
+        private static ProducerOrigin ClassifyRecordParameterWrites(
+            Compilation compilation,
+            INamedTypeSymbol owner,
+            IParameterSymbol primaryParameter,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth,
+            ref bool sawWrite)
+        {
+            if (primaryParameter.ContainingSymbol is not IMethodSymbol primaryCtor)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            if (isPackable && owner.InstanceConstructors.Any(ctor => !IsRecordCopyConstructor(ctor, owner) && SymbolReads.IsExposed(ctor)))
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            if (!owner.IsSealed && !owner.IsValueType && HasSubtypeInCompilation(compilation, owner))
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            var result = ProducerOrigin.NonNull;
+            var creations = CollectCreationsOf(compilation, owner);
+            for (var i = 0; i < creations.Count; i++)
+            {
+                var creation = creations[i];
+                if (creation.Constructor is null || !SymbolEqualityComparer.Default.Equals(creation.Constructor.OriginalDefinition, primaryCtor.OriginalDefinition))
+                {
+                    return ProducerOrigin.Unknown;
+                }
+
+                var argument = creation.Arguments.FirstOrDefault(arg =>
+                    SymbolEqualityComparer.Default.Equals(arg.Parameter?.OriginalDefinition, primaryParameter.OriginalDefinition));
+                if (argument is null)
+                {
+                    return ProducerOrigin.Unknown;
+                }
+
+                result = JoinOrigins(result, ClassifyProducer(compilation, argument.Value, isPackable, visited, depth));
+                if (result == ProducerOrigin.Unknown)
+                {
+                    return ProducerOrigin.Unknown;
+                }
+
+                sawWrite = true;
+            }
+
+            foreach (var ctor in owner.InstanceConstructors)
+            {
+                if (IsRecordCopyConstructor(ctor, owner) || SymbolEqualityComparer.Default.Equals(ctor.OriginalDefinition, primaryCtor.OriginalDefinition))
+                {
+                    continue;
+                }
+
+                if (ctor.DeclaringSyntaxReferences.IsEmpty
+                    || ctor.DeclaringSyntaxReferences[0].GetSyntax() is not ConstructorDeclarationSyntax { Initializer: { } initializer }
+                    || !initializer.ThisOrBaseKeyword.IsKind(SyntaxKind.ThisKeyword))
+                {
+                    return ProducerOrigin.Unknown;
+                }
+            }
+
+            return result;
+        }
+
+        private static ProducerOrigin ClassifyExplicitPropertyWrites(
+            Compilation compilation,
+            IPropertySymbol property,
+            bool isPackable,
+            HashSet<ISymbol> visited,
+            int depth,
+            ref bool sawWrite)
+        {
+            var result = ProducerOrigin.NonNull;
+            foreach (var reference in SymbolReads.ReferencesTo(compilation, property))
+            {
+                SyntaxNode node = reference.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, reference)
+                    ? access
+                    : reference;
+                if (node.Parent is AssignmentExpressionSyntax assignment && ReferenceEquals(assignment.Left, node))
+                {
+                    if (CompilationModels.Of(compilation, assignment.SyntaxTree).GetOperation(assignment) is not ISimpleAssignmentOperation simple)
+                    {
+                        return ProducerOrigin.Unknown;
+                    }
+
+                    result = JoinOrigins(result, ClassifyProducer(compilation, simple.Value, isPackable, visited, depth));
+                    if (result == ProducerOrigin.Unknown)
+                    {
+                        return ProducerOrigin.Unknown;
+                    }
+
+                    sawWrite = true;
+                }
+                else if (node.Parent is ArgumentSyntax arg && (arg.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || arg.RefKindKeyword.IsKind(SyntaxKind.RefKeyword)))
+                {
+                    return ProducerOrigin.Unknown;
+                }
+            }
+
+            return result;
+        }
+
+        private static List<IObjectCreationOperation> CollectCreationsOf(Compilation compilation, INamedTypeSymbol owner)
+        {
+            var ownerDef = owner.OriginalDefinition;
+            var results = new List<IObjectCreationOperation>();
+            var seen = new HashSet<SyntaxNode>();
+
+            foreach (var reference in SymbolReads.ReferencesTo(compilation, ownerDef))
+            {
+                SyntaxNode node = reference;
+                while (node.Parent is QualifiedNameSyntax qualified && ReferenceEquals(qualified.Right, node))
+                {
+                    node = qualified;
+                }
+
+                if (node.Parent is ObjectCreationExpressionSyntax creation && ReferenceEquals(creation.Type, node) && seen.Add(creation))
+                {
+                    if (CompilationModels.Of(compilation, creation.SyntaxTree).GetOperation(creation) is IObjectCreationOperation op
+                        && SymbolEqualityComparer.Default.Equals(op.Type?.OriginalDefinition, ownerDef))
+                    {
+                        results.Add(op);
+                    }
+                }
+            }
+
+            var implicitMap = ImplicitCreations.GetValue(
+                compilation,
+                static key => new Lazy<Dictionary<INamedTypeSymbol, List<ImplicitObjectCreationExpressionSyntax>>>(() => BuildImplicitCreationMap(key))).Value;
+            if (implicitMap.TryGetValue(ownerDef, out var implicits))
+            {
+                for (var i = 0; i < implicits.Count; i++)
+                {
+                    var syntax = implicits[i];
+                    if (seen.Add(syntax) && CompilationModels.Of(compilation, syntax.SyntaxTree).GetOperation(syntax) is IObjectCreationOperation op)
+                    {
+                        results.Add(op);
+                    }
+                }
+            }
+
+            return results;
+        }
+
+        private static Dictionary<INamedTypeSymbol, List<ImplicitObjectCreationExpressionSyntax>> BuildImplicitCreationMap(Compilation compilation)
+        {
+            var map = new Dictionary<INamedTypeSymbol, List<ImplicitObjectCreationExpressionSyntax>>(SymbolEqualityComparer.Default);
+            foreach (var tree in ProgramIndex.Of(compilation).Trees)
+            {
+                var root = tree.Tree.GetRoot();
+                var model = CompilationModels.Of(compilation, tree.Tree);
+                foreach (var creation in root.DescendantNodes().OfType<ImplicitObjectCreationExpressionSyntax>())
+                {
+                    if (model.GetOperation(creation) is IObjectCreationOperation { Type: INamedTypeSymbol created })
+                    {
+                        var key = created.OriginalDefinition;
+                        if (!map.TryGetValue(key, out var list))
+                        {
+                            list = new List<ImplicitObjectCreationExpressionSyntax>();
+                            map[key] = list;
+                        }
+
+                        list.Add(creation);
+                    }
+                }
+            }
+
+            return map;
+        }
+
+        private static bool HasSubtypeInCompilation(Compilation compilation, INamedTypeSymbol owner)
+        {
+            foreach (var reference in SymbolReads.ReferencesTo(compilation, owner.OriginalDefinition))
+            {
+                SyntaxNode node = reference;
+                while (node.Parent is QualifiedNameSyntax qualified && ReferenceEquals(qualified.Right, node))
+                {
+                    node = qualified;
+                }
+
+                if (node.Parent is BaseTypeSyntax)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsRecordCopyConstructor(IMethodSymbol constructor, INamedTypeSymbol owner) =>
+            constructor.IsImplicitlyDeclared
+            && owner.IsRecord
+            && constructor.Parameters.Length == 1
+            && SymbolEqualityComparer.Default.Equals(constructor.Parameters[0].Type.OriginalDefinition, owner.OriginalDefinition);
+
+        private static bool IsAutoPropertyDeclaration(PropertyDeclarationSyntax declaration) =>
+            declaration.ExpressionBody is null
+            && declaration.AccessorList is { } list
+            && list.Accessors.All(static accessor => accessor.Body is null && accessor.ExpressionBody is null);
+
+        private static ExpressionSyntax? ExpressionBodyOf(SyntaxNode syntax) =>
+            syntax switch
+            {
+                BaseMethodDeclarationSyntax method => method.ExpressionBody?.Expression,
+                LocalFunctionStatementSyntax local => local.ExpressionBody?.Expression,
+                AccessorDeclarationSyntax accessor => accessor.ExpressionBody?.Expression,
+                ArrowExpressionClauseSyntax arrow => arrow.Expression,
+                _ => null,
+            };
+
+        private static BlockSyntax? BlockBodyOf(SyntaxNode syntax) =>
+            syntax switch
+            {
+                BaseMethodDeclarationSyntax method => method.Body,
+                LocalFunctionStatementSyntax local => local.Body,
+                AccessorDeclarationSyntax accessor => accessor.Body,
+                _ => null,
+            };
+
+        private static bool IsReturnNullBehindTypeTest(IReturnOperation returned, IOperation methodBody)
+        {
+            if (returned.Parent is not { } parent)
+            {
+                return false;
+            }
+
+            IOperation child = returned;
+            var current = parent;
+            while (true)
+            {
+                if (current is IConditionalOperation conditional)
+                {
+                    if (ReferenceEquals(child, conditional.WhenTrue) && ConditionImpliesTypeTest(conditional.Condition, whenTrue: true))
+                    {
+                        return true;
+                    }
+
+                    if (ReferenceEquals(child, conditional.WhenFalse) && ConditionImpliesTypeTest(conditional.Condition, whenTrue: false))
+                    {
+                        return true;
+                    }
+                }
+                else if (current is IBlockOperation block && child is IReturnOperation)
+                {
+                    var index = IndexOfOperation(block.Operations, child);
+                    if (index > 0 && PrecedingExitingTypeTestGuard(block.Operations, index))
+                    {
+                        return true;
+                    }
+                }
+                else if (current is ISwitchCaseOperation switchCase)
+                {
+                    if (switchCase.Clauses.Any(static clause => clause is IPatternCaseClauseOperation { Guard: null } patternClause && IsTypePattern(patternClause.Pattern)))
+                    {
+                        return true;
+                    }
+
+                    if (switchCase.Clauses.Any(static clause => clause is IDefaultCaseClauseOperation)
+                        && switchCase.Parent is ISwitchOperation switchOp
+                        && SwitchCasesAreAllTypePatterns(switchOp, switchCase))
+                    {
+                        return true;
+                    }
+                }
+
+                if (ReferenceEquals(current, methodBody) || current.Parent is not { } next)
+                {
+                    break;
+                }
+
+                child = current;
+                current = next;
+            }
+
+            return false;
+        }
+
+        private static int IndexOfOperation(ImmutableArray<IOperation> operations, IOperation target)
+        {
+            for (var i = 0; i < operations.Length; i++)
+            {
+                if (ReferenceEquals(operations[i], target))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        private static bool PrecedingExitingTypeTestGuard(ImmutableArray<IOperation> statements, int returnIndex)
+        {
+            for (var i = returnIndex - 1; i >= 0; i--)
+            {
+                if (statements[i] is IConditionalOperation guard)
+                {
+                    if (guard.WhenFalse is null
+                        && AlwaysExits(guard.WhenTrue)
+                        && ConditionImpliesTypeTest(guard.Condition, whenTrue: false))
+                    {
+                        return true;
+                    }
+
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool SwitchCasesAreAllTypePatterns(ISwitchOperation switchOp, ISwitchCaseOperation defaultCase)
+        {
+            var sawTypePattern = false;
+            foreach (var section in switchOp.Cases)
+            {
+                if (ReferenceEquals(section, defaultCase))
+                {
+                    continue;
+                }
+
+                if (!section.Clauses.All(static clause => clause is IPatternCaseClauseOperation { Guard: null } pattern && IsTypePattern(pattern.Pattern)))
+                {
+                    return false;
+                }
+
+                sawTypePattern = true;
+            }
+
+            return sawTypePattern;
+        }
+
+        private static bool AlwaysExits(IOperation operation) =>
+            operation switch
+            {
+                IReturnOperation or IThrowOperation => true,
+                IBlockOperation block => block.Operations.Any(AlwaysExits),
+                IConditionalOperation { WhenFalse: { } whenFalse } conditional => AlwaysExits(conditional.WhenTrue) && AlwaysExits(whenFalse),
+                _ => false,
+            };
+
+        private static bool ConditionImpliesTypeTest(IOperation condition, bool whenTrue)
+        {
+            switch (ValidityTests.StripConversions(condition))
+            {
+                case IParenthesizedOperation parenthesized:
+                    return ConditionImpliesTypeTest(parenthesized.Operand, whenTrue);
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
+                    return ConditionImpliesTypeTest(not.Operand, !whenTrue);
+                case IIsTypeOperation:
+                    return true;
+                case IIsPatternOperation isPattern:
+                    return IsTypePattern(isPattern.Pattern is INegatedPatternOperation negated ? negated.Pattern : isPattern.Pattern);
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } and:
+                    return whenTrue
+                        ? ConditionImpliesTypeTest(and.LeftOperand, whenTrue: true) || ConditionImpliesTypeTest(and.RightOperand, whenTrue: true)
+                        : ConditionImpliesTypeTest(and.LeftOperand, whenTrue: false) && ConditionImpliesTypeTest(and.RightOperand, whenTrue: false);
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } or:
+                    return whenTrue
+                        ? ConditionImpliesTypeTest(or.LeftOperand, whenTrue: true) && ConditionImpliesTypeTest(or.RightOperand, whenTrue: true)
+                        : ConditionImpliesTypeTest(or.LeftOperand, whenTrue: false) || ConditionImpliesTypeTest(or.RightOperand, whenTrue: false);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsTypePattern(IPatternOperation pattern) =>
+            pattern switch
+            {
+                ITypePatternOperation => true,
+                IDeclarationPatternOperation { MatchedType: not null, Syntax: DeclarationPatternSyntax } => true,
+                IRecursivePatternOperation { MatchedType: not null, Syntax: RecursivePatternSyntax { Type: not null } } => true,
+                _ => false,
+            };
+
+        private static bool IsDiscardOrVarPattern(IPatternOperation pattern) =>
+            pattern is IDiscardPatternOperation or IDeclarationPatternOperation { Syntax: VarPatternSyntax };
+
+        private static ProducerOrigin JoinOrigins(ProducerOrigin left, ProducerOrigin right)
+        {
+            if (left == ProducerOrigin.Unknown || right == ProducerOrigin.Unknown)
+            {
+                return ProducerOrigin.Unknown;
+            }
+
+            return left == ProducerOrigin.TypeTestNull || right == ProducerOrigin.TypeTestNull
+                ? ProducerOrigin.TypeTestNull
+                : ProducerOrigin.NonNull;
+        }
+
+        private static Dictionary<ILocalSymbol, List<IOperation>> CollectAllLocalWrites(IOperation body)
+        {
+            var writes = new Dictionary<ILocalSymbol, List<IOperation>>(SymbolEqualityComparer.Default);
+            foreach (var operation in body.DescendantsAndSelf())
+            {
+                switch (operation)
+                {
+                    case IVariableDeclaratorOperation { Initializer: { } initializer } declarator:
+                        AddLocalWrite(writes, declarator.Symbol, initializer.Value);
+                        break;
+                    case ISimpleAssignmentOperation or ICompoundAssignmentOperation or ICoalesceAssignmentOperation or IDeconstructionAssignmentOperation:
+                        var assignment = (IAssignmentOperation)operation;
+                        foreach (var target in assignment.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>())
+                        {
+                            AddLocalWrite(writes, target.Local, assignment.Value);
+                        }
+
+                        break;
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument when argument.Parent is { } call:
+                        foreach (var target in argument.Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>())
+                        {
+                            AddLocalWrite(writes, target.Local, call);
+                        }
+
+                        break;
+                    case IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol declared } when PatternSource(operation) is { } source:
+                        AddLocalWrite(writes, declared, source);
+                        break;
+                    case IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol recursive } when PatternSource(operation) is { } source:
+                        AddLocalWrite(writes, recursive, source);
+                        break;
+                    case IListPatternOperation { DeclaredSymbol: ILocalSymbol listed } when PatternSource(operation) is { } source:
+                        AddLocalWrite(writes, listed, source);
+                        break;
+                    case IForEachLoopOperation forEach:
+                        foreach (var element in forEach.Locals)
+                        {
+                            AddLocalWrite(writes, element, forEach.Collection);
+                        }
+
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            return writes;
+        }
+
+        private static void AddLocalWrite(Dictionary<ILocalSymbol, List<IOperation>> writes, ILocalSymbol local, IOperation value)
+        {
+            if (!writes.TryGetValue(local, out var list))
+            {
+                list = new List<IOperation>();
+                writes[local] = list;
+            }
+
+            list.Add(value);
+        }
+
+        private static IOperation? PatternSource(IOperation pattern)
+        {
+            for (var parent = pattern.Parent; parent is not null; parent = parent.Parent)
+            {
+                switch (parent)
+                {
+                    case IIsPatternOperation isPattern:
+                        return isPattern.Value;
+                    case ISwitchOperation switchStatement:
+                        return switchStatement.Value;
+                    case ISwitchExpressionOperation switchExpression:
+                        return switchExpression.Value;
+                    default:
+                        break;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool ScanForInput(
+            IOperation root,
+            ImmutableArray<LoopContext> loops,
+            Queue<ILocalSymbol> queue,
+            HashSet<ILocalSymbol> visited)
+        {
+            foreach (var node in root.DescendantsAndSelf())
+            {
+                if (node is IParameterReferenceOperation)
+                {
+                    return true;
+                }
+
+                for (var i = 0; i < loops.Length; i++)
+                {
+                    if (ReadsElementOf(node, loops[i]))
+                    {
+                        return true;
+                    }
+                }
+
+                if (node is ILocalReferenceOperation local)
+                {
+                    for (var i = 0; i < loops.Length; i++)
+                    {
+                        if (loops[i].Declares(local.Local))
+                        {
+                            return true;
+                        }
+                    }
+
+                    if (visited.Add(local.Local))
+                    {
+                        queue.Enqueue(local.Local);
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ReadsElementOf(IOperation operation, LoopContext loop)
+        {
+            if (loop.IsForEach)
+            {
+                return operation is ILocalReferenceOperation reference && loop.Declares(reference.Local);
+            }
+
+            return operation switch
+            {
+                IArrayElementReferenceOperation element => element.Indices.Any(index => ReferencesAny(index, loop)),
+                IPropertyReferenceOperation { Property.IsIndexer: true } indexer => indexer.Arguments.Any(argument => ReferencesAny(argument.Value, loop)),
+                _ => false,
+            };
+        }
+
+        private static bool ReferencesAny(IOperation operation, LoopContext loop) =>
+            operation.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(reference => loop.Declares(reference.Local));
+    }
+}

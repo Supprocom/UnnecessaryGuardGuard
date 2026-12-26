@@ -105,8 +105,49 @@ namespace UnnecessaryGuardGuard.Guards
 
         private sealed class Walk
         {
+            private enum SlotKind : byte
+            {
+                Element,
+                TupleElement,
+                Return,
+            }
+
+            private sealed record SlotFrame(SlotKind Kind, int TupleIndex, SlotFrame? Next)
+            {
+                public static SlotFrame ForElement(SlotFrame? next) => new(SlotKind.Element, -1, next);
+
+                public static SlotFrame ForTupleElement(int index, SlotFrame? next) => new(SlotKind.TupleElement, index, next);
+
+                public static SlotFrame ForReturn(SlotFrame? next) => new(SlotKind.Return, -1, next);
+            }
+
+            private readonly struct ActiveKey
+            {
+                public ActiveKey(ISymbol symbol, SlotFrame? slot)
+                {
+                    Symbol = symbol;
+                    Slot = slot;
+                }
+
+                public ISymbol Symbol { get; }
+
+                public SlotFrame? Slot { get; }
+            }
+
+            private sealed class ActiveKeyComparer : IEqualityComparer<ActiveKey>
+            {
+                public static readonly ActiveKeyComparer Instance = new();
+
+                public bool Equals(ActiveKey x, ActiveKey y) =>
+                    SymbolEqualityComparer.Default.Equals(x.Symbol, y.Symbol)
+                    && (x.Slot is null ? y.Slot is null : x.Slot.Equals(y.Slot));
+
+                public int GetHashCode(ActiveKey obj) =>
+                    unchecked((SymbolEqualityComparer.Default.GetHashCode(obj.Symbol) * 397) ^ (obj.Slot?.GetHashCode() ?? 0));
+            }
+
             private readonly Compilation _compilation;
-            private readonly HashSet<ISymbol> _active = new(SymbolEqualityComparer.Default);
+            private readonly HashSet<ActiveKey> _active = new(ActiveKeyComparer.Instance);
 
             private readonly SyntaxNode _left;
             private readonly ConstantFold.Folded _default;
@@ -121,7 +162,10 @@ namespace UnnecessaryGuardGuard.Guards
                 _isPassedOn = isPassedOn;
             }
 
-            public Flow Value(IOperation start, int depth)
+            public Flow Value(IOperation start, int depth) =>
+                ValueOrSkip(start, depth, slot: null) ?? new Flow(FlowEnd.Silent);
+
+            private Flow? ValueOrSkip(IOperation start, int depth, SlotFrame? slot)
             {
                 if (depth > AnalysisLimits.Current.CrossMethodDepth)
                 {
@@ -129,30 +173,42 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var top = start;
-                while (top.Parent is { } parent && Carries(top, parent))
+                while (top.Parent is { } parent && Carries(top, parent, slot))
                 {
                     top = parent;
                 }
 
                 return top.Parent switch
                 {
-                    IThrowOperation thrown => Loud("throw", thrown.Syntax),
-                    IArgumentOperation argument => Argument(argument, depth),
-                    IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => Symbol(declarator.Symbol, declarator.Syntax, depth + 1),
-                    IVariableDeclaratorOperation declarator => Symbol(declarator.Symbol, declarator.Syntax, depth + 1),
-                    IAssignmentOperation assignment when ReferenceEquals(assignment.Value, top) => Target(assignment, depth),
-                    IFieldInitializerOperation initializer => EveryPath(initializer.InitializedFields.Select(field => Symbol(field, initializer.Syntax, depth + 1)).ToList()),
-                    IPropertyInitializerOperation initializer => EveryPath(initializer.InitializedProperties.Select(property => Symbol(property, initializer.Syntax, depth + 1)).ToList()),
-                    IReturnOperation { Kind: OperationKind.Return } => Returned(top, depth),
-                    IBlockOperation or IMethodBodyBaseOperation => Returned(top, depth),
+                    IThrowOperation thrown => slot is null ? Loud("throw", thrown.Syntax) : new Flow(FlowEnd.Silent),
+                    IArgumentOperation argument => Argument(argument, depth, slot),
+                    IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => Symbol(declarator.Symbol, declarator.Syntax, depth + 1, slot),
+                    IVariableDeclaratorOperation declarator => Symbol(declarator.Symbol, declarator.Syntax, depth + 1, slot),
+                    IAssignmentOperation assignment when ReferenceEquals(assignment.Value, top) => TargetOrSkip(assignment, depth, slot),
+                    IFieldInitializerOperation initializer => EveryPath(initializer.InitializedFields.Select(field => Symbol(field, initializer.Syntax, depth + 1, slot)).ToList()),
+                    IPropertyInitializerOperation initializer => EveryPath(initializer.InitializedProperties.Select(property => Symbol(property, initializer.Syntax, depth + 1, slot)).ToList()),
+                    IArrayInitializerOperation initializer => ArrayInitializer(initializer, depth, slot),
+                    ICollectionExpressionOperation collection => ValueOrSkip(collection, depth, SlotFrame.ForElement(slot)),
+                    ISpreadOperation { Parent: ICollectionExpressionOperation spreadCollection } when slot?.Kind == SlotKind.Element => ValueOrSkip(spreadCollection, depth, slot),
+                    ITupleOperation tuple when !IsDeconstructionTarget(tuple) => TupleElement(tuple, top, depth, slot),
+                    IReturnOperation { Kind: OperationKind.Return } => Returned(top, depth, slot),
+                    IBlockOperation or IMethodBodyBaseOperation => Returned(top, depth, slot),
                     IExpressionStatementOperation => new Flow(FlowEnd.Silent),
-                    IForEachLoopOperation loop when ReferenceEquals(loop.Collection, top) => new Flow(FlowEnd.Silent),
-                    INameOfOperation => new Flow(FlowEnd.Silent),
-                    IArrayElementReferenceOperation element when !ReferenceEquals(element.ArrayReference, top) => new Flow(FlowEnd.Silent),
-                    IInvocationOperation call when ReferenceEquals(call.Instance, top) => Stopped(call.TargetMethod, call.Syntax),
-                    IBinaryOperation or IUnaryOperation or IIsPatternOperation or ISwitchOperation => new Flow(FlowEnd.Silent),
-                    IConditionalOperation conditional when ReferenceEquals(conditional.Condition, top) => new Flow(FlowEnd.Silent),
-                    IMemberReferenceOperation member when ReferenceEquals(member.Instance, top) && member is IPropertyReferenceOperation or IFieldReferenceOperation => new Flow(FlowEnd.Silent),
+                    IForEachLoopOperation loop when ReferenceEquals(loop.Collection, top) =>
+                        slot?.Kind == SlotKind.Element ? ForEachElement(loop, depth, slot.Next) : new Flow(FlowEnd.Silent),
+                    INameOfOperation => slot is null ? new Flow(FlowEnd.Silent) : null,
+                    IArrayElementReferenceOperation element when slot?.Kind == SlotKind.Element && ReferenceEquals(element.ArrayReference, top) =>
+                        IsAssignmentTarget(element) ? null : ValueOrSkip(element, depth, slot.Next),
+                    IArrayElementReferenceOperation element when !ReferenceEquals(element.ArrayReference, top) =>
+                        slot is null ? new Flow(FlowEnd.Silent) : null,
+                    IPropertyReferenceOperation property when slot?.Kind == SlotKind.Element && property.Property.IsIndexer && ReferenceEquals(property.Instance, top) =>
+                        IsAssignmentTarget(property) ? null : ValueOrSkip(property, depth, slot.Next),
+                    IFieldReferenceOperation field when slot?.Kind == SlotKind.TupleElement && ReferenceEquals(field.Instance, top) && field.Field.ContainingType is { IsTupleType: true } tupleType =>
+                        MatchesTupleElement(tupleType, field.Field, slot.TupleIndex) ? ValueOrSkip(field, depth, slot.Next) : null,
+                    IInvocationOperation call when ReferenceEquals(call.Instance, top) => InstanceCall(call, slot, depth),
+                    IBinaryOperation or IUnaryOperation or IIsPatternOperation or ISwitchOperation => slot is null ? new Flow(FlowEnd.Silent) : null,
+                    IConditionalOperation conditional when ReferenceEquals(conditional.Condition, top) => slot is null ? new Flow(FlowEnd.Silent) : null,
+                    IMemberReferenceOperation member when ReferenceEquals(member.Instance, top) && member is IPropertyReferenceOperation or IFieldReferenceOperation => slot is null ? new Flow(FlowEnd.Silent) : null,
                     _ => Unnamed("the value goes to a consumer of kind " + ConsumerKind(top) + " that is not followed", top.Syntax),
                 };
             }
@@ -163,14 +219,140 @@ namespace UnnecessaryGuardGuard.Guards
                     IConversionOperation or IParenthesizedOperation or ICoalesceOperation or IAwaitOperation => true,
                     IInterpolatedStringContentOperation or IInterpolationOperation or IInterpolatedStringOperation => true,
                     IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } sum => sum.Type?.SpecialType == SpecialType.System_String,
-                    IArrayInitializerOperation { Parent: IArrayCreationOperation { IsImplicit: true } } => true,
-                    IArrayCreationOperation { IsImplicit: true } => true,
+                    IArrayInitializerOperation { Parent: IArrayCreationOperation arrayCreation } => IsImplicitParamsArray(arrayCreation),
+                    IArrayCreationOperation arrayCreation => IsImplicitParamsArray(arrayCreation),
                     IConditionalOperation conditional => !ReferenceEquals(conditional.Condition, current),
                     ISwitchExpressionArmOperation arm => ReferenceEquals(arm.Value, current),
                     IConditionalAccessOperation access => ReferenceEquals(access.WhenNotNull, current),
                     ISwitchExpressionOperation => true,
                     _ => false,
                 };
+
+            private static bool Carries(IOperation current, IOperation parent, SlotFrame? slot) =>
+                slot is null
+                    ? Carries(current, parent)
+                    : parent switch
+                    {
+                        IConversionOperation or IParenthesizedOperation or ICoalesceOperation or IAwaitOperation => true,
+                        IConditionalOperation conditional => !ReferenceEquals(conditional.Condition, current),
+                        ISwitchExpressionArmOperation arm => ReferenceEquals(arm.Value, current),
+                        IConditionalAccessOperation access => ReferenceEquals(access.WhenNotNull, current),
+                        ISwitchExpressionOperation => true,
+                        _ => false,
+                    };
+
+            private static bool IsImplicitParamsArray(IOperation operation)
+            {
+                if (operation is not IArrayCreationOperation { IsImplicit: true })
+                {
+                    return false;
+                }
+
+                var current = operation.Parent;
+                while (current is IConversionOperation or IParenthesizedOperation)
+                {
+                    current = current.Parent;
+                }
+
+                return current is IArgumentOperation;
+            }
+
+            private Flow? InstanceCall(IInvocationOperation call, SlotFrame? slot, int depth)
+            {
+                if (slot?.Kind == SlotKind.Return
+                    && call.TargetMethod.MethodKind == MethodKind.DelegateInvoke)
+                {
+                    return ValueOrSkip(call, depth, slot.Next);
+                }
+
+                if (slot is null && DefiniteNarrowingRules.IsCompareOrHashOnlyCall(_compilation, call))
+                {
+                    return Loud("compare or hash", call.Syntax);
+                }
+
+                return Stopped(call.TargetMethod, call.Syntax);
+            }
+
+            private Flow? ArrayInitializer(IArrayInitializerOperation initializer, int depth, SlotFrame? slot)
+            {
+                IOperation current = initializer;
+                while (current.Parent is IArrayInitializerOperation outer)
+                {
+                    current = outer;
+                }
+
+                return current.Parent is IArrayCreationOperation creation
+                    ? ValueOrSkip(creation, depth, SlotFrame.ForElement(slot))
+                    : Unnamed("the value goes to a consumer of kind " + ConsumerKind(initializer) + " that is not followed", initializer.Syntax);
+            }
+
+            private Flow? TupleElement(ITupleOperation tuple, IOperation element, int depth, SlotFrame? slot)
+            {
+                for (var i = 0; i < tuple.Elements.Length; i++)
+                {
+                    if (ReferenceEquals(tuple.Elements[i], element))
+                    {
+                        return ValueOrSkip(tuple, depth, SlotFrame.ForTupleElement(i, slot));
+                    }
+                }
+
+                return Unnamed("a tuple element whose index was not found", tuple.Syntax);
+            }
+
+            private Flow ForEachElement(IForEachLoopOperation loop, int depth, SlotFrame? slot)
+            {
+                var target = loop.LoopControlVariable;
+                var excluded = target.Syntax;
+                return target switch
+                {
+                    IVariableDeclaratorOperation declarator => Symbol(declarator.Symbol, excluded, depth + 1, slot),
+                    ILocalReferenceOperation local => Symbol(local.Local, excluded, depth + 1, slot),
+                    IDeclarationExpressionOperation { Expression: ITupleOperation tuple } => DeconstructAllTupleElements(tuple, excluded, depth, slot),
+                    ITupleOperation tuple => DeconstructAllTupleElements(tuple, excluded, depth, slot),
+                    _ => Unnamed("a foreach iteration variable that is not followed", excluded),
+                };
+            }
+
+            private Flow DeconstructAllTupleElements(ITupleOperation tuple, SyntaxNode writing, int depth, SlotFrame? slot) =>
+                EveryPath(tuple.Elements.Select(element => DeconstructElement(element, writing, depth, slot)).ToList());
+
+            private static bool IsDeconstructionTarget(ITupleOperation tuple)
+            {
+                IOperation current = tuple;
+                while (current.Parent is IDeclarationExpressionOperation or ITupleOperation)
+                {
+                    current = current.Parent;
+                }
+
+                return current.Parent is IAssignmentOperation assignment && ReferenceEquals(assignment.Target, current);
+            }
+
+            private static bool IsAssignmentTarget(IOperation node) =>
+                node.Parent is IAssignmentOperation assignment && ReferenceEquals(assignment.Target, node);
+
+            private static bool MatchesTupleElement(INamedTypeSymbol tupleType, IFieldSymbol field, int index) =>
+                index >= 0
+                && index < tupleType.TupleElements.Length
+                && (SymbolEqualityComparer.Default.Equals(tupleType.TupleElements[index], field)
+                    || SymbolEqualityComparer.Default.Equals(tupleType.TupleElements[index], field.CorrespondingTupleField));
+
+            private static IAnonymousFunctionOperation? EnclosingAnonymousFunction(IOperation start)
+            {
+                for (var current = start.Parent; current is not null; current = current.Parent)
+                {
+                    if (current is IAnonymousFunctionOperation lambda)
+                    {
+                        return lambda;
+                    }
+
+                    if (current is ILocalFunctionOperation or IMethodBodyBaseOperation)
+                    {
+                        return null;
+                    }
+                }
+
+                return null;
+            }
 
             private static Flow Loud(string kind, SyntaxNode at)
             {
@@ -218,11 +400,11 @@ namespace UnnecessaryGuardGuard.Guards
                 flow.Via is not null && flow.End != FlowEnd.Silent ? flow with { Via = flow.Via + (flow.Via.Contains(" via ", StringComparison.Ordinal) ? " < " : " via ") + step } : flow;
 
             // An argument of something other than a call: a creation, an array index, an indexer.
-            private Flow NonCallArgument(IArgumentOperation argument, int depth)
+            private Flow NonCallArgument(IArgumentOperation argument, int depth, SlotFrame? slot)
             {
                 if (argument.Parent is IObjectCreationOperation creation)
                 {
-                    return Creation(argument, creation, depth);
+                    return Creation(argument, creation, depth, slot);
                 }
 
                 if (argument.Parent is IArrayElementReferenceOperation)
@@ -239,16 +421,59 @@ namespace UnnecessaryGuardGuard.Guards
                 return Unnamed("an argument of a " + ConsumerKind(argument) + " that is not followed", argument.Syntax);
             }
 
-            private Flow Argument(IArgumentOperation argument, int depth)
+            private Flow? Argument(IArgumentOperation argument, int depth, SlotFrame? slot)
             {
                 if (argument.Parent is not IInvocationOperation call)
                 {
-                    return NonCallArgument(argument, depth);
+                    return NonCallArgument(argument, depth, slot);
                 }
 
                 if (argument.Parameter is not { } parameter)
                 {
                     return Unnamed("an argument of " + argument.Parent.Syntax.ToString().Split('(')[0] + " with no parameter (dynamic, params or arglist)", argument.Syntax);
+                }
+
+                var method = call.TargetMethod;
+                if (slot is not null)
+                {
+                    if (SiteColumnRules.IsCompiledOut(_compilation, call))
+                    {
+                        return new Flow(FlowEnd.Silent);
+                    }
+
+                    if (SiteColumnRules.HasInspectableBody(_compilation, method))
+                    {
+                        return Through(Symbol(parameter.OriginalDefinition, call.Syntax, depth + 1, slot), method.Name + "(" + parameter.Name + ")");
+                    }
+
+                    if (CollectionStores.IsStore(_compilation, method) && SiteColumnRules.SymbolOfCollection(call.Instance) is { } storedInto)
+                    {
+                        var nextSlot = slot.Kind == SlotKind.Element && string.Equals(method.Name, "AddRange", StringComparison.Ordinal)
+                            ? slot
+                            : SlotFrame.ForElement(slot);
+                        return Through(Symbol(storedInto, call.Syntax, depth + 1, nextSlot), storedInto.Name);
+                    }
+
+                    if (slot.Kind == SlotKind.Element
+                        && IsSameElementsConversion(method)
+                        && ReferenceEquals(method.IsExtensionMethod ? call.Arguments.FirstOrDefault() : null, argument))
+                    {
+                        return Through(ValueOrSkip(call, depth + 1, slot) ?? new Flow(FlowEnd.Silent), method.Name + "(" + parameter.Name + ")");
+                    }
+
+                    if (slot.Kind == SlotKind.Element
+                        && method.ContainingType?.SpecialType == SpecialType.System_String
+                        && string.Equals(method.Name, "Join", StringComparison.Ordinal))
+                    {
+                        return TextCall(call, method, depth);
+                    }
+
+                    if (slot.Kind is SlotKind.Element or SlotKind.Return && SiteColumnRules.IsKnownLoggingApi(_compilation, call))
+                    {
+                        return null;
+                    }
+
+                    return Stopped(method, call.Syntax);
                 }
 
                 if (SiteColumnRules.IsLogging(_compilation, call) && PrintEnd(call) is { } printed)
@@ -261,7 +486,6 @@ namespace UnnecessaryGuardGuard.Guards
                     return Loud("reported diagnostic", call.Syntax);
                 }
 
-                var method = call.TargetMethod;
                 if (WellKnown.IsSdkType(_compilation, method.ReturnType, "Microsoft.CodeAnalysis.Diagnostic"))
                 {
                     // The arguments of a diagnostic are its message: what reports the diagnostic reports them.
@@ -276,7 +500,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (SiteColumnRules.HasInspectableBody(_compilation, method))
                 {
-                    return Through(Symbol(parameter.OriginalDefinition, call.Syntax, depth + 1), method.Name + "(" + parameter.Name + ")");
+                    return Through(Symbol(parameter.OriginalDefinition, call.Syntax, depth + 1, slot: null), method.Name + "(" + parameter.Name + ")");
                 }
 
                 if (SiteColumnRules.IsThrowing(_compilation, call))
@@ -286,7 +510,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (CollectionStores.IsStore(_compilation, method) && SiteColumnRules.SymbolOfCollection(call.Instance) is { } collection)
                 {
-                    return Through(Symbol(collection, call.Syntax, depth + 1), collection.Name);
+                    return Through(Symbol(collection, call.Syntax, depth + 1, slot: null), collection.Name);
                 }
 
                 // A framework conversion that keeps the same elements in a new collection (ToHashSet, ToList, ToArray ...): the value goes on in
@@ -294,6 +518,11 @@ namespace UnnecessaryGuardGuard.Guards
                 if (IsSameElementsConversion(method) && ReferenceEquals(method.IsExtensionMethod ? call.Arguments.FirstOrDefault() : null, argument))
                 {
                     return Through(Value(call, depth + 1), method.Name + "(" + parameter.Name + ")");
+                }
+
+                if (DefiniteNarrowingRules.IsCompareOrHashOnlyCall(_compilation, call))
+                {
+                    return Loud("compare or hash", call.Syntax);
                 }
 
                 return method.ContainingType?.SpecialType == SpecialType.System_String && method.Name is "Format" or "Concat" or "Join" ? TextCall(call, method, depth) : Stopped(method, call.Syntax);
@@ -337,28 +566,28 @@ namespace UnnecessaryGuardGuard.Guards
                     WellKnown.IsSdkType(_compilation, attribute.AttributeClass, "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute")
                     && attribute.ConstructorArguments.Any(argument => string.Equals(Convert.ToString(argument.Value, CultureInfo.InvariantCulture), parameter.Name, StringComparison.Ordinal))));
 
-            private Flow Creation(IArgumentOperation argument, IObjectCreationOperation creation, int depth)
+            private Flow Creation(IArgumentOperation argument, IObjectCreationOperation creation, int depth, SlotFrame? slot)
             {
                 if (argument.Parameter is not { } parameter)
                 {
                     return Unnamed("a constructor argument with no parameter", argument.Syntax);
                 }
 
-                if (creation.Parent is IThrowOperation or IConversionOperation { Parent: IThrowOperation } && IsException(creation.Type))
+                if (slot is null && creation.Parent is IThrowOperation or IConversionOperation { Parent: IThrowOperation } && IsException(creation.Type))
                 {
                     return Loud("throw", creation.Syntax);
                 }
 
                 if (creation.Constructor is { } constructor && SiteColumnRules.HasInspectableBody(_compilation, constructor))
                 {
-                    return Through(Symbol(parameter.OriginalDefinition, creation.Syntax, depth + 1), constructor.ContainingType.Name + "(" + parameter.Name + ")");
+                    return Through(Symbol(parameter.OriginalDefinition, creation.Syntax, depth + 1, slot), constructor.ContainingType.Name + "(" + parameter.Name + ")");
                 }
 
                 // A source type that keeps the argument (a positional record's primary constructor, a constructor that assigns it): its members' reads are followed.
                 var stored = ResultReason.StoredMembersOfParameter(_compilation, parameter.OriginalDefinition);
                 if (!stored.IsEmpty)
                 {
-                    return Through(EveryPath(stored.Members.Select(member => Symbol(member, creation.Syntax, depth + 1)).ToList()), creation.Type?.Name + "(" + parameter.Name + ")");
+                    return Through(EveryPath(stored.Members.Select(member => Symbol(member, creation.Syntax, depth + 1, slot)).ToList()), creation.Type?.Name + "(" + parameter.Name + ")");
                 }
 
                 return creation.Constructor is { } external ? Stopped(external, creation.Syntax) : Unnamed("a creation with no constructor", creation.Syntax);
@@ -377,19 +606,67 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            private Flow Target(IAssignmentOperation assignment, int depth) =>
-                assignment.Target switch
+            private Flow TargetOrSkip(IAssignmentOperation assignment, int depth, SlotFrame? slot)
+            {
+                if (assignment is IDeconstructionAssignmentOperation deconstruction && slot?.Kind == SlotKind.TupleElement)
                 {
-                    ILocalReferenceOperation local => Symbol(local.Local, assignment.Syntax, depth + 1),
-                    IFieldReferenceOperation field => Symbol(field.Field, assignment.Syntax, depth + 1),
-                    IPropertyReferenceOperation property => Symbol(property.Property, assignment.Syntax, depth + 1),
-                    IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => Symbol(parameter.Parameter, assignment.Syntax, depth + 1),
-                    IParameterReferenceOperation parameter => OutParameter(parameter.Parameter, assignment.Syntax, depth),
+                    var unwrapped = ValidityTests.StripConversions(deconstruction.Target) ?? deconstruction.Target;
+                    if (unwrapped is IDeclarationExpressionOperation declaration)
+                    {
+                        unwrapped = ValidityTests.StripConversions(declaration.Expression) ?? declaration.Expression;
+                    }
+
+                    if (unwrapped is ITupleOperation targetTuple && slot.TupleIndex >= 0 && slot.TupleIndex < targetTuple.Elements.Length)
+                    {
+                        return DeconstructElement(targetTuple.Elements[slot.TupleIndex], assignment.Syntax, depth, slot.Next);
+                    }
+
+                    return Unnamed("a deconstruction assignment whose target was not followed", assignment.Syntax);
+                }
+
+                if (slot is null && assignment.Target is IArrayElementReferenceOperation elementTarget)
+                {
+                    return ValidityTests.StripConversions(elementTarget.ArrayReference) switch
+                    {
+                        ILocalReferenceOperation local => Symbol(local.Local, assignment.Syntax, depth + 1, SlotFrame.ForElement(null)),
+                        IFieldReferenceOperation field when !SymbolReads.IsVisibleOutside(field.Field) => Symbol(field.Field, assignment.Syntax, depth + 1, SlotFrame.ForElement(null)),
+                        IPropertyReferenceOperation property when !SymbolReads.IsVisibleOutside(property.Property) => Symbol(property.Property, assignment.Syntax, depth + 1, SlotFrame.ForElement(null)),
+                        _ => Unnamed("assigned to an array element that is not followed", assignment.Syntax),
+                    };
+                }
+
+                return assignment.Target switch
+                {
+                    ILocalReferenceOperation local => Symbol(local.Local, assignment.Syntax, depth + 1, slot),
+                    IFieldReferenceOperation field => Symbol(field.Field, assignment.Syntax, depth + 1, slot),
+                    IPropertyReferenceOperation property => Symbol(property.Property, assignment.Syntax, depth + 1, slot),
+                    IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => Symbol(parameter.Parameter, assignment.Syntax, depth + 1, slot),
+                    IParameterReferenceOperation parameter => OutParameter(parameter.Parameter, assignment.Syntax, depth, slot),
                     _ => Unnamed("assigned to a " + assignment.Target.Kind + " that is not followed", assignment.Syntax),
                 };
+            }
+
+            private Flow DeconstructElement(IOperation target, SyntaxNode writing, int depth, SlotFrame? slot)
+            {
+                var unwrapped = ValidityTests.StripConversions(target) ?? target;
+                if (unwrapped is IDeclarationExpressionOperation declaration)
+                {
+                    unwrapped = ValidityTests.StripConversions(declaration.Expression) ?? declaration.Expression;
+                }
+
+                return unwrapped switch
+                {
+                    IDiscardOperation => new Flow(FlowEnd.Silent),
+                    ILocalReferenceOperation local => Symbol(local.Local, writing, depth + 1, slot),
+                    IFieldReferenceOperation field => Symbol(field.Field, writing, depth + 1, slot),
+                    IPropertyReferenceOperation property => Symbol(property.Property, writing, depth + 1, slot),
+                    IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter => Symbol(parameter.Parameter, writing, depth + 1, slot),
+                    _ => Unnamed("assigned to a deconstruction target that is not followed", writing),
+                };
+            }
 
             // An out or ref parameter hands the value to the variable each caller passes: those are followed, unless the member is visible outside the assembly.
-            private Flow OutParameter(IParameterSymbol parameter, SyntaxNode writing, int depth)
+            private Flow OutParameter(IParameterSymbol parameter, SyntaxNode writing, int depth, SlotFrame? slot)
             {
                 if (parameter.ContainingSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction } method)
                 {
@@ -425,14 +702,14 @@ namespace UnnecessaryGuardGuard.Guards
                         IParameterReferenceOperation { Parameter.RefKind: RefKind.None } byValue => byValue.Parameter,
                         _ => null,
                     };
-                    flows.Add(receiver is null ? Unnamed("an out argument that is not a variable", call) : Symbol(receiver, call, depth + 1));
+                    flows.Add(receiver is null ? Unnamed("an out argument that is not a variable", call) : Symbol(receiver, call, depth + 1, slot));
                 }
 
                 return Through(EveryPath(flows), "out " + parameter.Name);
             }
 
             // The reads of a symbol outside the statement that writes it, each followed: every one must end in a sink for the value to be traced.
-            private Flow Symbol(ISymbol symbol, SyntaxNode writing, int depth)
+            private Flow Symbol(ISymbol symbol, SyntaxNode writing, int depth, SlotFrame? slot)
             {
                 if (depth > AnalysisLimits.Current.CrossMethodDepth)
                 {
@@ -440,7 +717,8 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var definition = symbol.OriginalDefinition;
-                if (!_active.Add(definition))
+                var key = new ActiveKey(definition, slot);
+                if (!_active.Add(key))
                 {
                     return new Flow(FlowEnd.Silent);
                 }
@@ -457,9 +735,13 @@ namespace UnnecessaryGuardGuard.Guards
                     foreach (var read in SymbolReads.ReadsOutside(_compilation, definition, writing))
                     {
                         var node = read.Parent is MemberAccessExpressionSyntax access && access.Name == read ? access : read.Parent is MemberBindingExpressionSyntax binding && binding.Name == read ? binding : read;
-                        reads.Add((node, UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, node.SyntaxTree).GetOperation(node) is { } operation
-                            ? Value(operation, depth)
-                            : Unnamed("a read with no operation (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(node) + " inside " + node.Parent?.GetType().Name + ")", node)));
+                        Flow? followed = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, node.SyntaxTree).GetOperation(node) is { } operation
+                            ? ValueOrSkip(operation, depth, slot)
+                            : Unnamed("a read with no operation (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(node) + " inside " + node.Parent?.GetType().Name + ")", node);
+                        if (followed is { } flow)
+                        {
+                            reads.Add((node, flow));
+                        }
                     }
 
                     // A sink that is reached only when a condition holds is not reached on every path, unless the other branch reaches one too,
@@ -477,7 +759,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
                 finally
                 {
-                    _active.Remove(definition);
+                    _active.Remove(key);
                 }
             }
 
@@ -665,18 +947,25 @@ namespace UnnecessaryGuardGuard.Guards
             private static bool OtherBranchSinks(SyntaxNode read, IReadOnlyList<SyntaxNode> loudReads, SyntaxNode otherBranch) =>
                 loudReads.Any(other => !ReferenceEquals(other, read) && other.SyntaxTree == otherBranch.SyntaxTree && otherBranch.Span.Contains(other.Span));
 
-            private Flow Returned(IOperation top, int depth)
+            private Flow? Returned(IOperation top, int depth, SlotFrame? slot)
             {
                 var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, top.Syntax.SyntaxTree);
                 var enclosing = model.GetEnclosingSymbol(top.Syntax.SpanStart);
                 if (enclosing is IPropertySymbol ownProperty)
                 {
-                    return Symbol(ownProperty, top.Syntax, depth + 1);
+                    return Symbol(ownProperty, top.Syntax, depth + 1, slot);
                 }
 
                 if (enclosing is IMethodSymbol { AssociatedSymbol: IPropertySymbol accessorProperty })
                 {
-                    return Symbol(accessorProperty, top.Syntax, depth + 1);
+                    return Symbol(accessorProperty, top.Syntax, depth + 1, slot);
+                }
+
+                if (enclosing is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction }
+                    && EnclosingAnonymousFunction(top) is { } lambda)
+                {
+                    IOperation delegateNode = lambda.Parent is IDelegateCreationOperation created ? created : lambda;
+                    return ValueOrSkip(delegateNode, depth, SlotFrame.ForReturn(slot));
                 }
 
                 if (enclosing is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction } method)
@@ -685,7 +974,8 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var definition = method.OriginalDefinition;
-                if (!_active.Add(definition))
+                var key = new ActiveKey(definition, slot);
+                if (!_active.Add(key))
                 {
                     return new Flow(FlowEnd.Silent);
                 }
@@ -699,7 +989,9 @@ namespace UnnecessaryGuardGuard.Guards
                     }
 
                     var flows = calls
-                        .Select(call => UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, call.SyntaxTree).GetOperation(call) is { } operation ? Value(operation, depth + 1) : Unnamed("a call with no operation", call))
+                        .Select(call => UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, call.SyntaxTree).GetOperation(call) is { } operation
+                            ? ValueOrSkip(operation, depth + 1, slot) ?? new Flow(FlowEnd.Silent)
+                            : Unnamed("a call with no operation", call))
                         .ToList();
 
                     // A caller that drops the value is a proven drop, whatever the others do.
@@ -712,7 +1004,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
                 finally
                 {
-                    _active.Remove(definition);
+                    _active.Remove(key);
                 }
             }
         }

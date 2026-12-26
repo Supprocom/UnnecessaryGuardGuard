@@ -41,6 +41,18 @@ namespace UnnecessaryGuardGuard.Guards
             return walk.Answer();
         }
 
+        /// <summary>
+        /// Follows a count <paramref name="symbol"/> outside <paramref name="writingStatement"/> to determine whether it reaches a loud sink.
+        /// A branch gated by the count counts as a trace only when the branch itself throws, logs, or reports a diagnostic; transitive writes
+        /// inside the branch do not count.
+        /// </summary>
+        public static LoudSinkOutcome EvaluateCountLoudSink(Compilation compilation, ISymbol symbol, SyntaxNode writingStatement)
+        {
+            var walk = new Traversal(compilation, followBranchWrites: false);
+            walk.Follow(walk.Root, symbol, writingStatement, depth: 0);
+            return walk.Answer();
+        }
+
         public static LoudSinkOutcome EvaluateExpressionLoudSink(Compilation compilation, SyntaxNode expressionSyntax)
         {
             var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, expressionSyntax.SyntaxTree);
@@ -194,9 +206,15 @@ namespace UnnecessaryGuardGuard.Guards
 
             private readonly SortedDictionary<int, Queue<Question>> _open = new();
 
-            public Traversal(Compilation compilation) => Compilation = compilation;
+            public Traversal(Compilation compilation, bool followBranchWrites = true)
+            {
+                Compilation = compilation;
+                FollowBranchWrites = followBranchWrites;
+            }
 
             public Compilation Compilation { get; }
+
+            public bool FollowBranchWrites { get; }
 
             public Question Root { get; } = new();
 
@@ -697,6 +715,11 @@ namespace UnnecessaryGuardGuard.Guards
                 || nodes.OfType<IInvocationOperation>().Any(call => SiteColumnRules.IsLogging(walk.Compilation, call) || SiteColumnRules.IsDiagnosticReport(walk.Compilation, call)))
             {
                 Traversal.Raise(into, LoudSinkOutcome.ProvenLoud);
+                return;
+            }
+
+            if (!walk.FollowBranchWrites)
+            {
                 return;
             }
 
