@@ -33,6 +33,7 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
             UnnecessaryGuardGuard.Tests.Targets.MsBuildRegistration.EnsureRegistered();
             SelfCheckLaneTests.CopySource(SelfCheckLaneTests.RepositoryRoot(), Root);
             TakeOutOtherAnalyzers(Root);
+            LeaveOneFileOfTheTestProject(Root);
             using var output = new StringWriter(CultureInfo.InvariantCulture);
             using var error = new StringWriter(CultureInfo.InvariantCulture);
             Exit = await ReportCommand.RunAsync(Path.Combine(Root, SelfCheckLaneTests.SolutionFile), inject: true, output, error, CancellationToken.None, Findings).ConfigureAwait(false);
@@ -65,6 +66,24 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
         private static readonly Regex AnalyzerPackage = new("<PackageReference Include=\"[^\"]*Analyzers?\"[^>]*/>", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
         private static readonly Regex BannedList = new("<AdditionalFiles Include=\"[^\"]*BannedSymbols\\.txt\"[^>]*/>", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+        // The test project stays in the copy and in the solution, with its project file and what that file names, so that the
+        // build shows that the targets' errors about test projects (UGG9004, UGG9005) do not fire on ours. Its code is not for
+        // that: UGG skips a test project, no check reads anything from it, and it is several times the size of the projects that
+        // are read. One small file that needs no other stands for it.
+        private static void LeaveOneFileOfTheTestProject(string root)
+        {
+            var project = Path.Combine(root, "UnnecessaryGuardGuard.Tests");
+            var kept = Path.Combine(project, "Cost", "SplitMix64.cs");
+            Assert.True(File.Exists(kept), "the file that stands for the test project's code is not there: " + kept);
+            foreach (var file in Directory.GetFiles(project, "*.cs", SearchOption.AllDirectories))
+            {
+                if (!string.Equals(file, kept, StringComparison.Ordinal))
+                {
+                    File.Delete(file);
+                }
+            }
+        }
 
         public ValueTask DisposeAsync()
         {
