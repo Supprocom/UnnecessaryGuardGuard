@@ -415,8 +415,18 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return true;
         }
 
-        private static bool IsCollectionAddElementParameter(IMethodSymbol method, IParameterSymbol parameter) =>
-            method.IsExtensionMethod ? parameter.Ordinal == 1 : parameter.Ordinal == 0;
+        private static bool IsCollectionAddElementParameter(IMethodSymbol method, IParameterSymbol parameter)
+        {
+            if (method.Parameters.FirstOrDefault() is not { } first)
+            {
+                return false;
+            }
+
+            IParameterSymbol? expected = method.IsExtensionMethod
+                ? method.Parameters.FirstOrDefault(candidate => !SymbolEqualityComparer.Default.Equals(candidate, first))
+                : first;
+            return expected is not null && SymbolEqualityComparer.Default.Equals(expected.OriginalDefinition, parameter.OriginalDefinition);
+        }
 
         private bool CollectionAddsHeld(IMethodSymbol member, IParameterSymbol parameter, Contract own)
         {

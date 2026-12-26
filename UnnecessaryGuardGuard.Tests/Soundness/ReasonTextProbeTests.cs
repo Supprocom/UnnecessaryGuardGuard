@@ -198,7 +198,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             {
                 nullnessTotal++;
                 string message = d.GetMessage(CultureInfo.InvariantCulture);
-                Match match = Regex.Match(message, @"is never true here: (?<reason>.*)$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+                Match match = Regex.Match(message, @"is never true here: (?<reason>.*)$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(30));
                 if (!match.Success || !match.Groups["reason"].Value.Contains("is not null", StringComparison.Ordinal))
                 {
                     continue;

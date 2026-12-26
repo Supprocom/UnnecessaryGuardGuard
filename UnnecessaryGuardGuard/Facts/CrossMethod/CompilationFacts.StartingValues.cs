@@ -104,9 +104,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 && !SourceNamedTypes().Any(other => !SymbolEqualityComparer.Default.Equals(other, owner)
                     && IsOrDerivesFrom(other, owner)
                     && other.InstanceConstructors.Any(SaysItSetsRequiredMembers));
-            // A record's own copy constructor only copies what another instance already holds.
+            // A record's own copy constructor only copies what another instance already holds; C# synthesizes only the parameterless and single-parameter copy constructors.
             IMethodSymbol[] constructors = owner.InstanceConstructors
-                .Where(constructor => !(owner.IsRecord && constructor.IsImplicitlyDeclared && constructor.Parameters is [var single]
+                .Where(constructor => !(owner.IsRecord && constructor.IsImplicitlyDeclared
+                    && constructor.Parameters.FirstOrDefault() is { } single
                     && SymbolEqualityComparer.Default.Equals(single.Type, owner)))
                 .ToArray();
             return constructors.Length > 0 && constructors.All(constructor =>
@@ -120,7 +121,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private bool AnEarlierInitializerSees(ISymbol member)
         {
             SyntaxNode? own = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
-            bool initialized = own is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null };
+            SyntaxNode? initialized = own is VariableDeclaratorSyntax { Initializer: not null } or PropertyDeclarationSyntax { Initializer: not null } ? own : null;
             foreach (SyntaxReference reference in member.ContainingType.DeclaringSyntaxReferences)
             {
                 if (reference.GetSyntax() is not TypeDeclarationSyntax declaration)
@@ -137,12 +138,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 });
                 foreach (EqualsValueClauseSyntax initializer in initializers.OfType<EqualsValueClauseSyntax>())
                 {
-                    if (initialized && own!.Span.Contains(initializer.Span) && own.SyntaxTree == initializer.SyntaxTree)
+                    if (initialized is { } ownNode && ownNode.Span.Contains(initializer.Span) && ownNode.SyntaxTree == initializer.SyntaxTree)
                     {
                         continue;
                     }
 
-                    bool later = initialized && own!.SyntaxTree == initializer.SyntaxTree && initializer.SpanStart > own.SpanStart;
+                    bool later = initialized is { } afterNode && afterNode.SyntaxTree == initializer.SyntaxTree && initializer.SpanStart > afterNode.SpanStart;
                     if (!later && initializer.Value.DescendantNodesAndSelf().Any(node => Sees(model, node, member)))
                     {
                         return true;
