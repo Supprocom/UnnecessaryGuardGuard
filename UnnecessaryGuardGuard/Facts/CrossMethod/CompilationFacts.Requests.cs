@@ -591,7 +591,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             Dictionary<CompilationFacts, Request?> map = _threadRequests ??= new Dictionary<CompilationFacts, Request?>();
             bool hadSaved = map.TryGetValue(this, out Request? saved);
             DialHits? outerDials = DialHits.Current;
-            var attemptDials = new DialHits(outerDials);
+            using DialHits.Holding held = DialHits.Hold();
+            var attemptDials = new DialHits(DialHits.Current);
             var request = new Request(_limits.CrossMethodSteps, _limits.CrossMethodDepth, allowUpperBoundReuse);
             map[this] = request;
             using var limitScope = AnalysisLimits.Enter(_limits);
@@ -606,7 +607,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return false;
                 }
 
-                CommitRequestOutcome(key, request, outerDials, attemptDials);
+                CommitRequestOutcome(key, request, outerDials, attemptDials, held);
                 return true;
             }
             catch
@@ -626,7 +627,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return exactResult;
         }
 
-        private void CommitRequestOutcome(ISymbol key, Request request, DialHits? outerDials, DialHits attemptDials)
+        private void CommitRequestOutcome(ISymbol key, Request request, DialHits? outerDials, DialHits attemptDials, DialHits.Holding held)
         {
             outerDials?.AddEngineHits(attemptDials.RefinementDepth, attemptDials.NonConvergence);
             if (request.DepthHit)
@@ -640,6 +641,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 DialHits.Note(DialKind.CrossMethodBudget, (key is IParameterSymbol parameter ? parameter.ContainingSymbol : key).DeclaringSyntaxReferences.FirstOrDefault(reference => _compilation.ContainsSyntaxTree(reference.SyntaxTree))?.GetSyntax());
                 Interlocked.Increment(ref _exhaustedRequests);
             }
+
+            held.List();
         }
 
         /// <summary>Runs <paramref name="body"/> outside any running request, so what it asks of the facts is answered afresh.</summary>

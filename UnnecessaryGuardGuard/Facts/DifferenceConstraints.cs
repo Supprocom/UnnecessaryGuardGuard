@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace UnnecessaryGuardGuard.Facts
 {
@@ -27,6 +28,7 @@ namespace UnnecessaryGuardGuard.Facts
         private volatile bool _closed = true;
         private bool _infeasible;
         private bool _shared;
+        private int _closing;
 
         /// <summary>An empty store, sized by the current limit, sharing immutable empty backing arrays until written.</summary>
         public DifferenceConstraints()
@@ -161,8 +163,37 @@ namespace UnnecessaryGuardGuard.Facts
 
         private long? ReadClosedBound(int x, int y)
         {
-            int ix = IndexOf(x);
-            int iy = IndexOf(y);
+            int ix = -1;
+            int iy = -1;
+            int[] ids = _ids;
+            int count = _count;
+            for (int i = 0; i < count; i++)
+            {
+                int id = ids[i];
+                if (id == x)
+                {
+                    ix = i;
+                    if (x == y)
+                    {
+                        iy = i;
+                        break;
+                    }
+
+                    if (iy >= 0)
+                    {
+                        break;
+                    }
+                }
+                else if (id == y)
+                {
+                    iy = i;
+                    if (ix >= 0)
+                    {
+                        break;
+                    }
+                }
+            }
+
             if (ix < 0 || iy < 0)
             {
                 return null;
@@ -174,35 +205,103 @@ namespace UnnecessaryGuardGuard.Facts
 
         /// <summary>
         /// Derives every implied constraint (Floyd-Warshall) and detects a negative cycle. A store left open near the ends of long is
-        /// kept in states that several threads read, and each read closes it: the constraints are derived in a copy that then takes
-        /// the place of the open one, so that no reader sees or writes a half-closed array.
+        /// kept in states that several threads read, and each read closes it: one thread derives the constraints in a copy that then
+        /// takes the place of the open one while concurrent callers wait for it, so no reader sees or writes a half-closed array or
+        /// duplicates the closure work.
         /// </summary>
         public void Close()
         {
-            if (_closed)
+            while (!_closed)
             {
+                if (Interlocked.CompareExchange(ref _closing, 1, 0) == 0)
+                {
+                    try
+                    {
+                        if (!_closed)
+                        {
+                            CloseCore();
+                        }
+                    }
+                    finally
+                    {
+                        Volatile.Write(ref _closing, 0);
+                    }
+
+                    return;
+                }
+
+                var spinner = new SpinWait();
+                while (!_closed && Volatile.Read(ref _closing) != 0)
+                {
+                    spinner.SpinOnce();
+                }
+            }
+        }
+
+        private void CloseCore()
+        {
+            int count = _count;
+            if (count == 0)
+            {
+                _closed = true;
                 return;
             }
 
-            var bounds = (long[])_bounds.Clone();
-            for (int k = 0; k < _count; k++)
+            int size = _size;
+            long[] bounds = CloseBounds(size, count);
+            bool infeasible = _infeasible;
+            for (int i = 0; i < count; i++)
             {
-                for (int i = 0; i < _count; i++)
+                if (bounds[(i * size) + i] < 0)
                 {
-                    RelaxThrough(bounds, k, i);
+                    infeasible = true;
+                    break;
                 }
             }
 
-            for (int i = 0; i < _count; i++)
-            {
-                if (bounds[(i * _size) + i] < 0)
-                {
-                    _infeasible = true;
-                }
-            }
-
+            _infeasible = infeasible;
             _bounds = bounds;
             _closed = true;
+        }
+
+        private long[] CloseBounds(int size, int count)
+        {
+            var bounds = (long[])_bounds.Clone();
+            var activeCols = new int[count];
+            for (int k = 0; k < count; k++)
+            {
+                int rowK = k * size;
+                int activeCount = CollectActiveColumns(bounds, rowK, count, activeCols);
+                if (activeCount == 0)
+                {
+                    continue;
+                }
+
+                if (activeCount == count)
+                {
+                    RelaxThroughDense(bounds, size, count, k, rowK);
+                }
+                else
+                {
+                    RelaxThroughSparse(bounds, size, count, k, rowK, activeCols, activeCount);
+                }
+            }
+
+            return bounds;
+        }
+
+        private static int CollectActiveColumns(long[] bounds, int rowK, int count, int[] activeCols)
+        {
+            int activeCount = 0;
+            for (int j = 0; j < count; j++)
+            {
+                if (bounds[rowK + j] != Unknown)
+                {
+                    activeCols[activeCount++] = j;
+                }
+            }
+
+            return activeCount;
         }
 
         /// <summary>An independent copy of the store, sharing backing arrays copy-on-write once closed.</summary>
@@ -213,20 +312,32 @@ namespace UnnecessaryGuardGuard.Facts
                 Close();
             }
 
+            bool closed = _closed;
+            int[] ids = _ids;
+            long[] bounds = _bounds;
+            int count = _count;
+            bool infeasible = _infeasible;
             _shared = true;
-            return new DifferenceConstraints(_size, _ids, _bounds, _count, _closed, _infeasible, HasDroppedConstraints, shared: true);
+            return new DifferenceConstraints(_size, ids, bounds, count, closed, infeasible, HasDroppedConstraints, shared: true);
         }
 
         private DifferenceConstraints CopyUnshared()
         {
-            var nextIds = new int[_size];
-            if (_ids.Length > 0)
+            bool closed = _closed;
+            int size = _size;
+            int count = _count;
+            int[] ids = _ids;
+            long[] bounds = _bounds;
+            bool infeasible = _infeasible;
+            bool hasDropped = HasDroppedConstraints;
+            var nextIds = new int[size];
+            if (ids.Length > 0)
             {
-                Array.Copy(_ids, nextIds, _count);
+                Array.Copy(ids, nextIds, count);
             }
 
-            var nextBounds = (long[])_bounds.Clone();
-            return new DifferenceConstraints(_size, nextIds, nextBounds, _count, _closed, _infeasible, HasDroppedConstraints, shared: false);
+            var nextBounds = (long[])bounds.Clone();
+            return new DifferenceConstraints(size, nextIds, nextBounds, count, closed, infeasible, hasDropped, shared: false);
         }
 
         private void EnsureWritable()
@@ -428,10 +539,15 @@ namespace UnnecessaryGuardGuard.Facts
         // one pass over the pairs derives all of them, where Close would take a pass for every variable.
         private void CloseThrough(int x, int y)
         {
-            long edge = _bounds[(x * _size) + y];
-            for (int i = 0; i < _count; i++)
+            int size = _size;
+            int count = _count;
+            long[] bounds = _bounds;
+            int rowY = y * size;
+            long edge = bounds[(x * size) + y];
+            for (int i = 0; i < count; i++)
             {
-                long toEdge = _bounds[(i * _size) + x];
+                int rowI = i * size;
+                long toEdge = bounds[rowI + x];
                 if (toEdge != Unknown)
                 {
                     if (!IsFarFromOverflow(toEdge))
@@ -440,40 +556,41 @@ namespace UnnecessaryGuardGuard.Facts
                         return;
                     }
 
-                    if (!PropagateFromStart(i, y, SaturatingAdd(toEdge, edge)))
+                    if (!PropagateFromStart(bounds, rowI, rowY, count, SaturatingAdd(toEdge, edge)))
                     {
+                        _closed = false;
                         return;
                     }
                 }
             }
 
-            for (int i = 0; i < _count; i++)
+            for (int i = 0; i < count; i++)
             {
-                if (_bounds[(i * _size) + i] < 0)
+                if (bounds[(i * size) + i] < 0)
                 {
                     _infeasible = true;
+                    break;
                 }
             }
         }
 
-        private bool PropagateFromStart(int i, int y, long start)
+        private static bool PropagateFromStart(long[] bounds, int rowI, int rowY, int count, long start)
         {
-            for (int j = 0; j < _count; j++)
+            for (int j = 0; j < count; j++)
             {
-                long fromEdge = _bounds[(y * _size) + j];
+                long fromEdge = bounds[rowY + j];
                 if (fromEdge != Unknown)
                 {
                     if (!IsFarFromOverflow(fromEdge))
                     {
-                        _closed = false;
                         return false;
                     }
 
                     long candidate = SaturatingAdd(start, fromEdge);
-                    int slot = (i * _size) + j;
-                    if (candidate < _bounds[slot])
+                    int slot = rowI + j;
+                    if (candidate < bounds[slot])
                     {
-                        _bounds[slot] = candidate;
+                        bounds[slot] = candidate;
                     }
                 }
             }
@@ -504,21 +621,45 @@ namespace UnnecessaryGuardGuard.Facts
             return a < 0 ? long.MinValue : Unknown;
         }
 
-        private void RelaxThrough(long[] bounds, int k, int i)
+        private static void RelaxThroughDense(long[] bounds, int size, int count, int k, int rowK)
         {
-            long viaStart = bounds[(i * _size) + k];
-            if (viaStart == Unknown)
+            for (int i = 0; i < count; i++)
             {
-                return;
-            }
-
-            for (int j = 0; j < _count; j++)
-            {
-                long viaEnd = bounds[(k * _size) + j];
-                if (viaEnd != Unknown)
+                int rowI = i * size;
+                long viaStart = bounds[rowI + k];
+                if (viaStart == Unknown)
                 {
-                    long candidate = SaturatingAdd(viaStart, viaEnd);
-                    int slot = (i * _size) + j;
+                    continue;
+                }
+
+                for (int j = 0; j < count; j++)
+                {
+                    long candidate = SaturatingAdd(viaStart, bounds[rowK + j]);
+                    int slot = rowI + j;
+                    if (candidate < bounds[slot])
+                    {
+                        bounds[slot] = candidate;
+                    }
+                }
+            }
+        }
+
+        private static void RelaxThroughSparse(long[] bounds, int size, int count, int k, int rowK, int[] activeCols, int activeCount)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                int rowI = i * size;
+                long viaStart = bounds[rowI + k];
+                if (viaStart == Unknown)
+                {
+                    continue;
+                }
+
+                for (int a = 0; a < activeCount; a++)
+                {
+                    int j = activeCols[a];
+                    long candidate = SaturatingAdd(viaStart, bounds[rowK + j]);
+                    int slot = rowI + j;
                     if (candidate < bounds[slot])
                     {
                         bounds[slot] = candidate;
@@ -529,9 +670,11 @@ namespace UnnecessaryGuardGuard.Facts
 
         private int IndexOf(int id)
         {
-            for (int i = 0; i < _count; i++)
+            int[] ids = _ids;
+            int count = _count;
+            for (int i = 0; i < count; i++)
             {
-                if (_ids[i] == id)
+                if (ids[i] == id)
                 {
                     return i;
                 }

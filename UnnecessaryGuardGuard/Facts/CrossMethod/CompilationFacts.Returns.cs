@@ -258,16 +258,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             var depthFreeKey = new CallKey(pureKey.Method, pureKey.Arguments, Backing: null, Depth: 0);
             Tracked<PureCallEntry>? hit = null;
+            int cachedMargin = -1;
             if (_depthFreePureCallReturns.TryGetValue(depthFreeKey, out Tracked<DepthFreePureCallEntry>? dfHit)
                 && pureKey.Depth <= dfHit.Value.MaxValidDepth)
             {
                 hit = new Tracked<PureCallEntry>(dfHit.Value.Entry, dfHit.Reads);
+                cachedMargin = dfHit.Value.MaxValidDepth - pureKey.Depth;
             }
             else if (_across.DepthFreePureCallReturns.Find(depthFreeKey, _mode, _removedByTree) is { } dfAcross
                 && pureKey.Depth <= dfAcross.Value.MaxValidDepth)
             {
                 _ = _depthFreePureCallReturns.TryAdd(depthFreeKey, dfAcross);
                 hit = new Tracked<PureCallEntry>(dfAcross.Value.Entry, dfAcross.Reads);
+                cachedMargin = dfAcross.Value.MaxValidDepth - pureKey.Depth;
             }
             else if (!_pureCallReturns.TryGetValue(pureKey, out hit))
             {
@@ -280,6 +283,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 fact = null;
                 return false;
+            }
+
+            if (cachedMargin < _minHelperMargin)
+            {
+                _minHelperMargin = cachedMargin;
             }
 
             Footprint.Use(hit.Reads);

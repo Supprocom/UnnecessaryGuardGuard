@@ -134,15 +134,13 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         [Fact]
         public async Task TwoRunsOnUggsOwnSourceAndItsCutCopiesGiveTheSameFindingsAsync()
         {
-            var sequential = Task.Run(() => RunCopiesAsync(OwnSource()), TestContext.Current.CancellationToken);
-
-            var sites = new ConcurrentQueue<NarrowingSite>();
-            var findings = await RunAsync(OwnSource(), concurrent: true, minimumThreads: 32, new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
-            var (asItIs, budget, depth) = await sequential.ConfigureAwait(true);
+            var concurrent = await RunConcurrentOwnSourceAsync().ConfigureAwait(true);
+            GC.Collect();
+            var (asItIs, budget, depth) = await RunCopiesAsync().ConfigureAwait(true);
 
             var runs = new List<(string Name, IReadOnlyList<string> Findings)>
             {
-                ("concurrent, 32 pool threads", findings.Concat(Places(sites.Where(site => site.Dial is not null).Select(site => (site.Dial!.DialName, site.Dial.Location)))).ToList()),
+                ("concurrent, 32 pool threads", concurrent),
                 ("sequential", asItIs),
             };
             Assert.Contains(runs[0].Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
@@ -150,6 +148,91 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             VerifyForcedCut(runs[1].Findings, budget, "cut by cross-method budget", expectAddedContracts: false);
             VerifyForcedCut(runs[1].Findings, depth, "cut by refinement depth", expectAddedContracts: false);
             GC.Collect();
+        }
+
+        /// <summary>
+        /// UGG's own source analyzed sequentially with its syntax trees and path prefixes in forward order and then in reverse order.
+        /// Every diagnostic line (ID, file, line, severity, text), including UGG0001 and dial places, must be identical.
+        /// </summary>
+        [Fact]
+        public async Task ForwardAndReversedOwnSourceGiveTheSameFindingsAsync()
+        {
+            var forward = await RunOwnSourceOrderAsync(backward: false).ConfigureAwait(true);
+            GC.Collect();
+            var reversed = await RunOwnSourceOrderAsync(backward: true).ConfigureAwait(true);
+
+            Assert.Contains(forward, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
+            Assert.Contains(forward, line => line.StartsWith("dial ", StringComparison.Ordinal));
+            AssertAllRunsIdentical([("forward", forward), ("reversed", reversed)]);
+
+            string[] factStateChecks =
+            [
+                "Facts/Engine/FactState.cs:800 ",
+                "Facts/Engine/FactState.cs:842 ",
+                "Facts/Engine/FactState.cs:951 ",
+            ];
+            foreach (var check in factStateChecks)
+            {
+                bool inForward = forward.Any(line => line.StartsWith("UGG3105 ", StringComparison.Ordinal) && line.Contains(check, StringComparison.Ordinal));
+                bool inReversed = reversed.Any(line => line.StartsWith("UGG3105 ", StringComparison.Ordinal) && line.Contains(check, StringComparison.Ordinal));
+                Assert.Equal(inForward, inReversed);
+            }
+
+            GC.Collect();
+        }
+
+        private static async Task<IReadOnlyList<string>> RunConcurrentOwnSourceAsync()
+        {
+            var sites = new ConcurrentQueue<NarrowingSite>();
+            var findings = await RunAsync(OwnSource(), concurrent: true, minimumThreads: 32, new UggAnalyzer(sites.Enqueue)).ConfigureAwait(false);
+            return findings.Concat(Places(sites.Where(site => site.Dial is not null).Select(site => (site.Dial!.DialName, site.Dial.Location)))).ToList();
+        }
+
+        private static async Task<IReadOnlyList<string>> RunOwnSourceOrderAsync(bool backward)
+        {
+            var compilation = Compile(ParseOwnSourceInOrder(backward));
+            var sites = new ConcurrentQueue<NarrowingSite>();
+            var options = new CompilationWithAnalyzersOptions(AnalyzerHarness.AnalyzerOptionsFor(compilation, Options), null, concurrentAnalysis: false, logAnalyzerExecutionTime: false, reportSuppressedDiagnostics: false);
+            var diagnostics = await compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new UggAnalyzer(sites.Enqueue)), options)
+                .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+            AnalyzerHarness.FailOnAnalyzerCrash(diagnostics);
+
+            var findings = diagnostics
+                .Select(OrderLine)
+                .OrderBy(line => line, StringComparer.Ordinal);
+            var places = sites.Where(site => site.Dial is not null)
+                .Select(site => string.Create(CultureInfo.InvariantCulture, $"dial {site.Dial!.DialName} {StripOrderPrefix(site.Dial.Location.GetLineSpan().ToString())}"))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(line => line, StringComparer.Ordinal);
+            return findings.Concat(places).ToList();
+        }
+
+        private static string OrderLine(Diagnostic diagnostic)
+        {
+            var span = diagnostic.Location.GetLineSpan();
+            var file = StripOrderPrefix(span.Path);
+            var line = span.StartLinePosition.Line + 1;
+            var text = StripOrderPrefix(diagnostic.GetMessage(CultureInfo.InvariantCulture));
+            return string.Create(CultureInfo.InvariantCulture, $"{diagnostic.Id} {file}:{line} {diagnostic.Severity} {text}");
+        }
+
+        private static string StripOrderPrefix(string value)
+        {
+            const int DigitCount = 5;
+            if (value.Length > DigitCount && value[DigitCount] == '/')
+            {
+                for (int i = 0; i < DigitCount; i++)
+                {
+                    if (value[i] is < '0' or > '9')
+                    {
+                        return value;
+                    }
+                }
+
+                return value.Substring(DigitCount + 1);
+            }
+
+            return value;
         }
 
         /// <summary>
@@ -194,12 +277,11 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         [Fact]
         public async Task ACutOffAddsNoClassOneOrTwoAndNamesTheDialOnContractsAsync()
         {
-            var results = await Task.WhenAll(
-                RunAsync(CutSource(), concurrent: true, minimumThreads: null, checkCompilerErrors: true),
-                RunAsync(CutSource(), concurrent: true, minimumThreads: null, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null)),
-                RunAsync(CutSource(), concurrent: true, minimumThreads: null, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1))).ConfigureAwait(true);
-            VerifyForcedCut(results[0], results[1], "cut by cross-method budget", expectAddedContracts: true);
-            VerifyForcedCut(results[0], results[2], "cut by refinement depth", expectAddedContracts: true);
+            var full = await RunAsync(CutSource(), concurrent: true, minimumThreads: null, checkCompilerErrors: true).ConfigureAwait(true);
+            var budget = await RunAsync(CutSource(), concurrent: true, minimumThreads: null, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null)).ConfigureAwait(true);
+            var depth = await RunAsync(CutSource(), concurrent: true, minimumThreads: null, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1)).ConfigureAwait(true);
+            VerifyForcedCut(full, budget, "cut by cross-method budget", expectAddedContracts: true);
+            VerifyForcedCut(full, depth, "cut by refinement depth", expectAddedContracts: true);
         }
 
         private static void VerifyForcedCut(IReadOnlyList<string> full, IReadOnlyList<string> cut, string expectedDialReason, bool expectAddedContracts)
@@ -250,22 +332,21 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 return (variation.Name, findings.Concat(places).ToList());
             }
 
-            // The unloaded variations touch only the pool setting on variation 2; the two loaded variations share one spin scope.
-            var unloaded = await Task.WhenAll(
-                Task.Run(() => RunVariationAsync(0), TestContext.Current.CancellationToken),
-                Task.Run(() => RunVariationAsync(1), TestContext.Current.CancellationToken),
-                Task.Run(() => RunVariationAsync(2), TestContext.Current.CancellationToken)).ConfigureAwait(false);
+            // Run variations one at a time so only one compilation and analyzer state is live at once.
+            var first = await RunVariationAsync(0).ConfigureAwait(false);
+            var second = await RunVariationAsync(1).ConfigureAwait(false);
+            var third = await RunVariationAsync(2).ConfigureAwait(false);
 
             using var stop = new CancellationTokenSource();
             var busy = Enumerable.Range(0, Environment.ProcessorCount)
                 .Select(_ => Task.Factory.StartNew(() => Spin(stop.Token), stop.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default))
                 .ToList();
-            (string Name, IReadOnlyList<string> Findings)[] loaded;
+            (string Name, IReadOnlyList<string> Findings) fourth;
+            (string Name, IReadOnlyList<string> Findings) fifth;
             try
             {
-                loaded = await Task.WhenAll(
-                    Task.Run(() => RunVariationAsync(3), TestContext.Current.CancellationToken),
-                    Task.Run(() => RunVariationAsync(4), TestContext.Current.CancellationToken)).ConfigureAwait(false);
+                fourth = await RunVariationAsync(3).ConfigureAwait(false);
+                fifth = await RunVariationAsync(4).ConfigureAwait(false);
             }
             finally
             {
@@ -273,7 +354,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 await Task.WhenAll(busy).ConfigureAwait(false);
             }
 
-            return [unloaded[0], unloaded[1], unloaded[2], loaded[0], loaded[1]];
+            return [first, second, third, fourth, fifth];
         }
 
         private static void AssertAllRunsIdentical(List<(string Name, IReadOnlyList<string> Findings)> runs)
@@ -324,8 +405,9 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 .ToList();
 
         // One sequential driver over one compilation with three copies of UGG; the first also says which places hit a dial.
-        private static async Task<(IReadOnlyList<string> AsItIs, IReadOnlyList<string> CutByBudget, IReadOnlyList<string> CutByDepth)> RunCopiesAsync(Compilation compilation)
+        private static async Task<(IReadOnlyList<string> AsItIs, IReadOnlyList<string> CutByBudget, IReadOnlyList<string> CutByDepth)> RunCopiesAsync()
         {
+            var compilation = OwnSource();
             var seen = new ConcurrentQueue<object>();
             var first = new Copy();
             var site = first.Assembly.GetType(typeof(NarrowingSite).FullName!, throwOnError: true)!;
@@ -646,6 +728,31 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 .Where(path => !skipped.Any(part => path.Contains(part, StringComparison.Ordinal)))
                 .OrderBy(path => path, StringComparer.Ordinal);
             return sources.Select(path => Parse(root, path)).ToImmutableArray();
+        }
+
+        private static ImmutableArray<SyntaxTree> ParseOwnSourceInOrder(bool backward)
+        {
+            var root = SourceRoot();
+            var skipped = new[] { Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar };
+            var paths = Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories)
+                .Where(path => !skipped.Any(part => path.Contains(part, StringComparison.Ordinal)))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
+            var trees = new SyntaxTree[paths.Count];
+            for (int i = 0; i < paths.Count; i++)
+            {
+                int order = backward ? paths.Count - i : i + 1;
+                string relative = paths[i].Substring(root.Length + 1).Replace('\\', '/');
+                string taggedPath = string.Create(CultureInfo.InvariantCulture, $"{order:D5}/{relative}");
+                trees[backward ? paths.Count - 1 - i : i] = CSharpSyntaxTree.ParseText(
+                    File.ReadAllText(paths[i]),
+                    new CSharpParseOptions(LanguageVersion.Latest),
+                    taggedPath,
+                    encoding: null,
+                    TestContext.Current.CancellationToken);
+            }
+
+            return ImmutableArray.Create(trees);
         }
 
         private static CSharpCompilation CutSource() => Compile(CutTrees.Value);

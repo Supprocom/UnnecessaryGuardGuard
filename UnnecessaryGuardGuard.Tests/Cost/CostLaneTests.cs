@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -17,13 +18,36 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
         private const ulong Seed = 0x5EEDC0DE5EEDC0DEUL;
 
-        // Generated once for both tests; the determinism test generates a second time and compares the two.
-        private static readonly Lazy<GeneratedSource> Source = new(() => CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440));
+        // Held weakly so both tests can share the generated text when run back-to-back without pinning it for the rest of the process.
+        private static readonly Lock SourceLock = new();
+        private static WeakReference<GeneratedSource>? _cachedSource;
+
+        private static GeneratedSource AcquireSource()
+        {
+            lock (SourceLock)
+            {
+                if (_cachedSource is not null && _cachedSource.TryGetTarget(out GeneratedSource? existing))
+                {
+                    return existing;
+                }
+
+                GeneratedSource created = CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440);
+                _cachedSource = new WeakReference<GeneratedSource>(created);
+                return created;
+            }
+        }
+
+        private static (CostMeasurement Measurement, int FileCount, int Lines, int Guards, int Overrides, int Methods) PrepareMeasurement()
+        {
+            GeneratedSource source = AcquireSource();
+            var measurement = new CostMeasurement(source);
+            return (measurement, source.Files.Count, source.Lines, source.Guards, source.Overrides, source.Methods);
+        }
 
         [Fact]
         public void TheGeneratorIsDeterministicAndShapedAsDocumented()
         {
-            var first = Source.Value;
+            var first = AcquireSource();
             var second = CostSourceGenerator.Generate(Seed, fileCount: 400, linesPerFile: 440);
 
             Assert.Equal(400, first.Files.Count);
@@ -38,14 +62,13 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         [Fact(DisableParallelization = true)]
         public async Task MeasureUggAnalyzerTimeAgainstCompileTimeAsync()
         {
-            var source = Source.Value;
-            var measurement = new CostMeasurement(source);
+            var (measurement, fileCount, lines, guards, overrides, methods) = PrepareMeasurement();
 
             var (report, errors, findings, addedOverCompile) = await measurement.RunAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
 
             var header = string.Create(
                 CultureInfo.InvariantCulture,
-                $"--- {DateTime.UtcNow:O}: {source.Files.Count} files, {source.Lines} lines, {source.Guards} guards ({source.Lines / (double)source.Guards:F1} lines per guard), {source.Overrides} overrides, {source.Methods} methods, {Environment.ProcessorCount} cores\n");
+                $"--- {DateTime.UtcNow:O}: {fileCount} files, {lines} lines, {guards} guards ({lines / (double)guards:F1} lines per guard), {overrides} overrides, {methods} methods, {Environment.ProcessorCount} cores\n");
             TestContext.Current.SendDiagnosticMessage(header + report);
 
             Assert.Equal(0, errors);

@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -34,16 +36,34 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
             return data;
         }
 
+        private const string VeryLongOrChainName = "very long or chain";
+        private const string VeryLongSumChainName = "very long sum chain";
+
+        private static bool IsHeavyCorpusCase(string name) =>
+            string.Equals(name, VeryLongOrChainName, StringComparison.Ordinal)
+            || string.Equals(name, VeryLongSumChainName, StringComparison.Ordinal);
+
         [Theory]
         [MemberData(nameof(Sources))]
         public async Task AnalyzerNeverThrowsOnErroneousSourceAsync(string name, string source)
         {
+            var token = TestContext.Current.CancellationToken;
             var tree = CSharpSyntaxTree.ParseText(
                 source,
                 new CSharpParseOptions(LanguageVersion.Latest),
                 path: "/src/File0.cs",
                 encoding: Encoding.UTF8,
-                cancellationToken: TestContext.Current.CancellationToken);
+                cancellationToken: token);
+            if (IsHeavyCorpusCase(name))
+            {
+                using (await HeavyTestGate.AcquireAsync(token).ConfigureAwait(true))
+                {
+                    await RunHeavyCaseAsync(name, tree).ConfigureAwait(true);
+                }
+
+                return;
+            }
+
             var tasks = OptionSets.Select(options =>
             {
                 var compilation = AnalyzerHarness.CompileTrees(options, [tree]);
@@ -52,11 +72,26 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
             var results = await Task.WhenAll(tasks).ConfigureAwait(true);
             foreach (var diagnostics in results)
             {
-                var thrown = diagnostics.Where(d => d.Id.StartsWith("AD", System.StringComparison.Ordinal)).ToList();
-                Assert.True(
-                    thrown.Count == 0,
-                    "corpus AD0001: " + name + ": " + string.Join(" | ", thrown.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Split('\n')[0])));
+                AssertNoAdDiagnostics(name, diagnostics);
             }
+        }
+
+        private static async Task RunHeavyCaseAsync(string name, SyntaxTree tree)
+        {
+            // Run the three option sets sequentially so giant syntax trees do not triple peak RSS.
+            foreach (var options in OptionSets)
+            {
+                var diagnostics = await AnalyzerHarness.RunOnAsync(AnalyzerHarness.CompileTrees(options, [tree]), options, new UggAnalyzer()).ConfigureAwait(false);
+                AssertNoAdDiagnostics(name, diagnostics);
+            }
+        }
+
+        private static void AssertNoAdDiagnostics(string name, ImmutableArray<Diagnostic> diagnostics)
+        {
+            var thrown = diagnostics.Where(d => d.Id.StartsWith("AD", StringComparison.Ordinal)).ToList();
+            Assert.True(
+                thrown.Count == 0,
+                "corpus AD0001: " + name + ": " + string.Join(" | ", thrown.Select(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Split('\n')[0])));
         }
 
         private static IEnumerable<(string Name, string Source)> Corpus() => CorpusA().Concat(CorpusB()).Concat(CorpusC());
@@ -85,8 +120,8 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
 
         private static IEnumerable<(string Name, string Source)> CorpusB()
         {
-            yield return ("very long or chain", "class C { void M(int x) { if (" + string.Join(" || ", Enumerable.Range(0, 2000).Select(i => "x == " + i)) + ") throw new System.Exception(); } }");
-            yield return ("very long sum chain", "class C { void M(int a) { var b = " + string.Join(" + ", Enumerable.Repeat("a", 3000)) + "; if (b < 0) return; } }");
+            yield return (VeryLongOrChainName, "class C { void M(int x) { if (" + string.Join(" || ", Enumerable.Range(0, 2000).Select(i => "x == " + i)) + ") throw new System.Exception(); } }");
+            yield return (VeryLongSumChainName, "class C { void M(int a) { var b = " + string.Join(" + ", Enumerable.Repeat("a", 3000)) + "; if (b < 0) return; } }");
             yield return ("deep parentheses", "class C { void M(int x) { if (" + new string('(', 400) + "x < 0" + new string(')', 400) + ") return; } }");
             yield return ("deep block nesting", "class C { void M(int x) { " + string.Concat(Enumerable.Repeat("if (x < 0) { ", 300)) + "x = 1;" + string.Concat(Enumerable.Repeat(" }", 300)) + " } }");
             yield return ("catch without a type", "class C { void M() { try { } catch ( { } } }");

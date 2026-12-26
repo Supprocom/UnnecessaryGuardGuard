@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Linq.Expressions;
+using System.Reflection;
 using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Tests.Harness;
@@ -171,6 +174,139 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             Assert.NotEmpty(anew);
             Assert.Equal(anew, across);
+        }
+
+        [Fact]
+        public void ADiscardedRequestAttemptListsNoPlace()
+        {
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, Source);
+            var start = (IMethodSymbol)compilation.GetTypeByMetadataName("C")!.GetMembers("A").Single();
+            var place = start.DeclaringSyntaxReferences.Single().GetSyntax();
+            var limited = new CompilationFacts(compilation, isPackable: false, Limits with { CrossMethodSteps = 0 });
+            var dials = new DialHits();
+            Footprint outerReads;
+            using (dials.Enter())
+            using (Footprint.Record(out outerReads))
+            {
+                bool committed = InvokeRequestAttempt(limited, start, allowUpperBoundReuse: true, place, discardAttempt: true, out _);
+                Assert.False(committed);
+            }
+
+            Assert.Empty(dials.Sites);
+            Assert.Equal(0, dials.RefinementDepth);
+            Assert.Empty(PlacesOf(() => Footprint.Use(outerReads)));
+        }
+
+        [Fact]
+        public void ACommittedRequestAttemptListsItsPlacesAndEngineHitsOnce()
+        {
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, Source);
+            var start = (IMethodSymbol)compilation.GetTypeByMetadataName("C")!.GetMembers("A").Single();
+            var place = start.DeclaringSyntaxReferences.Single().GetSyntax();
+            var facts = new CompilationFacts(compilation, isPackable: false, Limits);
+            var dials = new DialHits();
+            Footprint outerReads;
+            using (dials.Enter())
+            using (Footprint.Record(out outerReads))
+            {
+                bool committed = InvokeRequestAttempt(facts, start, allowUpperBoundReuse: false, place, discardAttempt: false, out int value);
+                Assert.True(committed);
+                Assert.Equal(1, value);
+            }
+
+            var expected = new[] { DialKind.CrossMethodDepth + " " + place.Span };
+            var recorded = dials.Sites.Select(site => site.Kind + " " + site.Span).OrderBy(item => item, StringComparer.Ordinal).ToArray();
+            Assert.Equal(expected, recorded);
+            Assert.Equal(1, dials.RefinementDepth);
+            Assert.Equal(expected, PlacesOf(() => Footprint.Use(outerReads)));
+        }
+
+        [Fact]
+        public void PureCallReturnRespectsCachedHelperDepthMargin()
+        {
+            const string helperChain = """
+                public static class HelperChain
+                {
+                    public static int Top(int x) => First(x);
+                    private static int First(int x) => Second(x);
+                    private static int Second(int x) => Third(x);
+                    private static int Third(int x) => x + 1;
+                }
+                """;
+            var depthThree = AnalysisLimits.Defaults with { CrossMethodDepth = 3 };
+            var arg = ImmutableArray.Create(ValueFact.Top.WithRange(Interval.Point(5)));
+
+            var coldCompilation = AnalyzerHarness.Compile(HarnessOptions.Default, helperChain);
+            var coldTop = (IMethodSymbol)coldCompilation.GetTypeByMetadataName("HelperChain")!.GetMembers("Top").Single();
+            var coldFacts = new CompilationFacts(coldCompilation, isPackable: false, depthThree);
+            ValueFact? coldResult = null;
+            var coldPlaces = PlacesOf(() => coldResult = coldFacts.ReturnFactOfCall(coldTop, arg));
+
+            var warmCompilation = AnalyzerHarness.Compile(HarnessOptions.Default, helperChain);
+            var warmType = warmCompilation.GetTypeByMetadataName("HelperChain")!;
+            var warmTop = (IMethodSymbol)warmType.GetMembers("Top").Single();
+            var warmFirst = (IMethodSymbol)warmType.GetMembers("First").Single();
+            var warmSecond = (IMethodSymbol)warmType.GetMembers("Second").Single();
+            var warmFacts = new CompilationFacts(warmCompilation, isPackable: false, depthThree);
+            _ = warmFacts.ReturnFactOfCall(warmSecond, arg);
+            _ = warmFacts.ReturnFactOfCall(warmFirst, arg);
+            ValueFact? warmResult = null;
+            var warmPlaces = PlacesOf(() => warmResult = warmFacts.ReturnFactOfCall(warmTop, arg));
+
+            Assert.NotEmpty(coldPlaces);
+            Assert.Equal(coldPlaces, warmPlaces);
+            Assert.NotNull(coldResult);
+            Assert.NotNull(warmResult);
+            Assert.True(coldResult.SameAs(warmResult));
+        }
+
+        private static bool InvokeRequestAttempt(
+            CompilationFacts facts,
+            ISymbol key,
+            bool allowUpperBoundReuse,
+            SyntaxNode place,
+            bool discardAttempt,
+            out int result)
+        {
+            var tryAttempt = typeof(CompilationFacts).GetMethod("TryRunRequestAttempt", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .MakeGenericMethod(typeof(int));
+            var requestType = typeof(CompilationFacts).GetNestedType("Request", BindingFlags.NonPublic)!;
+            var markUpper = requestType.GetMethod("MarkUpperBoundReuse", BindingFlags.Instance | BindingFlags.Public)!;
+            var checkBudget = requestType.GetMethod("CheckBudget", BindingFlags.Instance | BindingFlags.Public)!;
+            var bodyMethod = typeof(DialPlaceCarryTests).GetMethod(nameof(RunRequestAttemptBody), BindingFlags.Static | BindingFlags.NonPublic)!;
+            var requestParam = Expression.Parameter(requestType, "request");
+            var callBody = Expression.Call(
+                bodyMethod,
+                Expression.Convert(requestParam, typeof(object)),
+                Expression.Constant(markUpper, typeof(MethodInfo)),
+                Expression.Constant(checkBudget, typeof(MethodInfo)),
+                Expression.Constant(place, typeof(SyntaxNode)),
+                Expression.Constant(discardAttempt, typeof(bool)));
+            var delegateType = typeof(Func<,>).MakeGenericType(requestType, typeof(int));
+            var body = Expression.Lambda(delegateType, callBody, requestParam).Compile();
+            object?[] arguments = [key, body, allowUpperBoundReuse, 0];
+            bool committed = (bool)tryAttempt.Invoke(facts, arguments)!;
+            result = (int)arguments[3]!;
+            return committed;
+        }
+
+        private static int RunRequestAttemptBody(
+            object request,
+            MethodInfo markUpper,
+            MethodInfo checkBudget,
+            SyntaxNode place,
+            bool discardAttempt)
+        {
+            DialHits.Note(DialKind.CrossMethodDepth, place);
+            DialHits.Current?.AddRefinementDepth();
+            if (discardAttempt)
+            {
+                _ = markUpper.Invoke(request, parameters: null);
+                Assert.True((bool)checkBudget.Invoke(request, parameters: null)!);
+                return 0;
+            }
+
+            return 1;
         }
     }
 }
