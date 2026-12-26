@@ -217,7 +217,35 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 }
             }
 
-            ProofReason[] snapshot = batchReasons.ToArray();
+            ReasonEvaluation eval = EvaluateBatchReasons(batchReasons.ToArray());
+            return new BatchProbeResult(
+                batch.Count,
+                nullnessTotal,
+                nullnessCount,
+                memberPartCount,
+                memberPartExamples,
+                eval.ReasonsCount,
+                eval.ChangedCount,
+                eval.EmptyReasonCount,
+                eval.LostCount,
+                eval.ChangedExamples,
+                eval.LostExamples,
+                eval.Undecided,
+                eval.Categories);
+        }
+
+        private readonly record struct ReasonEvaluation(
+            int ReasonsCount,
+            int ChangedCount,
+            int EmptyReasonCount,
+            int LostCount,
+            List<string> ChangedExamples,
+            List<string> LostExamples,
+            List<string> Undecided,
+            Dictionary<string, int> Categories);
+
+        private static ReasonEvaluation EvaluateBatchReasons(ProofReason[] snapshot)
+        {
             int changedCount = 0;
             int emptyReasonCount = 0;
             int lostCount = 0;
@@ -259,12 +287,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 }
             }
 
-            return new BatchProbeResult(
-                batch.Count,
-                nullnessTotal,
-                nullnessCount,
-                memberPartCount,
-                memberPartExamples,
+            return new ReasonEvaluation(
                 snapshot.Length,
                 changedCount,
                 emptyReasonCount,

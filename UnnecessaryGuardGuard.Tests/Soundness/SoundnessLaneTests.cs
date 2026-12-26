@@ -36,6 +36,27 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static readonly double[] ControlB = { 1.0, 1.0, 1.0 };
         private static readonly int[] ControlK = { 0, 0, 0 };
 
+        private static async Task<(LaneTally Tally, long Started, long Ended)> RunBatchAsync(BatchWorkItem item)
+        {
+            var batchTally = new LaneTally { Programs = item.Batch.Count };
+            foreach (ProgramSpec program in item.Batch)
+            {
+                batchTally.ProgramsByShape[program.Shape] = batchTally.ProgramsByShape.GetValueOrDefault(program.Shape) + 1;
+            }
+
+            ulong batchSeed;
+            unchecked
+            {
+                batchSeed = item.Seed ^ 0xA5A5A5A5UL ^ ((ulong)item.BatchIndex * 0x9E3779B97F4A7C15UL);
+            }
+
+            var inputRandom = new SoundnessRandom(batchSeed);
+            long started = Stopwatch.GetTimestamp();
+            await CheckBatchAsync(item.Batch, inputRandom, batchTally).ConfigureAwait(false);
+            long ended = Stopwatch.GetTimestamp();
+            return (batchTally, started, ended);
+        }
+
         [Fact]
         public async Task ReportedPartsCanBeRemovedWithoutChangingTheBehaviourAsync()
         {
@@ -70,22 +91,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             };
             await Parallel.ForEachAsync(workItems, parallelOptions, async (item, _) =>
             {
-                var batchTally = new LaneTally { Programs = item.Batch.Count };
-                foreach (ProgramSpec program in item.Batch)
-                {
-                    batchTally.ProgramsByShape[program.Shape] = batchTally.ProgramsByShape.GetValueOrDefault(program.Shape) + 1;
-                }
-
-                ulong batchSeed;
-                unchecked
-                {
-                    batchSeed = item.Seed ^ 0xA5A5A5A5UL ^ ((ulong)item.BatchIndex * 0x9E3779B97F4A7C15UL);
-                }
-
-                var inputRandom = new SoundnessRandom(batchSeed);
-                long started = Stopwatch.GetTimestamp();
-                await CheckBatchAsync(item.Batch, inputRandom, batchTally).ConfigureAwait(false);
-                long ended = Stopwatch.GetTimestamp();
+                var (batchTally, started, ended) = await RunBatchAsync(item).ConfigureAwait(false);
                 batchTimings[item.SeedIndex][item.BatchIndex] = (started, ended);
                 seedBatchTallies[item.SeedIndex][item.BatchIndex] = batchTally;
             }).ConfigureAwait(true);
