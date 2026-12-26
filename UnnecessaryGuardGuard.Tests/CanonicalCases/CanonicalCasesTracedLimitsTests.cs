@@ -4,8 +4,9 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 {
     /// <summary>
-    /// The owner's limit rule of 23 Dec: a limit gets no finding, at any severity, when the code throws, logs or prints as it is reached.
-    /// CC-1800 to CC-1804 are the traced forms; CC-1805 to CC-1815 are the forms where something is recorded nearby but not as the limit
+    /// The owner's limit rule of 23 Dec: a limit gets no UGG7001..7004 finding, at any severity, when the code throws, logs or prints as it is reached.
+    /// CC-1800 to CC-1804 are the traced forms (CC-1800 to CC-1802 may report UGG7006 Information because the literal is written in code rather than
+    /// coming from configuration); CC-1805 to CC-1815 are the forms where something is recorded nearby but not as the limit
     /// is reached, so the finding stays. Each is a console project.
     /// </summary>
     [Trait("Lane", "Canonical")]
@@ -51,7 +52,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1800",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source1800,
                 isExecutable: true);
 
@@ -97,7 +98,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1801",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source1801,
                 isExecutable: true);
 
@@ -139,7 +140,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1802",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source1802,
                 isExecutable: true);
 

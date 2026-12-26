@@ -122,14 +122,22 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             Assert.Equal(expected.MaxCancelsPerRun, System.Text.Json.JsonSerializer.Deserialize<ReadmeCancelOptions>("{\"MaxCancelsPerRun\":7}")!.MaxCancelsPerRun);
         }
 
-        /// <summary>The attribute declaration of docs/narrowings-and-limits.md makes a type configuration, so a bound read from it is no finding.</summary>
+        /// <summary>The attribute declaration of docs/narrowings-and-limits.md makes a type configuration, so UGG7001..7004 do not fire; UGG7006 (Information) notes the configured Take has no log or throw.</summary>
         [Fact]
         public async Task DocsConfigurationAttributeDeclarationMakesATypeConfigurationAsync()
         {
             var built = await _examples.OfAsync(nameof(ConfigurationAttribute)).ConfigureAwait(true);
 
             Assert.True(built.ExitCode == 0 && built.CompilerErrors.Count == 0, Describe(built) + "\n" + built.Log);
-            Assert.True(built.Findings.All(f => string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)), "the declared attribute does not make the type configuration; " + Describe(built));
+            Assert.True(
+                built.Findings.All(f => string.Equals(f.Id, "UGG0001", StringComparison.Ordinal)
+                    || (string.Equals(f.Id, "UGG7006", StringComparison.Ordinal) && string.Equals(f.Severity, "Info", StringComparison.Ordinal))),
+                "the declared attribute does not make the type configuration; " + Describe(built));
+            Assert.Contains(
+                built.Findings,
+                f => string.Equals(f.Id, "UGG7006", StringComparison.Ordinal)
+                    && string.Equals(f.Severity, "Info", StringComparison.Ordinal)
+                    && f.Message.Contains("Consider logging or throwing there.", StringComparison.Ordinal));
         }
 
         [Fact]

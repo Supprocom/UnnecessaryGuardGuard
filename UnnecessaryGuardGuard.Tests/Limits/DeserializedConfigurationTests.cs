@@ -67,8 +67,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         {
             var found = await ClassSevenAsync("[UnnecessaryGuardGuard.Configuration]", "Made(json)").ConfigureAwait(true);
 
-            var ids = found.Select(d => d.Id + ":" + d.Severity).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            // UGG7006 (Information) reports the proven [Configuration] loop bound `max` without a log or throw; UGG7001..7004 keep their exact Warnings.
+            var ids = found
+                .Where(d => !(string.Equals(d.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info))
+                .Select(d => d.Id + ":" + d.Severity)
+                .OrderBy(x => x, StringComparer.Ordinal)
+                .ToArray();
             Assert.Equal(AllWarning, ids);
+            Assert.Contains(found, d => string.Equals(d.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info);
         }
 
         [Fact]
@@ -76,7 +82,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         {
             var found = await ClassSevenAsync("[UnnecessaryGuardGuard.Configuration]", "JsonSerializer.Deserialize<Settings>(json)!").ConfigureAwait(true);
 
-            Assert.DoesNotContain(found, d => d.Severity == DiagnosticSeverity.Info);
+            // UGG7006 (Information) reports the proven [Configuration] loop bound `max` without a log or throw; no other Class 3 or Class 7 finding is Info.
+            Assert.DoesNotContain(found, d => d.Severity == DiagnosticSeverity.Info && !string.Equals(d.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal));
+            Assert.Contains(found, d => string.Equals(d.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info);
             Assert.Contains(found, d => string.Equals(d.Id, "UGG7004", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
         }
     }

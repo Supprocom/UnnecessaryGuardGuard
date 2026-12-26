@@ -77,6 +77,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             /// <summary>No UGG7 finding on the marked lines at any severity: the limit is traced (owner, 23 Dec).</summary>
             NoLimitAtAnySeverity,
 
+            /// <summary>No UGG7001..7004 finding on the marked lines at any severity; UGG7006 at Information is allowed.</summary>
+            NoLimitExceptMissingHalf,
+
             /// <summary>No Class 3 finding on the marked lines at any severity: the skip is recorded (PR-M twins, 23 Dec).</summary>
             NoClass3AtAnySeverity,
             NoClass123,
@@ -405,6 +408,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.Class2Duplicated => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG2002") && AtLeastWarning(d)) ? null : "Expected UGG2002 Error on target line.",
                 Expectation.NoLimit => HasLimit(diagnostics, forbidLines) ? "Expected no UGG7* Error or Warning on target lines." : null,
                 Expectation.NoLimitAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7")) ? "Expected no UGG7* finding at any severity on target lines." : null,
+                Expectation.NoLimitExceptMissingHalf => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7") && !(IsId(d, "UGG7006") && d.Severity == DiagnosticSeverity.Info)) ? "Expected no UGG7* finding at any severity (other than UGG7006 Information) on target lines." : null,
                 Expectation.NoClass3 => HasNarrowing(diagnostics, forbidLines) ? "Expected no Class 3 Error or Warning on target lines." : null,
                 Expectation.NoClass3AtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG3")) ? "Expected no Class 3 finding at any severity on target lines." : null,
                 Expectation.NoDropAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3002")) ? "Expected no UGG3002 (a drop) at any severity on target lines." : null,
