@@ -49,6 +49,11 @@ namespace UnnecessaryGuardGuard.Analysis
                 return DiagnosticSeverity.Error;
             }
 
+            if (_build.InjectedLock)
+            {
+                return AsTheBuildSays(descriptor, tree);
+            }
+
             DiagnosticSeverity? requested = Requested(descriptor, tree);
             DiagnosticSeverity severity = requested.GetValueOrDefault(DiagnosticIds.IsLimits(id) ? DiagnosticSeverity.Error : descriptor.DefaultSeverity);
             if (DiagnosticIds.IsLimits(id) && (severity < DiagnosticSeverity.Warning || (requested is null && _build.WarningsNotAsErrors.Contains(id))))
@@ -68,6 +73,45 @@ namespace UnnecessaryGuardGuard.Analysis
 
             return severity;
         }
+
+        // The severity the project's own build would give; a finding the project switched off is still shown, at its default severity.
+        private DiagnosticSeverity AsTheBuildSays(DiagnosticDescriptor descriptor, SyntaxTree? tree)
+        {
+            DiagnosticSeverity severity = SwitchedOff(descriptor, tree)
+                ? descriptor.DefaultSeverity
+                : Requested(descriptor, tree) ?? descriptor.DefaultSeverity;
+            return severity == DiagnosticSeverity.Warning && RaisedByWarningsAsErrors(descriptor.Id) ? DiagnosticSeverity.Error : severity;
+        }
+
+        // NoWarn, or none or silent in the setting that counts for the ID: its own line first, then its category or all analyzers.
+        private bool SwitchedOff(DiagnosticDescriptor descriptor, SyntaxTree? tree)
+        {
+            string id = descriptor.Id;
+            if (_compilation.Options.SpecificDiagnosticOptions.TryGetValue(id, out ReportDiagnostic specific) && specific == ReportDiagnostic.Suppress)
+            {
+                return true;
+            }
+
+            if (tree is null)
+            {
+                return ProjectSetting(descriptor) is ReportDiagnostic.Suppress or ReportDiagnostic.Hidden;
+            }
+
+            SyntaxTreeOptionsProvider? trees = _compilation.Options.SyntaxTreeOptionsProvider;
+            if (trees is not null
+                && (trees.TryGetDiagnosticValue(tree, id, CancellationToken.None, out ReportDiagnostic own) || trees.TryGetGlobalDiagnosticValue(id, CancellationToken.None, out own))
+                && own != ReportDiagnostic.Default)
+            {
+                return own is ReportDiagnostic.Suppress or ReportDiagnostic.Hidden;
+            }
+
+            return Said(tree, "dotnet_analyzer_diagnostic.category-" + descriptor.Category + ".severity") is { } grouped
+                ? grouped == ReportDiagnostic.Suppress || IsSilent(tree, "dotnet_analyzer_diagnostic.category-" + descriptor.Category + ".severity")
+                : Said(tree, BulkKey) == ReportDiagnostic.Suppress || IsSilent(tree, BulkKey);
+        }
+
+        private bool IsSilent(SyntaxTree tree, string key) =>
+            string.Equals((_options.GetOptions(tree).TryGetValue(key, out string? inTree) ? inTree : RawGlobal(key))?.Trim(), "silent", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Reports the finding through a configurable descriptor by default (returning null when suppressed at <see cref="Location.None"/>), or through a locked descriptor when <see cref="BuildProperties.NarrowingLocked"/> is true.</summary>
         public Diagnostic? Apply(Diagnostic diagnostic)

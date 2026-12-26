@@ -22,6 +22,9 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         /// <summary>When true, the build sets <c>UnnecessaryGuardGuardNarrowingLocked</c> (spec 5, locked mode).</summary>
         public bool NarrowingLocked { get; init; }
 
+        /// <summary>The lock is the one <c>ugg report --inject</c> sets.</summary>
+        public bool InjectedLock { get; init; }
+
         /// <summary>The build's <c>TreatWarningsAsErrors</c>.</summary>
         public bool TreatWarningsAsErrors { get; init; }
 
