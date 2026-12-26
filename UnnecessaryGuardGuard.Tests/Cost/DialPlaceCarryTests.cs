@@ -181,7 +181,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         {
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, Source);
             var start = (IMethodSymbol)compilation.GetTypeByMetadataName("C")!.GetMembers("A").Single();
-            var place = start.DeclaringSyntaxReferences.Single().GetSyntax();
+            var place = start.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.Current.CancellationToken);
             var limited = new CompilationFacts(compilation, isPackable: false, Limits with { CrossMethodSteps = 0 });
             var dials = new DialHits();
             Footprint outerReads;
@@ -202,7 +202,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         {
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, Source);
             var start = (IMethodSymbol)compilation.GetTypeByMetadataName("C")!.GetMembers("A").Single();
-            var place = start.DeclaringSyntaxReferences.Single().GetSyntax();
+            var place = start.DeclaringSyntaxReferences.Single().GetSyntax(TestContext.Current.CancellationToken);
             var facts = new CompilationFacts(compilation, isPackable: false, Limits);
             var dials = new DialHits();
             Footprint outerReads;
