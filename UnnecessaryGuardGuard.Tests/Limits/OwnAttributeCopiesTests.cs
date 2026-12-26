@@ -53,20 +53,25 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public async Task ATypeMarkedWithTheProjectsOwnDeclarationIsConfigurationAsync() =>
             Assert.Empty(await LimitsAsync("[UnnecessaryGuardGuard.Configuration]", ImmutableArray<MetadataReference>.Empty, Declaration).ConfigureAwait(true));
 
+        // A referenced project: an editor has it with its source, a build as an emitted image.
+        private const string Marking = Declaration + "\n[UnnecessaryGuardGuard.Configuration] public sealed class Settings { public int Max { get; set; } }";
+
+        [Fact]
+        public void AMarkedTypeOfAProjectReferencedWithItsSourceIsAConfigurationType()
+        {
+            var project = AnalyzerHarness.Compile(new HarnessOptions { AssemblyName = "Marking" }, Marking).ToMetadataReference();
+
+            Assert.Equal("Settings", Assert.Single(Resolved(project)).Name);
+        }
+
+        [Fact]
+        public void TheSameProjectReferencedAsAnImageGivesNoConfigurationType() => Assert.Empty(Resolved(InMemoryLibrary.Build("Marking", Marking)));
+
+        private static ImmutableHashSet<INamedTypeSymbol> Resolved(MetadataReference reference) =>
+            ConfigurationTypes.Resolve(AnalyzerHarness.Compile(HarnessOptions.Default with { ExtraReferences = new[] { reference } }, "class C { }"), [], []);
+
         [Fact]
         public async Task ATypeMarkedWithOneLibrarysDeclarationIsConfigurationAsync() =>
             Assert.Empty(await LimitsAsync("[UnnecessaryGuardGuard.Configuration]", ImmutableArray.Create(Library("First", shared: true))).ConfigureAwait(true));
-
-        [Fact]
-        public void ALibraryThatMarksItsTypeWithAnotherLibrarysDeclarationGivesAConfigurationType()
-        {
-            var declaring = InMemoryLibrary.Build("Declaring", "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"Marking\")]\n" + Declaration);
-            var marking = InMemoryLibrary.Build("Marking", "[UnnecessaryGuardGuard.Configuration] public sealed class Settings { public int Max { get; set; } }", declaring);
-            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default with { ExtraReferences = new[] { declaring, marking } }, "class C { }");
-
-            var found = ConfigurationTypes.Resolve(compilation, [], []);
-
-            Assert.Equal("Settings", Assert.Single(found).Name);
-        }
     }
 }

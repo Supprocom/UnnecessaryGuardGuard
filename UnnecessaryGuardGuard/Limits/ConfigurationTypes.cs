@@ -270,24 +270,18 @@ namespace UnnecessaryGuardGuard.Limits
         private static List<INamedTypeSymbol> MarkedTypes(Compilation compilation) =>
             Marked.GetValue(compilation, static key => new Lazy<List<INamedTypeSymbol>>(() => FindMarked(key))).Value;
 
-        // Only an assembly that declares a marker attribute, or one that references such an assembly (whose internals it may share),
-        // can carry it: the analysed code references every reference, so it is among them when any assembly declares one.
+        // Only a type declared in source can become a configuration type (Visit), so only the analysed code and the references that are
+        // there with their source (a referenced project in an editor, retargeted ones too) are walked, never one from metadata, and only
+        // when some assembly declares the marker at all.
         private static List<INamedTypeSymbol> FindMarked(Compilation compilation)
         {
             var found = new List<INamedTypeSymbol>();
-            var declaring = new HashSet<IAssemblySymbol>(
-                compilation.GetTypesByMetadataName(MarkerAttributeName).Select(type => type.ContainingAssembly),
-                SymbolEqualityComparer.Default);
-            if (declaring.Count == 0)
+            if (!compilation.GetTypesByMetadataName(MarkerAttributeName).IsEmpty)
             {
-                return found;
-            }
-
-            foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols.Add(compilation.Assembly))
-            {
-                if (declaring.Contains(assembly) || assembly.Modules.Any(module => module.ReferencedAssemblySymbols.Any(declaring.Contains)))
+                VisitMarked(compilation.Assembly.GlobalNamespace, found);
+                foreach (var referenced in compilation.SourceModule.ReferencedAssemblySymbols.Where(assembly => assembly.GlobalNamespace.Locations.Any(location => location.IsInSource)))
                 {
-                    VisitMarked(assembly.GlobalNamespace, found);
+                    VisitMarked(referenced.GlobalNamespace, found);
                 }
             }
 
