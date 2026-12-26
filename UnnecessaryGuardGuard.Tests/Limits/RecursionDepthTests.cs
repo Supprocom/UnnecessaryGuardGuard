@@ -37,16 +37,23 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Fact]
         public async Task AConstantDepthCapThatThrowsIsNoFindingAsync()
         {
-            var found = await LimitsOfAsync("""
+            var all = await RunAsync("""
                 private const int Cap = 4;
                 private static bool Reads(int depth)
                 {
                     if (depth > Cap) throw new InvalidOperationException();
                     return Reads(depth + 1);
                 }
-                """);
+                """).ConfigureAwait(true);
 
-            Assert.Empty(found);
+            // UGG7006 (Information) notes that the traced constant does not come from configuration; UGG7001..7004 stay empty at every severity.
+            Assert.DoesNotContain(
+                all,
+                d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)
+                    && !(string.Equals(d.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal) && d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Info));
+            var hint = Assert.Single(all, d => string.Equals(d.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal));
+            Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Info, hint.Severity);
+            Assert.Equal("Cap", hint.Location.SourceTree?.GetText(TestContext.Current.CancellationToken).ToString(hint.Location.SourceSpan));
         }
 
         [Fact]

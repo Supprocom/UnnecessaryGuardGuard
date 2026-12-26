@@ -2,11 +2,12 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Limits
 {
-    /// <summary>A limit that throws, logs or prints when it is reached is no finding (owner, 23 Dec); one that doesn't still is.</summary>
+    /// <summary>A limit that throws, logs or prints when it is reached is no UGG7001..7004 finding (owner, 23 Dec; UGG7006 Information still notes a traced literal not from configuration); one that doesn't still is.</summary>
     public sealed class TracedLimitTests
     {
         private const string Orders = "public void M(List<int> orders, List<int> others, bool flag)";
@@ -24,7 +25,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         private static async Task<string[]> LimitsAsync(string members)
         {
             var all = await LimitsTestSupport.RunAsync(members).ConfigureAwait(true);
-            return all.Where(found => found.Id.StartsWith("UGG7", StringComparison.Ordinal)).Select(found => found.ToString()).ToArray();
+            // UGG7006 (Information) notes traced literal limits that do not come from configuration; keep UGG7001..7004 (and any non-Info UGG7006) checked at every severity.
+            return all
+                .Where(found => found.Id.StartsWith("UGG7", StringComparison.Ordinal)
+                    && !(string.Equals(found.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal) && found.Severity == DiagnosticSeverity.Info))
+                .Select(found => found.ToString())
+                .ToArray();
         }
 
         private static string Body(string statements) => Orders + "\n{\n" + statements + "\n}";
@@ -220,7 +226,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public enum Rank { Low, Middle, High } public bool M(Rank rank) { return rank < Rank.High; }")]
         public async Task AComparisonWithAnEnumConstantIsNoFinding(string members)
         {
-            Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
+            var all = await LimitsTestSupport.RunAsync(members).ConfigureAwait(true);
+            Assert.Empty(all.Where(found => found.Id.StartsWith("UGG7", StringComparison.Ordinal)));
         }
 
         [Theory]

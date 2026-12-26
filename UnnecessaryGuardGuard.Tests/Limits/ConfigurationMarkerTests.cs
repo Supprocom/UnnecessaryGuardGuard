@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Limits.LimitsTestSupport;
 
@@ -15,9 +16,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
     /// </summary>
     public sealed class ConfigurationMarkerTests
     {
-        private static async Task<List<string>> LimitFindingsAsync(string members) =>
+        private static async Task<List<Diagnostic>> LimitDiagnosticsAsync(string members) =>
             (await RunAsync(members).ConfigureAwait(true))
                 .Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal))
+                .ToList();
+
+        private static async Task<List<string>> LimitFindingsAsync(string members) =>
+            (await LimitDiagnosticsAsync(members).ConfigureAwait(true))
                 .Select(d => d.Id + " " + d.GetMessage(CultureInfo.InvariantCulture))
                 .ToList();
 
@@ -39,14 +44,18 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Fact]
         public async Task TheSameBoundReadFromAPropertyOfAMarkedTypeIsNotFlagged()
         {
-            var found = await LimitFindingsAsync(Fill + """
+            var found = await LimitDiagnosticsAsync(Fill + """
                 [UnnecessaryGuardGuard.Configuration]
                 public sealed class Marked { public int Cap { get; init; } = 100; }
 
                 public void Run(Marked limits) { for (var i = 0; i < limits.Cap; i++) { Sink.Add(i); } }
                 """);
 
-            Assert.Empty(found);
+            // A proven [Configuration] loop bound with no log or throw emits UGG7006 (Information) only; UGG7001..7004 stay empty at every severity.
+            var hint = Assert.Single(found);
+            Assert.Equal(DiagnosticIds.MissingLimitHalf, hint.Id);
+            Assert.Equal(DiagnosticSeverity.Info, hint.Severity);
+            Assert.Contains("Consider logging or throwing there.", hint.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         [Fact]
@@ -64,7 +73,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Fact]
         public async Task AReadOfALimitThroughAStaticCurrentIsNotFlagged()
         {
-            var found = await LimitFindingsAsync(Fill + """
+            var found = await LimitDiagnosticsAsync(Fill + """
                 [UnnecessaryGuardGuard.Configuration]
                 public sealed record Lim
                 {
@@ -81,7 +90,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 public void Run() { for (var i = 0; i < Lim.Current.Steps; i++) { Sink.Add(i); } }
                 """);
 
-            Assert.Empty(found);
+            // A proven [Configuration] loop bound with no log or throw emits UGG7006 (Information) only; UGG7001..7004 stay empty at every severity.
+            var hint = Assert.Single(found);
+            Assert.Equal(DiagnosticIds.MissingLimitHalf, hint.Id);
+            Assert.Equal(DiagnosticSeverity.Info, hint.Severity);
+            Assert.Contains("Consider logging or throwing there.", hint.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         [Fact]
