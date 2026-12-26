@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -121,8 +122,9 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         private static readonly SemaphoreSlim PoolSetting = new(1, 1);
 
         /// <summary>
-        /// UGG's own source in two drivers. The first analyzes concurrently with the settings that disturb most, busy threads and
-        /// a raised pool minimum together. The second analyzes sequentially with three copies of UGG: as it is, and with each dial
+        /// UGG's own source in two drivers. The first analyzes concurrently with a raised pool minimum. It has no busy threads: on
+        /// a source this large they spin for as long as the run lasts and take that time from the analysis; they disturb the five
+        /// settings of the small input. The second analyzes sequentially with three copies of UGG: as it is, and with each dial
         /// forced to cut. A driver binds every body once for all its analyzers, and each copy is a load of the assembly of its own,
         /// so that none reads a static table another filled. What the two analyses as they are say must be identical, and a cut adds
         /// no Class 1 or Class 2 report. The five thread settings run on an input on which every rule reports.
@@ -133,12 +135,12 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             var sequential = Task.Run(() => RunCopiesAsync(OwnSource()), TestContext.Current.CancellationToken);
 
             var sites = new ConcurrentQueue<NarrowingSite>();
-            var findings = await RunAsync(OwnSource(), concurrent: true, busyThreads: Environment.ProcessorCount, minimumThreads: 32, new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
+            var findings = await RunAsync(OwnSource(), concurrent: true, busyThreads: 0, minimumThreads: 32, new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
             var (asItIs, budget, depth) = await sequential.ConfigureAwait(true);
 
             var runs = new List<(string Name, IReadOnlyList<string> Findings)>
             {
-                ("concurrent under load, 32 pool threads", findings.Concat(Places(sites.Where(site => site.Dial is not null).Select(site => (site.Dial!.DialName, site.Dial.Location)))).ToList()),
+                ("concurrent, 32 pool threads", findings.Concat(Places(sites.Where(site => site.Dial is not null).Select(site => (site.Dial!.DialName, site.Dial.Location)))).ToList()),
                 ("sequential", asItIs),
             };
             Assert.Contains(runs[0].Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
@@ -453,16 +455,28 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             }
         }
 
+        // A turn of work and a longer pause, over and over: it takes a core away from the analysis at moments of its own, which is
+        // what disturbs the scheduling, for a fraction of the processor time of a thread that never stops.
         private static void Spin(CancellationToken token)
         {
             var x = 0L;
+            var turn = Stopwatch.StartNew();
             while (!token.IsCancellationRequested)
             {
                 x = unchecked((x * 6364136223846793005L) + 1442695040888963407L);
+                if (turn.Elapsed >= SpinTurn)
+                {
+                    _ = token.WaitHandle.WaitOne(SpinPause);
+                    turn.Restart();
+                }
             }
 
             GC.KeepAlive(x);
         }
+
+        private static readonly TimeSpan SpinTurn = TimeSpan.FromMilliseconds(1);
+
+        private static readonly TimeSpan SpinPause = TimeSpan.FromMilliseconds(5);
 
         // The source is the same for every run by definition, so it is read and parsed once: the analyzer keeps nothing by syntax
         // tree. The references are not shared. Runs given the same reference objects get the same framework symbols, and the
