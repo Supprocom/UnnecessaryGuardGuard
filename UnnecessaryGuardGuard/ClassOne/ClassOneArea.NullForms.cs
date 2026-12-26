@@ -86,7 +86,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            foreach (IGrouping<IOperation, IBinaryOperation> group in comparisons.GroupBy(test => EnclosingFunction(test) ?? block))
+            foreach (IGrouping<IOperation, IBinaryOperation> group in comparisons.GroupBy(test => EnclosingFunction(test) ?? top))
             {
                 MethodFacts? facts = CreateFacts(group.Key, owner, state, state.Facts, state.ProofMode, removedConditions: null, group.Cast<IOperation>().ToList());
                 if (facts is null)
