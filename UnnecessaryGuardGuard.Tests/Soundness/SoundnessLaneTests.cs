@@ -401,7 +401,6 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 return null;
             }
 
-            round.Source = source;
             round.Facts = new Lazy<FullFacts>(() => new FullFacts(AnalyzerHarness.Compile(HarnessOptions.Default, source)));
 
             // Load the instrumented original so PairedCheck records which guards ran; let the compilation and full diagnostic list go out of scope before executing paired variants.
@@ -469,9 +468,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         {
             public int Number { get; set; }
 
-            /// <summary>The source the round's reports were made on, and the full fact engine over it (built when first asked).</summary>
-            public string Source { get; set; } = string.Empty;
-
+            /// <summary>The full fact engine over the round's source (built when first asked).</summary>
             public Lazy<FullFacts> Facts { get; set; } = new(() => throw new InvalidOperationException("No round source."));
 
             public Dictionary<ProgramSpec, HashSet<(int Guard, int Part)>> Removed { get; } = new();
