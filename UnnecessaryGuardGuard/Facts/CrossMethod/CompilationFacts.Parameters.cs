@@ -25,6 +25,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var sites = Index.SitesOf(method);
+            if (sites.Count == 0)
+            {
+                return ValueFact.Top;
+            }
+
             if (!_hasContractAttributes && HasImmediateOpenParameterForwarding(sites, parameter))
             {
                 return OverBudget(request) ? ValueFact.Top : FactTypes.TopOf(parameter.Type);
@@ -112,8 +117,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return ReferenceEquals(firstExpr, call);
         }
 
-        private static IArgumentOperation? FindParameterArgument(CallSite site, IParameterSymbol parameter) =>
-            site.Arguments.FirstOrDefault(a => a.Parameter is { } p && SymbolEqualityComparer.Default.Equals(p.OriginalDefinition, parameter));
+        private static IArgumentOperation? FindParameterArgument(CallSite site, IParameterSymbol parameter)
+        {
+            for (int i = 0; i < site.Arguments.Length; i++)
+            {
+                IArgumentOperation argument = site.Arguments[i];
+                if (argument.Parameter is { } param && SymbolEqualityComparer.Default.Equals(param.OriginalDefinition, parameter))
+                {
+                    return argument;
+                }
+            }
+
+            return null;
+        }
 
         private static System.Collections.Generic.Dictionary<IOperation, System.Collections.Generic.List<IOperation>> GroupParameterArgumentsByRoot(
             System.Collections.Generic.IReadOnlyList<CallSite> sites,
@@ -151,6 +167,20 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public ValueFact MemberFactOf(IParameterSymbol parameter, IPropertySymbol member)
         {
             var key = (parameter.OriginalDefinition, member.OriginalDefinition);
+            System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)> active = _activeMemberQueries ??= new(MemberFactKeyComparer.Instance);
+            if (active.Count > 0 && active.Contains(key))
+            {
+                _activeMemberCuts++;
+                return ValueFact.Top;
+            }
+
+            if (active.Count >= _limits.CrossMethodDepth)
+            {
+                Analysis.DialHits.Note(Analysis.DialKind.CrossMethodDepth, parameter.ContainingSymbol.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
+                _activeMemberCuts++;
+                return ValueFact.Top;
+            }
+
             if (_memberFacts.TryGetValue(key, out System.Lazy<Tracked<MemberFactAnswer>>? cached) && cached.IsValueCreated)
             {
                 Tracked<MemberFactAnswer> ready = cached.Value;
@@ -159,19 +189,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ready.Value.Fact;
             }
 
-            System.Collections.Generic.HashSet<(ISymbol Parameter, ISymbol Member)> active = _activeMemberQueries ??= new(MemberFactKeyComparer.Instance);
-            if (active.Count >= _limits.CrossMethodDepth && !active.Contains(key))
-            {
-                Analysis.DialHits.Note(Analysis.DialKind.CrossMethodDepth, parameter.ContainingSymbol.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax());
-                _activeMemberCuts++;
-                return ValueFact.Top;
-            }
-
-            if (!active.Add(key))
-            {
-                _activeMemberCuts++;
-                return ValueFact.Top;
-            }
+            active.Add(key);
 
             try
             {
@@ -239,6 +257,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return RunRequest(parameter, request =>
             {
                 var sites = Index.SitesOf(method);
+                if (sites.Count == 0)
+                {
+                    return ValueFact.Top;
+                }
+
                 System.Collections.Generic.Dictionary<IOperation, System.Collections.Generic.List<IOperation>> askedByRoot = GroupParameterArgumentsByRoot(sites, parameter);
                 ValueFact? joined = null;
                 foreach (var site in sites)
