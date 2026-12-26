@@ -16,16 +16,14 @@ A finding goes away when the code is fixed, or when an override comment explains
 
 Add the analyzer to each project:
 
-```xml
-<ItemGroup>
-  <PackageReference Include="Supprocom.UnnecessaryGuardGuard" Version="0.1.2" PrivateAssets="all" />
-</ItemGroup>
+```bash
+dotnet add package Supprocom.UnnecessaryGuardGuard
 ```
 
 Install the `ugg` command, used for reports:
 
 ```bash
-dotnet tool install --global Supprocom.UnnecessaryGuardGuard.Tool --version 0.1.2
+dotnet tool install --global Supprocom.UnnecessaryGuardGuard.Tool
 ```
 
 Requirements:
