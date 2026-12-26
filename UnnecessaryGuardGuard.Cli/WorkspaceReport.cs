@@ -133,7 +133,6 @@ namespace UnnecessaryGuardGuard.Cli
             var isProject = targetFile.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase);
             var injectFile = inject ? WriteInjectTargetsFile() : null;
             MSBuildWorkspace? workspace = null;
-            var transferred = false;
             try
             {
                 var properties = CreateWorkspaceProperties(treatWarningsAsErrorsFalse: true, injectFile);
@@ -147,18 +146,16 @@ namespace UnnecessaryGuardGuard.Cli
                 if (sharedWorkspace is not null)
                 {
                     sharedWorkspace.Set(targetFile, injectFile is not null, treatWarningsAsErrorsFalse: true, workspace, solution, injectFile, prepared);
-                    transferred = true;
+                    workspace = null;
+                    injectFile = null;
                 }
 
                 return result;
             }
             finally
             {
-                if (!transferred)
-                {
-                    workspace?.Dispose();
-                    DeleteIfExists(injectFile);
-                }
+                workspace?.Dispose();
+                DeleteIfExists(injectFile);
             }
         }
 
@@ -298,27 +295,7 @@ namespace UnnecessaryGuardGuard.Cli
             var loadedConfigs = (await Task.WhenAll(configTasks).ConfigureAwait(false))
                 .ToDictionary(item => item.Id, item => item.Configs);
 
-            var propertyFiles = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var project in ordered)
-            {
-                if (project.FilePath is not { } projectFile)
-                {
-                    continue;
-                }
-
-                var hasTargets = HasTargetsVersion(loadedConfigs[project.Id]);
-                var needTfm = needTfmByProject is not null && needTfmByProject.TryGetValue(project.Id, out var value) && value;
-                if ((!hasTargets || needTfm) && project.SupportsCompilation)
-                {
-                    propertyFiles.Add(projectFile);
-                }
-            }
-
-            var propertyTasks = propertyFiles
-                .Select(async file => (File: file, Properties: await ReadMsBuildPropertiesAsync(file, workspaceProperties, cancellationToken).ConfigureAwait(false)))
-                .ToArray();
-            var queriedByFile = (await Task.WhenAll(propertyTasks).ConfigureAwait(false))
-                .ToDictionary(item => item.File, item => item.Properties, StringComparer.Ordinal);
+            var queriedByFile = await LoadMissingBuildPropertiesAsync(ordered, loadedConfigs, workspaceProperties, needTfmByProject, cancellationToken).ConfigureAwait(false);
 
             var compilations = new Dictionary<ProjectId, Compilation>();
             var prepared = new Dictionary<ProjectId, PreparedWorkspaceProject>();
@@ -351,6 +328,36 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             return prepared;
+        }
+
+        private static async Task<Dictionary<string, ImmutableDictionary<string, string>>> LoadMissingBuildPropertiesAsync(
+            IReadOnlyList<Project> ordered,
+            IReadOnlyDictionary<ProjectId, AnalyzerConfigSet> loadedConfigs,
+            IReadOnlyDictionary<string, string> workspaceProperties,
+            IReadOnlyDictionary<ProjectId, bool>? needTfmByProject,
+            CancellationToken cancellationToken)
+        {
+            var propertyFiles = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var project in ordered)
+            {
+                if (project.FilePath is not { } projectFile)
+                {
+                    continue;
+                }
+
+                var hasTargets = HasTargetsVersion(loadedConfigs[project.Id]);
+                var needTfm = needTfmByProject is not null && needTfmByProject.TryGetValue(project.Id, out var value) && value;
+                if ((!hasTargets || needTfm) && project.SupportsCompilation)
+                {
+                    propertyFiles.Add(projectFile);
+                }
+            }
+
+            var propertyTasks = propertyFiles
+                .Select(async file => (File: file, Properties: await ReadMsBuildPropertiesAsync(file, workspaceProperties, cancellationToken).ConfigureAwait(false)))
+                .ToArray();
+            return (await Task.WhenAll(propertyTasks).ConfigureAwait(false))
+                .ToDictionary(item => item.File, item => item.Properties, StringComparer.Ordinal);
         }
 
         internal static Task<PreparedWorkspaceProject?> PrepareProjectAsync(
