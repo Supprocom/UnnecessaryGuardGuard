@@ -506,7 +506,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             bool canHalf = !hasSideEffects
                 && key.Kind is TrackedKind.Local or TrackedKind.Parameter
                 && FactTypes.FamilyOf(key.Type) == FactFamily.Integer
-                && UnwrapsToTwoArgumentCall(value);
+                && UnwrapsToMultiArgumentCall(value);
             var created = new StorePlan(hasSideEffects, definition, canHalf);
             _storePlans[planKey] = created;
             return created;
@@ -563,7 +563,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
         }
 
-        private static bool UnwrapsToTwoArgumentCall(IOperation value)
+        private static bool UnwrapsToMultiArgumentCall(IOperation value)
         {
             IOperation core = value;
             while (core is IConversionOperation { IsTryCast: false, OperatorMethod: null } conv)
@@ -572,8 +572,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             // UGG override: UGG7001
-            // Why: the source of the 2 is the .NET signature: Math.Min and the other two-value picks read here take two arguments.
-            return core is IInvocationOperation { Arguments.Length: 2 };
+            // Why: the source of the 2 is that a half-relation or upper-bound pick compares at least two arguments (x and n - x); every operand and type fit are verified before tagging.
+            return core is IInvocationOperation { Arguments.Length: >= 2 };
         }
 
         // "result[i] = v" where v was defined as "a[i] op b[i]" with op one of +, - and *: the store may alias a or b (two spans

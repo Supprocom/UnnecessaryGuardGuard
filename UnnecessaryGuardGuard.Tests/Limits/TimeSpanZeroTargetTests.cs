@@ -87,6 +87,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public static class R { public static DateTimeOffset At(DateTime when, TimeSpan by) { var all = new[] { by }; return new(when, all[0]); } }", "_ = R.At(now, TimeSpan.Zero);")]
         [InlineData("public static class R { public static DateTimeOffset At(DateTime when, TimeSpan by) { var pair = (by, 1); return new(when, pair.Item1); } }", "_ = R.At(now, TimeSpan.Zero);")]
         [InlineData("public static class R { public static DateTimeOffset At(DateTime when, TimeSpan by) { TimeSpan[] all = [by]; foreach (var one in all) { return new(when, one); } return default; } }", "_ = R.At(now, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) { Func<TimeSpan> f = () => by; return Task.CompletedTask; } }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static DateTimeOffset At(DateTime when, TimeSpan by) { Func<TimeSpan> f = () => by; return new(when, f()); } }", "_ = R.At(now, TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by, TimeSpan other) { Func<TimeSpan> f = () => { Console.WriteLine(by); return other; }; return Task.Delay(f()); } }", "_ = R.Pause(TimeSpan.Zero, span);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by, bool pick) { Func<TimeSpan> f = () => by; f = () => pick ? by : f(); return Task.CompletedTask; } }", "_ = R.Pause(TimeSpan.Zero, true);")]
         public async Task AZeroForAnOwnMemberThatReachesNoTimeLimitIsNoLimitAsync(string members, string statement) =>
             Assert.Empty(await FindingsAsync(members, statement).ConfigureAwait(true));
 
@@ -151,6 +155,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public static class R { public static Task Pause(TimeSpan by) { var wait = by; Func<Task> go = () => Task.Delay(wait); return go(); } }", "_ = R.Pause(TimeSpan.Zero);")]
         // Reported: the zero comes back through an out argument and is waited for.
         [InlineData("public static class R { public static Task Pause(TimeSpan by) { Keep(by, out var kept); return Task.Delay(kept); } private static void Keep(TimeSpan from, out TimeSpan to) => to = from; }", "_ = R.Pause(TimeSpan.Zero);")]
+        // Reported: a lambda returns the zero and the delegate's invocation is waited for.
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) { Func<TimeSpan> f = () => by; return Task.Delay(f()); } }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by) { Func<TimeSpan> f = () => { return by; }; return Task.Delay(f.Invoke()); } }", "_ = R.Pause(TimeSpan.Zero);")]
+        [InlineData("public static class R { public static Task Pause(TimeSpan by, TimeSpan other) { Func<TimeSpan>? f = () => by; return Task.Delay(f?.Invoke() ?? other); } }", "_ = R.Pause(TimeSpan.Zero, span);")]
         public async Task AZeroThatReachesATimeLimitStaysAFindingAsync(string members, string statement) =>
             Assert.NotEmpty(await FindingsAsync(members, statement).ConfigureAwait(true));
 
@@ -168,6 +176,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("", "_ = span.CompareTo(TimeSpan.FromSeconds(30));")]
         [InlineData("", "new List<TimeSpan>().Add(TimeSpan.FromSeconds(30));")]
         [InlineData("public static class R { public static void Record(TimeSpan elapsed) => Console.WriteLine(elapsed); }", "R.Record(TimeSpan.FromSeconds(30));")]
+        [InlineData("public static class R { public static DateTimeOffset At(DateTime when, TimeSpan by) { Func<TimeSpan> f = () => by; return new(when, f()); } }", "_ = R.At(now, TimeSpan.FromSeconds(30));")]
         public async Task ANonZeroAmountStaysAFindingAsync(string members, string statement) =>
             Assert.NotEmpty(await FindingsAsync(members, statement).ConfigureAwait(true));
     }

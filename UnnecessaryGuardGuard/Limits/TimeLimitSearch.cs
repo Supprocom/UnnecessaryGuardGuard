@@ -172,7 +172,9 @@ namespace UnnecessaryGuardGuard.Limits
                 IFieldReferenceOperation field => ReferenceEquals(field.Instance, value) && field.Field.ContainingType.IsTupleType,
                 IPropertyReferenceOperation property => IsTimeOrNullable(property.Property.ContainingType)
                     || (property.Property.IsIndexer && ReferenceEquals(property.Instance, value)),
-                IInvocationOperation invocation => IsComputation(invocation.TargetMethod),
+                IDelegateCreationOperation creation => ReferenceEquals(creation.Target, value),
+                IInvocationOperation invocation => IsComputation(invocation.TargetMethod)
+                    || (invocation.TargetMethod.MethodKind == MethodKind.DelegateInvoke && ReferenceEquals(invocation.Instance, value)),
                 IObjectCreationOperation creation => IsTimeOrNullable(creation.Type),
                 IUnaryOperation => true,
                 IWithOperation copy => ReferenceEquals(copy.Operand, value),
@@ -182,9 +184,10 @@ namespace UnnecessaryGuardGuard.Limits
 
         // What follows `?.` computes with its receiver, so the receiver's value goes on in the result.
         private static bool KeepsItsReceiver(IOperation access) =>
-            access switch
+            ValidityTests.StripConversions(access) switch
             {
-                IInvocationOperation invocation => IsComputation(invocation.TargetMethod),
+                IInvocationOperation invocation => IsComputation(invocation.TargetMethod)
+                    || invocation.TargetMethod.MethodKind == MethodKind.DelegateInvoke,
                 IPropertyReferenceOperation property => IsTimeOrNullable(property.Property.ContainingType),
                 _ => false,
             };
@@ -320,7 +323,8 @@ namespace UnnecessaryGuardGuard.Limits
                     case ILocalFunctionOperation local:
                         step.Next.Add(local.Symbol);
                         return;
-                    case IAnonymousFunctionOperation:
+                    case IAnonymousFunctionOperation anonymous:
+                        Follow(anonymous, step);
                         return;
                     default:
                         break;

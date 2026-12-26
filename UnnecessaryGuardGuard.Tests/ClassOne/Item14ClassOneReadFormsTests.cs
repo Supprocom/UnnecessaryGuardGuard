@@ -226,6 +226,60 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             }
             """;
 
+        private const string BinomialThreeArgLongPick = """
+            internal static float Wide(long n, int k)
+            {
+                if (k < 0 || k > n) return 0f;
+                k = (int)Pick(k, n - k, n);
+                if (k >= 600) return float.PositiveInfinity;
+                var r = 1f;
+                for (var i = 1; i <= k; i++)
+                {
+                    r = r * (float)(n - k + i) / i;
+                    if (float.IsInfinity(r)) break;
+                }
+
+                if (float.IsPositiveInfinity(r)) return Slow(n, k);
+                return r;
+            }
+
+            private static long Pick(long a, long b, long c) => Math.Min(a, Math.Min(b, c));
+
+            private static float Slow(long n, int k)
+            {
+                var r = 1f;
+                for (var i = 1; i <= k; i++) r = r * ((float)(n - k + i) / i);
+                return r;
+            }
+            """;
+
+        private const string BinomialThreeArgFloatPick = """
+            internal static float Wide(long n, int k)
+            {
+                if (k < 0 || k > n) return 0f;
+                k = (int)Pick(k, n - k, n);
+                if (k >= 600) return float.PositiveInfinity;
+                var r = 1f;
+                for (var i = 1; i <= k; i++)
+                {
+                    r = r * (float)(n - k + i) / i;
+                    if (float.IsInfinity(r)) break;
+                }
+
+                if (float.IsPositiveInfinity(r)) return Slow(n, k);
+                return r;
+            }
+
+            private static float Pick(float a, float b, float c) => Math.Min(a, Math.Min(b, c));
+
+            private static float Slow(long n, int k)
+            {
+                var r = 1f;
+                for (var i = 1; i <= k; i++) r = r * ((float)(n - k + i) / i);
+                return r;
+            }
+            """;
+
         private const string GetterTemplate = """
             internal static class P
             {
@@ -340,6 +394,39 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         {
             var changed = BinomialThreeOperandsIntLimit.Replace("Math.Min(k, n - k)", "Math.Min(k, n + k)", StringComparison.Ordinal);
             Assert.NotEqual(BinomialThreeOperandsIntLimit, changed, StringComparer.Ordinal);
+            await AssertNoFindingAsync(Wrap(changed), ExitEquivalenceIds).ConfigureAwait(true);
+        }
+
+        [Theory]
+        [InlineData(BinomialThreeArgLongPick)]
+        [InlineData(BinomialThreeArgFloatPick)]
+        public async Task HalfRelationThreeArgCustomPickMatchesTwoOperandMinAsync(string members)
+        {
+            var expected = await RequireFindingAsync(Wrap(BinomialTwoOperands), "if (float.IsInfinity(r)) break;", ExitEquivalenceIds).ConfigureAwait(true);
+            var actual = await RequireFindingAsync(Wrap(members), "if (float.IsInfinity(r)) break;", ExitEquivalenceIds).ConfigureAwait(true);
+
+            Assert.Equal(expected.Id, actual.Id);
+            Assert.Equal(expected.Severity, actual.Severity);
+        }
+
+        [Theory]
+        [InlineData(BinomialThreeArgLongPick, "if (k < 0 || k > n) return 0f;", "if (k < 0) return 0f;")]
+        [InlineData(BinomialThreeArgLongPick, "Pick(k, n - k, n)", "Pick(k, n + k, n)")]
+        [InlineData(BinomialThreeArgFloatPick, "Pick(k, n - k, n)", "Pick(k, n + k, n)")]
+        public async Task HalfRelationThreeArgCustomPickWithOverflowOrNonDifferenceStaysSilentAsync(string members, string from, string to)
+        {
+            var changed = members.Replace(from, to, StringComparison.Ordinal);
+            Assert.NotEqual(members, changed, StringComparer.Ordinal);
+            await AssertNoFindingAsync(Wrap(changed), ExitEquivalenceIds).ConfigureAwait(true);
+        }
+
+        [Fact]
+        public async Task HalfRelationThreeArgCustomPickWithUnboundedLongArgumentStaysSilentAsync()
+        {
+            var changed = BinomialThreeArgLongPick
+                .Replace("internal static float Wide(long n, int k)", "internal static float Wide(long n, int k, long extra)", StringComparison.Ordinal)
+                .Replace("Pick(k, n - k, n)", "Pick(k, n - k, extra)", StringComparison.Ordinal);
+            Assert.NotEqual(BinomialThreeArgLongPick, changed, StringComparer.Ordinal);
             await AssertNoFindingAsync(Wrap(changed), ExitEquivalenceIds).ConfigureAwait(true);
         }
 
