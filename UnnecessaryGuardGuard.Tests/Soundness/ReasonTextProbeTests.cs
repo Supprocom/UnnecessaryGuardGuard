@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -10,6 +12,7 @@ using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts;
@@ -30,6 +33,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     [Trait("Slow", "true")]
     public sealed class ReasonTextProbeTests
     {
+        private const int DefaultSeedPrograms = 6000;
+        private const int BatchSize = 20;
+        private const ulong DefaultSeed = 20260101;
+        private static readonly Lock SharedRunLock = new();
+        private static Task<SharedDefaultSeedResult>? _sharedDefaultSeedRun;
+
         private const string Source = "using System;\n"
             + "public static class H { public static int Mix(int x) => x < 0 ? 0 : x; }\n"
             + "public sealed class Chain\n{\n    public readonly int F;\n    public int G { get; }\n\n"
@@ -66,7 +75,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     .Append(", Evaluate => ").Append(ProofText.Brief(property.Type, facts.Evaluate(state, property))).Append('\n');
             }
 
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Source).ConfigureAwait(true);
+            var (errors, diagnostics) = await AnalyzerHarness.CompileAndAnalyzeAsync(
+                compilation,
+                HarnessOptions.Default,
+                ImmutableArray.Create<DiagnosticAnalyzer>(new UggAnalyzer())).ConfigureAwait(true);
+            Assert.True(errors.IsEmpty, "Test source does not compile:\n" + string.Join("\n", errors));
+            AnalyzerHarness.FailOnAnalyzerCrash(diagnostics);
             foreach (Diagnostic d in diagnostics.Where(d => d.Id is "UGG1001"))
             {
                 text.Append("message: ").Append(d.GetMessage(CultureInfo.InvariantCulture)).Append('\n');
@@ -91,12 +105,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 ("R4 with a static readonly S set in a static constructor", "using System;\npublic sealed class Chain\n{\n    public static readonly int S;\n    static Chain() { S = 5; }\n" + chainBody.Replace("FWRITE", "a", StringComparison.Ordinal) + "}\n\n" + probe),
                 ("R5 the guard is a continue in a loop", "using System;\npublic sealed class Chain\n{\n" + chainBody.Replace("FWRITE", "a", StringComparison.Ordinal) + "}\n\npublic static class Probe\n{\n    public static void A(int[] k)\n    {\n        for (int i = 0; i < k.Length; i++)\n        {\n            var c = new Chain(k[i]);\n            if (c.G > 3) continue;\n        }\n    }\n}\n"),
             };
+            var diagnosticSets = await Task.WhenAll(sources.Select(static item => AnalyzerHarness.RunAsync(HarnessOptions.Default, null, item.Source))).ConfigureAwait(true);
             var text = new StringBuilder();
-            foreach ((string name, string source) in sources)
+            for (int i = 0; i < sources.Count; i++)
             {
-                var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
-                text.Append(name).Append(": ");
-                var reports = diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002").ToList();
+                text.Append(sources[i].Name).Append(": ");
+                var reports = diagnosticSets[i].Where(d => d.Id is "UGG1001" or "UGG1002").ToList();
                 text.Append(reports.Count == 0 ? "no Class 1 report" : string.Join(" | ", reports.Select(d => d.Id + " " + d.GetMessage(CultureInfo.InvariantCulture)))).Append('\n');
             }
 
@@ -109,65 +123,220 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         [Fact]
         public async Task CountTheNullnessReasonsForMemberPartsAsync()
         {
-            var generator = new ProgramGenerator(new SoundnessRandom(20260101));
-            var examples = new List<string>();
-            int total = 0;
-            int nullness = 0;
-            int memberPart = 0;
-            int produced = 0;
-            while (produced < 6000)
+            SharedDefaultSeedResult shared = await GetSharedDefaultSeedResultAsync().ConfigureAwait(true);
+            if (Environment.GetEnvironmentVariable("UGG_REASON_COUNT_FILE") is { Length: > 0 } file)
             {
-                var batch = Enumerable.Range(0, 20).Select(_ => generator.Next()).ToList();
-                produced += batch.Count;
-                string source = ProgramRenderer.RenderBatch(batch, new List<PartSpan>());
-                var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
-                foreach (Diagnostic d in diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002"))
-                {
-                    total++;
-                    string message = d.GetMessage(CultureInfo.InvariantCulture);
-                    Match match = Regex.Match(message, @"is never true here: (?<reason>.*)$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
-                    if (!match.Success || !match.Groups["reason"].Value.Contains("is not null", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
+                await File.WriteAllTextAsync(file, shared.NullnessSummary, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            }
+        }
 
-                    nullness++;
-                    string part = source.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length);
-                    string variable = match.Groups["reason"].Value.Split(' ')[0];
-                    if (part.Contains(variable + ".", StringComparison.Ordinal) && !part.Contains("null", StringComparison.Ordinal))
+        private sealed record BatchProbeResult(
+            int Produced,
+            int NullnessTotal,
+            int NullnessCount,
+            int MemberPartCount,
+            List<string> MemberPartExamples,
+            int ReasonsCount,
+            int ChangedCount,
+            int EmptyReasonCount,
+            int LostCount,
+            List<string> ChangedExamples,
+            List<string> LostExamples,
+            List<string> Undecided,
+            Dictionary<string, int> Categories);
+
+        private sealed record SharedDefaultSeedResult(
+            string NullnessSummary,
+            string ReasonCheckSummary,
+            List<string> Undecided);
+
+        private static Task<SharedDefaultSeedResult> GetSharedDefaultSeedResultAsync()
+        {
+            lock (SharedRunLock)
+            {
+                return _sharedDefaultSeedRun ??= Task.Run(ComputeDefaultSeedResultAsync);
+            }
+        }
+
+        /// <summary>Runs the default seed's programs once in bounded parallel batches, streaming per-batch stats so graphs are freed immediately.</summary>
+        private static async Task<SharedDefaultSeedResult> ComputeDefaultSeedResultAsync()
+        {
+            var generator = new ProgramGenerator(new SoundnessRandom(DefaultSeed));
+            var batches = new List<List<ProgramSpec>>(DefaultSeedPrograms / BatchSize);
+            int produced = 0;
+            while (produced < DefaultSeedPrograms)
+            {
+                var batch = Enumerable.Range(0, BatchSize).Select(_ => generator.Next()).ToList();
+                produced += batch.Count;
+                batches.Add(batch);
+            }
+
+            var batchResults = new BatchProbeResult[batches.Count];
+            var parallelOptions = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 8),
+            };
+            await Parallel.ForEachAsync(Enumerable.Range(0, batches.Count), parallelOptions, async (batchIndex, _) =>
+            {
+                batchResults[batchIndex] = await ProcessBatchAsync(batches[batchIndex]).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+
+            return AggregateDefaultSeedResults(batchResults);
+        }
+
+        private static async Task<BatchProbeResult> ProcessBatchAsync(List<ProgramSpec> batch)
+        {
+            var batchReasons = new ConcurrentQueue<ProofReason>();
+            string source = ProgramRenderer.RenderBatch(batch, new List<PartSpan>());
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(batchReasons.Enqueue), source).ConfigureAwait(false);
+
+            int nullnessTotal = 0;
+            int nullnessCount = 0;
+            int memberPartCount = 0;
+            var memberPartExamples = new List<string>();
+            foreach (Diagnostic d in diagnostics.Where(static d => d.Id is "UGG1001" or "UGG1002"))
+            {
+                nullnessTotal++;
+                string message = d.GetMessage(CultureInfo.InvariantCulture);
+                Match match = Regex.Match(message, @"is never true here: (?<reason>.*)$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+                if (!match.Success || !match.Groups["reason"].Value.Contains("is not null", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                nullnessCount++;
+                string part = source.Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length);
+                string variable = match.Groups["reason"].Value.Split(' ')[0];
+                if (part.Contains(variable + ".", StringComparison.Ordinal) && !part.Contains("null", StringComparison.Ordinal))
+                {
+                    memberPartCount++;
+                    if (memberPartExamples.Count < 5)
                     {
-                        memberPart++;
-                        if (examples.Count < 5)
+                        memberPartExamples.Add(d.Id + " `" + part + "`: " + message);
+                    }
+                }
+            }
+
+            ProofReason[] snapshot = batchReasons.ToArray();
+            int changedCount = 0;
+            int emptyReasonCount = 0;
+            int lostCount = 0;
+            var undecided = new List<string>();
+            var changedExamples = new List<string>();
+            var lostExamples = new List<string>();
+            var categories = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (ProofReason reason in snapshot)
+            {
+                string before = DescribeBefore(reason.State, reason.Facts.Context, reason.Part);
+                string after = ProofText.Describe(reason.State, reason.Facts, new[] { reason.Part });
+                if (!string.Equals(before, after, StringComparison.Ordinal))
+                {
+                    changedCount++;
+                    if (changedExamples.Count < 10)
+                    {
+                        changedExamples.Add(reason.Part.Text + "\n    before: " + before + "\n    after:  " + after);
+                    }
+                }
+
+                if (!DecidesByItself(reason) && !(reason.NamedKeys.Count == 0 && string.Equals(after, GeneralText, StringComparison.Ordinal)))
+                {
+                    undecided.Add(Explain(reason, after));
+                    string category = reason.Part.Source.Kind + "/" + (reason.NamedKeys.Count > 0 ? "named keys" : "no key");
+                    categories[category] = categories.GetValueOrDefault(category) + 1;
+                }
+
+                if (after.StartsWith("the facts at this point", StringComparison.Ordinal))
+                {
+                    emptyReasonCount++;
+                    if (!before.StartsWith("the facts at this point", StringComparison.Ordinal))
+                    {
+                        lostCount++;
+                        if (lostExamples.Count < 10)
                         {
-                            examples.Add(d.Id + " `" + part + "`: " + message);
+                            lostExamples.Add(reason.Part.Text + "   before: " + before);
                         }
                     }
                 }
             }
 
-            string result = "programs: " + produced.ToString(CultureInfo.InvariantCulture) + "\nUGG1001/1002 'never true' messages: " + total.ToString(CultureInfo.InvariantCulture)
-                + "\nof which the reason names an 'is not null' fact: " + nullness.ToString(CultureInfo.InvariantCulture)
-                + "\nof which the part reads a member of that variable (and is not a null test): " + memberPart.ToString(CultureInfo.InvariantCulture) + "\n" + string.Join("\n", examples) + "\n";
-            if (Environment.GetEnvironmentVariable("UGG_REASON_COUNT_FILE") is { Length: > 0 } file)
-            {
-                await File.WriteAllTextAsync(file, result, TestContext.Current.CancellationToken).ConfigureAwait(true);
-            }
+            return new BatchProbeResult(
+                batch.Count,
+                nullnessTotal,
+                nullnessCount,
+                memberPartCount,
+                memberPartExamples,
+                snapshot.Length,
+                changedCount,
+                emptyReasonCount,
+                lostCount,
+                changedExamples,
+                lostExamples,
+                undecided,
+                categories);
         }
 
-        /// <summary>Runs the default seed's programs and returns every reason the Class 1 messages built.</summary>
-        private static async Task<List<ProofReason>> CollectReasonsAsync(int programs)
+        private static SharedDefaultSeedResult AggregateDefaultSeedResults(BatchProbeResult[] batchResults)
         {
-            var generator = new ProgramGenerator(new SoundnessRandom(20260101));
-            var reasons = new System.Collections.Concurrent.ConcurrentQueue<ProofReason>();
             int produced = 0;
-            while (produced < programs)
+            int nullnessTotal = 0;
+            int nullnessCount = 0;
+            int memberPartCount = 0;
+            var memberPartExamples = new List<string>();
+            int reasonsCount = 0;
+            int changedCount = 0;
+            int emptyReasonCount = 0;
+            int lostCount = 0;
+            var changedExamples = new List<string>();
+            var lostExamples = new List<string>();
+            var undecided = new List<string>();
+            var categories = new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+            foreach (BatchProbeResult item in batchResults)
             {
-                var batch = Enumerable.Range(0, 20).Select(_ => generator.Next()).ToList();
-                produced += batch.Count;
-                await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(reasons.Enqueue), ProgramRenderer.RenderBatch(batch, new List<PartSpan>())).ConfigureAwait(true);
+                produced += item.Produced;
+                nullnessTotal += item.NullnessTotal;
+                nullnessCount += item.NullnessCount;
+                memberPartCount += item.MemberPartCount;
+                AppendUpTo(memberPartExamples, item.MemberPartExamples, 5);
+
+                reasonsCount += item.ReasonsCount;
+                changedCount += item.ChangedCount;
+                emptyReasonCount += item.EmptyReasonCount;
+                lostCount += item.LostCount;
+                AppendUpTo(changedExamples, item.ChangedExamples, 10);
+                AppendUpTo(lostExamples, item.LostExamples, 10);
+                undecided.AddRange(item.Undecided);
+                foreach (KeyValuePair<string, int> pair in item.Categories)
+                {
+                    categories[pair.Key] = categories.GetValueOrDefault(pair.Key) + pair.Value;
+                }
             }
 
-            return reasons.ToList();
+            string nullnessSummary = "programs: " + produced.ToString(CultureInfo.InvariantCulture)
+                + "\nUGG1001/1002 'never true' messages: " + nullnessTotal.ToString(CultureInfo.InvariantCulture)
+                + "\nof which the reason names an 'is not null' fact: " + nullnessCount.ToString(CultureInfo.InvariantCulture)
+                + "\nof which the part reads a member of that variable (and is not a null test): " + memberPartCount.ToString(CultureInfo.InvariantCulture)
+                + "\n" + string.Join("\n", memberPartExamples) + "\n";
+
+            string reasonCheckSummary = "programs: " + DefaultSeedPrograms.ToString(CultureInfo.InvariantCulture)
+                + "\nreasons built: " + reasonsCount.ToString(CultureInfo.InvariantCulture)
+                + "\nreasons whose named facts do not decide the part by themselves: " + undecided.Count.ToString(CultureInfo.InvariantCulture)
+                + "\nreasons that name no fact: " + emptyReasonCount.ToString(CultureInfo.InvariantCulture)
+                + "\nof which the text before named a fact: " + lostCount.ToString(CultureInfo.InvariantCulture) + "\n" + string.Join("\n", lostExamples)
+                + "\nreasons whose text changed against the text before: " + changedCount.ToString(CultureInfo.InvariantCulture)
+                + "\nexamples of a changed text:\n" + string.Join("\n", changedExamples)
+                + "\nwhere the undecided reasons come from: " + string.Join(", ", categories.Select(pair => pair.Key + "=" + pair.Value.ToString(CultureInfo.InvariantCulture)))
+                + "\nexamples that do not decide:\n" + string.Join("\n", undecided.Take(30)) + "\n";
+
+            return new SharedDefaultSeedResult(nullnessSummary, reasonCheckSummary, undecided);
+        }
+
+        private static void AppendUpTo(List<string> target, List<string> source, int limit)
+        {
+            for (int i = 0; i < source.Count && target.Count < limit; i++)
+            {
+                target.Add(source[i]);
+            }
         }
 
         /// <summary>The reason as the analyzer built it before: one clause per tracked value the part reads.</summary>
@@ -214,64 +383,13 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         [Fact]
         public async Task EveryNeverTrueReasonNamesFactsThatDecideThePartAsync()
         {
-            const int Programs = 6000;
-            List<ProofReason> reasons = await CollectReasonsAsync(Programs).ConfigureAwait(true);
-            int changed = 0;
-            int emptyReason = 0;
-            var undecided = new List<string>();
-            var examples = new List<string>();
-            var categories = new SortedDictionary<string, int>(StringComparer.Ordinal);
-            int lost = 0;
-            var lostExamples = new List<string>();
-            foreach (ProofReason reason in reasons)
-            {
-                string before = DescribeBefore(reason.State, reason.Facts.Context, reason.Part);
-                string after = ProofText.Describe(reason.State, reason.Facts, new[] { reason.Part });
-                if (!string.Equals(before, after, StringComparison.Ordinal))
-                {
-                    changed++;
-                    if (examples.Count < 10)
-                    {
-                        examples.Add(reason.Part.Text + "\n    before: " + before + "\n    after:  " + after);
-                    }
-                }
-
-                if (!DecidesByItself(reason) && !(reason.NamedKeys.Count == 0 && string.Equals(after, GeneralText, StringComparison.Ordinal)))
-                {
-                    undecided.Add(Explain(reason, after));
-                    string category = reason.Part.Source.Kind + "/" + (reason.NamedKeys.Count > 0 ? "named keys" : "no key");
-                    categories[category] = categories.GetValueOrDefault(category) + 1;
-                }
-
-                if (after.StartsWith("the facts at this point", StringComparison.Ordinal))
-                {
-                    emptyReason++;
-                    if (!before.StartsWith("the facts at this point", StringComparison.Ordinal))
-                    {
-                        lost++;
-                        if (lostExamples.Count < 10)
-                        {
-                            lostExamples.Add(reason.Part.Text + "   before: " + before);
-                        }
-                    }
-                }
-            }
-
-            string result = "programs: " + Programs.ToString(CultureInfo.InvariantCulture)
-                + "\nreasons built: " + reasons.Count.ToString(CultureInfo.InvariantCulture)
-                + "\nreasons whose named facts do not decide the part by themselves: " + undecided.Count.ToString(CultureInfo.InvariantCulture)
-                + "\nreasons that name no fact: " + emptyReason.ToString(CultureInfo.InvariantCulture)
-                + "\nof which the text before named a fact: " + lost.ToString(CultureInfo.InvariantCulture) + "\n" + string.Join("\n", lostExamples)
-                + "\nreasons whose text changed against the text before: " + changed.ToString(CultureInfo.InvariantCulture)
-                + "\nexamples of a changed text:\n" + string.Join("\n", examples)
-                + "\nwhere the undecided reasons come from: " + string.Join(", ", categories.Select(pair => pair.Key + "=" + pair.Value.ToString(CultureInfo.InvariantCulture)))
-                + "\nexamples that do not decide:\n" + string.Join("\n", undecided.Take(30)) + "\n";
+            SharedDefaultSeedResult shared = await GetSharedDefaultSeedResultAsync().ConfigureAwait(true);
             if (Environment.GetEnvironmentVariable("UGG_REASON_CHECK_FILE") is { Length: > 0 } file)
             {
-                await File.WriteAllTextAsync(file, result, TestContext.Current.CancellationToken).ConfigureAwait(true);
+                await File.WriteAllTextAsync(file, shared.ReasonCheckSummary, TestContext.Current.CancellationToken).ConfigureAwait(true);
             }
 
-            Assert.Empty(undecided);
+            Assert.Empty(shared.Undecided);
         }
     }
 }

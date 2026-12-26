@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
@@ -42,17 +45,55 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var failureTexts = new List<string>();
             var problems = new List<string>();
             var reports = new List<string>();
-            // The seeds share nothing, so they run side by side; each is reported in the order of the seeds.
-            var runs = new List<(ulong Seed, Task<LaneTally> Tally)>();
-            foreach (ulong seed in SeedsToRun(headSeed))
+            IReadOnlyList<ulong> seeds = SeedsToRun(headSeed);
+            var workItems = new List<BatchWorkItem>();
+            var seedBatchTallies = new LaneTally[seeds.Count][];
+            var batchTimings = new (long Started, long Ended)[seeds.Count][];
+            for (int seedIndex = 0; seedIndex < seeds.Count; seedIndex++)
             {
+                ulong seed = seeds[seedIndex];
                 TestContext.Current.SendDiagnosticMessage(string.Create(CultureInfo.InvariantCulture, $"Soundness lane: seed {seed}, {programs} programs (UGG_SOUNDNESS_PROGRAMS; the gate default is {DefaultPrograms}, the full lane is 6000)."));
-                runs.Add((seed, Task.Run(() => RunLaneAsync(programs, seed, CheckBatchAsync), TestContext.Current.CancellationToken)));
+                List<List<ProgramSpec>> batches = GenerateBatches(programs, seed);
+                seedBatchTallies[seedIndex] = new LaneTally[batches.Count];
+                batchTimings[seedIndex] = new (long Started, long Ended)[batches.Count];
+                for (int batchIndex = 0; batchIndex < batches.Count; batchIndex++)
+                {
+                    workItems.Add(new BatchWorkItem(seedIndex, batchIndex, seed, batches[batchIndex]));
+                }
             }
 
-            foreach (var (seed, run) in runs)
+            // Batches across all seeds share no mutable state, so a single bounded pool runs them concurrently; tallies merge in (seed, batchIndex) order.
+            var parallelOptions = new ParallelOptions
             {
-                var tally = await run.ConfigureAwait(true);
+                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 8),
+                CancellationToken = TestContext.Current.CancellationToken,
+            };
+            await Parallel.ForEachAsync(workItems, parallelOptions, async (item, _) =>
+            {
+                var batchTally = new LaneTally { Programs = item.Batch.Count };
+                foreach (ProgramSpec program in item.Batch)
+                {
+                    batchTally.ProgramsByShape[program.Shape] = batchTally.ProgramsByShape.GetValueOrDefault(program.Shape) + 1;
+                }
+
+                ulong batchSeed;
+                unchecked
+                {
+                    batchSeed = item.Seed ^ 0xA5A5A5A5UL ^ ((ulong)item.BatchIndex * 0x9E3779B97F4A7C15UL);
+                }
+
+                var inputRandom = new SoundnessRandom(batchSeed);
+                long started = Stopwatch.GetTimestamp();
+                await CheckBatchAsync(item.Batch, inputRandom, batchTally).ConfigureAwait(false);
+                long ended = Stopwatch.GetTimestamp();
+                batchTimings[item.SeedIndex][item.BatchIndex] = (started, ended);
+                seedBatchTallies[item.SeedIndex][item.BatchIndex] = batchTally;
+            }).ConfigureAwait(true);
+
+            for (int seedIndex = 0; seedIndex < seeds.Count; seedIndex++)
+            {
+                ulong seed = seeds[seedIndex];
+                LaneTally tally = MergeTallies(seedBatchTallies[seedIndex], batchTimings[seedIndex]);
                 string summary = Summary(seed, tally);
                 TestContext.Current.SendDiagnosticMessage(summary);
                 TestContext.Current.TestOutputHelper?.WriteLine(summary);
@@ -202,6 +243,68 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 report.Location.SourceSpan.ToString(),
                 report.GetMessage(CultureInfo.InvariantCulture).Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal));
 
+        private sealed record BatchWorkItem(int SeedIndex, int BatchIndex, ulong Seed, List<ProgramSpec> Batch);
+
+        private static List<List<ProgramSpec>> GenerateBatches(int programs, ulong seed)
+        {
+            var generator = new ProgramGenerator(new SoundnessRandom(seed));
+            var batches = new List<List<ProgramSpec>>();
+            int produced = 0;
+            while (produced < programs)
+            {
+                var batch = Enumerable.Range(0, BatchSize).Select(_ => generator.Next()).ToList();
+                produced += batch.Count;
+                batches.Add(batch);
+            }
+
+            return batches;
+        }
+
+        private static void MergeCounts(SortedDictionary<string, int> target, SortedDictionary<string, int> source)
+        {
+            foreach (KeyValuePair<string, int> pair in source)
+            {
+                target[pair.Key] = target.GetValueOrDefault(pair.Key) + pair.Value;
+            }
+        }
+
+        private static LaneTally MergeTallies(LaneTally[] batchTallies, (long Started, long Ended)[] timings)
+        {
+            var merged = new LaneTally();
+            if (batchTallies.Length == 0)
+            {
+                return merged;
+            }
+
+            long minStart = timings[0].Started;
+            long maxEnd = timings[0].Ended;
+            for (int i = 0; i < batchTallies.Length; i++)
+            {
+                LaneTally batch = batchTallies[i];
+                merged.Programs += batch.Programs;
+                merged.Executions += batch.Executions;
+                MergeCounts(merged.CheckedByCode, batch.CheckedByCode);
+                MergeCounts(merged.CheckedLaterRounds, batch.CheckedLaterRounds);
+                MergeCounts(merged.ProgramsByShape, batch.ProgramsByShape);
+                MergeCounts(merged.ProgramsBySource, batch.ProgramsBySource);
+                MergeCounts(merged.ReportsByShape, batch.ReportsByShape);
+                merged.Failures.AddRange(batch.Failures);
+                merged.Reports.AddRange(batch.Reports);
+                if (timings[i].Started < minStart)
+                {
+                    minStart = timings[i].Started;
+                }
+
+                if (timings[i].Ended > maxEnd)
+                {
+                    maxEnd = timings[i].Ended;
+                }
+            }
+
+            merged.Elapsed = Stopwatch.GetElapsedTime(minStart, maxEnd);
+            return merged;
+        }
+
         private static async Task CheckBatchAsync(List<ProgramSpec> batch, SoundnessRandom inputRandom, LaneTally tally)
         {
             // Class 1 reports one finding per body, so a later guard is hidden until the earlier one is removed. Round 0 checks
@@ -212,10 +315,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 var spans = new List<PartSpan>();
                 var programSpans = new List<ProgramSpan>();
                 string source = ProgramRenderer.RenderBatch(batch, spans, programSpans, round.Removed);
-                var diagnostics = await AnalyzeAsync(source, programSpans).ConfigureAwait(true);
+                var (compilation, diagnostics) = await AnalyzeAsync(source, programSpans).ConfigureAwait(false);
                 if (round.Number == 0)
                 {
-                    FactSourceTally.Record(source, programSpans, tally);
+                    FactSourceTally.Record(source, programSpans, tally, compilation);
                 }
 
                 var classOneReports = diagnostics.Where(d => d.Id is "UGG1001" or "UGG1002" or "UGG1003").ToList();
@@ -225,7 +328,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     return;
                 }
 
-                using LoadedProgram original = LoadedProgram.Load(source);
+                using LoadedProgram original = LoadedProgram.Load(compilation);
                 int removed = CheckClassOneBatch(original, source, spans, classOneReports, inputRandom, tally, round);
                 CheckClassTwoBatch(original, source, programSpans, classTwoReports, inputRandom, tally);
                 if (removed == 0)
@@ -237,18 +340,35 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             }
         }
 
-        private static async Task<List<Diagnostic>> AnalyzeAsync(string source, List<ProgramSpan> programSpans)
+        private static async Task<ImmutableArray<Diagnostic>> RunOnCompilationAsync(CSharpCompilation compilation, HarnessOptions options)
         {
-            var diagnostics = (await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true)).ToList();
-            if (programSpans.Any(span => span.Program.Packable))
+            var (errors, diagnostics) = await AnalyzerHarness.CompileAndAnalyzeAsync(
+                compilation,
+                options,
+                ImmutableArray.Create<DiagnosticAnalyzer>(new UggAnalyzer())).ConfigureAwait(false);
+            Assert.True(errors.IsEmpty, "Test source does not compile:\n" + string.Join("\n", errors));
+            AnalyzerHarness.FailOnAnalyzerCrash(diagnostics);
+            return diagnostics;
+        }
+
+        private static async Task<(CSharpCompilation Compilation, List<Diagnostic> Diagnostics)> AnalyzeAsync(string source, List<ProgramSpan> programSpans)
+        {
+            CSharpCompilation compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
+            if (!programSpans.Any(span => span.Program.Packable))
             {
-                // A program marked packable is analysed as part of a packable library: its reports come from that run.
-                var packable = await AnalyzerHarness.RunAsync(HarnessOptions.Default with { IsPackable = true }, null, source).ConfigureAwait(true);
-                bool InPackableProgram(Diagnostic d) => programSpans.Any(span => span.Program.Packable && d.Location.IsInSource && span.Contains(d.Location.SourceSpan.Start));
-                diagnostics = diagnostics.Where(d => !InPackableProgram(d)).Concat(packable.Where(InPackableProgram)).ToList();
+                ImmutableArray<Diagnostic> only = await RunOnCompilationAsync(compilation, HarnessOptions.Default).ConfigureAwait(false);
+                return (compilation, only.ToList());
             }
 
-            return diagnostics;
+            // A program marked packable is analysed as part of a packable library: its reports come from that run.
+            // Clone gives each analysis its own Compilation identity while sharing the parsed SyntaxTree.
+            CSharpCompilation packableCompilation = compilation.Clone();
+            Task<ImmutableArray<Diagnostic>> defaultTask = RunOnCompilationAsync(compilation, HarnessOptions.Default);
+            Task<ImmutableArray<Diagnostic>> packableTask = RunOnCompilationAsync(packableCompilation, HarnessOptions.Default with { IsPackable = true });
+            ImmutableArray<Diagnostic>[] results = await Task.WhenAll(defaultTask, packableTask).ConfigureAwait(false);
+            bool InPackableProgram(Diagnostic d) => programSpans.Any(span => span.Program.Packable && d.Location.IsInSource && span.Contains(d.Location.SourceSpan.Start));
+            List<Diagnostic> merged = results[0].Where(d => !InPackableProgram(d)).Concat(results[1].Where(InPackableProgram)).ToList();
+            return (compilation, merged);
         }
 
         /// <summary>The rounds of one batch: what is already checked, and which parts are out of the program.</summary>
