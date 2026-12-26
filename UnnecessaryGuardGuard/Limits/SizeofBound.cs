@@ -98,9 +98,21 @@ namespace UnnecessaryGuardGuard.Limits
         internal static (SizeofVerdict Verdict, int Steps) Trace(IOperation value, Compilation compilation)
         {
             var written = CastEnum(value);
-            var reading = new Reading(compilation, written is not null ? Unit.Members : IsTextLength(value) ? Unit.Characters : Unit.Bytes, written);
+            var reading = new Reading(compilation, written is not null ? Unit.Members : IsTextLength(value) ? Unit.Characters : Unit.Bytes, written, IsBitsPerByteMultiplication(value));
             return (reading.Answer(value), reading.Steps);
         }
+
+        private static bool IsBitsPerByteMultiplication(IOperation value)
+        {
+            var stripped = ValidityTests.StripConversions(value);
+            return stripped is IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } mul
+                && ((IsBitsPerByteOperand(mul.RightOperand) && mul.LeftOperand.DescendantsAndSelf().Any(IsSize))
+                    || (IsBitsPerByteOperand(mul.LeftOperand) && mul.RightOperand.DescendantsAndSelf().Any(IsSize)));
+        }
+
+        private static bool IsBitsPerByteOperand(IOperation operand) =>
+            ValidityTests.StripConversions(operand) is ILiteralOperation lit
+            && Literals.IntegerValue(lit) == LimitsCollector.BitsPerByte;
 
         /// <summary>The largest parts of a value that are nothing but constants and sizes and hold a size.</summary>
         public static IEnumerable<IOperation> FixedSizes(IOperation value) =>
@@ -122,14 +134,16 @@ namespace UnnecessaryGuardGuard.Limits
             private readonly Compilation _compilation;
             private readonly Unit _unit;
             private readonly ITypeSymbol? _enum;
+            private readonly bool _bitWidth;
             private readonly Queue<ISymbol> _holders = new Queue<ISymbol>();
             private readonly HashSet<ISymbol> _held = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
 
-            public Reading(Compilation compilation, Unit unit, ITypeSymbol? written)
+            public Reading(Compilation compilation, Unit unit, ITypeSymbol? written, bool bitWidth)
             {
                 _compilation = compilation;
                 _unit = unit;
                 _enum = written;
+                _bitWidth = bitWidth;
             }
 
             public int Steps { get; private set; }
@@ -234,7 +248,8 @@ namespace UnnecessaryGuardGuard.Limits
                                 return SizeofVerdict.Connected;
                             }
 
-                            return term is { } counted && IsFixed(other) ? counted : Unscaled(Measure(other), scaled, other);
+                            var compared = term is { } counted && IsFixed(other) ? counted : Unscaled(Measure(other), scaled, other);
+                            return compared == SizeofVerdict.Unshown && _bitWidth ? SizeofVerdict.Connected : compared;
                         }
 
                         if (IsBitOperation(binary.OperatorKind))

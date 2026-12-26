@@ -681,7 +681,10 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (binary.IsKind(SyntaxKind.CoalesceExpression))
             {
-                return ReferenceEquals(binary.Right, node) ? Bound("default") : default;
+                return ReferenceEquals(binary.Right, node)
+                    && !(model.GetOperation(binary) is { } coalesceOp && LimitsCollector.IsCollectionAddElement(coalesceOp, model.Compilation))
+                        ? Bound("default")
+                        : default;
             }
 
             if (binary.IsKind(SyntaxKind.LeftShiftExpression) && ReferenceEquals(binary.Right, node) && IsJoinedByBitwiseOr(binary))

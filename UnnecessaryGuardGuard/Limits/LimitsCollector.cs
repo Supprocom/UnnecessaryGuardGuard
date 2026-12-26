@@ -1199,7 +1199,7 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     _store.Narrowings.Add(new NarrowingSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, from, origin, coalesce.Syntax.GetLocation(), zeroExempt, zeroUnproven));
                 }
-                else if (flow.Classify(coalesce.WhenNull).IsLiteral && !IsNamedZero(origin) && !zeroExempt)
+                else if (flow.Classify(coalesce.WhenNull).IsLiteral && !IsNamedZero(origin) && !zeroExempt && !IsAddedSentinelConstant(coalesce, origin))
                 {
                     // A fallback whose every operand clears (a .NET-named value such as double.NaN) is not a literal bound (owner, 15 Dec 13:47:45Z)
                     _store.LiteralBounds.Add(new LiteralBoundSite(origin.Syntax.GetLocation(), Literals.TextOf(origin), "?? fallback", literal.PendingFields, Provenance.Unknown, GuardLocation: null, WrittenProperty: null, Origin: origin, IsUnprovenChoice: zeroUnproven));
@@ -1213,6 +1213,22 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 RecordConditionalCoalesceFallback(condFallback, from, coalesce.Syntax.GetLocation(), flow);
             }
+        }
+
+        private bool IsAddedSentinelConstant(ICoalesceOperation coalesce, IOperation origin) =>
+            ValidityTests.StripConversions(origin) is IFieldReferenceOperation { Field.IsConst: true }
+            && IsCollectionAddElement(coalesce, _state.Compilation);
+
+        internal static bool IsCollectionAddElement(IOperation value, Compilation compilation)
+        {
+            var current = value;
+            while (current.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            return current.Parent is IArgumentOperation { Parent: IInvocationOperation { TargetMethod: { Name: "Add", ReturnsVoid: true, Parameters.Length: 1 } method } }
+                && UnnecessaryGuardGuard.Facts.Engine.WellKnown.ImplementsSdkInterface(compilation, method, "System.Collections.Generic.ICollection`1");
         }
 
         private void RecordConditionalCoalesceFallback(IOperation armOp, Provenance from, Location coalesceLocation, ValueFlow flow)
@@ -1667,6 +1683,7 @@ namespace UnnecessaryGuardGuard.Limits
         // x == 0 ? K : x, x <= 0 ? K : x, x ?? K and the mirror forms. The compared zero is exempt (E3), the replacement K never.
         private void ConditionalFallback(IConditionalOperation conditional, ValueFlow flow)
         {
+            ConditionalLiteralChoice(conditional, flow);
             var whenTrue = ValidityTests.StripConversions(conditional.WhenTrue);
             var whenFalse = ValidityTests.StripConversions(conditional.WhenFalse);
             if (whenTrue is null || whenFalse is null || ValidityTests.StripConversions(conditional.Condition) is not IBinaryOperation comparison)
@@ -1691,6 +1708,45 @@ namespace UnnecessaryGuardGuard.Limits
                     return;
                 }
             }
+        }
+
+        private void ConditionalLiteralChoice(IConditionalOperation conditional, ValueFlow flow)
+        {
+            var whenTrue = ValidityTests.StripConversions(conditional.WhenTrue);
+            var whenFalse = ValidityTests.StripConversions(conditional.WhenFalse);
+            if (whenTrue is null
+                || whenFalse is null
+                || !IsBareNonZeroNumericLiteral(whenTrue)
+                || !IsBareNonZeroNumericLiteral(whenFalse))
+            {
+                return;
+            }
+
+            if (flow.Classify(whenTrue) is { IsLiteral: true, Origin: { } trueOrigin } trueLit)
+            {
+                _store.LiteralBounds.Add(new LiteralBoundSite(
+                    trueOrigin.Syntax.GetLocation(),
+                    Literals.TextOf(trueOrigin),
+                    "choice",
+                    trueLit.PendingFields,
+                    Provenance.Unknown,
+                    GuardLocation: null,
+                    WrittenProperty: null,
+                    Origin: trueOrigin));
+            }
+        }
+
+        private static bool IsBareNonZeroNumericLiteral(IOperation operation)
+        {
+            var stripped = ValidityTests.StripConversions(operation);
+            if (stripped is IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus or UnaryOperatorKind.Plus } unary)
+            {
+                stripped = ValidityTests.StripConversions(unary.Operand);
+            }
+
+            return stripped is ILiteralOperation literal
+                && ValidityTests.IsNumeric(literal.Type)
+                && !Literals.IsZero(operation);
         }
 
         private static bool ComparesWithZero(IBinaryOperation comparison, IOperation value)
