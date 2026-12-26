@@ -26,6 +26,29 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             Declaration,
         };
 
+        // The same two libraries in the other order.
+        private static readonly string[] TwoDeclarationsSwapped =
+        {
+            Declaration,
+            "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"CanonicalCaseAssembly\")]\n" + Declaration,
+        };
+
+        private const string BoundaryDeclaration =
+            """
+            namespace UnnecessaryGuardGuard
+            {
+                [System.AttributeUsage(System.AttributeTargets.Method | System.AttributeTargets.Constructor)]
+                internal sealed class GuardBoundaryAttribute : System.Attribute { }
+            }
+            """;
+
+        // Two libraries that each declare the boundary attribute; the first shares its copy with the case.
+        private static readonly string[] TwoBoundaryDeclarations =
+        {
+            "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"CanonicalCaseAssembly\")]\n" + BoundaryDeclaration,
+            BoundaryDeclaration,
+        };
+
         // A library with a type of its own that has the name of a .NET type, seen by nobody else.
         private static readonly string[] OwnConsole = { "namespace System { internal static class Console { } }" };
 
@@ -146,5 +169,96 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Expectation.SilentReplace,
                 Source2301,
                 libraries: OwnConsole);
+
+        [Fact(DisplayName = "CC-2298, libraries in the other order")]
+        public Task CC2298InTheOtherOrderAsync() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2298",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                Source2298,
+                libraries: TwoDeclarationsSwapped);
+
+        // CC-2303: an attribute whose full name only ends like UGG's.
+        private const string Source2303 =
+            """
+            namespace Other.UnnecessaryGuardGuard
+            {
+                [System.AttributeUsage(System.AttributeTargets.Class)]
+                internal sealed class ConfigurationAttribute : System.Attribute { }
+            }
+
+            namespace CanonicalCase_2303
+            {
+                public static class Name1
+                {
+                    public static int Name2(Name3 value1, int value2) => System.Math.Min(value2, value1.Name4);
+                }
+
+                [Other.UnnecessaryGuardGuard.ConfigurationAttribute]
+                public sealed class Name3
+                {
+            // BEGIN_CITED
+                    public int Name4 { get; init; } = 100;   // <- MUST-FIRE here
+            // END_CITED
+                }
+            }
+            """;
+
+        [Fact(DisplayName = "CC-2303")]
+        public Task CC2303Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2303",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2303,
+                libraries: TwoDeclarations);
+
+        // CC-2304: a method marked as a guard boundary with one of the two copies of the attribute.
+        private const string Source2304 =
+            """
+            namespace CanonicalCase_2304
+            {
+                public static class Name1
+                {
+                    [UnnecessaryGuardGuard.GuardBoundary]
+            // BEGIN_CITED
+                    public static int Name2(object value1) => (int)value1;   // <- MUST-NOT-FIRE here
+            // END_CITED
+                }
+            }
+            """;
+
+        [Fact(DisplayName = "CC-2304")]
+        public Task CC2304Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2304",
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity,
+                Source2304,
+                libraries: TwoBoundaryDeclarations);
+
+        // CC-2305: the same method without the mark.
+        private const string Source2305 =
+            """
+            namespace CanonicalCase_2305
+            {
+                public static class Name1
+                {
+            // BEGIN_CITED
+                    public static int Name2(object value1) => (int)value1;   // <- MUST-FIRE here
+            // END_CITED
+                }
+            }
+            """;
+
+        [Fact(DisplayName = "CC-2305")]
+        public Task CC2305Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2305",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.RightUntypedReadError,
+                Source2305,
+                libraries: TwoBoundaryDeclarations);
     }
 }
