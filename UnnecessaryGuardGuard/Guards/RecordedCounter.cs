@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
@@ -25,7 +26,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var said = Said(compilation, counter);
+            var said = Said(compilation, counter, allowHandedOut: IsNonZeroConstantStep(count));
             if (said.Count == 0)
             {
                 return false;
@@ -187,7 +188,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The reads of the counter that say it: what follows the value to a loud sink, a throw that carries it, or a return from a member
         // that is visible outside the assembly and that nothing here calls.
-        private static HashSet<SyntaxNode> Said(Compilation compilation, ILocalSymbol counter)
+        private static HashSet<SyntaxNode> Said(Compilation compilation, ILocalSymbol counter, bool allowHandedOut)
         {
             var said = new HashSet<SyntaxNode>();
             foreach (var read in SymbolReads.ReferencesTo(compilation, counter))
@@ -195,7 +196,7 @@ namespace UnnecessaryGuardGuard.Guards
                 if (read.FirstAncestorOrSelf<ThrowStatementSyntax>() is not null
                     || read.FirstAncestorOrSelf<ThrowExpressionSyntax>() is not null
                     || SymbolReads.EvaluateExpressionLoudSink(compilation, read) == LoudSinkOutcome.ProvenLoud
-                    || IsHandedOut(compilation, read))
+                    || (allowHandedOut && IsHandedOut(compilation, read)))
                 {
                     said.Add(read);
                 }
@@ -203,6 +204,23 @@ namespace UnnecessaryGuardGuard.Guards
 
             return said;
         }
+
+        // Only a step by a non-zero constant counts how many times a branch ran; summing a variable (total += i) mixes values, so returning total does not record the branch.
+        private static bool IsNonZeroConstantStep(IOperation count) =>
+            count switch
+            {
+                IIncrementOrDecrementOperation => true,
+                ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound =>
+                    IsNonZeroConstant(compound.Value),
+                ISimpleAssignmentOperation assignment
+                    when ValidityTests.StripConversions(assignment.Value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum =>
+                    IsNonZeroConstant(sum.LeftOperand) || IsNonZeroConstant(sum.RightOperand),
+                _ => false,
+            };
+
+        private static bool IsNonZeroConstant(IOperation operation) =>
+            ValidityTests.StripConversions(operation) is { ConstantValue: { HasValue: true, Value: { } value } }
+            && ConstantReads.CompareNumbers(value, 0) is not (null or 0);
 
         private static bool IsHandedOut(Compilation compilation, SimpleNameSyntax read)
         {

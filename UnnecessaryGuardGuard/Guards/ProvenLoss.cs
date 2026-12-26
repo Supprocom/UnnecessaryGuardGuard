@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
@@ -673,10 +674,17 @@ namespace UnnecessaryGuardGuard.Guards
             return constant is not null
                 && !IsZero(constant.ConstantValue.Value)
                 && data is IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter }
-                && IsConditionalSwitchedParameterClamp(invocation, parameter)
+                && (IsConditionalSwitchedParameterClamp(invocation, parameter)
+                    || IsNarrowingMaxValueClamp(invocation, constant, parameter))
                 && !WritesParameter(methodBody, parameter)
                 && !HasPriorGuardOnParameter(invocation, parameter);
         }
+
+        private static bool IsNarrowingMaxValueClamp(IInvocationOperation invocation, IOperation constant, IParameterSymbol parameter) =>
+            UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(invocation.TargetMethod, "Min")
+            && constant is IFieldReferenceOperation { Field: { IsConst: true, Name: "MaxValue", HasConstantValue: true, ConstantValue: { } clampedMax } }
+            && parameter.Type.GetMembers("MaxValue").OfType<IFieldSymbol>().FirstOrDefault(field => field.IsConst && field.HasConstantValue) is { ConstantValue: { } parameterMax }
+            && ConstantReads.CompareNumbers(clampedMax, parameterMax) is < 0;
 
         private static bool IsConditionalSwitchedParameterClamp(IInvocationOperation invocation, IParameterSymbol parameter)
         {
