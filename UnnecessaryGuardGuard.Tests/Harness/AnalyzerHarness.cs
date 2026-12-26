@@ -25,7 +25,15 @@ namespace UnnecessaryGuardGuard.Tests.Harness
     /// </summary>
     internal static class AnalyzerHarness
     {
+        private const int ParallelParseThreshold = 8;
+
         private static readonly Lazy<ImmutableArray<MetadataReference>> FrameworkReferences = new(LoadFrameworkReferences);
+
+        private static readonly Lazy<string[]> FrameworkReferencePaths = new(LoadFrameworkReferencePaths);
+
+        private static readonly Lazy<AnalyzerConfigOptionsResult> EmptyConfig = new(() => ParseConfigText(string.Empty));
+
+        private static readonly ConcurrentDictionary<string, AnalyzerConfigOptionsResult> ParsedConfigs = new(StringComparer.Ordinal);
 
         // One compilation per assembly name that binds the framework references once. Every test compilation derives from it, so its
         // metadata symbols and what they have looked up are made once for the whole run, not once per test.
@@ -36,7 +44,27 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         public static CSharpCompilation Compile(HarnessOptions options, params string[] sources)
         {
             var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
-            var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8)).ToArray();
+            var trees = new SyntaxTree[sources.Length];
+            if (sources.Length >= ParallelParseThreshold)
+            {
+                _ = Parallel.For(0, sources.Length, index =>
+                {
+                    trees[index] = CSharpSyntaxTree.ParseText(sources[index], parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8);
+                });
+            }
+            else
+            {
+                for (var index = 0; index < sources.Length; index++)
+                {
+                    trees[index] = CSharpSyntaxTree.ParseText(sources[index], parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8);
+                }
+            }
+
+            return CompileTrees(options, trees);
+        }
+
+        public static CSharpCompilation CompileTrees(HarnessOptions options, IReadOnlyList<SyntaxTree> trees)
+        {
             var generalOption = options.GeneralDiagnosticOption == ReportDiagnostic.Default && options.TreatWarningsAsErrors
                 ? ReportDiagnostic.Error
                 : options.GeneralDiagnosticOption;
@@ -86,9 +114,14 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             return specific;
         }
 
-        private static AnalyzerConfigOptionsResult ParseConfig(HarnessOptions options)
+        private static AnalyzerConfigOptionsResult ParseConfig(HarnessOptions options) =>
+            string.IsNullOrEmpty(options.AnalyzerConfig)
+                ? EmptyConfig.Value
+                : ParsedConfigs.GetOrAdd(options.AnalyzerConfig, ParseConfigText);
+
+        private static AnalyzerConfigOptionsResult ParseConfigText(string analyzerConfig)
         {
-            var config = AnalyzerConfig.Parse("is_global = true\n" + options.AnalyzerConfig, "/src/.globalconfig");
+            var config = AnalyzerConfig.Parse("is_global = true\n" + analyzerConfig, "/src/.globalconfig");
             return AnalyzerConfigSet.Create(new[] { config }).GlobalConfigOptions;
         }
 
@@ -252,13 +285,16 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             return (output.ToString(), marks.ToImmutable());
         }
 
-        private static ImmutableArray<MetadataReference> LoadFrameworkReferences()
-        {
-            var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty)
+        private static string[] LoadFrameworkReferencePaths() =>
+            ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty)
                 .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
                 .Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal)
-                    || Path.GetFileName(path) is "mscorlib.dll" or "netstandard.dll");
-            return paths.Select(path => (MetadataReference)MetadataReference.CreateFromFile(path)).ToImmutableArray();
-        }
+                    || Path.GetFileName(path) is "mscorlib.dll" or "netstandard.dll")
+                .ToArray();
+
+        private static ImmutableArray<MetadataReference> LoadFrameworkReferences() =>
+            FrameworkReferencePaths.Value
+                .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+                .ToImmutableArray();
     }
 }

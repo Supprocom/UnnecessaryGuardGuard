@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Tests.Harness;
 using UnnecessaryGuardGuard.Tests.Limits;
@@ -136,7 +137,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             var sequential = Task.Run(() => RunCopiesAsync(OwnSource()), TestContext.Current.CancellationToken);
 
             var sites = new ConcurrentQueue<NarrowingSite>();
-            var findings = await RunAsync(OwnSource(), concurrent: true, busyThreads: 0, minimumThreads: 32, new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
+            var findings = await RunAsync(OwnSource(), concurrent: true, minimumThreads: 32, new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
             var (asItIs, budget, depth) = await sequential.ConfigureAwait(true);
 
             var runs = new List<(string Name, IReadOnlyList<string> Findings)>
@@ -148,6 +149,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             AssertAllRunsIdentical(runs);
             VerifyForcedCut(runs[1].Findings, budget, "cut by cross-method budget", expectAddedContracts: false);
             VerifyForcedCut(runs[1].Findings, depth, "cut by refinement depth", expectAddedContracts: false);
+            GC.Collect();
         }
 
         /// <summary>
@@ -158,7 +160,6 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         public async Task FiveRunsWithEveryRuleReportingGiveTheSameFindingsAsync()
         {
             var trees = RuleTrees();
-            Assert.Empty(AnalyzerHarness.CompilerErrors(Compile(trees)));
             var runs = await RunFiveVariationsAsync(() => Compile(trees), analyzerFactory: sites => new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
 
             var reported = runs[0].Findings.Select(line => line.Split(' ')[0]).ToHashSet(StringComparer.Ordinal);
@@ -180,7 +181,6 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         [Fact]
         public async Task FiveRunsWithCutContractsGiveTheSameFindingsAsync()
         {
-            Assert.Empty(AnalyzerHarness.CompilerErrors(CutSource()));
             var runs = await RunFiveVariationsAsync(CutSource, analyzerFactory: _ => new UggAnalyzer(crossMethodSteps: 0, refinementDepth: 1)).ConfigureAwait(true);
 
             var first = runs[0];
@@ -194,21 +194,12 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         [Fact]
         public async Task ACutOffAddsNoClassOneOrTwoAndNamesTheDialOnContractsAsync()
         {
-            Assert.Empty(AnalyzerHarness.CompilerErrors(CutSource()));
-            var full = await RunAsync(CutSource(), concurrent: true, busyThreads: 0, minimumThreads: null).ConfigureAwait(true);
-            await RunAndVerifyForcedCutAsync(CutSource, full, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null), "cut by cross-method budget", expectAddedContracts: true).ConfigureAwait(true);
-            await RunAndVerifyForcedCutAsync(CutSource, full, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1), "cut by refinement depth", expectAddedContracts: true).ConfigureAwait(true);
-        }
-
-        private static async Task RunAndVerifyForcedCutAsync(
-            Func<CSharpCompilation> source,
-            IReadOnlyList<string> full,
-            DiagnosticAnalyzer cutAnalyzer,
-            string expectedDialReason,
-            bool expectAddedContracts)
-        {
-            var cut = await RunAsync(source(), concurrent: true, busyThreads: 0, minimumThreads: null, cutAnalyzer).ConfigureAwait(true);
-            VerifyForcedCut(full, cut, expectedDialReason, expectAddedContracts);
+            var results = await Task.WhenAll(
+                RunAsync(CutSource(), concurrent: true, minimumThreads: null, checkCompilerErrors: true),
+                RunAsync(CutSource(), concurrent: true, minimumThreads: null, new UggAnalyzer(crossMethodSteps: 0, refinementDepth: null)),
+                RunAsync(CutSource(), concurrent: true, minimumThreads: null, new UggAnalyzer(crossMethodSteps: null, refinementDepth: 1))).ConfigureAwait(true);
+            VerifyForcedCut(results[0], results[1], "cut by cross-method budget", expectAddedContracts: true);
+            VerifyForcedCut(results[0], results[2], "cut by refinement depth", expectAddedContracts: true);
         }
 
         private static void VerifyForcedCut(IReadOnlyList<string> full, IReadOnlyList<string> cut, string expectedDialReason, bool expectAddedContracts)
@@ -233,19 +224,25 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             Func<CSharpCompilation> source,
             Func<ConcurrentQueue<NarrowingSite>, DiagnosticAnalyzer> analyzerFactory)
         {
-            var variations = new (string Name, bool Concurrent, int BusyThreads, int? MinimumThreads)[]
+            var variations = new (string Name, bool Concurrent, int? MinimumThreads)[]
             {
-                ("concurrent", true, 0, null),
-                ("sequential", false, 0, null),
-                ("concurrent, 32 pool threads", true, 0, 32),
-                ("concurrent under load", true, Environment.ProcessorCount, null),
-                ("sequential under load", false, Environment.ProcessorCount, null),
+                ("concurrent", true, null),
+                ("sequential", false, null),
+                ("concurrent, 32 pool threads", true, 32),
+                ("concurrent under load", true, null),
+                ("sequential under load", false, null),
             };
 
-            async Task<(string Name, IReadOnlyList<string> Findings)> RunVariationAsync((string Name, bool Concurrent, int BusyThreads, int? MinimumThreads) variation)
+            async Task<(string Name, IReadOnlyList<string> Findings)> RunVariationAsync(int index)
             {
+                var variation = variations[index];
                 var sites = new ConcurrentQueue<NarrowingSite>();
-                var findings = await RunAsync(source(), variation.Concurrent, variation.BusyThreads, variation.MinimumThreads, analyzerFactory(sites)).ConfigureAwait(false);
+                var findings = await RunAsync(
+                    source(),
+                    variation.Concurrent,
+                    variation.MinimumThreads,
+                    analyzerFactory(sites),
+                    checkCompilerErrors: index == 0).ConfigureAwait(false);
                 var places = sites.Where(site => site.Dial is not null)
                     .Select(site => string.Create(CultureInfo.InvariantCulture, $"dial {site.Dial!.DialName} {site.Dial.Location.GetLineSpan()}"))
                     .Distinct(StringComparer.Ordinal)
@@ -253,17 +250,30 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 return (variation.Name, findings.Concat(places).ToList());
             }
 
-            // The sequential run depends on nothing of the process: it goes beside the others. Those that set the pool or load the
-            // machine stay one after another.
-            var sequential = Task.Run(() => RunVariationAsync(variations[1]), TestContext.Current.CancellationToken);
-            var runs = new List<(string Name, IReadOnlyList<string> Findings)>();
-            foreach (var variation in variations.Where((_, index) => index != 1))
+            // The unloaded variations touch only the pool setting on variation 2; the two loaded variations share one spin scope.
+            var unloaded = await Task.WhenAll(
+                Task.Run(() => RunVariationAsync(0), TestContext.Current.CancellationToken),
+                Task.Run(() => RunVariationAsync(1), TestContext.Current.CancellationToken),
+                Task.Run(() => RunVariationAsync(2), TestContext.Current.CancellationToken)).ConfigureAwait(false);
+
+            using var stop = new CancellationTokenSource();
+            var busy = Enumerable.Range(0, Environment.ProcessorCount)
+                .Select(_ => Task.Factory.StartNew(() => Spin(stop.Token), stop.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default))
+                .ToList();
+            (string Name, IReadOnlyList<string> Findings)[] loaded;
+            try
             {
-                runs.Add(await RunVariationAsync(variation).ConfigureAwait(false));
+                loaded = await Task.WhenAll(
+                    Task.Run(() => RunVariationAsync(3), TestContext.Current.CancellationToken),
+                    Task.Run(() => RunVariationAsync(4), TestContext.Current.CancellationToken)).ConfigureAwait(false);
+            }
+            finally
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
+                await Task.WhenAll(busy).ConfigureAwait(false);
             }
 
-            runs.Insert(1, await sequential.ConfigureAwait(false));
-            return runs;
+            return [unloaded[0], unloaded[1], unloaded[2], loaded[0], loaded[1]];
         }
 
         private static void AssertAllRunsIdentical(List<(string Name, IReadOnlyList<string> Findings)> runs)
@@ -346,9 +356,8 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 .Concat(CanonicalNumbers.Select(CanonicalSource))
                 .Concat(WrittenSources)
                 .Append(LimitsTestSupport.Wrap(ConfiguredLimits));
-            var trees = CutSource().SyntaxTrees.ToList();
-            trees.AddRange(sources.Select((source, number) => CSharpSyntaxTree.ParseText(
-                InNamespace(source, number), new CSharpParseOptions(LanguageVersion.Latest), string.Create(CultureInfo.InvariantCulture, $"Rules/{number}.cs"), encoding: null, TestContext.Current.CancellationToken)));
+            var trees = CutTrees.Value.ToList();
+            trees.AddRange(sources.Select(ParseInNamespace));
             return trees.ToImmutableArray();
         }
 
@@ -517,31 +526,46 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             }
             """;
 
-        // A source with no namespace of its own gets one, so that two sources may use the same type names.
-        private static string InNamespace(string source, int number)
+        // A source with no namespace of its own gets one, parsed once and updated in place so that two sources may use the same type names.
+        private static SyntaxTree ParseInNamespace(string source, int number)
         {
+            var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+            var path = string.Create(CultureInfo.InvariantCulture, $"Rules/{number}.cs");
+            var cancellation = TestContext.Current.CancellationToken;
+            var tree = CSharpSyntaxTree.ParseText(source, parseOptions, path, encoding: null, cancellation);
             if (source.Contains("namespace ", StringComparison.Ordinal))
             {
-                return source;
+                return tree;
             }
 
-            var unit = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest), cancellationToken: TestContext.Current.CancellationToken).GetCompilationUnitRoot(TestContext.Current.CancellationToken);
+            var unit = tree.GetCompilationUnitRoot(cancellation);
             var start = unit.Usings.Count == 0 ? 0 : unit.Usings[unit.Usings.Count - 1].FullSpan.End;
-            return string.Create(CultureInfo.InvariantCulture, $"{source.AsSpan(0, start)}namespace Rules{number}\n{{\n{source.AsSpan(start)}\n}}\n");
+            var prefix = string.Create(CultureInfo.InvariantCulture, $"namespace Rules{number}\n{{\n");
+            const string Suffix = "\n}\n";
+            var text = tree.GetText(cancellation);
+            var updated = start == text.Length
+                ? text.WithChanges(new TextChange(new TextSpan(start, 0), prefix + Suffix))
+                : text.WithChanges(new[]
+                {
+                    new TextChange(new TextSpan(start, 0), prefix),
+                    new TextChange(new TextSpan(text.Length, 0), Suffix),
+                });
+            return tree.WithChangedText(updated);
         }
 
-        private static async Task<IReadOnlyList<string>> RunAsync(Compilation compilation, bool concurrent, int busyThreads, int? minimumThreads, DiagnosticAnalyzer? analyzer = null)
+        private static async Task<IReadOnlyList<string>> RunAsync(
+            Compilation compilation,
+            bool concurrent,
+            int? minimumThreads,
+            DiagnosticAnalyzer? analyzer = null,
+            bool checkCompilerErrors = false)
         {
-            // The run before this one is over, so its compilation and everything bound on it can go now.
-            GC.Collect();
             if (minimumThreads is not null)
             {
                 await PoolSetting.WaitAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
             }
 
             ThreadPool.GetMinThreads(out var workers, out var ports);
-            using var stop = new CancellationTokenSource();
-            var busy = Enumerable.Range(0, busyThreads).Select(_ => Task.Factory.StartNew(() => Spin(stop.Token), stop.Token, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToList();
             try
             {
                 if (minimumThreads is { } minimum)
@@ -550,8 +574,20 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 }
 
                 var options = new CompilationWithAnalyzersOptions(AnalyzerHarness.AnalyzerOptionsFor(compilation, Options), null, concurrent, logAnalyzerExecutionTime: false, reportSuppressedDiagnostics: false);
-                var diagnostics = await compilation.WithAnalyzers(ImmutableArray.Create(analyzer ?? new UggAnalyzer()), options)
-                    .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+                var withAnalyzers = compilation.WithAnalyzers(ImmutableArray.Create(analyzer ?? new UggAnalyzer()), options);
+                ImmutableArray<Diagnostic> diagnostics;
+                if (checkCompilerErrors)
+                {
+                    var all = await withAnalyzers.GetAllDiagnosticsAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+                    var compilerErrors = all.Where(d => d.Id.StartsWith("CS", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+                    Assert.Empty(compilerErrors);
+                    diagnostics = all.Where(d => !d.Id.StartsWith("CS", StringComparison.Ordinal)).ToImmutableArray();
+                }
+                else
+                {
+                    diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+                }
+
                 AnalyzerHarness.FailOnAnalyzerCrash(diagnostics);
                 return Lines(diagnostics);
             }
@@ -563,9 +599,6 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                     ThreadPool.SetMinThreads(workers, ports);
                     _ = PoolSetting.Release();
                 }
-
-                await stop.CancelAsync().ConfigureAwait(false);
-                await Task.WhenAll(busy).ConfigureAwait(false);
             }
         }
 
@@ -598,6 +631,10 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         // would no longer be independent.
         private static readonly Lazy<ImmutableArray<SyntaxTree>> OwnTrees = new(ParseOwnSource);
 
+        private static readonly Lazy<ImmutableArray<SyntaxTree>> CutTrees = new(ParseCutSource);
+
+        private static readonly Lazy<string[]> OwnReferencePaths = new(LoadOwnReferencePaths);
+
         // The analyzer project's own source, compiled in memory against the assemblies this test process runs on.
         private static CSharpCompilation OwnSource() => Compile(OwnTrees.Value);
 
@@ -611,12 +648,14 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             return sources.Select(path => Parse(root, path)).ToImmutableArray();
         }
 
-        private static CSharpCompilation CutSource()
+        private static CSharpCompilation CutSource() => Compile(CutTrees.Value);
+
+        private static ImmutableArray<SyntaxTree> ParseCutSource()
         {
             var root = SourceRoot();
             var trees = CutSourceFiles.Select(file => Parse(root, Path.Combine(root, file))).ToList();
             trees.Add(CSharpSyntaxTree.ParseText(DialCutContractProbe, new CSharpParseOptions(LanguageVersion.Latest), "DeterminismProbe/CutContractProbe.cs", encoding: null, TestContext.Current.CancellationToken));
-            return Compile(trees);
+            return trees.ToImmutableArray();
         }
 
         private static string SourceRoot() => Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard");
@@ -624,11 +663,15 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         private static SyntaxTree Parse(string root, string path)
             => CSharpSyntaxTree.ParseText(File.ReadAllText(path), new CSharpParseOptions(LanguageVersion.Latest), path.Substring(root.Length + 1).Replace('\\', '/'), encoding: null, TestContext.Current.CancellationToken);
 
-        private static ImmutableArray<MetadataReference> OwnReferences()
+        private static string[] LoadOwnReferencePaths()
             => ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty)
                 .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
                 .Where(path => !string.Equals(Path.GetFileNameWithoutExtension(path), "UnnecessaryGuardGuard", StringComparison.Ordinal))
                 .OrderBy(path => path, StringComparer.Ordinal)
+                .ToArray();
+
+        private static ImmutableArray<MetadataReference> OwnReferences()
+            => OwnReferencePaths.Value
                 .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
                 .ToImmutableArray();
 

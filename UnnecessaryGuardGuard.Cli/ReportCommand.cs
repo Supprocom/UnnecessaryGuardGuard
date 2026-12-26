@@ -58,8 +58,15 @@ namespace UnnecessaryGuardGuard.Cli
             + SecurityElement.Escape(directory.TrimEnd('/', '\\') + "/")
             + "$(MSBuildProjectName)" + SarifReader.FrameworkSeparator + "$(TargetFramework).sarif,version=2.1</ErrorLog></PropertyGroup></Project>";
 
-        /// <summary>Runs the report (when <paramref name="collectedFindings"/> is given, every finding of every project is also added to it) and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
-        public static async Task<int> RunAsync(string path, bool inject, TextWriter output, TextWriter error, CancellationToken cancellationToken, List<ReportFinding>? collectedFindings = null)
+        /// <summary>Runs the report (when <paramref name="collectedFindings"/> is given, every finding of every project is also added to it; when <paramref name="sharedWorkspace"/> is given, the opened workspace is retained in it for reuse) and returns the exit code: 0 when the build or workspace ran and its only build errors are UGG diagnostics, 1 when nothing could be analyzed or the build failed with an error that is not a UGG diagnostic, 2 when the path doesn't exist.</summary>
+        public static async Task<int> RunAsync(
+            string path,
+            bool inject,
+            TextWriter output,
+            TextWriter error,
+            CancellationToken cancellationToken,
+            List<ReportFinding>? collectedFindings = null,
+            WorkspaceReport.SharedWorkspace? sharedWorkspace = null)
         {
             var full = Path.GetFullPath(path);
             if (!File.Exists(full) && !Directory.Exists(full))
@@ -92,7 +99,7 @@ namespace UnnecessaryGuardGuard.Cli
             WorkspaceAnalysisResult? workspaceResult;
             try
             {
-                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, error, cancellationToken).ConfigureAwait(false);
+                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, error, sharedWorkspace, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception problem) when (problem is WorkspaceLoadException or WorkspaceIncompleteException)
             {
@@ -219,13 +226,14 @@ namespace UnnecessaryGuardGuard.Cli
             bool inject,
             string[] sarifFiles,
             TextWriter error,
+            WorkspaceReport.SharedWorkspace? sharedWorkspace,
             CancellationToken cancellationToken)
         {
             var reachedCompilations = new HashSet<string>(sarifFiles.Select(SarifReader.CompilationKeyOf), StringComparer.Ordinal);
             var reachedProjects = new HashSet<string>(sarifFiles.Select(SarifReader.ProjectOf), StringComparer.Ordinal);
             try
             {
-                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error).ConfigureAwait(false);
+                var result = await WorkspaceReport.AnalyzeAsync(fullPath, inject, reachedCompilations, reachedProjects, cancellationToken, error, sharedWorkspace).ConfigureAwait(false);
                 return (result, null);
             }
             catch (InvalidOperationException problem)
