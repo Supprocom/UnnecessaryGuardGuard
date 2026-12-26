@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
@@ -261,8 +262,99 @@ namespace UnnecessaryGuardGuard.Typing
                 ? GuardKind.Reject
                 : GuardKind.Skip;
             var trace = SiteColumnRules.TraceOf(compilation, failingKind, SiteColumnRules.Branch(failing), returnType, branchIsValue: conditional.Syntax is not StatementSyntax);
-            return (directOnly ? IsDirectTrace(trace, failing) : TraceRule.IsTrace(trace), failing);
+            var passing = side == FailSide.WhenTrue ? conditional.WhenFalse : conditional.WhenTrue;
+            return (IsTracedFailure(compilation, trace, directOnly, failing, passing), failing);
         }
+
+        private static bool IsTracedFailure(Compilation compilation, string trace, bool directOnly, IOperation failing, IOperation? passing)
+        {
+            if (directOnly)
+            {
+                return IsDirectTrace(trace, failing);
+            }
+
+            return TraceRule.IsTrace(trace)
+                && (!string.Equals(trace, "counts", StringComparison.Ordinal) || HasExclusiveLoudCount(compilation, failing, passing));
+        }
+
+        // A count updated on both branches is a shared total, not a record that the check failed.
+        private static bool HasExclusiveLoudCount(Compilation compilation, IOperation failing, IOperation? passing)
+        {
+            if (passing is null)
+            {
+                return true;
+            }
+
+            var passingCounts = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var node in SiteColumnRules.Nodes(passing))
+            {
+                if (CountedSymbol(compilation, node) is { } symbol)
+                {
+                    passingCounts.Add(symbol);
+                }
+            }
+
+            return ContainsExclusiveLoudCount(compilation, failing, passingCounts);
+        }
+
+        private static bool ContainsExclusiveLoudCount(Compilation compilation, IOperation node, HashSet<ISymbol> passingCounts)
+        {
+            var conditional = node as IConditionalOperation;
+            var fixedValue = conditional is null ? null : SiteColumnRules.ConstantTruth(conditional.Condition);
+            if (conditional is not null && fixedValue is null && !SiteColumnRules.IsConfigurationSwitch(compilation, conditional.Condition))
+            {
+                return ContainsExclusiveLoudCount(compilation, conditional.Condition, passingCounts)
+                    || (conditional.WhenFalse is { } whenFalse
+                        && ContainsExclusiveLoudCount(compilation, conditional.WhenTrue, passingCounts)
+                        && ContainsExclusiveLoudCount(compilation, whenFalse, passingCounts));
+            }
+
+            if (CountedSymbol(compilation, node) is { } symbol
+                && !passingCounts.Contains(symbol)
+                && IsLoudCount(compilation, node, symbol))
+            {
+                return true;
+            }
+
+            foreach (var child in node.ChildOperations.Where(static child => child is not (IAnonymousFunctionOperation or ILocalFunctionOperation)))
+            {
+                if (conditional is not null
+                    && !ReferenceEquals(child, conditional.Condition)
+                    && fixedValue is { } always
+                    && ReferenceEquals(child, conditional.WhenTrue) != always)
+                {
+                    continue;
+                }
+
+                if (ContainsExclusiveLoudCount(compilation, child, passingCounts))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static ISymbol? CountedSymbol(Compilation compilation, IOperation node)
+        {
+            if (!SiteColumnRules.IsCount(compilation, node))
+            {
+                return null;
+            }
+
+            return node switch
+            {
+                IIncrementOrDecrementOperation increment => SiteColumnRules.SymbolOfCollection(increment.Target),
+                IAssignmentOperation assignment => SiteColumnRules.SymbolOfCollection(assignment.Target),
+                IInvocationOperation { Arguments.IsEmpty: false } call => SiteColumnRules.SymbolOfTarget(ValidityTests.StripConversions(call.Arguments[0].Value)),
+                _ => null,
+            };
+        }
+
+        private static bool IsLoudCount(Compilation compilation, IOperation node, ISymbol symbol) =>
+            node is IInvocationOperation
+                ? SymbolReads.EvaluateLoudSink(compilation, symbol, node.Syntax.FirstAncestorOrSelf<StatementSyntax>() ?? node.Syntax) == LoudSinkOutcome.ProvenLoud
+                : SiteColumnRules.CountNodeOutcome(compilation, node) == LoudSinkOutcome.ProvenLoud;
 
         // The method returns a Try read of bytes, alone or in an &&: a false answer reaches the caller. A JSON Try read throws on
         // a value of another kind, so it needs its kind tested first.
