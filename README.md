@@ -113,8 +113,7 @@ what might still need the guard.
 Take the null check in the first example. Make `Submit` a public method of a public class in a library, and there's no
 finding: any caller can now pass null, so the check counts as needed.
 
-We test this thoroughly. 95 test cases contain a guard that is needed or might be needed, and UnnecessaryGuardGuard must
-not fire on any of them. You can read them all in the
+We test this thoroughly. Dozens of test cases contain a guard that is needed or might be needed, and UnnecessaryGuardGuard must not fire on any of them. You can read them all in the
 [repository](https://github.com/Supprocom/UnnecessaryGuardGuard/tree/main/UnnecessaryGuardGuard.Tests/CanonicalCases).
 Whenever we discover a case where it advises removing a guard that might be needed, we immediately turn it into a new
 test case that must not fire, and fix it in a patch.
@@ -140,7 +139,7 @@ if you aren't sure.**
 | UGG7006 | A limit that comes from configuration with nothing logging or throwing when it's reached, or that logs or throws with its number written in the code | Information |
 | UGG8001 | A method that throws away all its work as soon as the elements of its input differ, without a trace | Warning |
 | UGG9002, UGG9004, UGG9005 | Analyzers switched off or UGG's build inputs missing; a test project referenced by production code, or a test project that is packable | Warning |
-| UGG9007 | A `ugg_limit_*` setting that isn't a whole number of 0 or more, or that is below UGG's own default where a lower value would hide findings | Warning |
+| UGG9007 | A `ugg_limit_*` setting that isn't a whole number of 0 or more, or that is below UGG's own default where a lower value would hide findings; a `ugg_logger_methods` entry that can't name a method | Warning |
 | UGG0001 | One summary line per project | Information |
 
 ## Checking AI-generated code?

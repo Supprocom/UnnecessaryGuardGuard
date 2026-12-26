@@ -675,7 +675,7 @@ namespace UnnecessaryGuardGuard.Limits
         // "count < 1" and "count >= 1" test a count against zero: the message names that form. Empty for every other literal.
         private string ZeroFormOf(IOperation? origin) =>
             CountAgainstOne.Of(origin, _state.Facts) is { } found
-                ? string.Format(CultureInfo.InvariantCulture, " {0} is never negative, so this test can also be written `{0} {1}`, with zero.", found.Count, found.ZeroForm)
+                ? string.Format(CultureInfo.InvariantCulture, " {0} is never negative, so this test can also be written `{0} {1}`.", found.Count, found.ZeroForm)
                 : string.Empty;
 
         // A literal an analyzed caller passes to a parameter that holds a bound is reported at the caller (spec 20.4).

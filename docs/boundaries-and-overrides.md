@@ -60,7 +60,17 @@ the usual .NET settings: an `.editorconfig` or global config, a ruleset, `NoWarn
 `[SuppressMessage]` or a diagnostic suppressor. Warnings-as-errors applies as usual.
 
 By default:
-- unnecessary and misplaced guards (UGG1001-UGG2003) are warnings;
+- unnecessary and misplaced guards (UGG1001-UGG2003, except UGG1004) are warnings;
 - an override that is no longer needed (UGG3004) is a warning;
 - limit findings (UGG7001-UGG7004) are warnings;
 - a limit missing configuration or a trace (UGG7006) is Information.
+
+## Your own logger
+
+A call to `ILogger`, the console, `Trace` or `Debug` counts as a trace of a skipped or replaced value. For another logging library, name its methods in `.editorconfig` or a global config, by documentation ID, separated by `|`:
+
+```
+ugg_logger_methods = M:Serilog.Log.Warning(System.String)|M:Serilog.Log.Error(System.String)
+```
+
+Each overload is its own entry. UGG9007 reports an entry that is not a method's documentation ID, or names a method that its type does not have. An entry for a type the project doesn't reference is ignored, so a misspelt type shows only as calls that don't count as a trace.

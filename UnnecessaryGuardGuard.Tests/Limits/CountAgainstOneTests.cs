@@ -22,7 +22,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public async Task ATestOfACountAgainstOneNamesTheZeroFormAsync(string members, string zeroForm)
         {
             var message = await MessageAsync(members).ConfigureAwait(true);
-            Assert.Contains("can also be written `" + zeroForm + "`, with zero.", message, StringComparison.Ordinal);
+            Assert.Contains("can also be written `" + zeroForm + "`.", message, StringComparison.Ordinal);
         }
 
         [Theory]

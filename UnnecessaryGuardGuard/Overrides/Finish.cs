@@ -113,7 +113,7 @@ namespace UnnecessaryGuardGuard.Overrides
                     ? "This override header covers nothing: it stands after code on its line. Put the comment on its own lines directly above the statement."
                     : header.Second
                     ? "This override header covers nothing: a comment block has one header. Put its ID on the first line, after the other one, with a comma between them."
-                    : "This override header covers nothing: it isn't the first line of its comment block. Move it, with the lines under it, to the top of the block, or put a blank line above it.";
+                    : "This override header covers nothing, because it isn't the first line of its comment. Make it the first line, directly above the code, or delete it.";
                 state.Sink.Report(Diagnostic.Create(UggDescriptors.StaleOverride, Location.Create(header.Tree, header.Span), problem), context.ReportDiagnostic);
             }
 

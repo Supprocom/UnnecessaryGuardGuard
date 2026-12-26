@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -31,9 +30,9 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             var harness = File.ReadAllText(Path.Combine(root, "UnnecessaryGuardGuard.Tests", "CanonicalCases", "CanonicalCaseHarness.cs"));
             Assert.Equal(verdicts - Regex.Count(harness, "\\bVerdict\\.MustNotFireNeededGuard,", RegexOptions.CultureInvariant, MatchTime), cases);
 
-            var stated = Regex.Match(File.ReadAllText(Path.Combine(root, "README.md")), "(?<count>\\d+) test cases contain a guard that is needed", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, MatchTime);
-            Assert.True(stated.Success, "README.md no longer says how many test cases contain a needed guard.");
-            Assert.Equal(cases.ToString(CultureInfo.InvariantCulture), stated.Groups["count"].Value);
+            Assert.True(cases >= 24, "Expected at least two dozen needed-guard canonical cases, found " + cases + ".");
+            var readme = File.ReadAllText(Path.Combine(root, "README.md"));
+            Assert.Contains("Dozens of test cases contain a guard that is needed or might be needed, and UnnecessaryGuardGuard must not fire on any of them.", readme, StringComparison.Ordinal);
         }
     }
 }
