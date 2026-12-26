@@ -7,7 +7,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesCoverNothingTests
     {
-        // CC-1971: Two overrides of one ID stacked on a try; the statement has one finding, so the upper one covers nothing.
+        // CC-1971: Two override headers stacked in one comment block; a comment block has one header, so the second header covers nothing and reports UGG3004.
         private const string Source1971 =
             """"
             #nullable enable
@@ -39,12 +39,34 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        // CC-1972: The same two overrides, each naming the ID of a finding of the statement: both cover something.
+        // CC-1972: Two IDs combined on one header line, each naming a finding of the statement: both cover something.
         private const string Source1972 =
             """"
             #nullable enable
             using System;
             namespace CanonicalCase_1972
+            {
+                // BEGIN_CITED
+                internal static class Rows
+                {
+                    public static int Read(int[] values)
+                    {
+                        // UGG override: UGG7001, UGG3104
+                        // Why: more than sixteen rows are folded and the fold is the intended result.
+                        var count = Math.Min(values.Length, 16);
+                        return count;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        // CC-2354: Two distinct override headers stacked in one comment block: the second header covers nothing and reports UGG3004.
+        private const string Source2354 =
+            """"
+            #nullable enable
+            using System;
+            namespace CanonicalCase_2354
             {
                 // BEGIN_CITED
                 internal static class Rows
@@ -68,5 +90,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact]
         public Task CC1972Async() => CanonicalCaseHarness.VerifyAsync("CC-1972", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoStaleOverride, Source1972);
+
+        [Fact]
+        public Task CC2354Async() => CanonicalCaseHarness.VerifyAsync("CC-2354", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.StaleOverride, Source2354);
     }
 }
