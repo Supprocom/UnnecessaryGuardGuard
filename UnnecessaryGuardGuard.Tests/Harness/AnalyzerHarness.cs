@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         public static CSharpCompilation Compile(HarnessOptions options, params string[] sources)
         {
             var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
-            var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8));
+            var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8)).ToArray();
             var generalOption = options.GeneralDiagnosticOption == ReportDiagnostic.Default && options.TreatWarningsAsErrors
                 ? ReportDiagnostic.Error
                 : options.GeneralDiagnosticOption;
