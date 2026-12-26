@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Linq;
-using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
@@ -35,32 +33,22 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             var facts = new CompilationFacts(model.Compilation, isPackable: false, AnalysisLimits.Defaults);
             var method = (IMethodSymbol)model.GetDeclaredSymbol(probe.Root.Syntax)!;
             var solved = MethodFacts.Create(method, probe.Root, isPackable: false, facts)!;
-            var thrown = new ConcurrentQueue<string>();
 
-            for (var round = 0; round < Rounds && thrown.IsEmpty; round++)
+            // A round is the solved states as another view of the facts takes them: engines of its own, nothing applied yet. The build
+            // keeps such a view and every thread that asks under that view gets it.
+            var wrong = Together.Rounds(Readers, Rounds, () => solved.ForOtherMode(facts)!, (_, view) =>
             {
-                // The solved states as another view of the facts takes them: engines of its own, nothing applied yet. The build keeps
-                // such a view and every thread that asks under that view gets it.
-                var view = solved.ForOtherMode(facts);
-                Assert.NotNull(view);
-                using var start = new Barrier(Readers);
-                var readers = Enumerable.Range(0, Readers).Select(_ => new Thread(() =>
+                try
                 {
-                    start.SignalAndWait();
-                    try
-                    {
-                        Assert.NotNull(view.FactsBefore(call));
-                    }
-                    catch (Exception failure)
-                    {
-                        thrown.Enqueue(failure.GetType().Name + ": " + failure.Message);
-                    }
-                })).ToList();
-                readers.ForEach(reader => reader.Start());
-                readers.ForEach(reader => reader.Join());
-            }
+                    return view.FactsBefore(call) is null ? "no state before the call" : null;
+                }
+                catch (Exception failure)
+                {
+                    return failure.GetType().Name + ": " + failure.Message;
+                }
+            });
 
-            Assert.Empty(thrown.Distinct(StringComparer.Ordinal));
+            Assert.Null(wrong);
         }
     }
 }
