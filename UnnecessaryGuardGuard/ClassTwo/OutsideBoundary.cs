@@ -356,8 +356,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 return RecordPrimaryParameter(constructor, member);
             }
 
-            if (constructor.DeclaringSyntaxReferences.Length != 1
-                || constructor.DeclaringSyntaxReferences[0].GetSyntax() is not ConstructorDeclarationSyntax syntax
+            var ctorDecls = constructor.DeclarationsIn(state.Compilation);
+            if (ctorDecls.Length != 1
+                || ctorDecls[0].GetSyntax() is not ConstructorDeclarationSyntax syntax
                 || state.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax) is not IConstructorBodyOperation { Initializer: null or { IsImplicit: true } } body
                 || (body.BlockBody ?? body.ExpressionBody) is not { } block)
             {

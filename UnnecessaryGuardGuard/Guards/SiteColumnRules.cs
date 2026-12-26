@@ -55,6 +55,11 @@ namespace UnnecessaryGuardGuard.Guards
                 return new SiteColumns("known", "logs", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
             }
 
+            if (DefiniteNarrowingRules.IsNullOnlyFromTypeTestReturn(compilation, value))
+            {
+                return new SiteColumns("known", "reason", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull), TraceVia: "null-only-from-type-test");
+            }
+
             var (trace, unproven) = EvaluateTrace(compilation, GuardKind.Replace, Branch(whenNull), returnType, branchIsValue: true, whenNull);
             string? via = null;
             if (!TraceRule.IsTrace(trace))
@@ -919,7 +924,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return target is IFieldReferenceOperation or IPropertyReferenceOperation && SymbolOfTarget(target) is { } symbol
-                ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
+                ? SymbolReads.EvaluateCountLoudSink(compilation, symbol, WritingStatement(node))
                 : LoudSinkOutcome.ProvenSilent;
         }
 
@@ -955,7 +960,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return LoudSinkOutcome.ProvenSilent;
             }
 
-            return SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(call));
+            return SymbolReads.EvaluateCountLoudSink(compilation, symbol, WritingStatement(call));
         }
 
         private sealed class ReportStateKeyComparer : IEqualityComparer<(IMethodSymbol Method, OuterDescriptorState OuterKind)>

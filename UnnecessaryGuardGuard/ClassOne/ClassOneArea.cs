@@ -1016,14 +1016,21 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            IReadOnlyList<RouteSite> sites = assumedSymbolFacts.UnresolvedConsulted(assumedFacts.Queried);
-            if (sites.Count == 0)
+            RouteDefiniteness.RouteOutcome outcome = RouteDefiniteness.ClassifyUnresolved(
+                factsView, assumedSymbolFacts, strictFacts.Queried, assumedFacts.Queried, ImmutableArray<ClassOneFinding>.Empty, assumed);
+            if (outcome.Verdict == RouteDefiniteness.RouteVerdict.ResolvedWrite)
             {
                 return false;
             }
 
-            string routes = string.Join(", and ", sites.Select(site => site.DescribeUnresolved()).Distinct(System.StringComparer.Ordinal));
-            foreach (ClassOneFinding finding in assumed)
+            if (outcome.Verdict == RouteDefiniteness.RouteVerdict.AllResolvedNoneWrites)
+            {
+                _ = ReportFindings(outcome.Findings, guard, assumedFacts, state, effects);
+                return true;
+            }
+
+            string routes = string.Join(", and ", outcome.UnresolvedRoutes.Select(site => site.DescribeUnresolved()).Concat(outcome.OpenEntries).Distinct(System.StringComparer.Ordinal));
+            foreach (ClassOneFinding finding in outcome.Findings)
             {
                 Diagnostic diagnostic = Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), PotentiallyText(finding, routes));
                 effects.Add(report => _ = state.Sink.Report(diagnostic, report));
@@ -1067,14 +1074,21 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return false;
             }
 
-            IReadOnlyList<string> reasons = factsView.OpenEntriesConsulted(closedFacts.Queried, closedSymbolFacts);
-            if (reasons.Count == 0)
+            RouteDefiniteness.RouteOutcome outcome = RouteDefiniteness.ClassifyEntries(
+                factsView, closedSymbolFacts, strictFacts.Queried, closedFacts.Queried, ImmutableArray<ClassOneFinding>.Empty, closed);
+            if (outcome.Verdict == RouteDefiniteness.RouteVerdict.ResolvedWrite)
             {
                 return false;
             }
 
-            string entries = string.Join(", and ", reasons);
-            foreach (ClassOneFinding finding in closed)
+            if (outcome.Verdict == RouteDefiniteness.RouteVerdict.AllResolvedNoneWrites)
+            {
+                _ = ReportFindings(outcome.Findings, guard, closedFacts, state, effects);
+                return true;
+            }
+
+            string entries = string.Join(", and ", outcome.UnresolvedRoutes.Select(site => site.DescribeUnresolved()).Concat(outcome.OpenEntries).Distinct(System.StringComparer.Ordinal));
+            foreach (ClassOneFinding finding in outcome.Findings)
             {
                 Diagnostic diagnostic = Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), PotentiallyText(finding, entries));
                 effects.Add(report => _ = state.Sink.Report(diagnostic, report));

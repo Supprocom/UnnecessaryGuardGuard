@@ -559,6 +559,11 @@ namespace UnnecessaryGuardGuard.Guards
                     var maybeInput = TestsInput(operation, allowCap: true) || (region is not null && region.Any(root => ReadsInput(root, depth: 0, allowCap: true)));
                     testsInput = maybeInput;
                     capReached = maybeInput && _capReached;
+                    if (capReached && _body is not null)
+                    {
+                        testsInput = DefiniteNarrowingRules.ReadsInputPastCap(_body, operation, region, _loops);
+                        capReached = false;
+                    }
                 }
             }
 
@@ -3626,7 +3631,8 @@ namespace UnnecessaryGuardGuard.Guards
             || (kind == GuardKind.Clamp && operation is IInvocationOperation clampCall && (ProvenLoss.IsDataClampAgainstLiteral(clampCall) || ProvenLoss.IsClampInsideAcceptedRange(clampCall, _body) || ProvenLoss.IsUnconstrainedParameterClamp(clampCall, _body, _containing is IMethodSymbol m && !CallerProcessing.IsReachableOnlyFromTheAnalysedCode(_model.Compilation, m)) || ProvenLoss.IsPositiveFloorOnQuotient(clampCall) || ProvenLoss.IsUnboundedLengthClamp(clampCall, _model.Compilation)))
             || (kind == GuardKind.Clamp && operation is IConditionalOperation saturating && ProvenLoss.IsSaturatingNarrowing(saturating))
             || (kind == GuardKind.Replace && operation is ISwitchExpressionOperation dispatch && IsHardcodedDefaultArm(dispatch))
-            || (kind == GuardKind.Replace && operation is ISwitchOperation switchStmt && IsHardcodedDefaultSection(switchStmt));
+            || (kind == GuardKind.Replace && operation is ISwitchOperation switchStmt && IsHardcodedDefaultSection(switchStmt))
+            || (kind is GuardKind.Reject or GuardKind.Replace && operation is IConditionalOperation failureCond && DefiniteNarrowingRules.IsIndistinguishableFailureReturn(kind, failureCond, firesWhenConditionFalse, failureCond.Syntax is IfStatementSyntax ? BypassedRegionOf(failureCond) : null, _containing));
 
         private void TryRecordFixedFieldBoolSwitchArmSkip(ISwitchExpressionOperation switchExpression)
         {

@@ -934,6 +934,11 @@ namespace UnnecessaryGuardGuard.Limits
 
                     if (IsUnproven(site.Parameter.ContainingSymbol))
                     {
+                        if (DeserializerRecordCheck.IsStoredRecord(_state.Compilation, site.Parameter.ContainingSymbol, _state.ConfigurationTypes, _state.ProvenConfigurationTypes))
+                        {
+                            continue;
+                        }
+
                         EmitInfo(
                             DiagnosticIds.LiteralParameterDefaultBound,
                             value.GetLocation(),

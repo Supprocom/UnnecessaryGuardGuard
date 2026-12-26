@@ -10,8 +10,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesMissingLimitHalfTests
     {
-        // CC-2401: Take with a configured limit and no log or throw when reached.
-        private const string Source2401 =
+        // CC-2342: Take with a configured limit and no log or throw when reached.
+        private const string Source2342 =
             """"
             using System;
             using System.Collections.Generic;
@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class ConfigurationAttribute : Attribute { }
             }
 
-            namespace CanonicalCase_2401
+            namespace CanonicalCase_2342
             {
                 [UnnecessaryGuardGuard.Configuration]
                 public sealed class Options
@@ -43,16 +43,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2401")]
-        public Task CC2401Async() =>
+        [Fact(DisplayName = "CC-2342")]
+        public Task CC2342Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2401",
+                "CC-2342",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.MissingLimitTrace,
-                Source2401);
+                Source2342);
 
-        // CC-2402: Loop bounded by a configured limit with no log or throw when reached.
-        private const string Source2402 =
+        // CC-2343: Loop bounded by a configured limit with no log or throw when reached.
+        private const string Source2343 =
             """"
             using System;
             using System.Collections.Generic;
@@ -63,7 +63,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class ConfigurationAttribute : Attribute { }
             }
 
-            namespace CanonicalCase_2402
+            namespace CanonicalCase_2343
             {
                 [UnnecessaryGuardGuard.Configuration]
                 public sealed class Options
@@ -85,16 +85,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2402")]
-        public Task CC2402Async() =>
+        [Fact(DisplayName = "CC-2343")]
+        public Task CC2343Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2402",
+                "CC-2343",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.MissingLimitTrace,
-                Source2402);
+                Source2343);
 
-        // CC-2403: Math.Min capping a count with a configured limit, used as the number of rows read, with no log or throw.
-        private const string Source2403 =
+        // CC-2344: Math.Min capping a count with a configured limit, used as the number of rows read, with no log or throw.
+        private const string Source2344 =
             """"
             using System;
             using System.Collections.Generic;
@@ -105,7 +105,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class ConfigurationAttribute : Attribute { }
             }
 
-            namespace CanonicalCase_2403
+            namespace CanonicalCase_2344
             {
                 [UnnecessaryGuardGuard.Configuration]
                 public sealed class Options
@@ -128,16 +128,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2403")]
-        public Task CC2403Async() =>
+        [Fact(DisplayName = "CC-2344")]
+        public Task CC2344Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2403",
+                "CC-2344",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.MissingLimitTrace,
-                Source2403);
+                Source2344);
 
-        // CC-2404: Literal limit that logs when reached, asking for configuration.
-        private const string Source2404 =
+        // CC-2345: Literal limit that logs when reached, asking for configuration.
+        private const string Source2345 =
             """"
             using System.Collections.Generic;
             using System.Linq;
@@ -153,7 +153,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             }
 
-            namespace CanonicalCase_2404
+            namespace CanonicalCase_2345
             {
                 public sealed class Service
                 {
@@ -172,20 +172,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2404")]
-        public Task CC2404Async() =>
+        [Fact(DisplayName = "CC-2345")]
+        public Task CC2345Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2404",
+                "CC-2345",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.MissingLimitConfiguration,
-                Source2404);
+                Source2345);
 
-        // CC-2405: Literal limit that throws when reached, asking for configuration.
-        private const string Source2405 =
+        // CC-2346: Literal limit that throws when reached, asking for configuration.
+        private const string Source2346 =
             """"
             using System;
 
-            namespace CanonicalCase_2405
+            namespace CanonicalCase_2346
             {
                 public sealed class Service
                 {
@@ -199,16 +199,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2405")]
-        public Task CC2405Async() =>
+        [Fact(DisplayName = "CC-2346")]
+        public Task CC2346Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2405",
+                "CC-2346",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.MissingLimitConfiguration,
-                Source2405);
+                Source2346);
 
-        // CC-2406: Configured limit logged before Take: both halves present.
-        private const string Source2406 =
+        // CC-2347: Configured limit logged before Take: both halves present.
+        private const string Source2347 =
             """"
             using System;
             using System.Collections.Generic;
@@ -231,7 +231,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             }
 
-            namespace CanonicalCase_2406
+            namespace CanonicalCase_2347
             {
                 [UnnecessaryGuardGuard.Configuration]
                 public sealed class Options
@@ -256,16 +256,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2406")]
-        public Task CC2406Async() =>
+        [Fact(DisplayName = "CC-2347")]
+        public Task CC2347Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2406",
+                "CC-2347",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoMissingLimitHalf,
-                Source2406);
+                Source2347);
 
-        // CC-2407: Configured limit that throws when reached: both halves present.
-        private const string Source2407 =
+        // CC-2348: Configured limit that throws when reached: both halves present.
+        private const string Source2348 =
             """"
             using System;
             using System.Collections.Generic;
@@ -276,7 +276,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class ConfigurationAttribute : Attribute { }
             }
 
-            namespace CanonicalCase_2407
+            namespace CanonicalCase_2348
             {
                 [UnnecessaryGuardGuard.Configuration]
                 public sealed class Options
@@ -296,20 +296,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2407")]
-        public Task CC2407Async() =>
+        [Fact(DisplayName = "CC-2348")]
+        public Task CC2348Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2407",
+                "CC-2348",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoMissingLimitHalf,
-                Source2407);
+                Source2348);
 
-        // CC-2408: Plain loop bounded by rows.Count: no configured or literal limit.
-        private const string Source2408 =
+        // CC-2349: Plain loop bounded by rows.Count: no configured or literal limit.
+        private const string Source2349 =
             """"
             using System.Collections.Generic;
 
-            namespace CanonicalCase_2408
+            namespace CanonicalCase_2349
             {
                 public sealed class Service
                 {
@@ -325,16 +325,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2408")]
-        public Task CC2408Async() =>
+        [Fact(DisplayName = "CC-2349")]
+        public Task CC2349Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2408",
+                "CC-2349",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoMissingLimitHalf,
-                Source2408);
+                Source2349);
 
-        // CC-2409: Configured buffer size and thread count: reaching them leaves nothing out.
-        private const string Source2409 =
+        // CC-2350: Configured buffer size and thread count: reaching them leaves nothing out.
+        private const string Source2350 =
             """"
             using System;
             using System.Collections.Generic;
@@ -346,7 +346,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 internal sealed class ConfigurationAttribute : Attribute { }
             }
 
-            namespace CanonicalCase_2409
+            namespace CanonicalCase_2350
             {
                 [UnnecessaryGuardGuard.Configuration]
                 public sealed class Options
@@ -370,21 +370,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2409")]
-        public Task CC2409Async() =>
+        [Fact(DisplayName = "CC-2350")]
+        public Task CC2350Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2409",
+                "CC-2350",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoMissingLimitHalf,
-                Source2409);
+                Source2350);
 
-        // CC-2410: Silent literal Take(100): UGG7001 alone, no UGG7006.
-        private const string Source2410 =
+        // CC-2351: Silent literal Take(100): UGG7001 alone, no UGG7006.
+        private const string Source2351 =
             """"
             using System.Collections.Generic;
             using System.Linq;
 
-            namespace CanonicalCase_2410
+            namespace CanonicalCase_2351
             {
                 public sealed class Service
                 {
@@ -398,20 +398,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2410")]
-        public Task CC2410Async() =>
+        [Fact(DisplayName = "CC-2351")]
+        public Task CC2351Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2410",
+                "CC-2351",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LiteralLimitWithoutMissingHalf,
-                Source2410);
+                Source2351);
 
-        // CC-2411: Throw guard against int.MaxValue - 8: nothing from UGG7006.
-        private const string Source2411 =
+        // CC-2352: Throw guard against int.MaxValue - 8: nothing from UGG7006.
+        private const string Source2352 =
             """"
             using System;
 
-            namespace CanonicalCase_2411
+            namespace CanonicalCase_2352
             {
                 public sealed class Service
                 {
@@ -426,16 +426,16 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2411")]
-        public Task CC2411Async() =>
+        [Fact(DisplayName = "CC-2352")]
+        public Task CC2352Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2411",
+                "CC-2352",
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoMissingLimitHalf,
-                Source2411);
+                Source2352);
 
-        // CC-2412: A literal batch size that logs: nothing from UGG7006 for the log; the literal is judged as today (UGG7001).
-        private const string Source2412 =
+        // CC-2353: A literal batch size that logs: nothing from UGG7006 for the log; the literal is judged as today (UGG7001).
+        private const string Source2353 =
             """"
             using System.Collections.Generic;
             using System.Linq;
@@ -451,7 +451,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 }
             }
 
-            namespace CanonicalCase_2412
+            namespace CanonicalCase_2353
             {
                 public sealed class Service
                 {
@@ -471,12 +471,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
-        [Fact(DisplayName = "CC-2412")]
-        public Task CC2412Async() =>
+        [Fact(DisplayName = "CC-2353")]
+        public Task CC2353Async() =>
             CanonicalCaseHarness.VerifyAsync(
-                "CC-2412",
+                "CC-2353",
                 CanonicalCaseHarness.Verdict.MustFire,
                 CanonicalCaseHarness.Expectation.LiteralLimitWithoutMissingHalf,
-                Source2412);
+                Source2353);
     }
 }

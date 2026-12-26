@@ -740,7 +740,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || definition.IsAsync
                 || definition.ReturnsVoid
                 || !SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, compilation.Assembly)
-                || definition.DeclaringSyntaxReferences.IsEmpty)
+                || definition.DeclarationsIn(compilation).IsEmpty)
             {
                 return ProducerOrigin.Unknown;
             }
@@ -752,11 +752,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             try
             {
-                var syntax = definition.DeclaringSyntaxReferences[0].GetSyntax();
-                if (!compilation.ContainsSyntaxTree(syntax.SyntaxTree))
-                {
-                    return ProducerOrigin.Unknown;
-                }
+                var syntax = definition.DeclarationsIn(compilation)[0].GetSyntax();
 
                 var model = CompilationModels.Of(compilation, syntax.SyntaxTree);
                 if (ExpressionBodyOf(syntax) is { } arrowExpr)
@@ -847,10 +843,8 @@ namespace UnnecessaryGuardGuard.Guards
                 || definition.IsVirtual
                 || (definition.IsOverride && !definition.IsSealed && !owner.IsSealed && !owner.IsValueType)
                 || owner.TypeKind == TypeKind.Interface
-                || owner.DeclaringSyntaxReferences.IsEmpty
-                || owner.DeclaringSyntaxReferences.Any(reference => !compilation.ContainsSyntaxTree(reference.SyntaxTree))
-                || definition.DeclaringSyntaxReferences.IsEmpty
-                || !compilation.ContainsSyntaxTree(definition.DeclaringSyntaxReferences[0].SyntaxTree))
+                || !owner.IsDeclaredIn(compilation)
+                || definition.DeclarationsIn(compilation).IsEmpty)
             {
                 return ProducerOrigin.Unknown;
             }
@@ -862,7 +856,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             try
             {
-                var declaration = definition.DeclaringSyntaxReferences[0].GetSyntax();
+                var declaration = definition.DeclarationsIn(compilation)[0].GetSyntax();
                 if (declaration is PropertyDeclarationSyntax propSyntax && !IsAutoPropertyDeclaration(propSyntax))
                 {
                     return definition.GetMethod is { } getter
@@ -989,8 +983,9 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                if (ctor.DeclaringSyntaxReferences.IsEmpty
-                    || ctor.DeclaringSyntaxReferences[0].GetSyntax() is not ConstructorDeclarationSyntax { Initializer: { } initializer }
+                var ctorDecls = ctor.DeclarationsIn(compilation);
+                if (ctorDecls.IsEmpty
+                    || ctorDecls[0].GetSyntax() is not ConstructorDeclarationSyntax { Initializer: { } initializer }
                     || !initializer.ThisOrBaseKeyword.IsKind(SyntaxKind.ThisKeyword))
                 {
                     return ProducerOrigin.Unknown;

@@ -197,7 +197,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("private void M(int[] items) { if (_ready) { _counted++; return; } Send(items); }", "trace:counts")]
         // C1: a chain of writes deeper than the cap counts as an input and says so.
         [InlineData("private void M(int[] items) { var a = items[0]; if (_ready) return; _sum += a; }", "traceless:input-skip")]
-        [InlineData("private void M(int[] items) { var a = items[0]; var b = a; var c = b; var d = c; var f = d; var g = f; if (_ready) return; _sum += g; }", "traceless:input-skip; cap reached")]
+        [InlineData("private void M(int[] items) { var a = items[0]; var b = a; var c = b; var d = c; var f = d; var g = f; if (_ready) return; _sum += g; }", "traceless:input-skip")]
         // C2: a local that carries a field's content, where the field is destroyed before the exit, is an input.
         [InlineData("private void M() { var batch = _pending.ToArray(); _pending.Clear(); if (_disconnected) return; Send(batch); }", "traceless:input-skip")]
         [InlineData("private void M() { var batch = _pending.ToArray(); if (_disconnected) return; _pending.Clear(); Send(batch); }", "own-meaning:not-an-input")]
