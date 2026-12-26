@@ -332,7 +332,7 @@ namespace UnnecessaryGuardGuard.Cli
 
         private static async Task<Dictionary<string, ImmutableDictionary<string, string>>> LoadMissingBuildPropertiesAsync(
             IReadOnlyList<Project> ordered,
-            IReadOnlyDictionary<ProjectId, AnalyzerConfigSet> loadedConfigs,
+            Dictionary<ProjectId, AnalyzerConfigSet> loadedConfigs,
             IReadOnlyDictionary<string, string> workspaceProperties,
             IReadOnlyDictionary<ProjectId, bool>? needTfmByProject,
             CancellationToken cancellationToken)
