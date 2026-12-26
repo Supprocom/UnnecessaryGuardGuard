@@ -28,6 +28,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly List<RouteSite> _sharesAll = new();
         private readonly HashSet<IFieldSymbol> _writtenOutsideConstructors = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<ISymbol, IReadOnlyList<RouteSite>> _unresolvedCache = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<INamedTypeSymbol, bool> _uninvitedOrSubtypeCache = new(SymbolEqualityComparer.Default);
 
         private BreakRoutes()
         {
@@ -118,6 +119,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 _unresolved.Sort(static (first, second) => RouteSite.Compare(first.Site, second.Site));
             }
+        }
+
+        /// <summary>True when a deserializer or unconstructor route can fill <paramref name="type"/> or a type derived from it.</summary>
+        public bool IsUninvitedOrHasUninvitedSubtype(INamedTypeSymbol type)
+        {
+            if (Uninvited.Count == 0)
+            {
+                return false;
+            }
+
+            INamedTypeSymbol original = type.OriginalDefinition;
+            return Uninvited.ContainsKey(original)
+                || _uninvitedOrSubtypeCache.GetOrAdd(original, candidate => Uninvited.Keys.Any(uninvited => IsOrDerivesFrom(uninvited, candidate)));
         }
 
         /// <summary>True when some route, resolved or (unless <paramref name="mode"/> assumes them a miss) unresolved, reaches the member.</summary>

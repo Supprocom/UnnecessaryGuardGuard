@@ -114,6 +114,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         public bool IsNonLocal =>
             Kind == TrackedKind.Element || (Kind == TrackedKind.Field && Symbol is IFieldSymbol { IsReadOnly: false } mutable && !IsBackingOfWriteOnceProperty(mutable));
 
+        /// <summary>True for a property member key or the backing field of a get-only or init-only property.</summary>
+        public bool IsWriteOncePropertyOrBacking =>
+            (Kind == TrackedKind.Member && Symbol is IPropertySymbol)
+            || (Kind == TrackedKind.Field && Symbol is IFieldSymbol { AssociatedSymbol: IPropertySymbol } backing && (backing.IsReadOnly || IsBackingOfWriteOnceProperty(backing)));
+
         /// <summary>
         /// The backing field a get-only or init-only property's value is: null when an accessor does more than hand the field out
         /// or store into it.

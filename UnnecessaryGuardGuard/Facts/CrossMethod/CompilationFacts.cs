@@ -153,6 +153,29 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>The routes in the code that can break a caller or write fact.</summary>
         public BreakRoutes Routes => Index.Routes;
 
+        /// <summary>
+        /// True when a reflection, backing-field, or deserialization route in the analysed code can write this property
+        /// (or its backing field) under the current route mode.
+        /// </summary>
+        internal bool MayBeWrittenByRoute(ISymbol member)
+        {
+            ISymbol key = BreakRoutes.KeyOf(member);
+            if (Routes.EdgesOf(key).Count > 0
+                || (!key.IsStatic && key.ContainingType is { } owner && Routes.IsUninvitedOrHasUninvitedSubtype(owner)))
+            {
+                return true;
+            }
+
+            if (Routes.UnresolvedSitesOf(key).Count > 0)
+            {
+                SolveReceipt.NoteUncacheable();
+                Footprint.Current?.ReadMode(strict: true, missed: false, closed: true);
+                return _mode != RouteMode.AssumeUnresolvedMiss;
+            }
+
+            return false;
+        }
+
         /// <summary>True when the compilation grants <c>[InternalsVisibleTo]</c> to another assembly.</summary>
         public bool HasInternalsVisibleTo => _hasInternalsVisibleTo;
 
