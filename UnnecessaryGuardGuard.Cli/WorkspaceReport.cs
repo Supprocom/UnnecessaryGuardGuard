@@ -286,6 +286,16 @@ namespace UnnecessaryGuardGuard.Cli
                 analyzedProjects.Add(projectPath);
             }
 
+            CountUnreportedGuards(toCount, findings, buildFindings, unreported);
+            return (new WorkspaceAnalysisResult(findings, analyzedProjects, unreported, projects), prepared);
+        }
+
+        private static void CountUnreportedGuards(
+            List<(string ProjectPath, PreparedWorkspaceProject Ready)> toCount,
+            List<ReportFinding> findings,
+            IReadOnlyList<ReportFinding> buildFindings,
+            SortedDictionary<string, UnreportedGuards> unreported)
+        {
             var reported = ReportedBy(findings.Concat(buildFindings));
             foreach (var (projectPath, ready) in toCount)
             {
@@ -294,8 +304,6 @@ namespace UnnecessaryGuardGuard.Cli
                     tree => BuildProperties.IsCompileItem(ready.Options, tree) && !string.Equals(tree.FilePath, ready.MarkerPath, StringComparison.Ordinal),
                     reported);
             }
-
-            return (new WorkspaceAnalysisResult(findings, analyzedProjects, unreported, projects), prepared);
         }
 
         internal static async Task<IReadOnlyDictionary<ProjectId, PreparedWorkspaceProject>> PrepareProjectsAsync(
