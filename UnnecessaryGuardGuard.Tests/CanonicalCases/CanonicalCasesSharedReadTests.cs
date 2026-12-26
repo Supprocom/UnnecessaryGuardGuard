@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
@@ -30,13 +31,18 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             var body = string.Concat(Enumerable.Range(0, Stores).Select(i => string.Create(CultureInfo.InvariantCulture, $"int v{i} = a + {i}; ")));
             var probe = FactProbe.Create("static void M(int a) { " + body + "Probe(a); }");
             var call = probe.Root.DescendantsAndSelf().OfType<IInvocationOperation>().Single();
-            var facts = new CompilationFacts(probe.Root.SemanticModel!.Compilation, isPackable: false, AnalysisLimits.Defaults);
+            var model = probe.Root.SemanticModel!;
+            var facts = new CompilationFacts(model.Compilation, isPackable: false, AnalysisLimits.Defaults);
+            var method = (IMethodSymbol)model.GetDeclaredSymbol(probe.Root.Syntax)!;
+            var solved = MethodFacts.Create(method, probe.Root, isPackable: false, facts)!;
             var thrown = new ConcurrentQueue<string>();
 
             for (var round = 0; round < Rounds && thrown.IsEmpty; round++)
             {
-                // The same solved states with engines of their own, as a second view of the facts has them: nothing was applied yet.
-                var view = probe.Facts.Reading(new CallResults(facts));
+                // The solved states as another view of the facts takes them: engines of its own, nothing applied yet. The build keeps
+                // such a view and every thread that asks under that view gets it.
+                var view = solved.ForOtherMode(facts);
+                Assert.NotNull(view);
                 using var start = new Barrier(Readers);
                 var readers = Enumerable.Range(0, Readers).Select(_ => new Thread(() =>
                 {
