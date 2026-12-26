@@ -84,9 +84,8 @@ namespace UnnecessaryGuardGuard.Guards
         // The local the method hands back on its terminal return (a single local reference), or null if the method does not end
         // with `return <one local>;`. Used to recognise an early `return kept;` that only means "stop here" because it returns the
         // same variable the method returns at the end (spec 2.3): such an early return is a silent skip, like `return;` in a void method.
-        private ILocalSymbol? TerminalResultLocal()
-        {
-            IBlockOperation? block = _body switch
+        private IBlockOperation? BodyBlock() =>
+            _body switch
             {
                 IMethodBodyOperation m => m.BlockBody ?? m.ExpressionBody,
                 IConstructorBodyOperation c => c.BlockBody ?? c.ExpressionBody,
@@ -94,6 +93,18 @@ namespace UnnecessaryGuardGuard.Guards
                 IBlockOperation b => b,
                 _ => null,
             };
+
+        private ILocalSymbol? TerminalReturnLocalUnchecked()
+        {
+            var block = BodyBlock();
+            return block is { Operations.IsEmpty: false } && block.Operations[^1] is IReturnOperation { ReturnedValue: ILocalReferenceOperation reference }
+                ? reference.Local
+                : null;
+        }
+
+        private ILocalSymbol? TerminalResultLocal()
+        {
+            var block = BodyBlock();
             if (block is null)
             {
                 return null;
@@ -521,7 +532,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return;
                 }
 
-                if (region is { Count: > 0 } && operation is IConditionalOperation continuing && SkipExitOf(firesWhenConditionFalse ? continuing.WhenFalse : continuing.WhenTrue) == SkipExit.Continue && BypassedOnlyFeedsResult(region))
+                if (IsBypassedResultOnlySkip(operation, firesWhenConditionFalse, region))
                 {
                     // Owner, 20 Dec (via Overwatch 18:59Z): "no branching paths, no narrowing". What the skip bypasses only puts the element, or a projection of it, into the method's result.
                     return;
@@ -562,9 +573,22 @@ namespace UnnecessaryGuardGuard.Guards
             (narrowingOnly ? _narrowingOnly : _guards).Add(site);
         }
 
+        private bool IsBypassedResultOnlySkip(IOperation operation, bool firesWhenConditionFalse, System.Collections.Generic.List<IOperation> region)
+        {
+            if (region.Count == 0 || operation is not IConditionalOperation continuing)
+            {
+                return false;
+            }
+
+            var exiting = firesWhenConditionFalse ? continuing.WhenFalse : continuing.WhenTrue;
+            var isKeptLocalReturn = exiting is not null && LocalOfTerminalReturn(exiting) is not null;
+            return (SkipExitOf(exiting) == SkipExit.Continue || isKeptLocalReturn)
+                && BypassedOnlyFeedsResult(region, allowTerminalLocalReturn: isKeptLocalReturn);
+        }
+
         // The bypassed code only puts the loop's element, or a projection of it, into the collection the method returns: an Add-style call or a store
         // into an element of that collection, an index step, a local computed on the way. Anything else (a write elsewhere, a report, a total) is more.
-        private bool BypassedOnlyFeedsResult(System.Collections.Generic.List<IOperation> region)
+        private bool BypassedOnlyFeedsResult(System.Collections.Generic.List<IOperation> region, bool allowTerminalLocalReturn = false)
         {
             if (_body is null)
             {
@@ -579,6 +603,8 @@ namespace UnnecessaryGuardGuard.Guards
                     switch (node)
                     {
                         case IVariableDeclarationGroupOperation:
+                            continue;
+                        case IReturnOperation returned when allowTerminalLocalReturn && LocalOfTerminalReturn(returned) is not null:
                             continue;
                         case IExpressionStatementOperation { Operation: IInvocationOperation { Instance: { } instance } call } when CollectionStores.IsStore(call) && !HasImpureNonSdkArgumentCall(call):
                             if (ReferencedSymbol(ValidityTests.StripConversions(instance) ?? instance) is not { } added)
@@ -1420,9 +1446,28 @@ namespace UnnecessaryGuardGuard.Guards
                 narrowingOnly: true);
         }
 
-        private static bool IsBare(IConditionalOperation conditional) =>
-            (conditional.WhenFalse is null || conditional.WhenFalse is IBlockOperation { Operations.IsEmpty: true })
+        private bool IsBare(IConditionalOperation conditional) =>
+            IsEmptyOrUnrecordedCountBranch(conditional.WhenFalse)
             && SkipExitOf(conditional.WhenTrue) is null;
+
+        private bool IsEmptyOrUnrecordedCountBranch(IOperation? branch)
+        {
+            if (branch is null)
+            {
+                return true;
+            }
+
+            var statements = BlockOperationsOf(branch);
+            if (statements.Count == 0)
+            {
+                return true;
+            }
+
+            return statements.All(statement =>
+                    statement is IExpressionStatementOperation { Operation: var expression }
+                    && SiteColumnRules.IsCount(_model.Compilation, expression))
+                && !TraceRule.IsTrace(SiteColumnRules.Of(_model.Compilation, "unknown", GuardKind.Skip, SiteColumnRules.Branch(branch), _returnType, value: null).Trace);
+        }
 
         private static System.Collections.Generic.List<IOperation> BlockOperationsOf(IOperation branch) =>
             branch is IBlockOperation block ? block.Operations.ToList() : new System.Collections.Generic.List<IOperation> { branch };
@@ -1584,6 +1629,7 @@ namespace UnnecessaryGuardGuard.Guards
             var firesWhenConditionFalse = thenExit?.Kind != GuardKind.Skip;
             if ((firesWhenConditionFalse ? elseExit : thenExit)?.Kind != GuardKind.Skip)
             {
+                _ = TryRecordEmptyLocalReturnReplace(conditional, ifStatement, thenExit, elseExit);
                 return;
             }
 
@@ -2776,7 +2822,7 @@ namespace UnnecessaryGuardGuard.Guards
         // What a predicate tests, and the branch that runs for what it rejects: `p => C`, or `p => { if (D) { ...; return false; } return true; }`.
         private static (IOperation Condition, IOperation? Rejected)? PredicateTest(IBlockOperation body)
         {
-            var statements = body.Operations.Where(statement => statement is not IReturnOperation { IsImplicit: true }).ToList();
+            var statements = body.Operations.Where(statement => statement is not IReturnOperation { IsImplicit: true, ReturnedValue: null }).ToList();
             return statements switch
             {
                 [IReturnOperation { ReturnedValue: { } returned }] => (returned, null),
@@ -3847,7 +3893,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (skipExit == SkipExit.Return)
             {
-                return IsUnprovenReturnBoundaryCondition(conditional.Condition)
+                return (!RegionCallsContainingMethod(region) && IsUnprovenReturnBoundaryCondition(conditional.Condition))
                     || ConditionIsCallerBoolParameterSwitch(conditional.Condition)
                     || IsEmptyOrZeroGuardForLoopOnlyRegion(conditional, firesWhenConditionFalse, region)
                     || (!firesWhenConditionFalse
@@ -4356,7 +4402,10 @@ namespace UnnecessaryGuardGuard.Guards
                         }
 
                         if (!UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(_model.Compilation, call.TargetMethod)
-                            && (!TryGetCompilationMethodBody(call.TargetMethod, out var body) || body is null || StateWrites.Of(body, null).Any(w => w.Symbol is not ILocalSymbol)))
+                            && (!TryGetCompilationMethodBody(call.TargetMethod, out var body)
+                                || body is null
+                                || StateWrites.Of(body, null).Any(w => w.Symbol is not ILocalSymbol)
+                                || DoesWork(call.TargetMethod, new System.Collections.Generic.HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))))
                         {
                             return false;
                         }
@@ -4959,6 +5008,109 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsPointerLoopNullStop(IConditionalOperation conditional) =>
             TestedNullOperand(conditional.Condition) is { Type.TypeKind: TypeKind.Pointer };
+
+        private bool TryRecordEmptyLocalReturnReplace(IConditionalOperation conditional, IfStatementSyntax ifStatement, ExitInfo? thenExit, ExitInfo? elseExit)
+        {
+            if (thenExit?.Kind != GuardKind.Replace
+                || elseExit is not null
+                || ReturnOf(conditional.WhenTrue)?.ReturnedValue is not { } returnedValue
+                || ValidityTests.StripConversions(returnedValue) is not ILocalReferenceOperation returnedLocal
+                || !SymbolEqualityComparer.Default.Equals(returnedLocal.Local, TerminalReturnLocalUnchecked())
+                || EmptyLocalValue(conditional, conditional.WhenTrue, returnedLocal.Local) is not { } emptyValue)
+            {
+                return false;
+            }
+
+            var span = TextSpan.FromBounds(ifStatement.IfKeyword.SpanStart, ifStatement.CloseParenToken.Span.End);
+            var columns = SiteColumnRules.Of(
+                _model.Compilation,
+                SiteColumns.FailingName(ValidityTests.FailingSide(conditional.Condition)),
+                GuardKind.Replace,
+                SiteColumnRules.Branch(conditional.WhenTrue),
+                _returnType,
+                emptyValue);
+            AddGuard(
+                ifStatement,
+                conditional,
+                Location.Create(ifStatement.SyntaxTree, span),
+                ifStatement.Condition.ToString(),
+                GuardKind.Replace,
+                Flatten(conditional.Condition),
+                firesWhenConditionFalse: false,
+                exceptionType: null,
+                columns,
+                narrowingOnly: true);
+            return true;
+        }
+
+        private static IOperation? EmptyLocalValue(IConditionalOperation conditional, IOperation branch, ILocalSymbol local)
+        {
+            var assignedInBranch = LastAssignedValueInBranch(branch, local);
+            if (assignedInBranch is not null)
+            {
+                return SiteColumnRules.IsEmptyValue(ValidityTests.StripConversions(assignedInBranch)) ? assignedInBranch : null;
+            }
+
+            if (InnermostLoopOf(conditional) is not null || conditional.Parent is not IBlockOperation block)
+            {
+                return null;
+            }
+
+            var initial = InitializerValueOf(block, conditional, local);
+            return initial is not null && SiteColumnRules.IsEmptyValue(ValidityTests.StripConversions(initial)) ? initial : null;
+        }
+
+        private static IOperation? LastAssignedValueInBranch(IOperation branch, ILocalSymbol local)
+        {
+            IOperation? assigned = null;
+            foreach (var statement in BlockOperationsOf(branch))
+            {
+                if (statement is IExpressionStatementOperation { Operation: ISimpleAssignmentOperation assignment }
+                    && ValidityTests.StripConversions(assignment.Target) is ILocalReferenceOperation target
+                    && SymbolEqualityComparer.Default.Equals(target.Local, local))
+                {
+                    assigned = assignment.Value;
+                }
+                else if (StateWrites.Of(statement, null).Any(write => SymbolEqualityComparer.Default.Equals(write.Symbol, local)))
+                {
+                    assigned = null;
+                }
+            }
+
+            return assigned;
+        }
+
+        private static IOperation? InitializerValueOf(IBlockOperation block, IConditionalOperation conditional, ILocalSymbol local)
+        {
+            IOperation? initial = null;
+            foreach (var statement in block.Operations)
+            {
+                if (ReferenceEquals(statement, conditional))
+                {
+                    break;
+                }
+
+                if (statement is IVariableDeclarationGroupOperation group
+                    && group.Declarations.SelectMany(declaration => declaration.Declarators).FirstOrDefault(declarator => SymbolEqualityComparer.Default.Equals(declarator.Symbol, local)) is { } found)
+                {
+                    initial = found.Initializer?.Value;
+                }
+
+                if (StateWrites.Of(statement, null).Any(write => SymbolEqualityComparer.Default.Equals(write.Symbol, local)))
+                {
+                    return null;
+                }
+            }
+
+            return StateWrites.Of(conditional.WhenTrue, null).Any(write => SymbolEqualityComparer.Default.Equals(write.Symbol, local))
+                ? null
+                : initial;
+        }
+
+        private bool RegionCallsContainingMethod(System.Collections.Generic.List<IOperation> region) =>
+            _containing is IMethodSymbol self
+            && region.Any(statement => statement.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
+                SymbolEqualityComparer.Default.Equals((call.TargetMethod.ReducedFrom ?? call.TargetMethod).OriginalDefinition, self.OriginalDefinition)));
 
         private bool IsUnprovenReturnBoundaryCondition(IOperation condition)
         {
