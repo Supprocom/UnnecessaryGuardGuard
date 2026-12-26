@@ -289,7 +289,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             DifferenceConstraints? constraints = RemoveSingleKeyConstraint(key);
             ImmutableDictionary<PredicateKey, bool> predicates = _predicates.IsEmpty
                 ? _predicates
-                : _predicates.RemoveRange(_predicates.Keys.Where(tag => tag.ReadsAny(k => k.Equals(key) || k.DependsOn(key))));
+                : RemovePredicatesMatching(k => k.Equals(key) || k.DependsOn(key));
             ArrayTaint taint = key.Type is IArrayTypeSymbol ? _taint.WithArray(key) : _taint;
             ImmutableHashSet<TrackedValue>? unsettled = definitions.IsEmpty && _definitions.IsEmpty ? _unsettled : _unsettled?.Add(key);
             return facts.SameBackingAs(_facts)
@@ -322,28 +322,133 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private FactMap<FactDefinition> AssignSingleKeyDefinitions(int slot, TrackedValue key, FactDefinition? definition)
         {
             FactMap<FactDefinition> definitions = _definitions;
+            HashSet<int>? removedSlots = null;
             if (!definitions.IsEmpty)
             {
                 IReadOnlyList<TrackedValue> readers = Context.ReadersOf(key);
                 for (int i = 0; i < readers.Count; i++)
                 {
                     TrackedValue reader = readers[i];
-                    int readerSlot = Context.SlotOf(reader);
-                    if (definitions.Lookup(readerSlot) is { } existing
-                        && (reader.Equals(key) || reader.DependsOn(key) || existing.Reads.Any(r => r.Equals(key) || r.DependsOn(key))))
+                    if (Context.TryIdOf(reader, out int readerSlot)
+                        && definitions.Lookup(readerSlot) is { } existing
+                        && (reader.Equals(key) || reader.DependsOn(key) || ReadsKeyOrDependent(existing.Reads, key)))
                     {
-                        definitions = definitions.Remove(readerSlot);
+                        (removedSlots ??= new HashSet<int>()).Add(readerSlot);
                     }
                 }
             }
 
             if (definition is null)
             {
-                return definitions.Remove(slot);
+                if (removedSlots is null)
+                {
+                    return definitions.Remove(slot);
+                }
+
+                removedSlots.Add(slot);
+                return RemoveSlots(definitions, removedSlots);
+            }
+
+            if (removedSlots is not null)
+            {
+                definitions = RemoveSlots(definitions, removedSlots);
             }
 
             Context.NoteDefinition(key, definition);
             return definitions.SetItem(slot, key, definition);
+        }
+
+        private static bool ReadsKeyOrDependent(ImmutableArray<TrackedValue> reads, TrackedValue key)
+        {
+            for (int i = 0; i < reads.Length; i++)
+            {
+                TrackedValue read = reads[i];
+                if (read.Equals(key) || read.DependsOn(key))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ReadsSelected(ImmutableArray<TrackedValue> reads, HashSet<TrackedValue> selected)
+        {
+            for (int i = 0; i < reads.Length; i++)
+            {
+                if (IsSelectedOrDependent(selected, reads[i]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsSelectedOrDependent(HashSet<TrackedValue> selected, TrackedValue key) =>
+            selected.Contains(key)
+            || (key.Array is not null && selected.Contains(key.Array))
+            || (key.Index is not null && selected.Contains(key.Index))
+            || (key.Instance is not null && selected.Contains(key.Instance));
+
+        private static FactMap<TValue> RemoveSlots<TValue>(FactMap<TValue> map, HashSet<int> slots)
+            where TValue : class
+        {
+            FactMap<TValue>.Entry[] entries = map.RawEntries;
+            List<FactMap<TValue>.Entry>? kept = null;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                if (slots.Contains(entries[i].Slot))
+                {
+                    kept ??= CopyEntryPrefix(entries, i);
+                }
+                else
+                {
+                    kept?.Add(entries[i]);
+                }
+            }
+
+            return kept is null ? map : FactMap<TValue>.FromSorted(kept);
+        }
+
+        private ImmutableDictionary<CaptureId, TrackedValue> RemoveAliasesMatching(Func<KeyValuePair<CaptureId, TrackedValue>, bool> shouldRemove)
+        {
+            if (_aliases.IsEmpty)
+            {
+                return _aliases;
+            }
+
+            ImmutableDictionary<CaptureId, TrackedValue>.Builder? builder = null;
+            foreach (KeyValuePair<CaptureId, TrackedValue> pair in _aliases)
+            {
+                if (shouldRemove(pair))
+                {
+                    builder ??= _aliases.ToBuilder();
+                    builder.Remove(pair.Key);
+                }
+            }
+
+            return builder is null ? _aliases : builder.ToImmutable();
+        }
+
+        private ImmutableDictionary<PredicateKey, bool> RemovePredicatesMatching(Func<TrackedValue, bool> shouldRemove)
+        {
+            if (_predicates.IsEmpty)
+            {
+                return _predicates;
+            }
+
+            ImmutableDictionary<PredicateKey, bool>.Builder? builder = null;
+            foreach (KeyValuePair<PredicateKey, bool> pair in _predicates)
+            {
+                if (pair.Key.ReadsAny(shouldRemove))
+                {
+                    builder ??= _predicates.ToBuilder();
+                    builder.Remove(pair.Key);
+                }
+            }
+
+            return builder is null ? _predicates : builder.ToImmutable();
         }
 
         private DifferenceConstraints? RemoveSingleKeyConstraint(TrackedValue key)
@@ -386,7 +491,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>Forgets every non-local key this engine has seen except those <paramref name="preserveField"/> keeps.</summary>
         public FactState KillNonLocalKeys(Func<IFieldSymbol, bool>? preserveField)
         {
-            if (IsBottom)
+            if (IsBottom
+                || (_facts.IsEmpty && _aliases.IsEmpty && _definitions.IsEmpty && _constraints is null && _predicates.IsEmpty))
             {
                 return this;
             }
@@ -476,16 +582,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState KillSelected(HashSet<TrackedValue> selected, bool resetUnsettled)
         {
-            bool Selected(TrackedValue k) => selected.Contains(k) || selected.Any(k.DependsOn);
             FactMap<ValueFact> facts = RemoveSelectedFacts(selected);
-            ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.IsEmpty
-                ? _aliases
-                : _aliases.RemoveRange(_aliases.Where(pair => Selected(pair.Value) || Selected(TrackedValue.ForCapture(pair.Key, type: null))).Select(pair => pair.Key));
-            FactMap<FactDefinition> definitions = RemoveSelectedDefinitions(selected, Selected);
+            ImmutableDictionary<CaptureId, TrackedValue> aliases = RemoveAliasesMatching(
+                pair => IsSelectedOrDependent(selected, pair.Value) || IsSelectedOrDependent(selected, TrackedValue.ForCapture(pair.Key, type: null)));
+            FactMap<FactDefinition> definitions = RemoveSelectedDefinitions(selected);
             DifferenceConstraints? constraints = RemoveSelectedConstraints(selected);
-            ImmutableDictionary<PredicateKey, bool> predicates = _predicates.IsEmpty
-                ? _predicates
-                : _predicates.RemoveRange(_predicates.Keys.Where(tag => tag.ReadsAny(Selected)));
+            ImmutableDictionary<PredicateKey, bool> predicates = RemovePredicatesMatching(k => IsSelectedOrDependent(selected, k));
             if (facts.SameBackingAs(_facts)
                 && ReferenceEquals(aliases, _aliases)
                 && definitions.SameBackingAs(_definitions)
@@ -495,48 +597,68 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return this;
             }
 
-            ImmutableHashSet<TrackedValue>? unsettled = resetUnsettled ? null : _unsettled?.Union(selected);
+            ImmutableHashSet<TrackedValue>? unsettled = resetUnsettled
+                ? null
+                : (definitions.IsEmpty && _definitions.IsEmpty ? _unsettled : _unsettled?.Union(selected));
             return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates, _taint, unsettled);
         }
 
         private FactMap<ValueFact> RemoveSelectedFacts(HashSet<TrackedValue> selected)
         {
-            if (_facts.IsEmpty)
+            if (_facts.IsEmpty || selected.Count == 0)
             {
                 return _facts;
             }
 
-            FactMap<ValueFact> current = _facts;
-            foreach (TrackedValue key in selected)
+            if (selected.Count == 1)
             {
-                current = current.Remove(Context.SlotOf(key));
+                foreach (TrackedValue single in selected)
+                {
+                    return Context.TryIdOf(single, out int singleSlot) ? _facts.Remove(singleSlot) : _facts;
+                }
             }
 
-            return current;
+            var slots = new HashSet<int>();
+            foreach (TrackedValue key in selected)
+            {
+                if (Context.TryIdOf(key, out int id))
+                {
+                    slots.Add(id);
+                }
+            }
+
+            return slots.Count == 0 ? _facts : RemoveSlots(_facts, slots);
         }
 
-        private FactMap<FactDefinition> RemoveSelectedDefinitions(HashSet<TrackedValue> selected, Func<TrackedValue, bool> isSelected)
+        private FactMap<FactDefinition> RemoveSelectedDefinitions(HashSet<TrackedValue> selected)
         {
-            if (_definitions.IsEmpty)
+            if (_definitions.IsEmpty || selected.Count == 0)
             {
                 return _definitions;
             }
 
-            FactMap<FactDefinition> definitions = _definitions;
+            HashSet<int>? removedSlots = null;
             foreach (TrackedValue key in selected)
             {
-                definitions = definitions.Remove(Context.SlotOf(key));
-                foreach (TrackedValue reader in Context.ReadersOf(key))
+                if (Context.TryIdOf(key, out int keySlot) && _definitions.ContainsSlot(keySlot))
                 {
-                    int readerSlot = Context.SlotOf(reader);
-                    if (definitions.Lookup(readerSlot) is { } definition && (isSelected(reader) || definition.Reads.Any(isSelected)))
+                    (removedSlots ??= new HashSet<int>()).Add(keySlot);
+                }
+
+                IReadOnlyList<TrackedValue> readers = Context.ReadersOf(key);
+                for (int i = 0; i < readers.Count; i++)
+                {
+                    TrackedValue reader = readers[i];
+                    if (Context.TryIdOf(reader, out int readerSlot)
+                        && _definitions.Lookup(readerSlot) is { } definition
+                        && (IsSelectedOrDependent(selected, reader) || ReadsSelected(definition.Reads, selected)))
                     {
-                        definitions = definitions.Remove(readerSlot);
+                        (removedSlots ??= new HashSet<int>()).Add(readerSlot);
                     }
                 }
             }
 
-            return definitions;
+            return removedSlots is null ? _definitions : RemoveSlots(_definitions, removedSlots);
         }
 
         private DifferenceConstraints? RemoveSelectedConstraints(HashSet<TrackedValue> selected)
@@ -573,22 +695,48 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             FactMap<ValueFact> facts = _facts.RemoveWhere(entry => predicate(entry.Key));
-            ImmutableDictionary<CaptureId, TrackedValue> aliases = _aliases.RemoveRange(_aliases.Where(pair => predicate(pair.Value) || predicate(TrackedValue.ForCapture(pair.Key, type: null))).Select(pair => pair.Key));
+            ImmutableDictionary<CaptureId, TrackedValue> aliases = RemoveAliasesMatching(
+                pair => predicate(pair.Value) || predicate(TrackedValue.ForCapture(pair.Key, type: null)));
             FactMap<FactDefinition> definitions = _definitions.RemoveWhere(entry => predicate(entry.Key) || entry.Value.Reads.Any(predicate));
-            DifferenceConstraints? constraints = _constraints;
-            if (constraints is not null)
+            DifferenceConstraints? constraints = RemoveConstraintsWhere(predicate);
+            ImmutableDictionary<PredicateKey, bool> predicates = RemovePredicatesMatching(predicate);
+            if (facts.SameBackingAs(_facts)
+                && ReferenceEquals(aliases, _aliases)
+                && definitions.SameBackingAs(_definitions)
+                && ReferenceEquals(constraints, _constraints)
+                && ReferenceEquals(predicates, _predicates))
             {
-                constraints = constraints.Clone();
-                foreach (TrackedValue key in Context.KnownKeys.Where(predicate))
-                {
-                    constraints.Remove(Context.IdOf(key));
-                }
-
-                constraints = constraints.VariableCount == 0 ? null : constraints;
+                return this;
             }
 
-            ImmutableDictionary<PredicateKey, bool> predicates = _predicates.RemoveRange(_predicates.Keys.Where(tag => tag.ReadsAny(predicate)));
             return new FactState(Context, isBottom: false, facts, aliases, definitions, constraints, predicates, _taint, unsettled: null);
+        }
+
+        private DifferenceConstraints? RemoveConstraintsWhere(Func<TrackedValue, bool> predicate)
+        {
+            if (_constraints is null)
+            {
+                return null;
+            }
+
+            DifferenceConstraints? copy = null;
+            IReadOnlyList<TrackedValue> knownKeys = Context.KnownKeys;
+            for (int i = 0; i < knownKeys.Count; i++)
+            {
+                TrackedValue key = knownKeys[i];
+                if (Context.TryIdOf(key, out int id) && _constraints.ContainsVariable(id) && predicate(key))
+                {
+                    copy ??= _constraints.Clone();
+                    copy.Remove(id);
+                }
+            }
+
+            if (copy is null)
+            {
+                return _constraints;
+            }
+
+            return copy.VariableCount == 0 ? null : copy;
         }
 
         /// <summary>Replaces the fact of every entry.</summary>
@@ -640,7 +788,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             // A new bound can tighten the bound between any two values of the store, and nothing outside it.
-            return new FactState(Context, isBottom: false, _facts, _aliases, _definitions, constraints, _predicates, _taint, _unsettled?.Union(constraints.Variables.Where(static id => id != DifferenceConstraints.ZeroVariable).Select(Context.KeyOfId)));
+            ImmutableHashSet<TrackedValue>? nextUnsettled = _definitions.IsEmpty || _unsettled is null
+                ? _unsettled
+                : _unsettled.Union(constraints.Variables.Where(static id => id != DifferenceConstraints.ZeroVariable).Select(Context.KeyOfId));
+            return new FactState(Context, isBottom: false, _facts, _aliases, _definitions, constraints, _predicates, _taint, nextUnsettled);
         }
 
         /// <summary>What an earlier test of a pure predicate showed, while its arguments have not changed; null when unknown.</summary>
@@ -1045,10 +1196,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return AsBottom();
             }
 
+            if (other._predicates.IsEmpty && other._facts.IsEmpty && _taint.SameAs(other._taint))
+            {
+                return this;
+            }
+
             FactState result = new FactState(Context, isBottom: false, _facts, _aliases, _definitions, _constraints, _predicates, _taint.Join(other._taint), unsettled: null);
             foreach (KeyValuePair<PredicateKey, bool> tag in other._predicates)
             {
-                result = result.WithPredicate(tag.Key, tag.Value);
+                if (!result._predicates.TryGetValue(tag.Key, out bool existingValue) || existingValue != tag.Value)
+                {
+                    result = result.WithPredicate(tag.Key, tag.Value);
+                }
             }
 
             FactMap<ValueFact>.Entry[] otherEntries = other._facts.RawEntries;

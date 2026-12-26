@@ -69,7 +69,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 .Select(File.ReadAllText)
                 .ToArray();
 
-            await AssertNoAnalyzerFailureAsync(sources).ConfigureAwait(true);
+            using (await HeavyTestGate.AcquireAsync(TestContext.Current.CancellationToken).ConfigureAwait(true))
+            {
+                await AssertNoAnalyzerFailureAsync(sources).ConfigureAwait(true);
+            }
         }
 
         private static async Task AssertNoAnalyzerFailureAsync(string[] sources)

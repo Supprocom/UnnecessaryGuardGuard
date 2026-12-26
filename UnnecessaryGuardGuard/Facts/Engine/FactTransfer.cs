@@ -1,8 +1,12 @@
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using Microsoft.CodeAnalysis.Text;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
 {
@@ -32,7 +36,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 unchecked((obj.Key.GetHashCode() * 397) ^ System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Value));
         }
 
-        private Microsoft.CodeAnalysis.Text.TextSpan[]? _conditionalCalls;
+        private static readonly ConditionalWeakTable<IOperation, ConditionalWeakTable<Compilation, TextSpan[]>> ConditionalCallsCache = new();
+
+        private TextSpan[]? _conditionalCalls;
 
         /// <summary>Builds a transfer function for one method.</summary>
         public FactTransfer(FactContext context, FactEvaluator evaluator, System.Func<IOperation, bool>? isRemoved = null)
@@ -54,46 +60,50 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The state after the tracked value <paramref name="key"/> was assigned <paramref name="value"/>.</summary>
         public FactState AssignKey(FactState state, TrackedValue key, IOperation value) => Store(state, key, value, havoc: false);
 
-        private static bool HasLocalSideEffects(IOperation operation) =>
-            operation.DescendantsAndSelf().Any(node =>
-                node is IAssignmentOperation or IIncrementOrDecrementOperation
-                || (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg && !IsFreshOutDeclarationOnly(operation, arg)));
-
-        private static bool IsFreshOutDeclarationOnly(IOperation root, IArgumentOperation arg) =>
-            arg.Parameter is { RefKind: RefKind.Out }
-            && arg.Value is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation outLoc }
-            && root.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Count(r => SymbolEqualityComparer.Default.Equals(r.Local, outLoc.Local)) == 1;
-
-        private static bool IsStableNode(IOperation node) =>
-            node switch
-            {
-                IInvocationOperation invocation => FactCalls.IsOperationTable(invocation.TargetMethod),
-                IPropertyReferenceOperation property => FactContext.IsSpanIndexer(property)
-                    || (WellKnown.IsMeasure(property.Property, property.Instance?.Type, WellKnown.CompilationOf(property), countToo: false)
-                        && (property.Instance?.Type is IArrayTypeSymbol
-                            || FactContext.IsSpanType(property.Instance?.Type, WellKnown.CompilationOf(property))
-                            || property.Property.ContainingType.SpecialType == SpecialType.System_String)),
-                IObjectCreationOperation or IAwaitOperation or IEventReferenceOperation or IFlowCaptureOperation => false,
-                IAssignmentOperation or IIncrementOrDecrementOperation => false,
-                _ => true,
-            };
-
-        private static IOperation Declared(IOperation operation) =>
-            operation is IDeclarationExpressionOperation declaration ? declaration.Expression : operation;
-
-        // A [Conditional] call is compiled in one configuration and not in another: what it, or an argument of it, would prove is no
-        // fact in either.
-        private bool InConditionalCall(IOperation operation)
+        private static bool HasLocalSideEffects(IOperation operation)
         {
-            _conditionalCalls ??= _context.Compilation is { } compilation && _context.Root is { } root
-                ? root.DescendantsAndSelf().OfType<IInvocationOperation>()
-                    .Where(call => Guards.SiteColumnRules.IsConditional(compilation, call.TargetMethod))
-                    .Select(static call => call.Syntax.Span)
-                    .ToArray()
-                : System.Array.Empty<Microsoft.CodeAnalysis.Text.TextSpan>();
-            foreach (Microsoft.CodeAnalysis.Text.TextSpan call in _conditionalCalls)
+            var state = new SideEffectScanState();
+            OperationWalk.Visit(operation, ref state, VisitSideEffectNode);
+            return state.HasSideEffects
+                || (state.PendingOutLocals is not null && HasUnfreshOutLocal(operation, state.PendingOutLocals));
+        }
+
+        private static bool VisitSideEffectNode(IOperation node, ref SideEffectScanState state)
+        {
+            if (node is IAssignmentOperation or IIncrementOrDecrementOperation)
             {
-                if (call.Contains(operation.Syntax.Span))
+                state.HasSideEffects = true;
+                return false;
+            }
+
+            if (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg)
+            {
+                if (arg.Parameter is { RefKind: RefKind.Out }
+                    && arg.Value is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation outLoc })
+                {
+                    (state.PendingOutLocals ??= new List<ILocalSymbol>()).Add(outLoc.Local);
+                    return true;
+                }
+
+                state.HasSideEffects = true;
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool HasUnfreshOutLocal(IOperation root, List<ILocalSymbol> outLocals)
+        {
+            var counts = new Dictionary<ISymbol, int>(outLocals.Count, SymbolEqualityComparer.Default);
+            for (int i = 0; i < outLocals.Count; i++)
+            {
+                counts[outLocals[i]] = 0;
+            }
+
+            OperationWalk.Visit(root, ref counts, CountLocalReference);
+            foreach (int count in counts.Values)
+            {
+                if (count != 1)
                 {
                     return true;
                 }
@@ -102,21 +112,266 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return false;
         }
 
+        private static bool CountLocalReference(IOperation node, ref Dictionary<ISymbol, int> counts)
+        {
+            if (node is ILocalReferenceOperation localRef && counts.TryGetValue(localRef.Local, out int count))
+            {
+                counts[localRef.Local] = count + 1;
+            }
+
+            return true;
+        }
+
+        private struct SideEffectScanState
+        {
+            public bool HasSideEffects;
+            public List<ILocalSymbol>? PendingOutLocals;
+        }
+
+        private struct ConditionalCallState
+        {
+            public ConditionalCallState(Compilation compilation)
+            {
+                Compilation = compilation;
+                Spans = null;
+            }
+
+            public Compilation Compilation { get; }
+
+            public List<TextSpan>? Spans;
+        }
+
+        private struct StoreScanState
+        {
+            public readonly FactContext Context;
+            public readonly TrackedValue Key;
+            public bool HasSideEffects;
+            public List<ILocalSymbol>? PendingOutLocals;
+            public bool CollectDefinition;
+            public bool AllStable;
+            public bool SelfReference;
+            public TrackedValue? FirstRead;
+            public HashSet<TrackedValue>? SeenReads;
+            public ImmutableArray<TrackedValue>.Builder? Reads;
+
+            public StoreScanState(FactContext context, TrackedValue key, bool collectDefinition)
+            {
+                Context = context;
+                Key = key;
+                HasSideEffects = false;
+                PendingOutLocals = null;
+                CollectDefinition = collectDefinition;
+                AllStable = collectDefinition;
+                SelfReference = false;
+                FirstRead = null;
+                SeenReads = null;
+                Reads = null;
+            }
+
+            public void RecordRead(TrackedValue read)
+            {
+                if (read.Equals(Key) || read.DependsOn(Key))
+                {
+                    SelfReference = true;
+                    CollectDefinition = false;
+                    return;
+                }
+
+                if (Reads is null)
+                {
+                    if (FirstRead is null)
+                    {
+                        FirstRead = read;
+                        return;
+                    }
+
+                    if (FirstRead.Equals(read))
+                    {
+                        return;
+                    }
+
+                    SeenReads = new HashSet<TrackedValue> { FirstRead };
+                    Reads = ImmutableArray.CreateBuilder<TrackedValue>();
+                    Reads.Add(FirstRead);
+                }
+
+                if (SeenReads is not null && SeenReads.Add(read))
+                {
+                    Reads.Add(read);
+                }
+            }
+
+            public readonly ImmutableArray<TrackedValue> BuildReads() =>
+                Reads is not null
+                    ? Reads.ToImmutable()
+                    : FirstRead is not null
+                        ? ImmutableArray.Create(FirstRead)
+                        : ImmutableArray<TrackedValue>.Empty;
+        }
+
+        private readonly struct WalkFrame
+        {
+            public WalkFrame(IOperation node, bool expanded)
+            {
+                Node = node;
+                Expanded = expanded;
+            }
+
+            public IOperation Node { get; }
+
+            public bool Expanded { get; }
+        }
+
+        private static bool IsStableNode(IOperation node) =>
+            node switch
+            {
+                IInvocationOperation invocation => FactCalls.IsOperationTable(invocation.TargetMethod),
+                IPropertyReferenceOperation property => IsStableProperty(property),
+                IObjectCreationOperation or IAwaitOperation or IEventReferenceOperation or IFlowCaptureOperation => false,
+                IAssignmentOperation or IIncrementOrDecrementOperation => false,
+                _ => true,
+            };
+
+        private static bool IsStableProperty(IPropertyReferenceOperation property)
+        {
+            if (FactContext.IsSpanIndexer(property))
+            {
+                return true;
+            }
+
+            Compilation? compilation = WellKnown.CompilationOf(property);
+            return WellKnown.IsMeasure(property.Property, property.Instance?.Type, compilation, countToo: false)
+                && (property.Instance?.Type is IArrayTypeSymbol
+                    || FactContext.IsSpanType(property.Instance?.Type, compilation)
+                    || property.Property.ContainingType.SpecialType == SpecialType.System_String);
+        }
+
+        private static IOperation Declared(IOperation operation) =>
+            operation is IDeclarationExpressionOperation declaration ? declaration.Expression : operation;
+
+        // A [Conditional] call is compiled in one configuration and not in another: what it, or an argument of it, would prove is no
+        // fact in either.
+        private TextSpan[] GetConditionalCalls()
+        {
+            if (_conditionalCalls is not null)
+            {
+                return _conditionalCalls;
+            }
+
+            if (_context.Compilation is not { } compilation || _context.Root is not { } root)
+            {
+                return _conditionalCalls = Array.Empty<TextSpan>();
+            }
+
+            ConditionalWeakTable<Compilation, TextSpan[]> byCompilation =
+                ConditionalCallsCache.GetValue(root, static _ => new ConditionalWeakTable<Compilation, TextSpan[]>());
+            return _conditionalCalls = byCompilation.GetValue(compilation, _ => CollectConditionalCalls(compilation, root));
+        }
+
+        private static TextSpan[] CollectConditionalCalls(Compilation compilation, IOperation root)
+        {
+            var state = new ConditionalCallState(compilation);
+            OperationWalk.Visit(root, ref state, CollectConditionalCall);
+            return state.Spans is null ? Array.Empty<TextSpan>() : state.Spans.ToArray();
+        }
+
+        private static bool CollectConditionalCall(IOperation node, ref ConditionalCallState state)
+        {
+            if (node is IInvocationOperation call && Guards.SiteColumnRules.IsConditional(state.Compilation, call.TargetMethod))
+            {
+                (state.Spans ??= new List<TextSpan>()).Add(call.Syntax.Span);
+            }
+
+            return true;
+        }
+
+        private bool InConditionalCall(IOperation operation)
+        {
+            TextSpan[] calls = GetConditionalCalls();
+            if (calls.Length == 0)
+            {
+                return false;
+            }
+
+            TextSpan span = operation.Syntax.Span;
+            for (int i = 0; i < calls.Length; i++)
+            {
+                if (calls[i].Contains(span))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsSkippedNestedFunction(IOperation operation) =>
+            operation.Kind is OperationKind.AnonymousFunction or OperationKind.LocalFunction or OperationKind.FlowAnonymousFunction;
+
         private FactState Walk(FactState state, IOperation operation, bool havoc)
         {
-            if (state.IsBottom || operation.Kind is OperationKind.AnonymousFunction or OperationKind.LocalFunction or OperationKind.FlowAnonymousFunction)
+            if (state.IsBottom || IsSkippedNestedFunction(operation))
             {
                 return state;
             }
 
-            FactState current = state;
-            foreach (IOperation child in operation.ChildOperations)
+            if (operation.ChildOperations.Count == 0)
             {
-                current = Walk(current, child, havoc);
+                return ApplyNode(state, operation, havoc);
             }
 
-            current = Effect(current, operation, havoc || InConditionalCall(operation));
+            var frames = new List<WalkFrame> { new(operation, expanded: true) };
+            PushChildrenReversed(frames, operation);
+            FactState current = state;
+            while (frames.Count > 0)
+            {
+                int last = frames.Count - 1;
+                WalkFrame frame = frames[last];
+                frames.RemoveAt(last);
+                if (frame.Expanded)
+                {
+                    current = ApplyNode(current, frame.Node, havoc);
+                    continue;
+                }
+
+                if (current.IsBottom || IsSkippedNestedFunction(frame.Node))
+                {
+                    continue;
+                }
+
+                if (frame.Node.ChildOperations.Count == 0)
+                {
+                    current = ApplyNode(current, frame.Node, havoc);
+                    continue;
+                }
+
+                frames.Add(new WalkFrame(frame.Node, expanded: true));
+                PushChildrenReversed(frames, frame.Node);
+            }
+
+            return current;
+        }
+
+        private FactState ApplyNode(FactState state, IOperation operation, bool havoc)
+        {
+            FactState current = Effect(state, operation, havoc || InConditionalCall(operation));
             return AfterHiddenCode(current, operation);
+        }
+
+        private static void PushChildrenReversed(List<WalkFrame> frames, IOperation node)
+        {
+            int start = frames.Count;
+            foreach (IOperation child in node.ChildOperations)
+            {
+                frames.Add(new WalkFrame(child, expanded: false));
+            }
+
+            for (int lo = start, hi = frames.Count - 1; lo < hi; lo++, hi--)
+            {
+                WalkFrame temp = frames[lo];
+                frames[lo] = frames[hi];
+                frames[hi] = temp;
+            }
         }
 
         // Code that runs unwritten: a known method of the program changes what a written call of it can, anything else everything.
@@ -229,7 +484,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 written = written.WithPredicate(tag, true);
             }
 
-            return written.IsBottom ? written : CopyConstraints(written, key, value);
+            return written.IsBottom ? written : CopyConstraints(written, key, value, plan);
         }
 
         private StorePlan GetStorePlan(TrackedValue key, IOperation value)
@@ -240,8 +495,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return cached;
             }
 
-            bool hasSideEffects = HasLocalSideEffects(value);
-            FactDefinition? definition = hasSideEffects ? null : DefinitionFor(key, value);
+            bool wantDefinition = FactTypes.FamilyOf(key.Type) != FactFamily.Other && !value.ConstantValue.HasValue;
+            var scan = new StoreScanState(_context, key, wantDefinition);
+            OperationWalk.Visit(value, ref scan, VisitStoreNode);
+            bool hasSideEffects = scan.HasSideEffects
+                || (scan.PendingOutLocals is not null && HasUnfreshOutLocal(value, scan.PendingOutLocals));
+            FactDefinition? definition = !hasSideEffects && wantDefinition && scan.AllStable && !scan.SelfReference && scan.FirstRead is not null
+                ? new FactDefinition(value, scan.BuildReads())
+                : null;
             bool canHalf = !hasSideEffects
                 && key.Kind is TrackedKind.Local or TrackedKind.Parameter
                 && FactTypes.FamilyOf(key.Type) == FactFamily.Integer
@@ -249,6 +510,57 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var created = new StorePlan(hasSideEffects, definition, canHalf);
             _storePlans[planKey] = created;
             return created;
+        }
+
+        private static bool VisitStoreNode(IOperation node, ref StoreScanState state)
+        {
+            if (node is IAssignmentOperation or IIncrementOrDecrementOperation)
+            {
+                state.HasSideEffects = true;
+                return false;
+            }
+
+            if (node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } arg)
+            {
+                if (arg.Parameter is { RefKind: RefKind.Out }
+                    && arg.Value is IDeclarationExpressionOperation { Expression: ILocalReferenceOperation outLoc })
+                {
+                    (state.PendingOutLocals ??= new List<ILocalSymbol>()).Add(outLoc.Local);
+                }
+                else
+                {
+                    state.HasSideEffects = true;
+                    return false;
+                }
+            }
+
+            if (state.CollectDefinition)
+            {
+                if (!IsStableNode(node))
+                {
+                    state.AllStable = false;
+                    state.CollectDefinition = false;
+                }
+                else if (state.Context.TryGetKey(node) is { } read)
+                {
+                    RecordReadWithDependencies(read, ref state);
+                }
+            }
+
+            return true;
+        }
+
+        private static void RecordReadWithDependencies(TrackedValue read, ref StoreScanState state)
+        {
+            state.RecordRead(read);
+            if (state.CollectDefinition && read.Array is not null && read.Index is not null)
+            {
+                state.RecordRead(read.Array);
+                if (state.CollectDefinition)
+                {
+                    state.RecordRead(read.Index);
+                }
+            }
         }
 
         private static bool UnwrapsToTwoArgumentCall(IOperation value)
@@ -290,53 +602,63 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return definition.AsNonFiniteOnly();
         }
 
-        private FactState CopyConstraints(FactState state, TrackedValue key, IOperation value)
+        private FactState CopyConstraints(FactState state, TrackedValue key, IOperation value, StorePlan plan)
         {
-            FactTarget? source = _context.TryGetTarget(AddendOfZeroSum(state, key, value), FactFamily.Integer);
-            bool applies = source is { IsLength: false }
-                && FactTypes.FamilyOf(key.Type) == FactFamily.Integer
-                && !source.Key.Equals(key);
-            return applies && source is not null
+            if (FactTypes.FamilyOf(key.Type) != FactFamily.Integer)
+            {
+                return state;
+            }
+
+            IOperation candidate;
+            if (value is IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum)
+            {
+                if (plan.Definition is null || FactTypes.FamilyOf(sum.Type) != FactFamily.Integer)
+                {
+                    return state;
+                }
+
+                candidate = AddendOfZeroSum(state, sum);
+                if (ReferenceEquals(candidate, sum))
+                {
+                    return state;
+                }
+            }
+            else
+            {
+                candidate = value;
+            }
+
+            FactTarget? source = _context.TryGetTarget(candidate, FactFamily.Integer);
+            return source is { IsLength: false } && !source.Key.Equals(key)
                 ? state.WithConstraint(key, source.Key, 0).WithConstraint(source.Key, key, 0)
                 : state;
         }
 
-        // `x + 0`, `0 + x` and `x - 0` are x, so what is stored is tied to x as a copy is. Not when the value reads the key written:
-        // the operands would be read after the write. Nor when the sum writes anything: `y + (y = 0)` is what y was, not what it is.
-        private IOperation AddendOfZeroSum(FactState state, TrackedValue key, IOperation value)
+        // `x + 0`, `0 + x` and `x - 0` are x, so what is stored is tied to x as a copy is. The caller verified via StorePlan
+        // that the sum is stable and does not read the key being written.
+        private IOperation AddendOfZeroSum(FactState state, IBinaryOperation sum)
         {
-            if (value is not IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
-                || FactTypes.FamilyOf(sum.Type) != FactFamily.Integer
-                || !sum.DescendantsAndSelf().All(IsStableNode)
-                || _context.ReadsOf(sum).Any(read => read.Equals(key) || read.DependsOn(key)))
-            {
-                return value;
-            }
-
-            if (IsZero(state, sum.RightOperand))
+            if (CanBeTarget(sum.LeftOperand) && IsZero(state, sum.RightOperand))
             {
                 return sum.LeftOperand;
             }
 
-            return sum.OperatorKind == BinaryOperatorKind.Add && IsZero(state, sum.LeftOperand) ? sum.RightOperand : value;
+            if (sum.OperatorKind == BinaryOperatorKind.Add && CanBeTarget(sum.RightOperand) && IsZero(state, sum.LeftOperand))
+            {
+                return sum.RightOperand;
+            }
+
+            return sum;
         }
+
+        private static bool CanBeTarget(IOperation operand) =>
+            FactContext.Unwrap(operand) is ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation
+                or IPropertyReferenceOperation or IArrayElementReferenceOperation or IFlowCaptureReferenceOperation;
 
         private bool IsZero(FactState state, IOperation operand)
         {
             Interval range = _evaluator.Evaluate(state, operand).Range;
             return !range.IsEmpty && range.IsPoint && range.Lo == 0;
-        }
-
-        private FactDefinition? DefinitionFor(TrackedValue key, IOperation value)
-        {
-            if (FactTypes.FamilyOf(key.Type) == FactFamily.Other || value.ConstantValue.HasValue || !value.DescendantsAndSelf().All(IsStableNode))
-            {
-                return null;
-            }
-
-            ImmutableArray<TrackedValue> reads = _context.ReadsOf(value);
-            bool selfReference = reads.Any(read => read.Equals(key) || read.DependsOn(key));
-            return reads.IsEmpty || selfReference ? null : new FactDefinition(value, reads);
         }
 
         private FactState Write(FactState state, TrackedValue key, ValueFact fact, FactDefinition? definition)
@@ -471,8 +793,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             FactState narrowed = afterKill;
             foreach (var (arrayOrd, indexOrd, offset) in post)
             {
-                IArgumentOperation? arrArg = inv.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == arrayOrd);
-                IArgumentOperation? idxArg = inv.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == indexOrd);
+                IArgumentOperation? arrArg = FindArgumentByOrdinal(inv.Arguments, arrayOrd);
+                IArgumentOperation? idxArg = FindArgumentByOrdinal(inv.Arguments, indexOrd);
                 if (arrArg is not null
                     && idxArg is { Parameter.RefKind: RefKind.None }
                     && !HasLocalSideEffects(idxArg.Value)
@@ -487,6 +809,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return narrowed;
+        }
+
+        private static IArgumentOperation? FindArgumentByOrdinal(ImmutableArray<IArgumentOperation> arguments, int ordinal)
+        {
+            for (int i = 0; i < arguments.Length; i++)
+            {
+                IArgumentOperation argument = arguments[i];
+                if (argument.Parameter?.Ordinal == ordinal)
+                {
+                    return argument;
+                }
+            }
+
+            return null;
         }
 
         private bool IsPreservedAcrossCall(TrackedValue key, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
@@ -601,26 +937,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             IOperation first = inv.Arguments[0].Value;
-            if (WellKnown.IsLibraryType(owner, "System.ArgumentNullException") && FactCalls.NameIs(method.Name, "ThrowIfNull"))
+            if (FactCalls.NameIs(method.Name, "ThrowIfNull")
+                && WellKnown.IsLibraryType(owner, "System.ArgumentNullException"))
             {
-                return _context.TryGetKey(FactContext.Unwrap(first)) is { } key
-                    ? state.With(key, state.Get(key).WithNullness(state.Get(key).Nullness.Meet(NullState.NotNull)))
-                    : state;
+                if (_context.TryGetKey(FactContext.Unwrap(first)) is not { } key)
+                {
+                    return state;
+                }
+
+                ValueFact cur = state.Get(key);
+                return cur.Nullness == NullState.NotNull
+                    ? state
+                    : state.With(key, cur.WithNullness(cur.Nullness.Meet(NullState.NotNull)));
             }
 
-            if (WellKnown.IsLibraryType(owner, "System.ArgumentOutOfRangeException"))
+            bool isNegOrZero = FactCalls.NameIs(method.Name, "ThrowIfNegativeOrZero");
+            bool isNeg = !isNegOrZero && FactCalls.NameIs(method.Name, "ThrowIfNegative");
+            if ((isNegOrZero || isNeg)
+                && WellKnown.IsLibraryType(owner, "System.ArgumentOutOfRangeException")
+                && _context.TryGetKey(FactContext.Unwrap(first)) is { } intKey
+                && FactTypes.FamilyOf(intKey.Type) == FactFamily.Integer)
             {
-                if (FactCalls.NameIs(method.Name, "ThrowIfNegativeOrZero") && _context.TryGetKey(FactContext.Unwrap(first)) is { } posKey && FactTypes.FamilyOf(posKey.Type) == FactFamily.Integer)
-                {
-                    ValueFact cur = state.Get(posKey);
-                    return state.With(posKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(Interval.AtLeast(1)))));
-                }
-
-                if (FactCalls.NameIs(method.Name, "ThrowIfNegative") && _context.TryGetKey(FactContext.Unwrap(first)) is { } nonNegKey && FactTypes.FamilyOf(nonNegKey.Type) == FactFamily.Integer)
-                {
-                    ValueFact cur = state.Get(nonNegKey);
-                    return state.With(nonNegKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(Interval.AtLeast(0)))));
-                }
+                ValueFact cur = state.Get(intKey);
+                return state.With(intKey, FactReduction.Reduce(cur.WithRange(cur.Range.Meet(Interval.AtLeast(isNegOrZero ? 1 : 0)))));
             }
 
             return state;
