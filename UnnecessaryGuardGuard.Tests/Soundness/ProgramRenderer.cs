@@ -32,6 +32,20 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
                 public static bool GuardFired;
 
+                public static readonly HashSet<int> Hits = new();
+
+                public static readonly Dictionary<int, int> HitCounts = new();
+
+                public static readonly Dictionary<int, int> FireCounts = new();
+
+                private static void Hit(int id)
+                {
+                    Hits.Add(id);
+                    HitCounts[id] = HitCounts.GetValueOrDefault(id) + 1;
+                }
+
+                private static void FireHit(int id) => FireCounts[id] = FireCounts.GetValueOrDefault(id) + 1;
+
                 private static readonly int[] Digits = { 3, 1, 4, 1, 5, 9, 2, 6 };
 
                 private static void Step(string tag) => Trace.Add(tag);
@@ -78,7 +92,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         public static int SingleProgramStartLine { get; } = CountLinesBefore(Prelude);
 
         /// <summary>A class of several programs; <paramref name="spans"/> receives where each guard part stands.</summary>
-        public static string RenderBatch(IReadOnlyList<ProgramSpec> programs, List<PartSpan> spans, List<ProgramSpan>? programSpans = null, IReadOnlyDictionary<ProgramSpec, HashSet<(int Guard, int Part)>>? removed = null)
+        public static string RenderBatch(IReadOnlyList<ProgramSpec> programs, List<PartSpan> spans, List<ProgramSpan>? programSpans = null, IReadOnlyDictionary<ProgramSpec, HashSet<(int Guard, int Part)>>? removed = null, bool instrument = false)
         {
             var text = new StringBuilder(Prelude);
             int currentLine = SingleProgramStartLine;
@@ -86,7 +100,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             {
                 int start = text.Length;
                 int startLine = currentLine;
-                Render(text, program, edit: null, spans, removed is not null && removed.TryGetValue(program, out HashSet<(int Guard, int Part)>? parts) ? parts : null);
+                Render(text, program, edit: null, spans, removed is not null && removed.TryGetValue(program, out HashSet<(int Guard, int Part)>? parts) ? parts : null, instrument);
                 int length = text.Length - start;
                 if (programSpans is not null)
                 {
@@ -107,10 +121,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         }
 
         /// <summary>A class with one program, optionally with one Class 1 guard edited.</summary>
-        public static string RenderSingle(ProgramSpec program, ProgramEdit? edit, HashSet<(int Guard, int Part)>? removed = null)
+        public static string RenderSingle(ProgramSpec program, ProgramEdit? edit, HashSet<(int Guard, int Part)>? removed = null, bool instrument = false)
         {
             var text = new StringBuilder(Prelude);
-            Render(text, program, edit, spans: null, removed);
+            Render(text, program, edit, spans: null, removed, instrument);
             text.Append("}\n");
             return text.ToString();
         }
@@ -129,10 +143,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return line;
         }
 
-        private static void Render(StringBuilder text, ProgramSpec program, ProgramEdit? edit, List<PartSpan>? spans, HashSet<(int Guard, int Part)>? removed)
+        private static void Render(StringBuilder text, ProgramSpec program, ProgramEdit? edit, List<PartSpan>? spans, HashSet<(int Guard, int Part)>? removed, bool instrument)
         {
             string type = program.ElementType;
-            var state = new RenderState(program, edit, spans) { Removed = removed };
+            var state = new RenderState(program, edit, spans) { Removed = removed, Instrument = instrument };
             text.Append(program.Members);
             foreach (HelperSpec helper in program.Helpers)
             {
@@ -201,10 +215,20 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                         break;
                     case GuardItem guard:
                         RenderGuard(text, guard, indent, state);
+                        if (EndsList(state))
+                        {
+                            return;
+                        }
+
                         state.GuardIndex++;
                         break;
                     case CallGuardItem callGuard:
                         RenderCallGuard(text, callGuard, indent, state);
+                        if (EndsList(state))
+                        {
+                            return;
+                        }
+
                         state.GuardIndex++;
                         break;
                     default:
@@ -213,8 +237,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             }
         }
 
+        // The edit that makes a guard unconditional deletes the dead region: what follows the guard in its own block.
+        private static bool EndsList(RenderState state) => state.Edit is { Unconditional: true } edit && edit.GuardIndex == state.GuardIndex;
+
         private static void RenderClamp(StringBuilder text, ClampItem clamp, string indent, RenderState state)
         {
+            RenderHit(text, indent, state, 1000 + state.ClampIndex);
             text.Append(indent).Append(clamp.DeclaredType).Append(' ').Append(clamp.Name).Append(" = ");
             if (state.Edit?.RemovedClamp == state.ClampIndex)
             {
@@ -247,6 +275,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         private static void RenderCallGuard(StringBuilder text, CallGuardItem guard, string indent, RenderState state)
         {
+            RenderHit(text, indent, state, state.GuardIndex);
             text.Append(indent);
             if (state.Removed?.Contains((state.GuardIndex, 0)) == true || (state.Edit is { } edit && edit.GuardIndex == state.GuardIndex && edit.RemovedParts.Contains(0)))
             {
@@ -258,9 +287,24 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             text.Append(guard.CallText).Append(";\n");
         }
 
+        private static void RenderHit(StringBuilder text, string indent, RenderState state, int id)
+        {
+            if (state.Instrument)
+            {
+                text.Append(indent).Append("Hit(").Append(id.ToString(CultureInfo.InvariantCulture)).Append(");\n");
+            }
+        }
+
         private static void RenderGuard(StringBuilder text, GuardItem guard, string indent, RenderState state)
         {
+            RenderHit(text, indent, state, state.GuardIndex);
             ProgramEdit? edit = state.Edit;
+            if (edit is { Unconditional: true } && edit.GuardIndex == state.GuardIndex)
+            {
+                text.Append(indent).Append("{ ").Append(guard.Action).Append(" }\n");
+                return;
+            }
+
             var baseKept = Enumerable.Range(0, guard.Parts.Count).Where(index => state.Removed?.Contains((state.GuardIndex, index)) != true).ToList();
             if (edit is null || edit.GuardIndex != state.GuardIndex)
             {
@@ -288,7 +332,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             string condition = kept.Count == 0
                 ? "!(" + edit.OnlyWhen + ") && (" + all + ")"
                 : "(" + edit.OnlyWhen + ") ? (" + rest + ") : (" + all + ")";
-            text.Append(indent).Append("if (").Append(condition).Append(") ").Append(guard.Action).Append('\n');
+            text.Append(indent).Append("if (").Append(condition).Append(") ").Append(ActionText(guard, state)).Append('\n');
         }
 
         private static void RenderCondition(StringBuilder text, GuardItem guard, string indent, RenderState state, List<int> kept)
@@ -308,8 +352,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 text.Append(guard.Parts[index]);
             }
 
-            text.Append(") ").Append(guard.Action).Append('\n');
+            text.Append(") ").Append(ActionText(guard, state)).Append('\n');
         }
+
+        // With instrumentation the exit of a guard records that it was taken, in the original and in every variant alike.
+        private static string ActionText(GuardItem guard, RenderState state) =>
+            state.Instrument ? "{ FireHit(" + state.GuardIndex.ToString(CultureInfo.InvariantCulture) + "); " + guard.Action + " }" : guard.Action;
 
         private sealed class RenderState
         {
@@ -328,6 +376,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
             /// <summary>Parts (guard index, part index) taken out of the program before this edit: they passed their check in an earlier round.</summary>
             public HashSet<(int Guard, int Part)>? Removed { get; init; }
+
+            /// <summary>True when each guard and clamp is preceded by a call that records that it was reached (guard index, or 1000 + clamp index).</summary>
+            public bool Instrument { get; init; }
 
             public int GuardIndex { get; set; }
 

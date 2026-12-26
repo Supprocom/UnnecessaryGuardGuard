@@ -24,6 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private readonly ClassTwoShapeGenerator _classTwo;
         private readonly FactSourceShapeGenerator _factSources;
         private readonly MissingShapeGenerator _missing;
+        private readonly BatchTwoShapeGenerator _batchTwo;
 
         public ShapeGenerator(SoundnessRandom random)
         {
@@ -31,6 +32,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             _classTwo = new ClassTwoShapeGenerator(random);
             _factSources = new FactSourceShapeGenerator(random);
             _missing = new MissingShapeGenerator(random);
+            _batchTwo = new BatchTwoShapeGenerator(random);
         }
 
         public IReadOnlyList<string> Names { get; } = new[]
@@ -43,6 +45,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             "null-blind", "patterns-tests", "int-ops", "members", "contracts-more",
             "null-blind", "patterns-tests", "members", "patterns-tests", "patterns-tests", "patterns-tests",
             "outside-null", "outside-null",
+            "always-true", "always-true", "private-state", "private-state", "caller-member", "caller-member", "default-arm", "default-arm",
+            "silent-callee", "silent-callee", "half-relation", "half-relation", "shift-division", "shift-division",
         };
 
         public ProgramSpec Next(string name, string type, int shape) =>
@@ -82,7 +86,20 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 31 => _missing.NullBlind(name, type),
                 33 => _missing.Members(name, type),
                 37 or 38 => _missing.OutsideNull(name, type),
+                >= 39 and <= 52 => BatchTwo(name, type, (shape - 39) / 2),
                 _ => _missing.PatternsTests(name, type),
+            };
+
+        private ProgramSpec BatchTwo(string name, string type, int source) =>
+            source switch
+            {
+                0 => _batchTwo.AlwaysTrue(name, type),
+                1 => _batchTwo.PrivateState(name, type),
+                2 => _batchTwo.CallerMember(name, type),
+                3 => _batchTwo.DefaultArm(name, type),
+                4 => _batchTwo.SilentCallee(name, type),
+                5 => _batchTwo.HalfRelation(name, type),
+                _ => _batchTwo.ShiftDivision(name, type),
             };
 
         private static RawItem Store(string type, string expression) => new("result[i] = (" + type + ")(" + expression + ");");

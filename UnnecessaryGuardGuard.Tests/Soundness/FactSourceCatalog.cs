@@ -32,12 +32,30 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             AddNullCases(rows);
             AddClassTwo(rows);
             AddOutsideNull(rows);
+            AddBatchTwo(rows);
 
             return rows;
         }
 
         private static void Add(List<FactSourceRow> rows, string id, string description, string spec, string analyzer, Func<FactSourceProbe, bool> uses) =>
             rows.Add(new FactSourceRow(id, description, spec, analyzer, uses));
+
+        private static void AddBatchTwo(List<FactSourceRow> rows)
+        {
+            // The fact sources batch 2 added (0c47ba6..d031bfa), and the always-true grade (UGG1005).
+            Add(rows, "class1.always-true", "UGG1005: a part true in every reachable state; the pair makes the guard unconditional and deletes the code after it", "R3, 20 Dec", "ClassOne/GuardProof.cs:196", p => p.Shape("always-true"));
+            Add(rows, "batch2.private-state", "private field facts: written only in the constructor, and written by a public method", "-", "Facts/CrossMethod/CompilationFacts.PrivateState.cs:1", p => p.Shape("private-state"));
+            Add(rows, "batch2.caller-member", "caller member facts: a get-only member of a parameter as the callers' checks left it", "-", "Facts/CrossMethod/CompilationFacts.Parameters.cs:1", p => p.Shape("caller-member"));
+            Add(rows, "batch2.default-arm.expression", "catch-all arm of a switch expression over a remainder", "-", "Guards/DefaultArmReaches.cs:1", p => p.Shape("default-arm") && p.Op("switch:expression"));
+            Add(rows, "batch2.default-arm.statement", "default section of a switch statement", "-", "Guards/DefaultArmReaches.cs:1", p => p.Shape("default-arm") && p.Op("switch:statement"));
+            Add(rows, "batch2.silent-callee.local-only", "a bypassed call of callees that write only locals", "-", "ClassOne/CalleeEffects.cs:1", p => p.Shape("silent-callee") && p.Text(@"_Local\("));
+            Add(rows, "batch2.silent-callee.field-write", "a bypassed call of a callee that writes a field", "-", "ClassOne/CalleeEffects.cs:1", p => p.Shape("silent-callee") && p.Text(@"_Store\("));
+            Add(rows, "batch2.silent-callee.can-throw", "a bypassed call of a callee that can divide by zero", "-", "ClassOne/CalleeEffects.cs:1", p => p.Shape("silent-callee") && p.Text(@"_Div\("));
+            Add(rows, "batch2.half-relation.integer", "h = Min(x, n - x) over integers: 2h <= n", "-", "Facts/Engine/HalfRelation.cs:1", p => p.Shape("half-relation") && p.Op("math:int:Min"));
+            Add(rows, "batch2.half-relation.float", "h = Min(x, n - x) over doubles, below and above the exact-integer ceiling", "-", "Facts/Engine/HalfRelation.cs:1", p => p.Shape("half-relation") && p.Op("math:float:Min"));
+            Add(rows, "batch2.shift-right", "right shift by a known count: the ends map to the ends", "-", "Facts/Engine/FactArithmetic.cs:240", p => p.Shape("shift-division") && p.Op("op:int:shr"));
+            Add(rows, "batch2.division-range", "truncating division by a constant: the corners of the quotient", "-", "Facts/Engine/FactArithmetic.cs:260", p => p.Shape("shift-division") && p.Op("op:int:div"));
+        }
 
         private static void AddKinds(List<FactSourceRow> rows)
         {

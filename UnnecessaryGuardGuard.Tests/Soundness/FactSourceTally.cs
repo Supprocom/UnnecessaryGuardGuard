@@ -13,13 +13,17 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         {
             foreach (FactSourceProbe probe in FactSourceProbe.Read(source, programSpans, compilation))
             {
+                var rows = new List<string>();
                 foreach (FactSourceRow row in FactSourceCatalog.Rows)
                 {
                     if (row.Uses(probe))
                     {
                         tally.ProgramsBySource[row.Id] = tally.ProgramsBySource.GetValueOrDefault(row.Id) + 1;
+                        rows.Add(row.Id);
                     }
                 }
+
+                tally.RowsByProgram[probe.Program] = rows;
             }
         }
 
