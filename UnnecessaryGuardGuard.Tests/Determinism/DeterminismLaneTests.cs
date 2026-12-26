@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -14,6 +15,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Tests.Harness;
+using UnnecessaryGuardGuard.Tests.Limits;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Determinism
@@ -121,8 +123,9 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         private static readonly SemaphoreSlim PoolSetting = new(1, 1);
 
         /// <summary>
-        /// UGG's own source in two drivers. The first analyzes concurrently with the settings that disturb most, busy threads and
-        /// a raised pool minimum together. The second analyzes sequentially with three copies of UGG: as it is, and with each dial
+        /// UGG's own source in two drivers. The first analyzes concurrently with a raised pool minimum. It has no busy threads: on
+        /// a source this large they spin for as long as the run lasts and take that time from the analysis; they disturb the five
+        /// settings of the small input. The second analyzes sequentially with three copies of UGG: as it is, and with each dial
         /// forced to cut. A driver binds every body once for all its analyzers, and each copy is a load of the assembly of its own,
         /// so that none reads a static table another filled. What the two analyses as they are say must be identical, and a cut adds
         /// no Class 1 or Class 2 report. The five thread settings run on an input on which every rule reports.
@@ -133,12 +136,12 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             var sequential = Task.Run(() => RunCopiesAsync(OwnSource()), TestContext.Current.CancellationToken);
 
             var sites = new ConcurrentQueue<NarrowingSite>();
-            var findings = await RunAsync(OwnSource(), concurrent: true, busyThreads: Environment.ProcessorCount, minimumThreads: 32, new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
+            var findings = await RunAsync(OwnSource(), concurrent: true, busyThreads: 0, minimumThreads: 32, new UggAnalyzer(sites.Enqueue)).ConfigureAwait(true);
             var (asItIs, budget, depth) = await sequential.ConfigureAwait(true);
 
             var runs = new List<(string Name, IReadOnlyList<string> Findings)>
             {
-                ("concurrent under load, 32 pool threads", findings.Concat(Places(sites.Where(site => site.Dial is not null).Select(site => (site.Dial!.DialName, site.Dial.Location)))).ToList()),
+                ("concurrent, 32 pool threads", findings.Concat(Places(sites.Where(site => site.Dial is not null).Select(site => (site.Dial!.DialName, site.Dial.Location)))).ToList()),
                 ("sequential", asItIs),
             };
             Assert.Contains(runs[0].Findings, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
@@ -148,8 +151,8 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         }
 
         /// <summary>
-        /// The five thread settings on the public examples, the probe and the real files of the cut test, a few canonical cases, and
-        /// per rule one source out of those the other tests expect a report on. Every rule has to report, so that each is compared.
+        /// The five thread settings on the public examples, the probe and the real files of the cut test, and for every rule a
+        /// canonical case or a source written here. Every rule has to report, so that each is compared.
         /// </summary>
         [Fact]
         public async Task FiveRunsWithEveryRuleReportingGiveTheSameFindingsAsync()
@@ -331,52 +334,28 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             return (Lines(result.GetAllDiagnostics(asItIs)).Concat(Places(hits)).ToList(), Lines(result.GetAllDiagnostics(cutByBudget)), Lines(result.GetAllDiagnostics(cutByDepth)));
         }
 
-        // The probe and the files of the cut test, the public examples, and for every rule a source some test expects it on. A
-        // source joins when it compiles by itself and declares nothing the others already do.
+        // The probe and the files of the cut test, the public examples, a canonical case for each rule that has one and a source
+        // written here for each of the others. The test compiles them together before it runs them.
         private static ImmutableArray<SyntaxTree> RuleTrees()
         {
+            // An example that declares a namespace also declares types outside it, which another source declares too.
+            var sources = PublicExamples.PublicExamplesTests.Examples
+                .SelectMany(example => example.Make().Files.Values)
+                .Where(source => !source.Contains("namespace ", StringComparison.Ordinal))
+                .Concat(CanonicalNumbers.Select(CanonicalSource))
+                .Concat(WrittenSources)
+                .Append(LimitsTestSupport.Wrap(ConfiguredLimits));
             var trees = CutSource().SyntaxTrees.ToList();
-            var count = 0;
-            bool Join(string source)
-            {
-                var path = string.Create(CultureInfo.InvariantCulture, $"Rules/{count}.cs");
-                var tree = CSharpSyntaxTree.ParseText(InNamespace(source, count), new CSharpParseOptions(LanguageVersion.Latest), path, encoding: null, TestContext.Current.CancellationToken);
-                if (AnalyzerHarness.CompilerErrors(Compile(new[] { tree })).Length > 0
-                    || Compile(trees.Append(tree)).GetDeclarationDiagnostics(TestContext.Current.CancellationToken).Any(d => d.Severity == DiagnosticSeverity.Error))
-                {
-                    return false;
-                }
-
-                count++;
-                trees.Add(tree);
-                return true;
-            }
-
-            foreach (var (_, make) in PublicExamples.PublicExamplesTests.Examples)
-            {
-                foreach (var source in make().Files.Values)
-                {
-                    _ = Join(source);
-                }
-            }
-
-            foreach (var number in CanonicalNumbers)
-            {
-                Assert.True(Join(CanonicalSource(number)), "canonical case CC-" + number + " no longer compiles beside the other sources");
-            }
-
-            var marked = MarkedSources();
-            foreach (var id in UggDescriptors.All.Select(descriptor => descriptor.Id).Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal))
-            {
-                _ = marked.Where(markup => markup.Contains("{|" + id + ":", StringComparison.Ordinal)).Any(markup => Join(AnalyzerHarness.ParseMarkup(markup).Source));
-            }
-
+            trees.AddRange(sources.Select((source, number) => CSharpSyntaxTree.ParseText(
+                InNamespace(source, number), new CSharpParseOptions(LanguageVersion.Latest), string.Create(CultureInfo.InvariantCulture, $"Rules/{number}.cs"), encoding: null, TestContext.Current.CancellationToken)));
             return trees.ToImmutableArray();
         }
 
-        // For the rules no public example and no marked source is known to reach, a canonical case that must fire it: UGG3101 (0013),
-        // UGG4003 (0352, which writes '!'), UGG4002 (1247), UGG1003 (1282) and UGG1005 (1480).
-        private static readonly string[] CanonicalNumbers = ["0013", "0352", "1247", "1282", "1480"];
+        // By the number of a canonical case that must fire the rule: UGG1001 (0344), 1002 (0357), 1003 (1282), 1005 (1480),
+        // 2001 (0353), 2002 (0365), 3002 (0762), 3103 (1335), 3104 (0252), 3105 (0324), 3106 (0254), 4002 (1247), 4003 (0352,
+        // which writes '!') and 7001 (1501).
+        private static readonly string[] CanonicalNumbers =
+            ["0344", "0357", "1282", "1480", "0353", "0365", "0762", "1335", "0252", "0324", "0254", "1247", "0352", "1501"];
 
         // The source of a canonical case, taken from the test that holds it by the case's number.
         private static string CanonicalSource(string number) =>
@@ -386,20 +365,156 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 .Single(field => field is not null)!
                 .GetRawConstantValue()!;
 
-        // Every source in the tests that marks where a report is expected, in the order of the files.
-        private static List<string> MarkedSources()
-        {
-            var root = Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard.Tests");
-            var skipped = new[] { Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, Path.DirectorySeparatorChar + "Determinism" + Path.DirectorySeparatorChar };
-            return Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories)
-                .Where(path => !skipped.Any(part => path.Contains(part, StringComparison.Ordinal)))
-                .OrderBy(path => path, StringComparer.Ordinal)
-                .SelectMany(path => Parse(root, path).GetRoot(TestContext.Current.CancellationToken).DescendantTokens())
-                .Where(token => token.IsKind(SyntaxKind.StringLiteralToken) || token.IsKind(SyntaxKind.MultiLineRawStringLiteralToken) || token.IsKind(SyntaxKind.SingleLineRawStringLiteralToken))
-                .Select(token => token.ValueText)
-                .Where(text => text.Contains("{|UGG", StringComparison.Ordinal))
-                .ToList();
-        }
+        // For the rules with no canonical case known by number.
+        private static readonly string[] WrittenSources =
+        [
+            // UGG2003: a check on a member that only the boundary makes.
+            """
+            namespace UnnecessaryGuardGuard
+            {
+                [System.AttributeUsage(System.AttributeTargets.All)]
+                internal sealed class GuardBoundaryAttribute : System.Attribute { }
+            }
+
+            namespace RuleOutsideItsBoundary
+            {
+                public sealed class Widget
+                {
+                    public int Limit { get; }
+
+                    public Widget(int limit) { Limit = limit; }
+
+                    [UnnecessaryGuardGuard.GuardBoundary]
+                    public static Widget Make(int limit) => new Widget(limit);
+                }
+
+                public class C
+                {
+                    public void B(Widget w)
+                    {
+                        if (w.Limit > 100) throw new System.InvalidOperationException();
+                    }
+                }
+            }
+            """,
+
+            // UGG3101 (a refusal), 3102 (a reject), 3003 (an override without its Why) and 3004 (an override nothing needs).
+            """
+            using System;
+
+            internal sealed class Refusals
+            {
+                internal void Refuse(int x)
+                {
+                    if (x < 0) throw new InvalidOperationException();
+                }
+
+                internal bool Reject(string? s)
+                {
+                    if (s == null) return false;
+                    return true;
+                }
+
+                internal void NoWhy(int x)
+                {
+                    // UGG override: UGG3101
+                    // some other line
+                    if (x < 0) throw new InvalidOperationException();
+                }
+
+                internal void Stale(int x)
+                {
+                    // UGG override: UGG3106
+                    // Why: nothing is swallowed here.
+                    Refuse(x);
+                }
+            }
+            """,
+
+            // UGG4001.
+            """
+            using System;
+
+            public static class Factory
+            {
+                public static object? Build(Type t) => Activator.CreateInstance(t);
+            }
+            """,
+
+            // UGG5001, 5002 and 5003.
+            """
+            public sealed class Nulls
+            {
+                private string _field = string.Empty;
+                private string _unset;
+
+                public Nulls(bool flag)
+                {
+                    if (flag)
+                    {
+                        _unset = "x";
+                    }
+                }
+
+                public static int Member(string? text) => text.Length;
+
+                public void Write(string? first) => _field = first;
+            }
+            """,
+
+            // UGG6001, 6002 and 6003, with the attributes the cut test's probe declares.
+            """
+            using UnnecessaryGuardGuard;
+
+            public static class Contracts
+            {
+                private static void Take([InRange(0, 10)] int v) { }
+
+                public static void A(int k) => Take(k);
+
+                [return: InRange(0, 3)]
+                public static int G(int x) => x;
+
+                public static float Lost([PropagatesNonFinite] float p) => 0f;
+            }
+            """,
+        ];
+
+        // UGG1004, 7002, 7003 and 7004: limits around a configured value, beside the configuration type and loader of the limit tests.
+        private const string ConfiguredLimits = """
+            public sealed class SearchSettings { public int MaximumOperations { get; set; } = 3; }
+
+            public void Wire(IDeserializer d, IEnumerable<int> seq, List<int> list)
+            {
+                var settings = d.Deserialize<SearchSettings>("");
+                Build(settings.MaximumOperations);
+                Build(list.Count);
+                Policy(settings.MaximumOperations);
+                var r = seq.Take(settings.MaximumOperations);
+            }
+
+            private void Build(int maximum)
+            {
+                if (maximum > 6) throw new InvalidOperationException();
+            }
+
+            private void Policy(int maximum)
+            {
+                if (maximum > 8) throw new InvalidOperationException();
+            }
+
+            public void CutByDefault(IEnumerable<int> seq, int n = 10)
+            {
+                var r = seq.Take(n);
+            }
+
+            public void Reach(Settings o, IEnumerable<int> seq)
+            {
+                var r = seq.Take(o.Max);
+                o.Max = 5;
+                var capped = Math.Min(o.Max, 6);
+            }
+            """;
 
         // A source with no namespace of its own gets one, so that two sources may use the same type names.
         private static string InNamespace(string source, int number)
@@ -453,16 +568,28 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             }
         }
 
+        // A turn of work and a longer pause, over and over: it takes a core away from the analysis at moments of its own, which is
+        // what disturbs the scheduling, for a fraction of the processor time of a thread that never stops.
         private static void Spin(CancellationToken token)
         {
             var x = 0L;
+            var turn = Stopwatch.StartNew();
             while (!token.IsCancellationRequested)
             {
                 x = unchecked((x * 6364136223846793005L) + 1442695040888963407L);
+                if (turn.Elapsed >= SpinTurn)
+                {
+                    _ = token.WaitHandle.WaitOne(SpinPause);
+                    turn.Restart();
+                }
             }
 
             GC.KeepAlive(x);
         }
+
+        private static readonly TimeSpan SpinTurn = TimeSpan.FromMilliseconds(1);
+
+        private static readonly TimeSpan SpinPause = TimeSpan.FromMilliseconds(5);
 
         // The source is the same for every run by definition, so it is read and parsed once: the analyzer keeps nothing by syntax
         // tree. The references are not shared. Runs given the same reference objects get the same framework symbols, and the
