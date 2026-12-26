@@ -103,7 +103,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             int ended = walk.Ended;
-            using var limitScope = Analysis.AnalysisLimits.Enter(Analysis.AnalysisLimits.Current);
+            using var limitScope = compFacts.EnterLimitsOf(body);
             var openParams = new CompilationFacts.OpenParameterFacts(compFacts, definition, passedArgs);
             MethodFacts? calleeFacts = CalleeFactsOf(definition, body, openParams, compFacts, callerFacts.CallResults);
             bool result = calleeFacts is { Converged: true } && AllReachableBlocksAreSilent(calleeFacts, body, walk);

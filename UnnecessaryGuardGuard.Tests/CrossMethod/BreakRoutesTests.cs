@@ -169,6 +169,30 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
             Assert.NotEmpty(probe.Routes.EdgesOf(probe.Field("C", "Name")));
         }
 
+        // Writing a DOM or building options makes no instance of C; what is not listed stays a route.
+        [Theory]
+        [InlineData("JsonDocument.Parse(\"{}\").Dispose();", false)]
+        [InlineData("_ = new JsonSerializerOptions();", false)]
+        [InlineData("_ = new JsonSerializerOptions().GetTypeInfo(typeof(C));", true)]
+        [InlineData("_ = JsonDocument.Parse(\"{}\").RootElement.Deserialize<C>();", true)]
+        public void AJsonMemberThatFillsNothingIsNoRoute(string statement, bool reached)
+        {
+            var probe = Compile("public class C { public string Name = \"\"; public static void Run() { " + statement + " } }");
+            Assert.Equal(reached, probe.Routes.EdgesOf(probe.Field("C", "Name")).Count > 0 || probe.Routes.UnresolvedSitesOf(probe.Field("C", "Name")).Count > 0);
+        }
+
+        // Only a constructor writes _n, so a delegate that runs on the calling thread shares nothing; one that is started does.
+        [Theory]
+        [InlineData("SpinWait.SpinUntil(() => _n > 0);", false)]
+        [InlineData("ExecutionContext.Run(ExecutionContext.Capture()!, _ => Console.WriteLine(_n), null);", false)]
+        [InlineData("Task.Run(() => _n);", true)]
+        [InlineData("ThreadPool.QueueUserWorkItem(_ => Console.WriteLine(_n));", true)]
+        public void ADelegateThatRunsOnTheCallerIsNoStart(string statement, bool shared)
+        {
+            var probe = Compile("public class C { int _n; public C() { _n = 3; } public void Run() { " + statement + " } }");
+            Assert.Equal(shared, probe.Routes.IsSharedResolved(probe.Field("C", "_n"), RouteMode.Strict));
+        }
+
         [Fact]
         public void CreationWithoutAConstructorReachesTheType()
         {
