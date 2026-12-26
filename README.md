@@ -137,6 +137,7 @@ if you aren't sure.**
 | UGG5001-UGG5003 | A value that may be null is dereferenced, or written into a non-null declaration; a non-null member is unset when a constructor exits | Warning |
 | UGG6001-UGG6003 | A value not proven to meet a `[Finite]`, `[InRange]`, `[NotEmpty]` or `[PropagatesNonFinite]` contract | Warning |
 | UGG7001-UGG7004 | A limit written as a literal, with nothing recorded when it's reached (see [Narrowings and limits](https://github.com/Supprocom/UnnecessaryGuardGuard/blob/main/docs/narrowings-and-limits.md)) | Warning |
+| UGG7006 | A limit that comes from configuration with nothing logging or throwing when it's reached, or that logs or throws with its number written in the code | Information |
 | UGG8001 | A method that throws away all its work as soon as the elements of its input differ, without a trace | Warning |
 | UGG9002, UGG9004, UGG9005 | Analyzers switched off or UGG's build inputs missing; a test project referenced by production code, or a test project that is packable | Warning |
 | UGG9007 | A `ugg_limit_*` setting that isn't a whole number of 0 or more, or that is below UGG's own default where a lower value would hide findings | Warning |

@@ -19,10 +19,17 @@ namespace UnnecessaryGuardGuard.Limits
     /// </summary>
     internal sealed class LimitsReport
     {
+        private const string ConfiguredWithoutTraceMessage =
+            "This limit comes from configuration, but nothing says when it's reached. Consider logging or throwing there.";
+
+        private const string TracedWithoutConfigurationMessage =
+            "This limit is logged or throws, but its number is written in the code. Consider taking it from configuration.";
+
         private readonly CompilationAnalysisContext _context;
         private readonly UggCompilationState _state;
         private readonly LimitsStore _store;
         private readonly Dictionary<(SyntaxTree? Tree, int Start, string Id), bool> _covered = new();
+        private readonly List<Location> _tracedLiteralLocations = new();
         private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
         private readonly IdentityUse _identityUse;
         private readonly BoundUse _boundUse;
@@ -127,6 +134,7 @@ namespace UnnecessaryGuardGuard.Limits
             ReportLiteralWrites();
             ReportDotNetValues();
             DeclaredConstants();
+            ReportMissingLimitHalves();
         }
 
         // A zero handed to a TimeSpan of the analysed code is a chosen time limit only if the value reaches one.
@@ -212,6 +220,11 @@ namespace UnnecessaryGuardGuard.Limits
             // A limit that throws, logs or prints when it is reached is no finding, and the guard keeps its own verdict.
             if (_traced.Of(location) == LimitReach.Traced)
             {
+                if (string.Equals(descriptor.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal))
+                {
+                    _tracedLiteralLocations.Add(location);
+                }
+
                 return;
             }
 
@@ -975,5 +988,45 @@ namespace UnnecessaryGuardGuard.Limits
                     string.Format(CultureInfo.InvariantCulture, "The literal default {0} passed to a configuration read is a limit written in code. Put the default in the property's initializer.", site.Text));
             }
         }
+
+        private void ReportMissingLimitHalves()
+        {
+            foreach (var location in _tracedLiteralLocations.OrderBy(Order))
+            {
+                EmitMissingLimitHalf(location, TracedWithoutConfigurationMessage);
+            }
+
+            foreach (var (at, value) in _store.ConfiguredLimitCandidates.OrderBy(site => Order(site.At)))
+            {
+                if (IsProvenConfiguredLimit(value) && _traced.Of(at) == LimitReach.Silent)
+                {
+                    EmitMissingLimitHalf(at, ConfiguredWithoutTraceMessage);
+                }
+            }
+        }
+
+        private bool IsProvenConfiguredLimit(Provenance value) =>
+            _resolver.PropertiesOf(value).Any(property => ConfigurationTypes.IsPropertyOf(property, _state.ProvenConfigurationTypes));
+
+        private void EmitMissingLimitHalf(Location location, string message)
+        {
+            if (HasOtherLimitFinding(location))
+            {
+                return;
+            }
+
+            var key = (location.SourceTree, location.SourceSpan.Start, DiagnosticIds.MissingLimitHalf);
+            if (!_covered.ContainsKey(key))
+            {
+                var covered = _state.Sink.Report(Diagnostic.Create(UggDescriptors.MissingLimitHalf, location, message), _context.ReportDiagnostic);
+                _covered[key] = covered;
+            }
+        }
+
+        private bool HasOtherLimitFinding(Location location) =>
+            _covered.ContainsKey((location.SourceTree, location.SourceSpan.Start, DiagnosticIds.LiteralBound))
+            || _covered.ContainsKey((location.SourceTree, location.SourceSpan.Start, DiagnosticIds.LiteralParameterDefaultBound))
+            || _covered.ContainsKey((location.SourceTree, location.SourceSpan.Start, DiagnosticIds.LiteralWrittenIntoLimit))
+            || _covered.ContainsKey((location.SourceTree, location.SourceSpan.Start, DiagnosticIds.ConfiguredValueNarrowed));
     }
 }

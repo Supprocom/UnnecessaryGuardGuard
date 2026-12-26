@@ -46,6 +46,9 @@ namespace UnnecessaryGuardGuard
         public const string LiteralWrittenIntoLimit = "UGG7003";
         public const string ConfiguredValueNarrowed = "UGG7004";
 
+        /// <summary>A limit that has only configuration, or only a log or a throw.</summary>
+        public const string MissingLimitHalf = "UGG7006";
+
         /// <summary>A main path that throws away all its work.</summary>
         public const string ThrownAwayWork = "UGG8001";
 
@@ -62,9 +65,10 @@ namespace UnnecessaryGuardGuard
             id.Length == IdFormat.Length && id.StartsWith("UGG", System.StringComparison.Ordinal) && (id[3] == '1' || id[3] == '2')
             && !string.Equals(id, PotentiallyNecessary, System.StringComparison.Ordinal);
 
-        /// <summary>True for UGG7001-UGG7004, the limits (Class 7): at least a warning whatever a project asks (spec 5a).</summary>
+        /// <summary>True for UGG7001-UGG7004, the limits (Class 7): at least a warning whatever a project asks (spec 5a). UGG7006 is an Info a project may raise or lower.</summary>
         public static bool IsLimits(string id) =>
-            id.Length == IdFormat.Length && id.StartsWith("UGG7", System.StringComparison.Ordinal);
+            id.Length == IdFormat.Length && id.StartsWith("UGG7", System.StringComparison.Ordinal)
+            && !string.Equals(id, MissingLimitHalf, System.StringComparison.Ordinal);
 
         /// <summary>True for UGG3101-UGG3106, the narrowing guards.</summary>
         public static bool IsGuardNarrowing(string id) =>

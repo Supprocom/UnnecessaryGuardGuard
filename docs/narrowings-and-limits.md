@@ -48,6 +48,8 @@ treated like any other. That covers:
 
 Limit findings are warnings by default.
 
+UGG7006 is Information by default: it reports a limit that comes from configuration with nothing logging or throwing when it's reached, or a limit that logs or throws with its number written in the code. Raise it with `dotnet_diagnostic.UGG7006.severity = warning` (or `error`) in `.editorconfig`.
+
 A value comes from configuration when it is a property of a configuration type. A type is one when it is loaded through
 any of these:
 - `ConfigurationBinder` (`Get<T>`, `Bind`, `GetValue<T>`);

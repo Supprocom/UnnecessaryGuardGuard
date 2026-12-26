@@ -806,6 +806,7 @@ namespace UnnecessaryGuardGuard.Limits
             RecordDepthEdges(invocation);
             RecursionBound(invocation, flow);
             SteppedClampWindow(invocation, flow);
+            ConfiguredClampBounds(invocation, flow);
             InlineTimeSpanFactory(invocation, root, flow, owner);
 
             // GetValue<T>(key, K): a literal default passed to a configuration read.
@@ -881,6 +882,7 @@ namespace UnnecessaryGuardGuard.Limits
             else
             {
                 AddReached(provenance);
+                AddConfiguredLimitCandidate(candidate.Value, provenance);
                 if (!provenance.IsFromProperty && !IsWordCountCeiling(candidate.Value) && TryExtractCompositeLiteralBound(candidate.Value, flow, out var subLiteral) && subLiteral.Origin is { } subOrigin)
                 {
                     _store.LiteralBounds.Add(new LiteralBoundSite(
@@ -1200,6 +1202,35 @@ namespace UnnecessaryGuardGuard.Limits
             if (provenance.IsFromProperty)
             {
                 _store.ReachedValues.Add(provenance);
+            }
+        }
+
+        private void ConfiguredClampBounds(IInvocationOperation invocation, ValueFlow flow)
+        {
+            if (Guards.ClampCalls.IsClamp(invocation) && invocation.Arguments is [_, var low, var high])
+            {
+                AddConfiguredLimitCandidate(low.Value, flow.Classify(low.Value));
+                AddConfiguredLimitCandidate(high.Value, flow.Classify(high.Value));
+                return;
+            }
+
+            if (Guards.ClampCalls.TryGetMinMaxOperands(invocation, out var first, out var second))
+            {
+                var firstProvenance = flow.Classify(first.Value);
+                var secondProvenance = flow.Classify(second.Value);
+                if (firstProvenance.IsLiteral == secondProvenance.IsLiteral)
+                {
+                    AddConfiguredLimitCandidate(first.Value, firstProvenance);
+                    AddConfiguredLimitCandidate(second.Value, secondProvenance);
+                }
+            }
+        }
+
+        private void AddConfiguredLimitCandidate(IOperation value, Provenance provenance)
+        {
+            if (provenance.IsFromProperty)
+            {
+                _store.ConfiguredLimitCandidates.Add((value.Syntax.GetLocation(), provenance));
             }
         }
 
