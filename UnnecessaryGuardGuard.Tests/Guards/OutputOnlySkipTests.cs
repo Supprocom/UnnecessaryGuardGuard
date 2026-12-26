@@ -21,13 +21,15 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         private const string Filter = "public static List<string> Keys(IEnumerable<string> lines) { var keys = new List<string>(); foreach (var line in lines) { if (!line.StartsWith(\"key:\", StringComparison.Ordinal)) continue; keys.Add(line.Substring(4)); } return keys; }";
 
         // Owner, 20 Dec: the method says what it picks, or the skip is a narrowing that the documentation would clear.
+        private static readonly string[] ExpectedSkipIds = { "UGG3105" };
+
         [Theory]
         [InlineData("")]
         [InlineData("/// <summary> </summary>\n")]
         [InlineData("// Picks the keys.\n")]
         [InlineData("/// <inheritdoc/>\n")]
         public async Task AFilterWithoutDocumentationIsANarrowingAsync(string comment) =>
-            Assert.Equal(new[] { "UGG3105" }, await SkipsAsync(comment + Filter).ConfigureAwait(true));
+            Assert.Equal(ExpectedSkipIds, await SkipsAsync(comment + Filter).ConfigureAwait(true));
 
         [Theory]
         [InlineData("/// <summary>The keys of the lines that have one.</summary>\n")]

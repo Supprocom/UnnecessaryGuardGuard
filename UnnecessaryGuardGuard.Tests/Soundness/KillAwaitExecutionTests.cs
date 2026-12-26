@@ -66,8 +66,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, NoAwaitNoCall).ConfigureAwait(true);
 
             Assert.Contains(diagnostics, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal));
-            Assert.Equal(10, Run(NoAwaitNoCall.Replace("if (_f != 1) { return -1; }", string.Empty, StringComparison.Ordinal)));
-            Assert.Equal(10, Run(NoAwaitNoCall));
+            Assert.Equal(10, RunStraight(NoAwaitNoCall.Replace("if (_f != 1) { return -1; }", string.Empty, StringComparison.Ordinal)));
+            Assert.Equal(10, RunStraight(NoAwaitNoCall));
         }
 
         private static async Task<int> RunAsync(string source)
@@ -76,7 +76,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return await ((Task<int>)result).ConfigureAwait(true);
         }
 
-        private static int Run(string source) => (int)Invoke(source, "Straight", "Run");
+        private static int RunStraight(string source) => (int)Invoke(source, "Straight", "Run");
 
         private static object Invoke(string source, string typeName, string methodName)
         {

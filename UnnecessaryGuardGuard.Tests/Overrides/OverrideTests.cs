@@ -148,6 +148,8 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             Assert.Contains("a comment block has one header. Put its ID on the first line", reported.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
+        private static readonly int[] ExpectedMisplacedLines = { 6, 11 };
+
         [Fact]
         public async Task OnlyABlockThatCoversNothingIsReportedAsMisplaced()
         {
@@ -172,7 +174,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
             var lines = diagnostics.Where(d => string.Equals(d.Id, "UGG3004", StringComparison.Ordinal))
                 .Select(d => d.Location.GetLineSpan().StartLinePosition.Line)
                 .OrderBy(line => line);
-            Assert.Equal(new[] { 6, 11 }, lines);
+            Assert.Equal(ExpectedMisplacedLines, lines);
         }
 
         // Only the first line's IDs are read, so a second header under it covers nothing though the first one covers.

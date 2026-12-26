@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             compilation.GetTypeByMetadataName(metadataName)
                 ?? throw new InvalidOperationException("Missing type: " + metadataName);
 
-        private static Compilation CompileSource(string source, bool isPackable = false) =>
+        private static Microsoft.CodeAnalysis.CSharp.CSharpCompilation CompileSource(string source, bool isPackable = false) =>
             AnalyzerHarness.Compile(HarnessOptions.Default with { IsPackable = isPackable }, source);
 
         private static async Task<Diagnostic[]> OutsideBoundaryDiagnosticsAsync(string members, HarnessOptions? options = null)

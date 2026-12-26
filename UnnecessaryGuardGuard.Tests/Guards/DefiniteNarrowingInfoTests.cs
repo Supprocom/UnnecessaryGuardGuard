@@ -39,14 +39,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
-            var classC = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
+            var classC = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<ClassDeclarationSyntax>()
                 .Single(static c => string.Equals(c.Identifier.ValueText, "C", StringComparison.Ordinal));
             var ifSyntax = classC.DescendantNodes().OfType<IfStatementSyntax>().Single();
-            var conditional = Assert.IsAssignableFrom<IConditionalOperation>(model.GetOperation(ifSyntax));
+            var conditional = Assert.IsAssignableFrom<IConditionalOperation>(model.GetOperation(ifSyntax, TestContext.Current.CancellationToken));
             var block = Assert.IsAssignableFrom<IBlockOperation>(conditional.Parent);
             var index = block.Operations.IndexOf(conditional);
             var bypassed = block.Operations.Skip(index + 1).ToList();
-            var containing = model.GetEnclosingSymbol(ifSyntax.SpanStart);
+            var containing = model.GetEnclosingSymbol(ifSyntax.SpanStart, TestContext.Current.CancellationToken);
 
             var actual = DefiniteNarrowingRules.IsIndistinguishableFailureReturn(kind, conditional, firesWhenConditionFalse: false, bypassed, containing);
             Assert.Equal(expected, actual);
@@ -150,8 +150,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
-            var coalesce = tree.GetRoot().DescendantNodes().OfType<BinaryExpressionSyntax>()
-                .Select(node => model.GetOperation(node))
+            var coalesce = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<BinaryExpressionSyntax>()
+                .Select(node => model.GetOperation(node, TestContext.Current.CancellationToken))
                 .OfType<ICoalesceOperation>()
                 .Single();
 
@@ -168,12 +168,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
-            var classC = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
+            var classC = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<ClassDeclarationSyntax>()
                 .Single(static c => string.Equals(c.Identifier.ValueText, "C", StringComparison.Ordinal));
             var methodSyntax = classC.Members.OfType<MethodDeclarationSyntax>().Single();
-            var body = Assert.IsAssignableFrom<IMethodBodyOperation>(model.GetOperation(methodSyntax));
+            var body = Assert.IsAssignableFrom<IMethodBodyOperation>(model.GetOperation(methodSyntax, TestContext.Current.CancellationToken));
             var ifSyntax = methodSyntax.DescendantNodes().OfType<IfStatementSyntax>().Single();
-            var conditional = Assert.IsAssignableFrom<IConditionalOperation>(model.GetOperation(ifSyntax));
+            var conditional = Assert.IsAssignableFrom<IConditionalOperation>(model.GetOperation(ifSyntax, TestContext.Current.CancellationToken));
             var block = Assert.IsAssignableFrom<IBlockOperation>(conditional.Parent);
             var bypassed = block.Operations.Skip(block.Operations.IndexOf(conditional) + 1).ToList();
 
@@ -201,12 +201,12 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
             var tree = compilation.SyntaxTrees.Single();
             var model = compilation.GetSemanticModel(tree);
-            var classC = tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
+            var classC = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<ClassDeclarationSyntax>()
                 .Single(static c => string.Equals(c.Identifier.ValueText, "C", StringComparison.Ordinal));
             var increment = classC.DescendantNodes().OfType<PostfixUnaryExpressionSyntax>().Single();
-            var incrementOp = Assert.IsAssignableFrom<IIncrementOrDecrementOperation>(model.GetOperation(increment));
+            var incrementOp = Assert.IsAssignableFrom<IIncrementOrDecrementOperation>(model.GetOperation(increment, TestContext.Current.CancellationToken));
             var fieldRef = Assert.IsAssignableFrom<IFieldReferenceOperation>(incrementOp.Target);
-            var statement = increment.FirstAncestorOrSelf<StatementSyntax>() ?? increment;
+            SyntaxNode statement = increment.FirstAncestorOrSelf<StatementSyntax>() ?? (SyntaxNode)increment;
 
             var outcome = SymbolReads.EvaluateCountLoudSink(compilation, fieldRef.Field, statement);
             Assert.Equal(expected, outcome.Level);

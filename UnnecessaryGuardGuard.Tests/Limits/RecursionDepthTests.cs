@@ -53,7 +53,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     && !(string.Equals(d.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal) && d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Info));
             var hint = Assert.Single(all, d => string.Equals(d.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal));
             Assert.Equal(Microsoft.CodeAnalysis.DiagnosticSeverity.Info, hint.Severity);
-            Assert.Equal("Cap", hint.Location.SourceTree?.GetText(TestContext.Current.CancellationToken).ToString(hint.Location.SourceSpan));
+            var hintText = hint.Location.SourceTree is { } hintTree
+                ? (await hintTree.GetTextAsync(TestContext.Current.CancellationToken).ConfigureAwait(true)).ToString(hint.Location.SourceSpan)
+                : null;
+            Assert.Equal("Cap", hintText);
         }
 
         [Fact]

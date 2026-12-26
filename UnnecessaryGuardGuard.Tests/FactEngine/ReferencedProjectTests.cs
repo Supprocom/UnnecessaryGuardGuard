@@ -169,7 +169,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             var library = AnalyzerHarness.Compile(HarnessOptions.Default with { AssemblyName = "Lib" }, Library);
             Assert.Empty(AnalyzerHarness.CompilerErrors(library));
             using var image = new MemoryStream();
-            Assert.True(library.Emit(image).Success);
+            Assert.True(library.Emit(image, cancellationToken: TestContext.Current.CancellationToken).Success);
 
             var asDll = await FindingsAsync(MetadataReference.CreateFromImage(image.ToArray())).ConfigureAwait(true);
             var asProject = await FindingsAsync(library.ToMetadataReference()).ConfigureAwait(true);
@@ -184,7 +184,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             var options = HarnessOptions.Default with { ExtraReferences = new List<MetadataReference> { library } };
             Assert.Empty(AnalyzerHarness.CompilerErrors(AnalyzerHarness.Compile(options, Application)));
             var diagnostics = await AnalyzerHarness.RunAsync(options, null, Application).ConfigureAwait(true);
-            return diagnostics.Where(found => found.Id != "UGG0001")
+            return diagnostics.Where(found => !string.Equals(found.Id, "UGG0001", System.StringComparison.Ordinal))
                 .Select(found => found.Id + " " + found.Location.GetLineSpan().StartLinePosition + " " + found.GetMessage(CultureInfo.InvariantCulture))
                 .OrderBy(line => line, System.StringComparer.Ordinal)
                 .ToArray();

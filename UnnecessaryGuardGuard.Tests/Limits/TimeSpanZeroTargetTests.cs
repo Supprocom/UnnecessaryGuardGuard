@@ -22,6 +22,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             return all.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal)).Select(d => d.Id).ToArray();
         }
 
+        private static readonly string[] ExpectedLiteralBoundIds = { "UGG7001" };
+
         [Theory]
         [InlineData("_ = new DateTimeOffset(now, TimeSpan.Zero);")]
         [InlineData("_ = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);")]
@@ -29,7 +31,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("_ = TimeZoneInfo.CreateCustomTimeZone(\"z\", TimeSpan.Zero, \"z\", \"z\");")]
         [InlineData("_ = TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(now, now, TimeSpan.Zero, default, default);")]
         public async Task AZeroOffsetIsNoLimitAndIsNotedAsync(string statement) =>
-            Assert.Equal(new[] { "UGG7001" }, await FindingsAsync(string.Empty, statement).ConfigureAwait(true));
+            Assert.Equal(ExpectedLiteralBoundIds, await FindingsAsync(string.Empty, statement).ConfigureAwait(true));
 
         // `default` names no .NET value, so there is nothing to note.
         [Fact]
