@@ -412,6 +412,11 @@ namespace UnnecessaryGuardGuard.Limits
 
             private SizeofVerdict? Passed(IArgumentOperation argument)
             {
+                if (argument.Parent is IPropertyReferenceOperation { Property.IsIndexer: true } indexer)
+                {
+                    return OfSequence(indexer.Instance?.Type);
+                }
+
                 var (method, _, others) = CallOf(argument);
                 if (method is null)
                 {
@@ -470,7 +475,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
 
                 return found.Unit ? SizeofVerdict.Connected
-                    : found.Elements || (found.Stepped && !found.Unknown) ? SizeofVerdict.Other
+                    : found.Elements || (found.Stepped && (_unit == Unit.Members || !found.Unknown)) ? SizeofVerdict.Other
                     : SizeofVerdict.Unshown;
             }
 
@@ -582,20 +587,7 @@ namespace UnnecessaryGuardGuard.Limits
                         found.Stepped = true;
                         break;
                     case IArgumentOperation argument:
-                        if (ByteApi(argument) == SizeofVerdict.Connected)
-                        {
-                            found.Unit = true;
-                        }
-                        else if (argument.Parameter is { } passed && passed.DeclaringSyntaxReferences.Length > 0)
-                        {
-                            found.Stepped |= offset;
-                            found.Follow(passed);
-                        }
-                        else
-                        {
-                            found.Unknown = true;
-                        }
-
+                        ReadArgumentUse(argument, offset, found);
                         break;
                     case ISimpleAssignmentOperation assignment when ReferenceEquals(assignment.Target, current):
                         if (!IsFixed(assignment.Value))
@@ -607,6 +599,38 @@ namespace UnnecessaryGuardGuard.Limits
                     default:
                         found.Unknown = true;
                         break;
+                }
+            }
+
+            private void ReadArgumentUse(IArgumentOperation argument, bool offset, Count found)
+            {
+                if (argument.Parent is IPropertyReferenceOperation { Property.IsIndexer: true } indexer)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(ElementOf(indexer.Instance?.Type), indexer.Type)
+                        || OfSequence(indexer.Instance?.Type) == SizeofVerdict.Connected)
+                    {
+                        found.Take(OfSequence(indexer.Instance?.Type));
+                    }
+                    else
+                    {
+                        found.Unknown = true;
+                    }
+
+                    return;
+                }
+
+                if (ByteApi(argument) == SizeofVerdict.Connected)
+                {
+                    found.Unit = true;
+                }
+                else if (argument.Parameter is { } passed && passed.DeclaringSyntaxReferences.Length > 0)
+                {
+                    found.Stepped |= offset;
+                    found.Follow(passed);
+                }
+                else
+                {
+                    found.Unknown = true;
                 }
             }
 

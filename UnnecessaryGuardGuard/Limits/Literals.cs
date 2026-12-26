@@ -316,20 +316,25 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         /// <summary>True when the bound written here is a size whose use doesn't show what it counts.</summary>
-        internal static bool IsUnshownSizeAt(Location location, Compilation compilation)
+        internal static bool IsUnshownSizeAt(Location location, Compilation compilation, IOperation? origin = null)
         {
-            if (location.SourceTree is not { } tree)
+            var written = origin;
+            if (written is null)
             {
-                return false;
+                if (location.SourceTree is not { } tree)
+                {
+                    return false;
+                }
+
+                var node = tree.GetRoot().FindNode(location.SourceSpan, getInnermostNodeForTie: true);
+                if (node is VariableDeclaratorSyntax { Initializer.Value: { } initial })
+                {
+                    node = initial;
+                }
+
+                written = Analysis.CompilationModels.Of(compilation, tree).GetOperation(node);
             }
 
-            var node = tree.GetRoot().FindNode(location.SourceSpan, getInnermostNodeForTie: true);
-            if (node is VariableDeclaratorSyntax { Initializer.Value: { } initial })
-            {
-                node = initial;
-            }
-
-            var written = Analysis.CompilationModels.Of(compilation, tree).GetOperation(node);
             if (written is not null && (SizeofBound.CastEnum(written) is not null || SizeofBound.IsTextLength(written)))
             {
                 return SizeofBound.Of(written, compilation) == SizeofVerdict.Unshown;

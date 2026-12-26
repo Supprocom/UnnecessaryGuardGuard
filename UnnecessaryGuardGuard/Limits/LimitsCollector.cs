@@ -73,6 +73,10 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical:
                     return Flatten(logical.LeftOperand).Concat(Flatten(logical.RightOperand));
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } boolEq
+                    when boolEq.LeftOperand.Type?.SpecialType == SpecialType.System_Boolean
+                        && boolEq.RightOperand.Type?.SpecialType == SpecialType.System_Boolean:
+                    return Flatten(boolEq.LeftOperand).Concat(Flatten(boolEq.RightOperand));
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
                     return Flatten(negation.Operand);
                 case IConditionalOperation { WhenFalse: { } whenFalse } ternary:
@@ -249,7 +253,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case IVariableDeclaratorOperation { Symbol: { IsConst: true } localConst, Initializer.Value: { } localConstInit } declarator
                     when Literals.IsQuantityType(localConst.Type)
                         && !Literals.IsZero(localConstInit)
-                        && ContainsLiteral(localConstInit)
+                        && ContainsLiteralOrBareSize(localConstInit)
                         && IsLiteralInitializer(localConstInit):
                     var localConstText = ConstantReads.DisplayOfOperationConstant(localConstInit) ?? localConstInit.Syntax.ToString();
                     var localAt = declarator.Syntax is VariableDeclaratorSyntax varDecl ? varDecl.Identifier.GetLocation() : declarator.Syntax.GetLocation();
@@ -277,7 +281,7 @@ namespace UnnecessaryGuardGuard.Limits
             RecursionBound(binary, flow);
             RecordOrderingComparedMembers(binary);
             CheckedAffineSizeBound(binary, flow);
-            SubWidthBitmaskBound(binary);
+            SubWidthBitmaskBound(binary, flow);
             StandaloneComparisonBound(binary, memberBlocks, flow, owner, guardNodes);
         }
 
@@ -367,7 +371,7 @@ namespace UnnecessaryGuardGuard.Limits
                 }
 
                 _store.LiteralBounds.Add(new LiteralBoundSite(
-                    origin.Syntax.GetLocation(),
+                    ComparisonSiteLocation(origin, boundOperand, isEquality),
                     Literals.TextOf(origin),
                     position,
                     bound.PendingFields,
@@ -399,6 +403,13 @@ namespace UnnecessaryGuardGuard.Limits
                     Origin: compOrigin));
             }
         }
+
+        private Location ComparisonSiteLocation(IOperation origin, IOperation boundOperand, bool isEquality) =>
+            isEquality
+                && IsSizeDisguise(origin, _state.Compilation)
+                && ValidityTests.StripConversions(boundOperand) is ILocalReferenceOperation
+                    ? boundOperand.Syntax.GetLocation()
+                    : origin.Syntax.GetLocation();
 
         private static bool IsDirectNonAssertionThrow(IOperation? branch)
         {
@@ -825,7 +836,7 @@ namespace UnnecessaryGuardGuard.Limits
             else
             {
                 AddReached(provenance);
-                if (!provenance.IsFromProperty && TryExtractCompositeLiteralBound(candidate.Value, flow, out var subLiteral) && subLiteral.Origin is { } subOrigin)
+                if (!provenance.IsFromProperty && !IsWordCountCeiling(candidate.Value) && TryExtractCompositeLiteralBound(candidate.Value, flow, out var subLiteral) && subLiteral.Origin is { } subOrigin)
                 {
                     _store.LiteralBounds.Add(new LiteralBoundSite(
                         subOrigin.Syntax.GetLocation(),
@@ -1379,7 +1390,34 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void SubWidthBitmaskBound(IBinaryOperation binary)
+        private static bool IsWordCountCeiling(IOperation value)
+        {
+            var current = value;
+            while (current.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                current = current.Parent;
+            }
+
+            if (current.Parent is not IArrayCreationOperation { Type: IArrayTypeSymbol array, DimensionSizes.Length: 1 })
+            {
+                return false;
+            }
+
+            var elementBitWidth = IntegerBitWidth(array.ElementType);
+            if (elementBitWidth <= 0
+                || ValidityTests.StripConversions(value) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Divide } divide
+                || Literals.IntegerValue(divide.RightOperand) != elementBitWidth
+                || ValidityTests.StripConversions(divide.LeftOperand) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Add } add)
+            {
+                return false;
+            }
+
+            var bias = elementBitWidth - 1;
+            return (Literals.IntegerValue(add.RightOperand) == bias && !add.LeftOperand.ConstantValue.HasValue)
+                || (Literals.IntegerValue(add.LeftOperand) == bias && !add.RightOperand.ConstantValue.HasValue);
+        }
+
+        private void SubWidthBitmaskBound(IBinaryOperation binary, ValueFlow flow)
         {
             if (binary.OperatorKind != BinaryOperatorKind.And)
             {
@@ -1401,7 +1439,8 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (ValidityTests.StripConversions(maskSide) is not ILiteralOperation { ConstantValue.HasValue: true } maskLit
                     || !TryUnsignedMaskBits(maskLit.ConstantValue.Value, out var maskBits, out var maskVal)
-                    || maskVal <= byte.MaxValue)
+                    || maskVal <= byte.MaxValue
+                    || IsFloatBitsExtraction(valSide, flow, visited: null))
                 {
                     continue;
                 }
@@ -1421,6 +1460,28 @@ namespace UnnecessaryGuardGuard.Limits
                         Origin: maskLit));
                     return;
                 }
+            }
+        }
+
+        private static bool IsFloatBitsExtraction(IOperation value, ValueFlow flow, HashSet<ILocalSymbol>? visited)
+        {
+            switch (ValidityTests.StripConversions(value))
+            {
+                case IInvocationOperation { TargetMethod: { Name: "DoubleToInt64Bits" or "DoubleToUInt64Bits" or "SingleToInt32Bits" or "SingleToUInt32Bits" or "HalfToInt16Bits" or "HalfToUInt16Bits", ContainingType: { } owner } }:
+                    return UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.BitConverter");
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.RightShift } shift:
+                    return IsFloatBitsExtraction(shift.LeftOperand, flow, visited);
+                case ILocalReferenceOperation local:
+                    visited ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+                    if (!visited.Add(local.Local))
+                    {
+                        return false;
+                    }
+
+                    var assignments = flow.AssignmentsOf(local.Local);
+                    return assignments.Count > 0 && assignments.All(assigned => assigned is not null && IsFloatBitsExtraction(assigned, flow, visited));
+                default:
+                    return false;
             }
         }
 
@@ -2291,7 +2352,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             var valueType = ValidityTests.StripConversions(value)?.Type ?? value.Type;
             var boundType = ValidityTests.StripConversions(boundOperation)?.Type ?? boundOperation.Type;
-            if (valueType?.SpecialType == SpecialType.System_Char || boundType?.SpecialType == SpecialType.System_Char)
+            if (isEquality && (valueType?.SpecialType == SpecialType.System_Char || boundType?.SpecialType == SpecialType.System_Char))
             {
                 return false;
             }
@@ -2301,7 +2362,11 @@ namespace UnnecessaryGuardGuard.Limits
                 return true;
             }
 
-            return !isEquality && (valueType?.TypeKind == TypeKind.Enum || boundType?.TypeKind == TypeKind.Enum);
+            return !isEquality
+                && (valueType?.TypeKind == TypeKind.Enum
+                    || boundType?.TypeKind == TypeKind.Enum
+                    || valueType?.SpecialType == SpecialType.System_Char
+                    || boundType?.SpecialType == SpecialType.System_Char);
         }
 
         private static bool IsNumericOrTimeSpan(ITypeSymbol? type) =>
@@ -2313,7 +2378,7 @@ namespace UnnecessaryGuardGuard.Limits
                 ? nullable.TypeArguments[0]
                 : type;
 
-        private static bool IsBareIntegerLiteralOrigin(IOperation origin)
+        private bool IsBareIntegerLiteralOrigin(IOperation origin)
         {
             var stripped = ValidityTests.StripConversions(origin);
             if (stripped is IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus or UnaryOperatorKind.Plus } unary)
@@ -2321,7 +2386,41 @@ namespace UnnecessaryGuardGuard.Limits
                 stripped = ValidityTests.StripConversions(unary.Operand);
             }
 
-            return (stripped is ILiteralOperation && IsIntegerType(stripped.Type)) || Literals.IsCountListPattern(stripped);
+            return stripped is not null
+                && ((stripped is ILiteralOperation && IsIntegerType(stripped.Type))
+                    || Literals.IsCountListPattern(stripped)
+                    || (IsIntegerType(stripped.Type) && IsSizeDisguise(stripped, _state.Compilation)));
+        }
+
+        private static bool IsSizeDisguise(IOperation operation, Compilation compilation, HashSet<ISymbol>? visited = null)
+        {
+            var stripped = ValidityTests.StripConversions(operation);
+            if (stripped is null)
+            {
+                return false;
+            }
+
+            if (SizeofBound.IsSize(stripped))
+            {
+                return true;
+            }
+
+            if (stripped is IFieldReferenceOperation { Field: { IsConst: true } field }
+                && !field.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty
+                && field.OriginalDefinition.DeclaringSyntaxReferences[0].GetSyntax() is VariableDeclaratorSyntax { Initializer.Value: { } initValue }
+                && compilation.ContainsSyntaxTree(initValue.SyntaxTree))
+            {
+                visited ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                if (!visited.Add(field.OriginalDefinition))
+                {
+                    return false;
+                }
+
+                var initOp = CompilationModels.Of(compilation, initValue.SyntaxTree).GetOperation(initValue);
+                return initOp is not null && initOp.DescendantsAndSelf().Any(node => IsSizeDisguise(node, compilation, visited));
+            }
+
+            return false;
         }
 
         internal static bool IsIntegerType(ITypeSymbol? type) =>
@@ -2423,7 +2522,7 @@ namespace UnnecessaryGuardGuard.Limits
                     && Literals.IsQuantityType(constant.Type)
                     && context.SemanticModel.GetOperation(constInitializer.Value, context.CancellationToken) is { } constOperation
                     && !Literals.IsZero(constOperation)
-                    && ContainsLiteral(constOperation)
+                    && ContainsLiteralOrBareSize(constOperation)
                     && IsLiteralInitializer(constOperation))
                 {
                     var constText = ConstantReads.DisplayOfOperationConstant(constOperation) ?? constInitializer.Value.ToString();
@@ -2594,8 +2693,9 @@ namespace UnnecessaryGuardGuard.Limits
                 : variable.GetLocation();
         }
 
-        private static bool ContainsLiteral(IOperation operation) =>
-            operation.DescendantsAndSelf().Any(node => node is ILiteralOperation);
+        private static bool ContainsLiteralOrBareSize(IOperation operation) =>
+            operation.DescendantsAndSelf().Any(node => node is ILiteralOperation)
+            || (ValidityTests.StripConversions(operation) is { } stripped && SizeofBound.IsSize(stripped));
 
         private bool IsLiteralInitializer(IOperation operation, bool dotNetNamedClears = true)
         {
