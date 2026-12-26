@@ -84,14 +84,14 @@ namespace UnnecessaryGuardGuard.Guards
             return writing.Any(candidate => candidate is not null && (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, candidate) || type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, candidate))));
         }
 
-        private static IOperation? OperationOf(Compilation compilation, IdentifierNameSyntax name)
+        private static IOperation? OperationOf(Compilation compilation, SimpleNameSyntax name)
         {
             SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
             return UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, name.SyntaxTree).GetOperation(node);
         }
 
         // The reference is the target of an assignment, an increment, a ref or out argument, a deconstruction, or has its address taken.
-        private static bool IsWritten(Compilation compilation, IdentifierNameSyntax name)
+        private static bool IsWritten(Compilation compilation, SimpleNameSyntax name)
         {
             return IsWriteTarget(OperationOf(compilation, name));
         }
@@ -110,7 +110,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // A collection that has no member to write to is only changed after a cast, or by a callee that takes it as a type that has one.
-        private static bool IsOnlyRead(Compilation compilation, IdentifierNameSyntax name)
+        private static bool IsOnlyRead(Compilation compilation, SimpleNameSyntax name)
         {
             var operation = OperationOf(compilation, name);
             if (operation?.Parent is IArrayElementReferenceOperation element && IsWriteTarget(element))

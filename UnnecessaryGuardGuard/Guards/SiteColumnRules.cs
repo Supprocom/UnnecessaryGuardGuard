@@ -242,12 +242,10 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         public static string? OneSidedClamp(IOperation clamp)
         {
-            // UGG override: UGG7001
-            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
             switch (clamp)
             {
-                case IInvocationOperation { TargetMethod: { IsStatic: true } method, Arguments: [var first, var second] }
-                    when UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min", "Max"):
+                case IInvocationOperation { TargetMethod: { IsStatic: true } method } minMax
+                    when ClampCalls.TryGetMinMaxOperands(minMax, out var first, out var second):
                     var isMin = UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min");
                     var bound = first.Value.ConstantValue.HasValue ? first.Value : second.Value.ConstantValue.HasValue ? second.Value : null;
                     if (bound is null && (ProvenLoss.MeasuredMemberOf(first.Value) is not null) != (ProvenLoss.MeasuredMemberOf(second.Value) is not null))
@@ -289,20 +287,16 @@ namespace UnnecessaryGuardGuard.Guards
 
             // The member is System.Math or System.MathF Min or Max by the compilation's symbols (FactCalls.IsMathMember), as in OneSidedClamp: a lookalike gives no range.
             bool outerIsMin = UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Min");
-            // UGG override: UGG7001
-            // Why: the source of the 2 is the .NET signatures of `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
-            if (!method.IsStatic
-                || (!outerIsMin && !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Max"))
-                || arguments is not [var firstArgument, var secondArgument])
+            if (!ClampCalls.TryGetMinMaxOperands(invocation, out var firstArgument, out var secondArgument)
+                || (!outerIsMin && !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(method, "Max")))
             {
                 return null;
             }
 
             foreach (var (inner, outer) in new[] { (firstArgument, secondArgument), (secondArgument, firstArgument) })
             {
-                // UGG override: UGG7001
-                // Why: the source of the 2 is the .NET signatures of nested `System.Math.Min(a, b)` and `Max(a, b)`, which take two arguments.
-                if (ValidityTests.StripConversions(inner.Value) is IInvocationOperation { Arguments: [var nestedFirst, var nestedSecond] } nested
+                if (ValidityTests.StripConversions(inner.Value) is IInvocationOperation nested
+                    && ClampCalls.TryGetMinMaxOperands(nested, out var nestedFirst, out var nestedSecond)
                     && UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(nested.TargetMethod, outerIsMin ? "Max" : "Min")
                     && SymbolEqualityComparer.Default.Equals(nested.TargetMethod.ContainingType, method.ContainingType))
                 {
@@ -878,15 +872,41 @@ namespace UnnecessaryGuardGuard.Guards
             : SymbolOfTarget(collection);
 
         // A count traces only when the field or property it moves is then logged, printed or thrown on.
-        private static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
+        internal static LoudSinkOutcome CountNodeOutcome(Compilation compilation, IOperation node)
         {
-            var target = node is IIncrementOrDecrementOperation increment ? increment.Target
-                : node is ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound ? compound.Target
-                : null;
+            var target = CountedTarget(node);
+            if (target is ILocalReferenceOperation local)
+            {
+                return RecordedCounter.Holds(compilation, node, local.Local) ? LoudSinkOutcome.ProvenLoud : LoudSinkOutcome.ProvenSilent;
+            }
+
             return target is IFieldReferenceOperation or IPropertyReferenceOperation && SymbolOfTarget(target) is { } symbol
                 ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
                 : LoudSinkOutcome.ProvenSilent;
         }
+
+        // What a count moves: the target of `++` or `--`, of `+=` or `-=`, or of `n = n + x` and `n = n - x` (not text joined this way).
+        private static IOperation? CountedTarget(IOperation node) => node switch
+        {
+            IIncrementOrDecrementOperation increment => increment.Target,
+            ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound => compound.Target,
+            ISimpleAssignmentOperation { Target: var target, Value: var value }
+                when target.Type?.SpecialType != SpecialType.System_String
+                    && ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
+                    && (IsSameExpression(sum.LeftOperand, target) || (sum.OperatorKind == BinaryOperatorKind.Add && IsSameExpression(sum.RightOperand, target))) => target,
+            _ => null,
+        };
+
+        private static bool IsSameExpression(IOperation operand, IOperation target) =>
+            ValidityTests.StripConversions(operand) is { } read && read.Syntax.IsEquivalentTo(target.Syntax);
+
+        /// <summary>True when the operation only moves a count: one <see cref="CountedTarget"/> knows, or an <c>Interlocked</c> add.</summary>
+        internal static bool IsCount(Compilation compilation, IOperation operation) =>
+            CountedTarget(operation) is not null
+            || (operation is IInvocationOperation call
+                && WellKnown.IsSdkType(compilation, call.TargetMethod.ContainingType, "System.Threading.Interlocked")
+                && new[] { nameof(System.Threading.Interlocked.Increment), nameof(System.Threading.Interlocked.Decrement), nameof(System.Threading.Interlocked.Add) }
+                    .Contains(call.TargetMethod.Name, System.StringComparer.Ordinal));
 
         private static LoudSinkOutcome InterlockedOutcome(Compilation compilation, IInvocationOperation call)
         {
@@ -1327,11 +1347,13 @@ namespace UnnecessaryGuardGuard.Guards
                 && SymbolEqualityComparer.Default.Equals(method.ContainingType?.OriginalDefinition, visitorType));
 
         // The logging APIs, each one a symbol: ILogger.Log and the LoggerExtensions methods that log (they return void; BeginScope returns the
-        // scope), System.Console (also through Console.Out and Console.Error), System.Diagnostics.Trace and Debug, a [LoggerMessage] method.
+        // scope), System.Console (also through Console.Out and Console.Error), System.Diagnostics.Trace and Debug, a [LoggerMessage] method, and the
+        // errors and warnings of an MSBuild task's TaskLoggingHelper.
         internal static bool IsKnownLoggingApi(Compilation compilation, IInvocationOperation call)
         {
             var method = call.TargetMethod;
             return IsLoggerCall(compilation, method)
+                || IsBuildTaskFault(compilation, method)
                 || IsConsole(compilation, method.ContainingType)
                 || IsDiagnosticsTrace(compilation, method.ContainingType)
                 || (ValidityTests.StripConversions(call.Instance) is IPropertyReferenceOperation { Property.ContainingType: { } owner }
@@ -1342,6 +1364,13 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsLoggerCall(Compilation compilation, IMethodSymbol method) =>
             method.ReturnsVoid
             && Facts.Engine.WellKnown.IsType(method.ContainingType, compilation, "Microsoft.Extensions.Logging.ILogger", "Microsoft.Extensions.Logging.LoggerExtensions");
+
+        // What a build shows at every verbosity: an error or a warning. A message of normal or low importance is not among them.
+        private static bool IsBuildTaskFault(Compilation compilation, IMethodSymbol method) =>
+            method.Name is "LogError" or "LogErrorFromException" or "LogErrorFromResources" or "LogErrorWithCodeFromResources"
+                or "LogErrorWithCodeAndExceptionFromResources" or "LogWarning" or "LogWarningFromException" or "LogWarningFromResources"
+                or "LogWarningWithCodeFromResources"
+            && Facts.Engine.WellKnown.IsType(method.ContainingType, compilation, "Microsoft.Build.Utilities.TaskLoggingHelper");
 
         // System.Diagnostics.Trace and Debug write to the trace listeners; whether the call is compiled at all is IsCompiledOut's question.
         private static bool IsDiagnosticsTrace(Compilation compilation, INamedTypeSymbol? type) =>

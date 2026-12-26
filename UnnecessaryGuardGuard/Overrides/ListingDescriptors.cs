@@ -33,6 +33,7 @@ namespace UnnecessaryGuardGuard.Overrides
             "5001", "5002", "5003",
             "6001", "6002", "6003",
             "7001", "7002", "7003", "7004",
+            "8001",
         };
 
         private static readonly Dictionary<(string Id, DiagnosticSeverity Severity), DiagnosticDescriptor> LockedBySeverity = new();

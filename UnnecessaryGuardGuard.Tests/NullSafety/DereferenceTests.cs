@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
@@ -94,6 +95,34 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                     static int Number(int? number) => {|UGG3103:number ?? {|UGG7001:0|}|};
                 }
                 """).ConfigureAwait(true);
+        }
+
+        // The twin of CC-1859: nothing proved the value not null before the test, or it was written since, so it may be null.
+        [Fact]
+        public async Task ATestThatProvesNothingLeavesTheValueMaybeNull()
+        {
+            var found = await AnalyzerHarness.RunAsync(NullSafetySources.Preamble + """
+                public sealed class Order { public int Size; }
+
+                class Twins
+                {
+                    static void Unchecked(Order? order, int n)
+                    {
+                        if (order is null && n < 0) return;
+                        System.Console.WriteLine(order.Size);
+                    }
+
+                    static void Written(Order? order, Order? next, int n)
+                    {
+                        if (order is null) return;
+                        order = next;
+                        if (order is null && n < 0) return;
+                        System.Console.WriteLine(order.Size);
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Equal(new[] { "order", "order" }, found.Where(one => one.Id == "UGG5001").Select(one => one.Location.SourceTree!.GetText().ToString(one.Location.SourceSpan)));
         }
     }
 }

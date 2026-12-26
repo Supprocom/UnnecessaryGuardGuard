@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -59,7 +61,7 @@ namespace UnnecessaryGuardGuard.Analysis
                 severity = DiagnosticSeverity.Error;
             }
 
-            if (DiagnosticIds.IsNarrowing(id) && severity is DiagnosticSeverity.Hidden or DiagnosticSeverity.Info)
+            if (DiagnosticIds.IsAtLeastAWarningWhenLocked(id) && severity is DiagnosticSeverity.Hidden or DiagnosticSeverity.Info)
             {
                 severity = RaisedByWarningsAsErrors(id) ? DiagnosticSeverity.Error : DiagnosticSeverity.Warning;
             }
@@ -100,18 +102,12 @@ namespace UnnecessaryGuardGuard.Analysis
 
             if (diagnostic.Location == Location.None && !HasPerIdOption(diagnostic.Id, tree: null))
             {
-                string? raw = RawGlobal("dotnet_analyzer_diagnostic.category-" + descriptor.Category + ".severity") ?? RawGlobal(BulkKey);
-                switch (raw?.Trim().ToUpperInvariant())
+                switch (ProjectSetting(descriptor))
                 {
-                    case "NONE":
+                    case ReportDiagnostic.Suppress:
                         return null;
-                    case "ERROR":
-                        return Recreate(diagnostic, UggDescriptors.For(diagnostic.Id, DiagnosticSeverity.Error));
-                    case "WARNING":
-                        return Recreate(diagnostic, UggDescriptors.For(diagnostic.Id, DiagnosticSeverity.Warning));
-                    case "SUGGESTION":
-                    case "SILENT":
-                        return Recreate(diagnostic, UggDescriptors.For(diagnostic.Id, DiagnosticSeverity.Info));
+                    case { } said when Map(said) is { } severity:
+                        return Recreate(diagnostic, UggDescriptors.For(diagnostic.Id, severity));
                     default:
                         break;
                 }
@@ -142,6 +138,90 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private string? RawGlobal(string key) =>
             _options.GlobalOptions.TryGetValue(key, out string? value) && !string.IsNullOrWhiteSpace(value) ? value : null;
+
+        // The one place that says which setting counts for a finding on the whole project, which has no file: the strictest of what
+        // .editorconfig and global settings say for the project's files, where a file they say nothing for counts at the default.
+        // A generated file says nothing about the project while there is another one.
+        // Null when nothing is said for any. NoWarn and global per-ID settings are the compiler's, and it applies them itself.
+        private ReportDiagnostic? ProjectSetting(DiagnosticDescriptor descriptor)
+        {
+            SyntaxTreeOptionsProvider? perId = _compilation.Options.SyntaxTreeOptionsProvider;
+            string category = "dotnet_analyzer_diagnostic.category-" + descriptor.Category + ".severity";
+            List<SyntaxTree> trees = _compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(_options, tree)).ToList();
+            if (trees.Count == 0)
+            {
+                trees = _compilation.SyntaxTrees.ToList();
+            }
+
+            List<SyntaxTree> written = trees.Where(tree => !GeneratedFiles.Is(_compilation, tree)).ToList();
+            if (written.Count > 0)
+            {
+                trees = written;
+            }
+
+            ReportDiagnostic? Grouped(SyntaxTree? tree) => Said(tree, category) ?? Said(tree, BulkKey);
+
+            if (trees.Count == 0)
+            {
+                return Grouped(tree: null);
+            }
+
+            ReportDiagnostic? strictest = null;
+            bool silentSomewhere = false;
+            foreach (SyntaxTree tree in trees)
+            {
+                ReportDiagnostic? said = perId is not null
+                    && perId.TryGetDiagnosticValue(tree, descriptor.Id, CancellationToken.None, out ReportDiagnostic own)
+                    && own != ReportDiagnostic.Default
+                        ? own
+                        : Grouped(tree);
+                if (said is { } value)
+                {
+                    strictest = Stricter(strictest, value);
+                }
+                else
+                {
+                    silentSomewhere = true;
+                }
+            }
+
+            return strictest is { } set && silentSomewhere ? Stricter(set, ReportOf(descriptor.DefaultSeverity)) : strictest;
+        }
+
+        private ReportDiagnostic? Said(SyntaxTree? tree, string key)
+        {
+            string? raw = tree is not null && _options.GetOptions(tree).TryGetValue(key, out string? inTree) ? inTree : RawGlobal(key);
+            return raw?.Trim().ToUpperInvariant() switch
+            {
+                "ERROR" => ReportDiagnostic.Error,
+                "WARNING" => ReportDiagnostic.Warn,
+                "SUGGESTION" or "SILENT" => ReportDiagnostic.Info,
+                "NONE" => ReportDiagnostic.Suppress,
+                _ => null,
+            };
+        }
+
+        // From the least strict.
+        private static readonly ReportDiagnostic[] Strictness =
+        {
+            ReportDiagnostic.Suppress,
+            ReportDiagnostic.Hidden,
+            ReportDiagnostic.Info,
+            ReportDiagnostic.Warn,
+            ReportDiagnostic.Error,
+        };
+
+        private static ReportDiagnostic Stricter(ReportDiagnostic? first, ReportDiagnostic second) =>
+            first is { } held && Array.IndexOf(Strictness, held) > Array.IndexOf(Strictness, second) ? held : second;
+
+        private static ReportDiagnostic ReportOf(DiagnosticSeverity severity) => severity switch
+        {
+            DiagnosticSeverity.Error => ReportDiagnostic.Error,
+            DiagnosticSeverity.Warning => ReportDiagnostic.Warn,
+            DiagnosticSeverity.Info => ReportDiagnostic.Info,
+            DiagnosticSeverity.Hidden => ReportDiagnostic.Hidden,
+            _ => throw new UnreachableException("A DiagnosticSeverity member has no branch here."),
+        };
 
         private Diagnostic ApplyLocked(Diagnostic diagnostic)
         {
@@ -224,6 +304,11 @@ namespace UnnecessaryGuardGuard.Analysis
             if (specific.ContainsKey(id) && !FromWarningsAsErrorsOption(id, fromOptions) && Map(fromOptions) is { } optionSeverity)
             {
                 return optionSeverity;
+            }
+
+            if (tree is null)
+            {
+                return ProjectSetting(descriptor) is { } said ? Map(said) : null;
             }
 
             return Configured(tree, "dotnet_analyzer_diagnostic.category-" + descriptor.Category + ".severity") ?? Configured(tree, BulkKey);

@@ -22,13 +22,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         private readonly Lazy<TreeNodes[]> _trees;
         private readonly Lazy<Dictionary<SyntaxTree, TreeNodes>> _byTree;
-        private readonly Lazy<Dictionary<string, List<IdentifierNameSyntax>>> _names;
+        private readonly Lazy<Dictionary<string, List<SimpleNameSyntax>>> _names;
 
         private ProgramIndex(Compilation compilation)
         {
             _trees = new Lazy<TreeNodes[]>(() => InParallel(compilation.SyntaxTrees.ToArray(), TreeNodes.Read), LazyThreadSafetyMode.ExecutionAndPublication);
             _byTree = new Lazy<Dictionary<SyntaxTree, TreeNodes>>(() => _trees.Value.ToDictionary(static t => t.Tree), LazyThreadSafetyMode.ExecutionAndPublication);
-            _names = new Lazy<Dictionary<string, List<IdentifierNameSyntax>>>(BuildNames, LazyThreadSafetyMode.ExecutionAndPublication);
+            _names = new Lazy<Dictionary<string, List<SimpleNameSyntax>>>(BuildNames, LazyThreadSafetyMode.ExecutionAndPublication);
         }
 
         public static ProgramIndex Of(Compilation compilation) => OfCompilation.GetValue(compilation, static key => new ProgramIndex(key));
@@ -37,13 +37,13 @@ namespace UnnecessaryGuardGuard.Guards
         public IReadOnlyList<TreeNodes> Trees => _trees.Value;
 
         /// <summary>Every simple name of the compilation by its text.</summary>
-        public Dictionary<string, List<IdentifierNameSyntax>> Names => _names.Value;
+        public Dictionary<string, List<SimpleNameSyntax>> Names => _names.Value;
 
         /// <summary>Every simple name in <paramref name="tree"/> with the given identifier text, in source order.</summary>
-        public IReadOnlyList<IdentifierNameSyntax> NamesInTree(SyntaxTree tree, string name) =>
+        public IReadOnlyList<SimpleNameSyntax> NamesInTree(SyntaxTree tree, string name) =>
             _byTree.Value.TryGetValue(tree, out TreeNodes? nodes)
                 ? nodes.NamesOf(name)
-                : Array.Empty<IdentifierNameSyntax>();
+                : Array.Empty<SimpleNameSyntax>();
 
         /// <summary>
         /// <paramref name="map"/> of every item, run in parallel, the results by the item's index. Each call runs under the
@@ -64,16 +64,16 @@ namespace UnnecessaryGuardGuard.Guards
             return results;
         }
 
-        private Dictionary<string, List<IdentifierNameSyntax>> BuildNames()
+        private Dictionary<string, List<SimpleNameSyntax>> BuildNames()
         {
-            var names = new Dictionary<string, List<IdentifierNameSyntax>>(StringComparer.Ordinal);
+            var names = new Dictionary<string, List<SimpleNameSyntax>>(StringComparer.Ordinal);
             foreach (var tree in _trees.Value)
             {
                 foreach (var name in tree.Identifiers)
                 {
                     if (!names.TryGetValue(name.Identifier.ValueText, out var list))
                     {
-                        list = new List<IdentifierNameSyntax>();
+                        list = new List<SimpleNameSyntax>();
                         names[name.Identifier.ValueText] = list;
                     }
 
@@ -87,21 +87,21 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>The nodes of one tree that a whole-program question starts from.</summary>
         internal sealed class TreeNodes
         {
-            private readonly Lazy<Dictionary<string, List<IdentifierNameSyntax>>> _byName;
+            private readonly Lazy<Dictionary<string, List<SimpleNameSyntax>>> _byName;
 
-            private TreeNodes(SyntaxTree tree, ImmutableArray<IdentifierNameSyntax> identifiers, ImmutableArray<InvocationExpressionSyntax> invocations, ImmutableArray<ForEachStatementSyntax> forEachLoops, ImmutableArray<AssignmentExpressionSyntax> spreadAssignments)
+            private TreeNodes(SyntaxTree tree, ImmutableArray<SimpleNameSyntax> identifiers, ImmutableArray<InvocationExpressionSyntax> invocations, ImmutableArray<ForEachStatementSyntax> forEachLoops, ImmutableArray<AssignmentExpressionSyntax> spreadAssignments)
             {
                 Tree = tree;
                 Identifiers = identifiers;
                 Invocations = invocations;
                 ForEachLoops = forEachLoops;
                 SpreadAssignments = spreadAssignments;
-                _byName = new Lazy<Dictionary<string, List<IdentifierNameSyntax>>>(BuildByName, LazyThreadSafetyMode.ExecutionAndPublication);
+                _byName = new Lazy<Dictionary<string, List<SimpleNameSyntax>>>(BuildByName, LazyThreadSafetyMode.ExecutionAndPublication);
             }
 
             public SyntaxTree Tree { get; }
 
-            public ImmutableArray<IdentifierNameSyntax> Identifiers { get; }
+            public ImmutableArray<SimpleNameSyntax> Identifiers { get; }
 
             public ImmutableArray<InvocationExpressionSyntax> Invocations { get; }
 
@@ -110,19 +110,19 @@ namespace UnnecessaryGuardGuard.Guards
             /// <summary>The assignments whose value is a collection expression with a spread.</summary>
             public ImmutableArray<AssignmentExpressionSyntax> SpreadAssignments { get; }
 
-            public IReadOnlyList<IdentifierNameSyntax> NamesOf(string name) =>
-                _byName.Value.TryGetValue(name, out List<IdentifierNameSyntax>? list)
+            public IReadOnlyList<SimpleNameSyntax> NamesOf(string name) =>
+                _byName.Value.TryGetValue(name, out List<SimpleNameSyntax>? list)
                     ? list
-                    : Array.Empty<IdentifierNameSyntax>();
+                    : Array.Empty<SimpleNameSyntax>();
 
-            private Dictionary<string, List<IdentifierNameSyntax>> BuildByName()
+            private Dictionary<string, List<SimpleNameSyntax>> BuildByName()
             {
-                var map = new Dictionary<string, List<IdentifierNameSyntax>>(StringComparer.Ordinal);
-                foreach (IdentifierNameSyntax identifier in Identifiers)
+                var map = new Dictionary<string, List<SimpleNameSyntax>>(StringComparer.Ordinal);
+                foreach (SimpleNameSyntax identifier in Identifiers)
                 {
-                    if (!map.TryGetValue(identifier.Identifier.ValueText, out List<IdentifierNameSyntax>? list))
+                    if (!map.TryGetValue(identifier.Identifier.ValueText, out List<SimpleNameSyntax>? list))
                     {
-                        list = new List<IdentifierNameSyntax>();
+                        list = new List<SimpleNameSyntax>();
                         map[identifier.Identifier.ValueText] = list;
                     }
 
@@ -134,7 +134,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             public static TreeNodes Read(SyntaxTree tree)
             {
-                var identifiers = ImmutableArray.CreateBuilder<IdentifierNameSyntax>();
+                var identifiers = ImmutableArray.CreateBuilder<SimpleNameSyntax>();
                 var invocations = ImmutableArray.CreateBuilder<InvocationExpressionSyntax>();
                 var forEachLoops = ImmutableArray.CreateBuilder<ForEachStatementSyntax>();
                 var spreads = ImmutableArray.CreateBuilder<AssignmentExpressionSyntax>();
@@ -142,7 +142,7 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     switch (node)
                     {
-                        case IdentifierNameSyntax name:
+                        case SimpleNameSyntax name:
                             identifiers.Add(name);
                             break;
                         case InvocationExpressionSyntax call:

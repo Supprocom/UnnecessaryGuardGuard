@@ -125,7 +125,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return Array.Empty<KeyValuePair<TrackedValue, FactDefinition>>();
             }
 
-            if (found.Count == sizeof(byte))
+            if (found.Count == 1)
             {
                 return found;
             }

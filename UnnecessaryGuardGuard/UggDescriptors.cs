@@ -54,11 +54,11 @@ namespace UnnecessaryGuardGuard
             DiagnosticSeverity.Info,
             compilationEnd: true);
 
-        public static readonly DiagnosticDescriptor NeverFires = Error(DiagnosticIds.NeverFires, "A part of this guard never fires", "{0}");
-        public static readonly DiagnosticDescriptor CoveredByLaterCheck = Error(DiagnosticIds.CoveredByLaterCheck, "A part of this guard is covered by a later check", "{0}");
-        public static readonly DiagnosticDescriptor CoveredInSomeCases = Error(DiagnosticIds.CoveredInSomeCases, "A part of this guard is covered in some cases only", "{0}");
+        public static readonly DiagnosticDescriptor NeverFires = Reported(DiagnosticIds.NeverFires, "A part of this guard never fires", "{0}");
+        public static readonly DiagnosticDescriptor CoveredByLaterCheck = Reported(DiagnosticIds.CoveredByLaterCheck, "A part of this guard is covered by a later check", "{0}");
+        public static readonly DiagnosticDescriptor CoveredInSomeCases = Reported(DiagnosticIds.CoveredInSomeCases, "A part of this guard is covered in some cases only", "{0}");
 
-        public static readonly DiagnosticDescriptor AlwaysTrue = Error(DiagnosticIds.AlwaysTrue, "A part of this guard is always true", "{0}");
+        public static readonly DiagnosticDescriptor AlwaysTrue = Reported(DiagnosticIds.AlwaysTrue, "A part of this guard is always true", "{0}");
 
         /// <summary>
         /// Info by default, in category <see cref="UncertaintyCategory"/>. The message is the owner's approved wording, built by
@@ -71,42 +71,43 @@ namespace UnnecessaryGuardGuard
             UncertaintyCategory,
             DiagnosticSeverity.Info);
 
-        public static readonly DiagnosticDescriptor LoopInvariant = Error(DiagnosticIds.LoopInvariant, "This guard does not depend on the loop", "{0}");
-        public static readonly DiagnosticDescriptor SameGuardOnEveryPath = Error(DiagnosticIds.SameGuardOnEveryPath, "The same guard stands on every path from one point", "{0}");
-        public static readonly DiagnosticDescriptor OutsideItsBoundary = Error(DiagnosticIds.OutsideItsBoundary, "This value is checked outside the boundary that makes it", "{0}");
+        public static readonly DiagnosticDescriptor LoopInvariant = Reported(DiagnosticIds.LoopInvariant, "This guard does not depend on the loop", "{0}");
+        public static readonly DiagnosticDescriptor SameGuardOnEveryPath = Reported(DiagnosticIds.SameGuardOnEveryPath, "The same guard stands on every path from one point", "{0}");
+        public static readonly DiagnosticDescriptor OutsideItsBoundary = Reported(DiagnosticIds.OutsideItsBoundary, "This value is checked outside the boundary that makes it", "{0}");
 
         /// <summary>The descriptor of a listed refuse site (ugg report --sites). It is not supported: nothing reports a refuse, so it cannot be configured.</summary>
         public static readonly DiagnosticDescriptor ListedRefuse = new(DiagnosticIds.RefuseWithoutOverride, "A refuse is listed, never reported", "{0}", LoudCategory, DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
-        /// <summary>Info by default: a reject may be its own member's answer, and every reject is reported as Info.</summary>
+        /// <summary>Info by default: a reject may be its own member's answer. A catch that loses the exception is reported as a Warning.</summary>
         public static readonly DiagnosticDescriptor RejectWithoutOverride = Finding(DiagnosticIds.RejectWithoutOverride, "A reject needs its explanation", "{0}", LoudCategory, DiagnosticSeverity.Info);
         public static readonly DiagnosticDescriptor ReplaceWithoutOverride = Narrowing(DiagnosticIds.ReplaceWithoutOverride, "A replace needs its explanation");
         public static readonly DiagnosticDescriptor ClampWithoutOverride = Narrowing(DiagnosticIds.ClampWithoutOverride, "A clamp needs its explanation");
         public static readonly DiagnosticDescriptor SkipWithoutOverride = Narrowing(DiagnosticIds.SkipWithoutOverride, "A skip needs its explanation");
         public static readonly DiagnosticDescriptor SwallowWithoutOverride = Narrowing(DiagnosticIds.SwallowWithoutOverride, "A swallow needs its explanation");
         public static readonly DiagnosticDescriptor DropWithoutOverride = Narrowing(DiagnosticIds.DropWithoutOverride, "A drop needs its explanation");
-        public static readonly DiagnosticDescriptor OverrideMissingLine = Error(DiagnosticIds.OverrideMissingLine, "An override is missing a line its ID requires", "{0}");
+        public static readonly DiagnosticDescriptor ThrownAwayWork = Finding(DiagnosticIds.ThrownAwayWork, "A main path throws away all its work", "{0}", Category, DiagnosticSeverity.Warning);
+        public static readonly DiagnosticDescriptor OverrideMissingLine = Reported(DiagnosticIds.OverrideMissingLine, "An override is missing a line its ID requires", "{0}");
         public static readonly DiagnosticDescriptor StaleOverride = Reported(DiagnosticIds.StaleOverride, "An override matches no finding at its statement", "{0}");
 
-        public static readonly DiagnosticDescriptor DynamicDispatch = Error(DiagnosticIds.DynamicDispatch, "Dynamic dispatch", "{0}");
-        public static readonly DiagnosticDescriptor UntypedRead = Error(DiagnosticIds.UntypedRead, "An untyped value is read outside a boundary", "{0}");
-        public static readonly DiagnosticDescriptor TypeCheckingOff = Error(DiagnosticIds.TypeCheckingOff, "Type checking is switched off", "{0}");
+        public static readonly DiagnosticDescriptor DynamicDispatch = Reported(DiagnosticIds.DynamicDispatch, "Dynamic dispatch", "{0}");
+        public static readonly DiagnosticDescriptor UntypedRead = Reported(DiagnosticIds.UntypedRead, "An untyped value is read outside a boundary", "{0}");
+        public static readonly DiagnosticDescriptor TypeCheckingOff = Reported(DiagnosticIds.TypeCheckingOff, "Type checking is switched off", "{0}");
 
-        public static readonly DiagnosticDescriptor MaybeNullDereference = Error(DiagnosticIds.MaybeNullDereference, "A value that may be null is dereferenced", "{0}");
-        public static readonly DiagnosticDescriptor MaybeNullWrite = Error(DiagnosticIds.MaybeNullWrite, "A value that may be null is written into a non-null declaration", "{0}");
-        public static readonly DiagnosticDescriptor NonNullMemberUnset = Error(DiagnosticIds.NonNullMemberUnset, "A non-null member is unset when the constructor exits", "{0}");
+        public static readonly DiagnosticDescriptor MaybeNullDereference = Reported(DiagnosticIds.MaybeNullDereference, "A value that may be null is dereferenced", "{0}");
+        public static readonly DiagnosticDescriptor MaybeNullWrite = Reported(DiagnosticIds.MaybeNullWrite, "A value that may be null is written into a non-null declaration", "{0}");
+        public static readonly DiagnosticDescriptor NonNullMemberUnset = Reported(DiagnosticIds.NonNullMemberUnset, "A non-null member is unset when the constructor exits", "{0}");
 
-        public static readonly DiagnosticDescriptor ArgumentContractUnproven = Error(DiagnosticIds.ArgumentContractUnproven, "An argument is not proven to meet its parameter's contract", "{0}");
-        public static readonly DiagnosticDescriptor MemberContractUnproven = Error(DiagnosticIds.MemberContractUnproven, "A value is not proven to meet its member's contract", "{0}");
-        public static readonly DiagnosticDescriptor PropagatesNonFiniteUnproven = Error(DiagnosticIds.PropagatesNonFiniteUnproven, "A PropagatesNonFinite parameter is not proven", "{0}");
+        public static readonly DiagnosticDescriptor ArgumentContractUnproven = Reported(DiagnosticIds.ArgumentContractUnproven, "An argument is not proven to meet its parameter's contract", "{0}");
+        public static readonly DiagnosticDescriptor MemberContractUnproven = Reported(DiagnosticIds.MemberContractUnproven, "A value is not proven to meet its member's contract", "{0}");
+        public static readonly DiagnosticDescriptor PropagatesNonFiniteUnproven = Reported(DiagnosticIds.PropagatesNonFiniteUnproven, "A PropagatesNonFinite parameter is not proven", "{0}");
 
         public static readonly DiagnosticDescriptor LiteralBound = Limit(DiagnosticIds.LiteralBound, "A bound is a literal", "{0}");
         public static readonly DiagnosticDescriptor LiteralParameterDefaultBound = Limit(DiagnosticIds.LiteralParameterDefaultBound, "A literal parameter default is used as a bound", "{0}");
         public static readonly DiagnosticDescriptor LiteralWrittenIntoLimit = Limit(DiagnosticIds.LiteralWrittenIntoLimit, "A literal is written into a limit property", "{0}");
         public static readonly DiagnosticDescriptor ConfiguredValueNarrowed = Limit(DiagnosticIds.ConfiguredValueNarrowed, "A configured value is narrowed or replaced by a literal", "{0}");
 
-        public static readonly DiagnosticDescriptor ToolInputsMissing = Error(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}", compilationEnd: true);
-        public static readonly DiagnosticDescriptor LimitSettingRejected = Error(DiagnosticIds.LimitSettingRejected, "A limit setting is not accepted", "{0}", compilationEnd: true);
+        public static readonly DiagnosticDescriptor ToolInputsMissing = Reported(DiagnosticIds.ToolInputsMissing, "UnnecessaryGuardGuard's build inputs are missing", "{0}", compilationEnd: true);
+        public static readonly DiagnosticDescriptor LimitSettingRejected = Reported(DiagnosticIds.LimitSettingRejected, "A limit setting is not accepted", "{0}", compilationEnd: true);
 
         public static ImmutableArray<DiagnosticDescriptor> Configurable { get; } = BuildConfigurable();
 
@@ -128,9 +129,6 @@ namespace UnnecessaryGuardGuard
 
         private static DiagnosticDescriptor Limit(string id, string title, string message) =>
             Finding(id, title, message, Category, DiagnosticSeverity.Warning);
-
-        private static DiagnosticDescriptor Error(string id, string title, string message, bool compilationEnd = false) =>
-            Finding(id, title, message, Category, DiagnosticSeverity.Error, compilationEnd);
 
         private static DiagnosticDescriptor Reported(string id, string title, string message, bool compilationEnd = false) =>
             Finding(id, title, message, Category, DiagnosticSeverity.Warning, compilationEnd);

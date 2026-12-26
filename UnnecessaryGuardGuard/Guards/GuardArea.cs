@@ -225,7 +225,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The Info text of a narrowing UGG can't show is a loss. One method chooses the form: (a) when the trace could not be followed
         // and it was a count, (b) otherwise. Form (c) has no source of its own yet.
-        internal static string InfoText(string noun, string id, string method, LoudSinkOutcome? unproven)
+        internal static string InfoText(string noun, string id, string? method, LoudSinkOutcome? unproven)
         {
             // The ending names the one line an override needs.
             const string Ending = " Consider whether it throws, logs, or counts or stores the reason and prints, logs or throws on that. If it really can't, consider '// UGG override: ";
@@ -249,7 +249,8 @@ namespace UnnecessaryGuardGuard.Guards
                 return "[silent narrowing] UGG can't tell whether this " + noun + " throws: " + CalleeName(thrown.Callee) + " throws on some paths only." + Ending + id + "' with Why:.";
             }
 
-            return "[silent narrowing] Nothing records this " + noun + ", but UGG can't show that anything is lost: it may be " + method + "'s own answer, as this shape often is." + Ending + id + "' with Why:.";
+            var answer = method is null ? "." : ": it may be " + method + "'s own answer, as this shape often is.";
+            return "[silent narrowing] Nothing records this " + noun + ", but UGG can't show that anything is lost" + answer + Ending + id + "' with Why:.";
         }
 
         private static string CalleeName(IMethodSymbol? callee) =>
@@ -325,7 +326,18 @@ namespace UnnecessaryGuardGuard.Guards
                     UggDescriptors.For(id, DiagnosticSeverity.Info),
                     guard.Location,
                     properties.ToImmutable(),
-                    InfoText(NounOf(guard.Node, guard.Kind), id, MethodNameOf(guard.ContainingSymbol), guard.Columns.TraceUnproven));
+                    InfoText(NounOf(guard.Node, guard.Kind), id, AnswerOf(guard.ContainingSymbol, guard.Operation), guard.Columns.TraceUnproven));
+            }
+
+            // A catch that loses the exception is a warning, in the swallow's words, however its handler ends and whatever the kind's
+            // own default severity is.
+            if (guard.Columns.LosesException)
+            {
+                return Diagnostic.Create(
+                    UggDescriptors.For(id, DiagnosticSeverity.Warning),
+                    guard.Location,
+                    properties.ToImmutable(),
+                    WarningText(GuardKind.Swallow, switchForm: false, phrase: null, id) ?? throw new System.Diagnostics.UnreachableException("A swallow has a Warning."));
             }
 
             return Diagnostic.Create(
@@ -333,6 +345,38 @@ namespace UnnecessaryGuardGuard.Guards
                 guard.Location,
                 properties.ToImmutable(),
                 WarningText(guard.Kind, guard.Node is Microsoft.CodeAnalysis.CSharp.Syntax.SwitchSectionSyntax or Microsoft.CodeAnalysis.CSharp.Syntax.SwitchExpressionArmSyntax, guard.Columns.Phrase, id, guard.Columns.OneSided) ?? throw new System.Diagnostics.UnreachableException("Only a replace by a hardcoded default and a skip over the method's own constants are reported as Warnings."));
+        }
+
+        // The method's name where it has an answer to give: a value it returns, an out or ref parameter, or a collection it was given and fills.
+        // Null for a method with none (void, a plain Task or ValueTask, a constructor, a setter, an event accessor).
+        private static string? AnswerOf(ISymbol containing, IOperation site)
+        {
+            if (containing is not IMethodSymbol method)
+            {
+                return MethodNameOf(containing);
+            }
+
+            if (method.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor or MethodKind.PropertySet or MethodKind.EventAdd or MethodKind.EventRemove)
+            {
+                return null;
+            }
+
+            var returns = !method.ReturnsVoid
+                && !(method.ReturnType is INamedTypeSymbol { IsGenericType: false, Name: "Task" or "ValueTask" } task && string.Equals(task.ContainingNamespace?.ToDisplayString(), "System.Threading.Tasks", System.StringComparison.Ordinal));
+            if (returns || method.Parameters.Any(parameter => parameter.RefKind is RefKind.Out or RefKind.Ref))
+            {
+                return MethodNameOf(containing);
+            }
+
+            var root = site;
+            while (root.Parent is { } parent)
+            {
+                root = parent;
+            }
+
+            return root.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call => call.Instance is IParameterReferenceOperation && CollectionStores.IsStore(call))
+                ? MethodNameOf(containing)
+                : null;
         }
 
         private static Diagnostic CreateDropDiagnostic(DropSite drop)
@@ -354,14 +398,14 @@ namespace UnnecessaryGuardGuard.Guards
                     UggDescriptors.For(DiagnosticIds.DropWithoutOverride, DiagnosticSeverity.Info),
                     drop.Location,
                     properties.ToImmutable(),
-                    InfoText("loop exit", DiagnosticIds.DropWithoutOverride, MethodNameOf(drop.ContainingSymbol), drop.Columns.TraceUnproven));
+                    InfoText("loop exit", DiagnosticIds.DropWithoutOverride, AnswerOf(drop.ContainingSymbol, drop.Operation), drop.Columns.TraceUnproven));
             }
 
             return Diagnostic.Create(
                 UggDescriptors.DropWithoutOverride,
                 drop.Location,
                 properties.ToImmutable(),
-                "[silent narrowing] When this condition holds, the loop's current element is passed over and nothing records it. Make it visible: " + FixList + ". Only if this branch really can't, explain it with '// UGG override: UGG3002' and Why:.");
+                "[silent narrowing] When this condition holds, " + (drop.LeavesTheMethod ? "the input" : "the loop's current element") + " is passed over and nothing records it. Make it visible: " + FixList + ". Only if this branch really can't, explain it with '// UGG override: UGG3002' and Why:.");
         }
     }
 }

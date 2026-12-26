@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Limits
             return references.Count > 0 && references.All(name => IsConstantComparisonOrAssignment(name, _modelOf(name.SyntaxTree)));
         }
 
-        private static bool IsConstantComparisonOrAssignment(IdentifierNameSyntax name, SemanticModel model)
+        private static bool IsConstantComparisonOrAssignment(SimpleNameSyntax name, SemanticModel model)
         {
             SyntaxNode node = name;
             if (node.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, node))
@@ -307,7 +307,7 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => model.GetConstantValue(expression).HasValue,
             };
 
-        private static bool IsIdentityUse(IdentifierNameSyntax name, SemanticModel model)
+        private static bool IsIdentityUse(SimpleNameSyntax name, SemanticModel model)
         {
             SyntaxNode node = name;
             if (node.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, node))
@@ -327,11 +327,13 @@ namespace UnnecessaryGuardGuard.Limits
             switch (node.Parent)
             {
                 case BinaryExpressionSyntax binary:
+                    // An enum member names a kind: telling kinds apart is no bound, whatever holds the kind.
                     // Flag constants joined with | or ^ (every operand a constant), or are tags: the constants in them are only operands.
                     return binary.IsKind(SyntaxKind.BitwiseOrExpression) || binary.IsKind(SyntaxKind.ExclusiveOrExpression)
                         ? IsConstantsOnlyJoin(binary, model)
                         : (binary.IsKind(SyntaxKind.EqualsExpression) || binary.IsKind(SyntaxKind.NotEqualsExpression))
-                            && !IsQuantity(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model);
+                            && (model.GetSymbolInfo(name).Symbol?.ContainingType?.TypeKind == TypeKind.Enum
+                                || !IsQuantity(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model));
                 case ReturnStatementSyntax:
                 case ArrowExpressionClauseSyntax:
                     // A tag returned is a tag passed on.

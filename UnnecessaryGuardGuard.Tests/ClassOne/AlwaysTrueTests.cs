@@ -47,8 +47,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             """;
 
         [Theory]
-        [InlineData("skip", "UGG1005 Error 'n <= 7' is always true here")]
-        [InlineData("work", "UGG1001 Error '!(n <= 7)' is never true here")]
+        [InlineData("skip", "UGG1005 Warning 'n <= 7' is always true here")]
+        [InlineData("work", "UGG1001 Warning '!(n <= 7)' is never true here")]
         public async Task AnAlwaysTrueConditionHasNeitherAnInfoNorAUgg7001Async(string shape, string text)
         {
             string report = await ReportAsync((string.Equals(shape, "skip", StringComparison.Ordinal) ? SkipBranch : WorkBranch).Replace("OVERRIDE", string.Empty, StringComparison.Ordinal)).ConfigureAwait(true);
@@ -65,7 +65,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             string source = (string.Equals(shape, "skip", StringComparison.Ordinal) ? SkipBranch : WorkBranch)
                 .Replace("OVERRIDE", "// UGG override: " + id + "\n        // Why: the stub makes it constant here; the real value comes from outside.", StringComparison.Ordinal);
             string report = await ReportAsync(source).ConfigureAwait(true);
-            Assert.DoesNotContain(id + " Error", report, StringComparison.Ordinal);
+            Assert.DoesNotContain(id + " Warning", report, StringComparison.Ordinal);
             Assert.Contains("UGG7001", report, StringComparison.Ordinal);
         }
 
@@ -127,7 +127,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                     return items[0];
                 }
                 """).ConfigureAwait(true);
-            Assert.Contains("UGG1005 Error 'n <= 7' is always true here", report, StringComparison.Ordinal);
+            Assert.Contains("UGG1005 Warning 'n <= 7' is always true here", report, StringComparison.Ordinal);
         }
 
         // The start state of a guard is the state where its condition is evaluated. In the default arm of a switch the graph numbers the block
@@ -148,7 +148,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public async Task ANeverTrueGuardInTheDefaultArmSaysWhyItIsNeverTrueAsync()
         {
             string report = await ReportAsync("public void M(int k, int x)\n{\n    if (x < 0) throw new InvalidOperationException();\n    switch (k)\n    {\n        case 0:\n            break;\n        default:\n            if (x < 0) throw new InvalidOperationException();\n            break;\n    }\n}\n").ConfigureAwait(true);
-            Assert.Contains("UGG1001 Error 'x < 0' is never true here: x is at least 0", report, StringComparison.Ordinal);
+            Assert.Contains("UGG1001 Warning 'x < 0' is never true here: x is at least 0", report, StringComparison.Ordinal);
             Assert.DoesNotContain("never reached", report, StringComparison.Ordinal);
         }
 
@@ -166,7 +166,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 }
                 """).ConfigureAwait(true);
             Assert.Contains(
-                "UGG1005 Error 'value2 <= value1 * 0 + 5' is always true here: value2 is 0; value1 * 0 + 5 is 5. The code after it never runs. Make the branch unconditional and delete the code after it.",
+                "UGG1005 Warning 'value2 <= value1 * 0 + 5' is always true here: value2 is 0; value1 * 0 + 5 is 5. The code after it never runs. Make the branch unconditional and delete the code after it.",
                 report.Split('\n'),
                 StringComparer.Ordinal);
         }

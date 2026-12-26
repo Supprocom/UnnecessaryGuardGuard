@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Limits
     /// no finding (owner, 23 Dec). A trace is what counts for a guard (<see cref="SiteColumnRules.TraceOf"/>,
     /// <see cref="RecordedNullPath"/>).
     /// </summary>
-    internal sealed class TracedLimits
+    internal sealed partial class TracedLimits
     {
         private readonly UggCompilationState _state;
         private readonly Dictionary<ISymbol, LimitReach> _symbols = new(SymbolEqualityComparer.Default);
@@ -99,7 +99,7 @@ namespace UnnecessaryGuardGuard.Limits
         private bool IsInBoundPosition(SyntaxNode use) =>
             _store.BoundValues.Any(value => value.SyntaxTree == use.SyntaxTree && value.Span.Contains(use.Span));
 
-        private IEnumerable<(IOperation Use, IdentifierNameSyntax Name, SemanticModel Model)> UsesOf(ISymbol symbol)
+        private IEnumerable<(IOperation Use, SimpleNameSyntax Name, SemanticModel Model)> UsesOf(ISymbol symbol)
         {
             var index = ProgramIndex.Of(Compilation);
             if (!index.Names.TryGetValue(symbol.Name, out var names))
@@ -224,7 +224,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             return current.Parent switch
             {
-                IIsPatternOperation test => Decided(test, kind, test.Value, anyPlace),
+                IIsPatternOperation test => Decided(test, kind, test.Value, anyPlace, PastOf(pattern, test)),
                 ISwitchExpressionArmOperation arm => Reached(Traces(ImmutableArray.Create(arm.Value))),
                 IPatternCaseClauseOperation { Parent: ISwitchCaseOperation section } => Reached(Traces(section.Body)),
                 _ => LimitReach.Silent,
@@ -232,18 +232,23 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // The condition a test is part of, and the branch the limit's side of it takes. `kind` reads "value kind limit" when the test is true.
-        private LimitReach Decided(IOperation test, BinaryOperatorKind kind, IOperation compared, bool anyPlace)
+        private LimitReach Decided(IOperation test, BinaryOperatorKind kind, IOperation compared, bool anyPlace, bool? past = null)
         {
             var (current, asked, sufficient, necessary) = ConditionOf(test, kind);
             (sufficient, necessary) = (sufficient || anyPlace, necessary || anyPlace);
+            // A part of a condition that throws takes part in a refusal (PatternResearcher PR-8b), whatever is asked after it.
+            sufficient |= current.Parent is IConditionalOperation refusing && ReferenceEquals(refusing.Condition, current) && ThrowExits.EndsInThrow(refusing.WhenTrue);
             return current.Parent switch
             {
                 IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) =>
-                    Sided(conditional, asked, compared, sufficient, necessary) ? LimitReach.Traced : ChoosesAComputation(conditional) ? LimitReach.NoMoment : LimitReach.Silent,
+                    Sided(conditional, asked, compared, sufficient, necessary)
+                        || Carries(conditional, ArmOf(conditional, past))
+                        ? LimitReach.Traced : ChoosesAComputation(conditional) ? LimitReach.NoMoment : LimitReach.Silent,
                 IWhileLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached((anyPlace || ReferenceEquals(test, current)) && EndsTraced(loop)),
                 IForLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached((anyPlace || ReferenceEquals(test, current)) && EndsTraced(loop)),
-                ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Guard, current) => Reached(Traces(ImmutableArray.Create(arm.Value))),
-                _ => LimitReach.Silent,
+                ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Guard, current) => Reached(GuardTells(arm, past)),
+                // The result travels first: handed on, returned or kept.
+                _ => Reached(Tells(current, new Signal(Sign.Answer, past, asked))),
             };
         }
 
@@ -299,9 +304,23 @@ namespace UnnecessaryGuardGuard.Limits
         // The statement after the loop says that the bound was reached only when the loop can also leave before it and not come past that
         // statement: a return in the body, and no jump that lands on it. It then has to throw, log or print.
         private bool EndsTraced(ILoopOperation loop) =>
-            !loop.Body.DescendantsAndSelf().OfType<IBranchOperation>().Any(jump => jump.BranchKind != BranchKind.Continue)
+            !loop.Body.DescendantsAndSelf().OfType<IBranchOperation>().Any(jump => jump.BranchKind != BranchKind.Continue && Leaves(jump, loop))
             && loop.Body.DescendantsAndSelf().OfType<IReturnOperation>().Any(left => ReturnsFrom(left, loop))
             && TracedExit.NextStatementTraces(Compilation, loop);
+
+        // A jump that lands past this loop: not the `break` of a loop or switch inside it.
+        private static bool Leaves(IBranchOperation jump, ILoopOperation loop)
+        {
+            for (var current = jump.Parent; current is not null && !ReferenceEquals(current, loop); current = current.Parent)
+            {
+                if (jump.BranchKind == BranchKind.Break && current is ILoopOperation or ISwitchOperation && jump.Syntax is BreakStatementSyntax)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
 
         // A return of the method the loop stands in, not of a lambda or local function inside the loop.
         private static bool ReturnsFrom(IReturnOperation left, ILoopOperation loop)
@@ -576,6 +595,12 @@ namespace UnnecessaryGuardGuard.Limits
         private LimitReach PassedTo(IArgumentOperation argument, IMethodSymbol method)
         {
             if (argument.Parent is IObjectCreationOperation && IsException(method.ContainingType))
+            {
+                return LimitReach.NotABound;
+            }
+
+            // A Take that loses nothing limits nothing: what its count is compared with is judged on its own.
+            if (argument.Parent is IInvocationOperation taking && TakenCounts.LosesNothing(taking))
             {
                 return LimitReach.NotABound;
             }

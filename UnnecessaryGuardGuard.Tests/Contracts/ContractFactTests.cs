@@ -63,7 +63,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         public void FieldAndPropertyContractsAreFactsForEveryReader()
         {
             var probe = CrossProbe.Create(
-                "[Finite] float _f; [InRange(1, 4)] public int P { get; set; } float M(C other) { Probe(_f); Probe(other.P); Probe(P); return 0f; }",
+                "[Finite] float _f; [InRange(1, 4)] public int P { get; set; } = 1; float M(C other) { Probe(_f); Probe(other.P); Probe(P); return 0f; }",
                 after: Attributes,
                 usings: "using UnnecessaryGuardGuard;\n");
             Assert.Equal(FloatClass.Finite, probe.At("M", 0).Floats);

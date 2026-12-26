@@ -91,13 +91,13 @@ namespace UnnecessaryGuardGuard.Tests.Typing
                 class Documents
                 {
                     static int Count(JsonElement element) => {|UGG4002:element.GetArrayLength()|};
-                    static JsonValueKind Kind(JsonElement element) => {|UGG4002:element.ValueKind|};
-                    static JsonElement Root(JsonDocument document) => {|UGG4002:document.RootElement|};
+                    static JsonValueKind Kind(JsonElement element) => element.ValueKind;
+                    static JsonElement Root(JsonDocument document) => document.RootElement;
                     static JsonNode? Child(JsonNode node) => {|UGG4002:node["a"]|};
                     static bool Advance(ref Utf8JsonReader reader) => {|UGG4002:reader.Read()|};
                     static string Inner(XmlNode node) => {|UGG4002:node.InnerText|};
                     static string Text(XElement element) => {|UGG4002:element.Value|};
-                    static string Chained(JsonElement element) => {|UGG4002:{|UGG4002:element.GetProperty("a")|}.GetRawText()|};
+                    static string Chained(JsonElement element) => {|UGG4002:element.GetProperty("a")|}.GetRawText();
                 }
                 """).ConfigureAwait(true);
         }
@@ -163,13 +163,14 @@ namespace UnnecessaryGuardGuard.Tests.Typing
             await CheckAsync("""
                 unsafe class Bytes
                 {
-                    static int Read(ReadOnlySpan<byte> bytes) => {|UGG4002:MemoryMarshal.Read<int>(bytes)|};
+                    static int Read(ReadOnlySpan<byte> bytes) => MemoryMarshal.Read<int>(bytes);
                     static ReadOnlySpan<int> Cast(ReadOnlySpan<byte> bytes) => {|UGG4002:MemoryMarshal.Cast<byte, int>(bytes)|};
                     static ref int AsRef(Span<byte> bytes) => ref {|UGG4002:MemoryMarshal.AsRef<int>(bytes)|};
                     static int Unaligned(byte[] bytes) => {|UGG4002:Unsafe.ReadUnaligned<int>(ref bytes[0])|};
                     static int ReadPointer(void* pointer) => {|UGG4002:Unsafe.Read<int>(pointer)|};
-                    static int Convert(byte[] bytes) => {|UGG4002:BitConverter.ToInt32(bytes, 0)|};
-                    static int Primitive(ReadOnlySpan<byte> bytes) => {|UGG4002:BinaryPrimitives.ReadInt32LittleEndian(bytes)|};
+                    static int Convert(byte[] bytes) => BitConverter.ToInt32(bytes, 0);
+                    static int Word(IntPtr pointer) => {|UGG4002:Marshal.ReadInt32(pointer)|};
+                    static int Primitive(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadInt32LittleEndian(bytes);
                     static int Reader(BinaryReader reader) => {|UGG4002:reader.ReadInt32()|};
                     static object? Structure(IntPtr pointer) => {|UGG4002:Marshal.PtrToStructure(pointer, typeof(int))|};
                     static uint Reinterpret(ref int value) => {|UGG4002:Unsafe.As<int, uint>(ref value)|};
@@ -239,18 +240,15 @@ namespace UnnecessaryGuardGuard.Tests.Typing
         }
 
         [Fact]
-        public async Task BytesNotMadeFromATypedValueOfTheSameWidthAreFlagged()
+        public async Task NumbersThatThrowOnShortBytesAreNotFlaggedAndOtherReadsAre()
         {
             await CheckAsync("""
                 class NotOwnBits
                 {
                     static byte[] Stored(float value) => BitConverter.GetBytes(value);
-                    static int FromLocal(float value) { var bytes = BitConverter.GetBytes(value); return {|UGG4002:BitConverter.ToInt32(bytes, 0)|}; }
-                    static int FromParameter(byte[] bytes) => {|UGG4002:BitConverter.ToInt32(bytes, 0)|};
-                    static long WiderThanWritten(float value) => {|UGG4002:BitConverter.ToInt64(BitConverter.GetBytes(value), 0)|};
-                    static int NarrowerThanWritten(double value) => {|UGG4002:BitConverter.ToInt32(BitConverter.GetBytes(value), 0)|};
-                    static int FromAnOffset(float value, int offset) => {|UGG4002:BitConverter.ToInt32(BitConverter.GetBytes(value), offset)|};
-                    static int FromOffsetOne(double value) => {|UGG4002:BitConverter.ToInt32(BitConverter.GetBytes(value), 1)|};
+                    static int FromLocal(float value) { var bytes = BitConverter.GetBytes(value); return BitConverter.ToInt32(bytes, 0); }
+                    static int FromParameter(byte[] bytes) => BitConverter.ToInt32(bytes, 0);
+                    static bool AnyByte(byte[] bytes) => {|UGG4002:BitConverter.ToBoolean(bytes, 0)|};
                 }
                 """).ConfigureAwait(true);
         }

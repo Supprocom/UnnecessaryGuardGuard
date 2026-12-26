@@ -454,6 +454,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var context = new FactContext(method, recordedFacts, shape.Untracked, root.SemanticModel?.Compilation)
             {
                 Root = root,
+                HeldField = (recordedFacts.Inner as CrossMethod.StartingValueFacts)?.Field,
                 WriteOnceTernaries = shape.WriteOnceTernaries,
             };
             foreach (CaptureId id in shape.ThisCaptures)
@@ -563,18 +564,23 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             MethodFacts solved,
             CrossMethod.Footprint reads)
         {
-            const int MaxEntriesPerBodyKey = sizeof(long) * sizeof(short);
+            int kept = AnalysisLimits.Current.SolveEntriesPerBody;
+            ImmutableArray<CachedSolve> held = shape.SolveBankRef(bankKey).Entries;
+            if (!held.IsDefault && held.Length >= kept)
+            {
+                // Not a dial hit: a full bank costs a solve and changes no answer, and which solves fill it depends on who asked first.
+                return;
+            }
+
             var candidate = new CachedSolve(needed, receipt, solved, reads);
             _ = ImmutableInterlocked.Update(
                 ref shape.SolveBankRef(bankKey).Entries,
                 static (existing, item) =>
                 {
                     ImmutableArray<CachedSolve> current = existing.IsDefault ? ImmutableArray<CachedSolve>.Empty : existing;
-                    // UGG override: UGG7001
-                    // Why: it bounds how many solved results are kept for one body; past it UGG solves again and gets the same answer, so nothing is lost but time.
-                    return current.Length >= MaxEntriesPerBodyKey ? current : current.Add(item);
+                    return current.Length >= item.kept ? current : current.Add(item.candidate);
                 },
-                candidate);
+                (candidate, kept));
         }
 
         /// <summary>
@@ -1155,7 +1161,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 {
                     writeCounts ??= new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
                     writeCounts.TryGetValue(written, out int prev);
-                    writeCounts[written] = prev + sizeof(byte);
+                    writeCounts[written] = prev + 1;
                 }
 
                 if (node is IVariableDeclaratorOperation { Initializer.Value: { } initVal } decl
@@ -1175,8 +1181,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             for (int i = 0; i < candidates.Count; i++)
             {
                 var (flag, dep, ternary) = candidates[i];
-                if (writeCounts.TryGetValue(flag, out int flagWrites) && flagWrites == sizeof(byte)
-                    && writeCounts.TryGetValue(dep, out int depWrites) && depWrites == sizeof(byte))
+                if (writeCounts.TryGetValue(flag, out int flagWrites) && flagWrites == 1
+                    && writeCounts.TryGetValue(dep, out int depWrites) && depWrites == 1)
                 {
                     map ??= new Dictionary<ISymbol, ImmutableArray<(ILocalSymbol, IConditionalOperation)>.Builder>(SymbolEqualityComparer.Default);
                     if (!map.TryGetValue(flag, out var builder))
@@ -1439,6 +1445,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 Queried = queried;
                 _cuts = (int)cuts;
             }
+
+            public ISymbolFacts Inner => _inner;
 
             public void BeginSolve()
             {

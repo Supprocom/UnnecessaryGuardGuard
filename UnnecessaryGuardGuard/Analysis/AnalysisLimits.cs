@@ -68,6 +68,9 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>How many calls deep a throw helper is followed to the exception it throws.</summary>
         public int ThrowHelperDepth { get; init; } = 3;
 
+        /// <summary>Solved results kept for one body and one way of solving it; a further one is solved again each time it is asked for.</summary>
+        public int SolveEntriesPerBody { get; init; } = 16;
+
         /// <summary>The shipped defaults.</summary>
         public static AnalysisLimits Defaults { get; } = new();
 
@@ -103,7 +106,8 @@ namespace UnnecessaryGuardGuard.Analysis
             new LimitKey("ugg_limit_values_shown", "values-shown", limits => limits.ValuesShown, (limits, value) => limits with { ValuesShown = value }, PerCompilation: false, MayGoLower: false),
             new LimitKey("ugg_limit_snippet_length", "snippet-length", limits => limits.SnippetLength, (limits, value) => limits with { SnippetLength = value }, PerCompilation: false, MayGoLower: false),
             new LimitKey("ugg_limit_hardcoded_value_depth", "hardcoded-value-depth", limits => limits.HardcodedValueDepth, (limits, value) => limits with { HardcodedValueDepth = value }, PerCompilation: false, MayGoLower: false),
-            new LimitKey("ugg_limit_throw_helper_depth", "throw-helper-depth", limits => limits.ThrowHelperDepth, (limits, value) => limits with { ThrowHelperDepth = value }, PerCompilation: false, MayGoLower: false));
+            new LimitKey("ugg_limit_throw_helper_depth", "throw-helper-depth", limits => limits.ThrowHelperDepth, (limits, value) => limits with { ThrowHelperDepth = value }, PerCompilation: false, MayGoLower: false),
+            new LimitKey("ugg_limit_solve_entries_per_body", "solve-entries-per-body", limits => limits.SolveEntriesPerBody, (limits, value) => limits with { SolveEntriesPerBody = value }, PerCompilation: false, MayGoLower: false));
 
         /// <summary>
         /// Reads the settings found in <paramref name="options"/> over <paramref name="fallback"/>. A value that is not a non-negative

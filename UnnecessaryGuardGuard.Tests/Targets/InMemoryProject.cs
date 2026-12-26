@@ -81,7 +81,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             lock (BuildLock)
             {
                 var success = instance.Build(targets, new ILogger[] { collector });
-                return new BuildOutcome(success, collector.Errors, instance);
+                return new BuildOutcome(success, collector.Errors, collector.Warnings, instance);
             }
         }
     }

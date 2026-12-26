@@ -271,11 +271,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             if (running.Depth < _limits.CrossMethodDepth
-                && projectedSteps + sizeof(byte) < _limits.CrossMethodSteps
+                && projectedSteps + 1 < _limits.CrossMethodSteps
                 && !running.Active.Contains(closureId)
                 && TryPeekImmediateRequestFact(key, out ValueFact immediateFact))
             {
-                projectedSteps += sizeof(byte);
+                projectedSteps += 1;
                 return expectedFact.SameAs(immediateFact) && expectedCuts == DialCuts.None;
             }
 
@@ -418,7 +418,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             if (IsProvablyTopSymbolFact(key)
-                && _limits.CrossMethodSteps > sizeof(byte)
+                && _limits.CrossMethodSteps > 1
                 && _limits.CrossMethodDepth > 0)
             {
                 return ValueFact.Top;
@@ -442,7 +442,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             if (IsProvablyTopSymbolFact(key)
-                && _limits.CrossMethodSteps > sizeof(byte)
+                && _limits.CrossMethodSteps > 1
                 && _limits.CrossMethodDepth > 0)
             {
                 return DialCuts.None;
@@ -815,7 +815,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>Counts one unit of work (a call site, for one) and says whether the request ran out of budget.</summary>
         private static bool OverBudget(Request request)
         {
-            request.AddSteps(sizeof(byte));
+            request.AddSteps(1);
             return request.CheckBudget();
         }
 
@@ -1262,7 +1262,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _frameUsedUpperBound = false;
                 Depth++;
                 Deepest = Depth;
-                AddSteps(sizeof(byte));
+                AddSteps(1);
                 return true;
             }
 

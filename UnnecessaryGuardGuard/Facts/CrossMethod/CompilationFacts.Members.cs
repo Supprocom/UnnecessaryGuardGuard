@@ -228,8 +228,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return FactEvaluator.FromConstant(operation.Type, operation.ConstantValue.Value).Meet(declared);
                 }
 
-                if (field.Type is IArrayTypeSymbol { Rank: var rank }
-                    && rank == sizeof(byte)
+                if (field.Type is IArrayTypeSymbol { IsSZArray: true }
                     && TryFixedLengthArrayInitializer(operation) is { } fixedLength)
                 {
                     return declared.WithNullness(NullState.NotNull).WithLength(Interval.Point(fixedLength)).Meet(declared);
@@ -246,8 +245,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private static int? TryFixedLengthArrayInitializer(IOperation? operation)
         {
             IOperation? core = Guards.ValidityTests.StripConversions(operation);
-            if (core is IArrayCreationOperation { DimensionSizes: var dims }
-                && dims.Length == sizeof(byte)
+            if (core is IArrayCreationOperation { Type: IArrayTypeSymbol { IsSZArray: true }, DimensionSizes: var dims }
                 && dims[0].ConstantValue is { HasValue: true } dimConstant
                 && Analysis.ConstantReads.IntegerOfConstant(dimConstant.Value) is >= 0 and <= int.MaxValue and var dimLength)
             {

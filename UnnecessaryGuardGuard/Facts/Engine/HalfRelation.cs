@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -14,8 +15,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
     /// </summary>
     internal static class HalfRelation
     {
-        private const long SingleExactCeiling = (long)sizeof(byte) << ((sizeof(short) + sizeof(byte)) * Limits.LimitsCollector.BitsPerByte);
-        private const long DoubleExactCeiling = (long)sizeof(byte) << ((sizeof(int) + sizeof(short)) * Limits.LimitsCollector.BitsPerByte + sizeof(int) + sizeof(byte));
+        // UGG override: UGG7001
+        // Why: the source of 16777216 (2^24) is IEEE 754 binary32: its significand is 24 bits wide (23 stored and one implicit), so every integer up to 2^24 is exactly a float; .NET has no named constant for it.
+        private const long SingleExactCeiling = 16_777_216;
+
+        // UGG override: UGG7001
+        // Why: the source of 9007199254740992 (2^53) is IEEE 754 binary64: its significand is 53 bits wide (52 stored and one implicit), so every integer up to 2^53 is exactly a double; .NET has no named constant for it.
+        private const long DoubleExactCeiling = 9_007_199_254_740_992;
 
         /// <summary>The tag a store of <paramref name="value"/> into <paramref name="key"/> leaves in the state, or null when the store is not such a Min.</summary>
         public static PredicateKey? TagOfStore(FactContext context, FactEvaluator evaluator, FactState before, TrackedValue key, IOperation value)
@@ -26,7 +32,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             IOperation core = UnderIntegerConversions(value);
-            if (core is not IInvocationOperation invocation || !HasTwoArguments(invocation))
+            if (core is not IInvocationOperation invocation)
             {
                 return null;
             }
@@ -37,15 +43,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            IOperation first = UnwrapNumeric(read.First);
-            IOperation second = UnwrapNumeric(read.Second);
-            if (!TryMatch(context, first, second, out TrackedValue? small, out TrackedValue? total, out IBinaryOperation? difference)
-                && !TryMatch(context, second, first, out small, out total, out difference))
+            // Any two of the values may be x and n - x. A Min is within both of them; a pick is within n only when every value it can
+            // hand back is that x or that difference.
+            IOperation[] values = read.Values.Select(UnwrapNumeric).ToArray();
+            TrackedValue? small = null;
+            TrackedValue? total = null;
+            IBinaryOperation? difference = null;
+            foreach (IOperation one in values)
+            {
+                foreach (IOperation other in values)
+                {
+                    if (difference is null && TryMatch(context, one, other, out TrackedValue? matched, out TrackedValue? whole, out IBinaryOperation? subtraction))
+                    {
+                        (small, total, difference) = (matched, whole, subtraction);
+                    }
+                }
+            }
+
+            if (small is null || total is null || difference is null || total.Equals(key) || total.Kind is not (TrackedKind.Local or TrackedKind.Parameter))
             {
                 return null;
             }
 
-            if (small is null || total is null || difference is null || total.Equals(key) || total.Kind is not (TrackedKind.Local or TrackedKind.Parameter))
+            if (!isMin && !values.All(value => IsOneOf(context, value, small, total, difference)))
             {
                 return null;
             }
@@ -90,8 +110,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return core;
         }
 
-        // The two values the call picks between: a Min's, or else those of a call that hands back one of its arguments.
-        private static ((IMethodSymbol Min, IOperation First, IOperation Second, long? MaxExactExclusive)? Call, bool IsMin) ReadMinOrPick(
+        // The values the call picks between: a Min's, or else those of a call that hands back one of its arguments.
+        private static ((IMethodSymbol Min, ImmutableArray<IOperation> Values, long? MaxExactExclusive)? Call, bool IsMin) ReadMinOrPick(
             FactContext context,
             IInvocationOperation invocation)
         {
@@ -100,23 +120,21 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var isMin = candidate is not null;
             if (!isMin
                 && MayPickAnArgument(invocation.TargetMethod)
-                && IsArgumentPick(context, invocation.TargetMethod)
-                && invocation.Arguments is [{ Parameter.Ordinal: 0 } leftArgument, var rightArgument])
+                && IsArgumentPick(context, invocation.TargetMethod))
             {
-                candidate = (invocation.TargetMethod.OriginalDefinition, leftArgument.Value, rightArgument.Value, ExactCeilingOf(invocation.TargetMethod.ReturnType));
+                candidate = (invocation.TargetMethod.OriginalDefinition, ValuesOf(invocation), ExactCeilingOf(invocation.TargetMethod.ReturnType));
             }
 
             return (candidate, isMin);
         }
 
-        // The cheap part of the question, from the signature alone.
+        private static ImmutableArray<IOperation> ValuesOf(IInvocationOperation invocation) =>
+            invocation.Arguments.Select(static argument => argument.Value).ToImmutableArray();
 
-        // UGG override: UGG7001
-        // Why: the 2 is the shape of Min, the pick this stands in for: two operands of the return type. A pick among three is not read yet, a limit of UGG.
+        // The cheap part of the question, from the signature alone.
         private static bool MayPickAnArgument(IMethodSymbol method) =>
-            method is { IsStatic: true, Parameters: [var first, var second] }
-            && SymbolEqualityComparer.Default.Equals(first.Type, method.ReturnType)
-            && SymbolEqualityComparer.Default.Equals(second.Type, method.ReturnType);
+            method is { IsStatic: true, Parameters.IsEmpty: false }
+            && method.Parameters.All(parameter => SymbolEqualityComparer.Default.Equals(parameter.Type, method.ReturnType));
 
         // The answer rests on another method's body, which the solve's receipt does not name: the solve is not to be reused.
         private static bool IsArgumentPick(FactContext context, IMethodSymbol method)
@@ -124,10 +142,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SolveReceipt.NoteUncacheable();
             return context.CompilationFacts?.IsArgumentPick(method) == true;
         }
-
-        // UGG override: UGG7001
-        // Why: the source of the 2 is the .NET signature: Math.Min(a, b) takes two arguments; the count is of the call's arguments.
-        private static bool HasTwoArguments(IInvocationOperation invocation) => invocation.Arguments.Length == 2;
 
         private static IOperation UnwrapNumeric(IOperation operation)
         {
@@ -147,29 +161,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 ? (FactTypes.IsSingle(returnType) ? SingleExactCeiling : DoubleExactCeiling)
                 : null;
 
-        private static (IMethodSymbol Min, IOperation First, IOperation Second, long? MaxExactExclusive)? ReadMin(FactContext context, IInvocationOperation invocation)
+        private static (IMethodSymbol Min, ImmutableArray<IOperation> Values, long? MaxExactExclusive)? ReadMin(FactContext context, IInvocationOperation invocation)
         {
             IMethodSymbol method = invocation.TargetMethod;
             if (FactCalls.IsMathType(method.ContainingType))
             {
                 return FactCalls.NameIs(method.Name, "Min") && FactTypes.FamilyOf(method.ReturnType) == FactFamily.Integer
-                    ? (method.OriginalDefinition, invocation.Arguments[0].Value, invocation.Arguments[1].Value, ExactCeilingOf(method.ReturnType))
+                    ? (method.OriginalDefinition, ValuesOf(invocation), ExactCeilingOf(method.ReturnType))
                     : null;
             }
 
             if (context.SymbolFacts.ForwardedReturnOf(method.OriginalDefinition) is IInvocationOperation inner
-                && HasTwoArguments(inner)
                 && FactCalls.IsMathType(inner.TargetMethod.ContainingType)
                 && FactCalls.NameIs(inner.TargetMethod.Name, "Min")
-                && FactTypes.FamilyOf(inner.TargetMethod.ReturnType) == FactFamily.Integer
-                && FactContext.Unwrap(inner.Arguments[0].Value) is IParameterReferenceOperation firstParameter
-                && FactContext.Unwrap(inner.Arguments[1].Value) is IParameterReferenceOperation secondParameter
-                && SymbolEqualityComparer.Default.Equals(firstParameter.Parameter.ContainingSymbol, method.OriginalDefinition)
-                && SymbolEqualityComparer.Default.Equals(secondParameter.Parameter.ContainingSymbol, method.OriginalDefinition))
+                && FactTypes.FamilyOf(inner.TargetMethod.ReturnType) == FactFamily.Integer)
             {
-                IArgumentOperation? a0 = invocation.Arguments.FirstOrDefault(argument => SymbolEqualityComparer.Default.Equals(argument.Parameter?.OriginalDefinition, firstParameter.Parameter));
-                IArgumentOperation? a1 = invocation.Arguments.FirstOrDefault(argument => SymbolEqualityComparer.Default.Equals(argument.Parameter?.OriginalDefinition, secondParameter.Parameter));
-                return a0 is null || a1 is null ? null : (inner.TargetMethod.OriginalDefinition, a0.Value, a1.Value, ExactCeilingOf(inner.TargetMethod.ReturnType));
+                var values = inner.Arguments
+                    .Select(forwarded => FactContext.Unwrap(forwarded.Value) is IParameterReferenceOperation read
+                            && SymbolEqualityComparer.Default.Equals(read.Parameter.ContainingSymbol, method.OriginalDefinition)
+                        ? invocation.Arguments.FirstOrDefault(argument => SymbolEqualityComparer.Default.Equals(argument.Parameter?.OriginalDefinition, read.Parameter))?.Value
+                        : null)
+                    .ToList();
+                return values.Any(static value => value is null)
+                    ? null
+                    : (inner.TargetMethod.OriginalDefinition, values.Select(static value => value!).ToImmutableArray(), ExactCeilingOf(inner.TargetMethod.ReturnType));
             }
 
             return null;
@@ -195,6 +210,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             difference = subtract;
             return true;
         }
+
+        // True when the value is x, n - x or n itself: each is within n.
+        private static bool IsOneOf(FactContext context, IOperation value, TrackedValue small, TrackedValue total, IBinaryOperation difference) =>
+            context.TryGetKey(value) is { } key && (key.Equals(small) || key.Equals(total))
+            || (TryMatch(context, FactContext.Unwrap(difference.RightOperand), value, out _, out TrackedValue? whole, out _) && total.Equals(whole));
 
         private static bool HoldsExactHalfRelation(FactState state, TrackedValue small, TrackedValue total, Interval smallRange)
         {

@@ -20,11 +20,11 @@ namespace UnnecessaryGuardGuard.Guards
     internal static class SymbolReads
     {
 
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<IdentifierNameSyntax>>> ReferenceCache = new();
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<SimpleNameSyntax>>> ReferenceCache = new();
 
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, List<SyntaxNode>>> Reads = new();
 
-        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<string, Lazy<Dictionary<ISymbol, List<IdentifierNameSyntax>>>>> ByText = new();
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<string, Lazy<Dictionary<ISymbol, List<SimpleNameSyntax>>>>> ByText = new();
 
         /// <summary>True when <paramref name="symbol"/> is read outside <paramref name="writingStatement"/> or is visible outside the assembly.</summary>
         public static bool IsObserved(Compilation compilation, ISymbol symbol, SyntaxNode writingStatement) =>
@@ -556,7 +556,7 @@ namespace UnnecessaryGuardGuard.Guards
                 .OfType<InvocationExpressionSyntax>()
                 .ToList();
 
-        private static InvocationExpressionSyntax? CallOf(IdentifierNameSyntax name)
+        private static InvocationExpressionSyntax? CallOf(SimpleNameSyntax name)
         {
             SyntaxNode callee = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
             return callee.Parent is InvocationExpressionSyntax call && call.Expression == callee ? call : null;
@@ -578,29 +578,29 @@ namespace UnnecessaryGuardGuard.Guards
             ReferencesTo(compilation, symbol).Where(name => !IsOnlyWritten(compilation, name)).Cast<SyntaxNode>().ToList();
 
         /// <summary>Every simple name in the compilation that refers to <paramref name="symbol"/>, written or read.</summary>
-        internal static List<IdentifierNameSyntax> ReferencesTo(Compilation compilation, ISymbol symbol)
+        internal static List<SimpleNameSyntax> ReferencesTo(Compilation compilation, ISymbol symbol)
         {
-            var cache = ReferenceCache.GetValue(compilation, _ => new ConcurrentDictionary<ISymbol, List<IdentifierNameSyntax>>(SymbolEqualityComparer.Default));
+            var cache = ReferenceCache.GetValue(compilation, _ => new ConcurrentDictionary<ISymbol, List<SimpleNameSyntax>>(SymbolEqualityComparer.Default));
             return cache.GetOrAdd(symbol.OriginalDefinition, key => ComputeReferencesTo(compilation, key));
         }
 
-        private static List<IdentifierNameSyntax> ComputeReferencesTo(Compilation compilation, ISymbol definition)
+        private static List<SimpleNameSyntax> ComputeReferencesTo(Compilation compilation, ISymbol definition)
         {
             if (ScopedSearchRoots(compilation, definition) is { } scopedRoots)
             {
                 return FindReferencesInRoots(compilation, definition, scopedRoots);
             }
 
-            var byText = ByText.GetValue(compilation, static _ => new ConcurrentDictionary<string, Lazy<Dictionary<ISymbol, List<IdentifierNameSyntax>>>>(StringComparer.Ordinal));
-            var referred = byText.GetOrAdd(definition.Name, text => new Lazy<Dictionary<ISymbol, List<IdentifierNameSyntax>>>(() => Referred(compilation, text))).Value;
-            return referred.TryGetValue(definition, out var references) ? references : new List<IdentifierNameSyntax>();
+            var byText = ByText.GetValue(compilation, static _ => new ConcurrentDictionary<string, Lazy<Dictionary<ISymbol, List<SimpleNameSyntax>>>>(StringComparer.Ordinal));
+            var referred = byText.GetOrAdd(definition.Name, text => new Lazy<Dictionary<ISymbol, List<SimpleNameSyntax>>>(() => Referred(compilation, text))).Value;
+            return referred.TryGetValue(definition, out var references) ? references : new List<SimpleNameSyntax>();
         }
 
         // What every simple name with this text refers to. All of them are bound once: binding them again for each symbol of the
         // same name cost one binding per symbol and name, and common names have many of both.
-        private static Dictionary<ISymbol, List<IdentifierNameSyntax>> Referred(Compilation compilation, string text)
+        private static Dictionary<ISymbol, List<SimpleNameSyntax>> Referred(Compilation compilation, string text)
         {
-            var referred = new Dictionary<ISymbol, List<IdentifierNameSyntax>>(SymbolEqualityComparer.Default);
+            var referred = new Dictionary<ISymbol, List<SimpleNameSyntax>>(SymbolEqualityComparer.Default);
             if (ProgramIndex.Of(compilation).Names.TryGetValue(text, out var candidates))
             {
                 foreach (var name in candidates)
@@ -609,7 +609,7 @@ namespace UnnecessaryGuardGuard.Guards
                     {
                         if (!referred.TryGetValue(symbol, out var names))
                         {
-                            names = new List<IdentifierNameSyntax>();
+                            names = new List<SimpleNameSyntax>();
                             referred[symbol] = names;
                         }
 
@@ -657,21 +657,21 @@ namespace UnnecessaryGuardGuard.Guards
             return roots;
         }
 
-        private static List<IdentifierNameSyntax> FindReferencesInRoots(Compilation compilation, ISymbol definition, List<SyntaxNode> roots)
+        private static List<SimpleNameSyntax> FindReferencesInRoots(Compilation compilation, ISymbol definition, List<SyntaxNode> roots)
         {
             string targetName = definition.Name;
             ProgramIndex index = ProgramIndex.Of(compilation);
-            var references = new List<IdentifierNameSyntax>();
+            var references = new List<SimpleNameSyntax>();
             foreach (SyntaxNode root in roots)
             {
-                IReadOnlyList<IdentifierNameSyntax> candidates = index.NamesInTree(root.SyntaxTree, targetName);
+                IReadOnlyList<SimpleNameSyntax> candidates = index.NamesInTree(root.SyntaxTree, targetName);
                 if (candidates.Count > 0)
                 {
                     SemanticModel model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, root.SyntaxTree);
                     Microsoft.CodeAnalysis.Text.TextSpan rootSpan = root.Span;
                     for (int i = 0; i < candidates.Count; i++)
                     {
-                        IdentifierNameSyntax name = candidates[i];
+                        SimpleNameSyntax name = candidates[i];
                         if (rootSpan.Contains(name.Span)
                             && IsStrictDescendant(name, root)
                             && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, definition))
@@ -700,7 +700,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A use that only writes the symbol (the assigned target, a counted operand, an out argument, a discarded Interlocked
         // mutation) or feeds it (the receiver of Add, Enqueue or Push) is not a read.
-        private static bool IsOnlyWritten(Compilation compilation, IdentifierNameSyntax name)
+        private static bool IsOnlyWritten(Compilation compilation, SimpleNameSyntax name)
         {
             SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
             return node.Parent switch

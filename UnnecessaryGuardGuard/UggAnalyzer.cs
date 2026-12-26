@@ -73,6 +73,9 @@ namespace UnnecessaryGuardGuard
             context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth, _siteObserver, _proofMode, _testLimits, _proofObserver));
         }
 
+        /// <summary>The summary of a test project; <c>ugg report</c> reads it.</summary>
+        internal const string SkippedTestProject = "UnnecessaryGuardGuard: skipped as a test project.";
+
         /// <summary>Areas in registration order. Each spec area adds one entry; Finish runs after all of them.</summary>
         private static UggArea[] CreateAreas() => new UggArea[]
         {
@@ -84,6 +87,7 @@ namespace UnnecessaryGuardGuard
             new NullSafetyArea(),
             new LimitsArea(),
             new ContractsArea(),
+            new ThrownAwayArea(),
         };
 
         private static void Start(
@@ -110,10 +114,14 @@ namespace UnnecessaryGuardGuard
             if (build.IsTestProject && !build.IsPackable)
             {
                 // A test project (spec 2.6). UGG9004 and UGG9005 come from the targets file.
-                context.RegisterCompilationEndAction(end => ReportIfAny(end, policy.Apply(Diagnostic.Create(
-                    UggDescriptors.Summary,
-                    Location.None,
-                    "UnnecessaryGuardGuard: skipped as a test project."))));
+                context.RegisterCompilationEndAction(end =>
+                {
+                    ReportIfAny(end, policy.Apply(Diagnostic.Create(UggDescriptors.Summary, Location.None, SkippedTestProject)));
+
+                    // Nothing is reported in this project, so no override in it covers anything.
+                    var unused = new OverrideIndex(end.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
+                    Finish.ReportUnused(end, policy, unused);
+                });
                 return;
             }
 

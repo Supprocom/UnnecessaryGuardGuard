@@ -159,7 +159,8 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            if (IsOwner(owner, LinqOwners))
+            // A Take whose kept items are only asked what the whole would answer alike bounds nothing.
+            if (IsOwner(owner, LinqOwners) && !TakenCounts.LosesNothing(invocation))
             {
                 if (name is "Take" or "TakeLast" or "Skip" or "SkipLast")
                 {

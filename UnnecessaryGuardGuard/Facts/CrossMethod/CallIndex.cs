@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -17,6 +18,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly Dictionary<ISymbol, List<CallSite>> _sites = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _escaped = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ISymbol> _foreignInitWrites = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _handedOut = new(SymbolEqualityComparer.Default);
 
         private readonly List<CreationSite> _creations = new();
         private readonly HashSet<ISymbol> _setMembers = new(SymbolEqualityComparer.Default);
@@ -42,6 +44,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         /// <summary>True when the method is used as a method group (converted to a delegate or function pointer).</summary>
         public bool IsEscaped(IMethodSymbol method) => _escaped.Contains(method.OriginalDefinition);
+
+        /// <summary>True when the field is passed by <c>ref</c> or <c>out</c>, referred to by a <c>ref</c>, or has its address taken.</summary>
+        public bool IsHandedOut(IFieldSymbol field) => _handedOut.Contains(field.OriginalDefinition);
 
         /// <summary>True when an init-only property is written by an object initializer, a <c>with</c> or another type's code.</summary>
         public bool HasForeignInitWrite(IPropertySymbol property) => _foreignInitWrites.Contains(property.OriginalDefinition);
@@ -171,7 +176,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 && (Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Linq.Enumerable")
                     || Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Linq.Queryable")
                     || Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Linq.ParallelEnumerable"))
-                && !(invocation.Arguments is [var source, ..] && ElementOf(Guards.ValidityTests.StripConversions(source.Value)?.Type) is { } element && IsDeclaredHere(element));
+                && !(invocation.Arguments is [var source, ..] && HandsOutOnlyDeclared(Guards.ValidityTests.StripConversions(source.Value)?.Type));
             if (reads || Engine.WellKnown.IsLibraryType(target.ContainingType, "System.Runtime.InteropServices.MemoryMarshal"))
             {
                 foreach (IArgumentOperation argument in invocation.Arguments)
@@ -192,15 +197,25 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
-        // UGG override: UGG7001
-        // Why: the 1 reads a collection generic in its element alone, as List<T>. A source with two type arguments, as a dictionary of pairs, gets no element and counts as handed over: a limit of UGG.
-        private static ITypeSymbol? ElementOf(ITypeSymbol? type) =>
-            type switch
+        // True when what the source hands out is of types declared in the code: an array of one, or every IEnumerable<T> it is.
+        private bool HandsOutOnlyDeclared(ITypeSymbol? source)
+        {
+            if (source is IArrayTypeSymbol array)
             {
-                IArrayTypeSymbol array => array.ElementType,
-                INamedTypeSymbol { TypeArguments: [var element] } => element,
-                _ => null,
-            };
+                return IsDeclaredHere(array.ElementType);
+            }
+
+            if (source is not INamedTypeSymbol named)
+            {
+                return false;
+            }
+
+            var elements = named.AllInterfaces.Add(named)
+                .Where(static type => Engine.WellKnown.IsLibraryType(type, "System.Collections.Generic.IEnumerable`1"))
+                .Select(static type => type.TypeArguments[0])
+                .ToList();
+            return elements.Count > 0 && elements.All(IsDeclaredHere);
+        }
 
         // A lambda or method group that loses its signature can be called later by whoever makes the arguments.
         private void NoteUntyped(IOperation value, ITypeSymbol? to)
@@ -524,6 +539,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private void Visit(IOperation operation, IMethodSymbol? function, IOperation? root)
         {
             NoteSet(operation);
+            NoteHandedOut(operation);
             NoteTyped(operation, function);
             if (operation is IConversionOperation converted)
             {
@@ -551,6 +567,17 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (var child in operation.ChildOperations)
             {
                 Visit(child, function, root);
+            }
+        }
+
+        // A field whose reference leaves: whoever has it can change it where no write names the field.
+        private void NoteHandedOut(IOperation operation)
+        {
+            if (operation is IFieldReferenceOperation taken
+                && (taken.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } or IAddressOfOperation
+                    || taken.Syntax.Parent is RefExpressionSyntax))
+            {
+                _handedOut.Add(taken.Field.OriginalDefinition);
             }
         }
 

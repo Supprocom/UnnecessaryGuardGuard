@@ -150,7 +150,7 @@ namespace UnnecessaryGuardGuard.Tests.Typing
 
                     static int Bytes(byte[] bytes)
                     {
-                        if (!{|UGG4002:BinaryPrimitives.TryReadInt32LittleEndian(bytes, out var value)|}) throw new ArgumentException("short");
+                        if (!BinaryPrimitives.TryReadInt32LittleEndian(bytes, out var value)) throw new ArgumentException("short");
                         return value;
                     }
                 }

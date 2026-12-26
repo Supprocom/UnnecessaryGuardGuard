@@ -8,7 +8,7 @@ namespace UnnecessaryGuardGuard.Guards
 {
     /// <summary>
     /// Whether a <c>??</c> whose left operand is a parameter or a local always has its default recorded before the value is used: on every
-    /// path of the method where that variable may be null at the <c>??</c>, a log, or a call that throws, has already run (a <c>throw</c>
+    /// path of the method where that variable may be null at the <c>??</c>, a log, a call that throws, or a count that is said, has already run (a <c>throw</c>
     /// ends the path, so it never reaches the use). A log on a path where the variable is not null, or after the first use, records
     /// nothing about the default. The use is the <c>??</c> itself, or, when its value is stored in a local, each later read of that local.
     /// Decided on the method's control flow graph and the null tests it makes of the variable; anything not understood is "not recorded".
@@ -208,6 +208,11 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (node is IInvocationOperation call && nullState != Null.NotNull && (SiteColumnRules.IsThrowing(compilation, call) || (logCounts && SiteColumnRules.IsLogging(compilation, call))))
                 {
+                    recorded = true;
+                }
+                else if (logCounts && nullState == Null.Null && SiteColumnRules.CountNodeOutcome(compilation, node).Level == LoudLevel.ProvenLoud)
+                {
+                    // Counted where the default is known to be taken, and the count is said: the default is on record.
                     recorded = true;
                 }
                 else if (node is IAssignmentOperation assignment && IsVariable(assignment.Target, variable))

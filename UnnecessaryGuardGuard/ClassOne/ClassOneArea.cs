@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.ClassOne
     /// guards are proven too. A body whose iteration did not converge, a guard that runs out of budget and a guard whose
     /// shape is not understood give no finding.
     /// </summary>
-    internal sealed class ClassOneArea : UggArea
+    internal sealed partial class ClassOneArea : UggArea
     {
         /// <inheritdoc />
         public override void Register(CompilationStartAnalysisContext context, UggCompilationState state) =>
@@ -31,6 +31,18 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         /// <inheritdoc />
         public override void CompilationEnd(CompilationAnalysisContext context, UggCompilationState state)
+        {
+            var reported = new List<Location>();
+            ReportGuards(context, state, diagnostic =>
+            {
+                reported.Add(diagnostic.Location);
+                context.ReportDiagnostic(diagnostic);
+            });
+            ReportNullForms(context, state, reported);
+        }
+
+        // The findings of the guards. The removals they commit are what the null forms are then judged with.
+        private static void ReportGuards(CompilationAnalysisContext context, UggCompilationState state, System.Action<Diagnostic> report)
         {
             List<CandidateBlock> ordered = BuildOrderedCandidates(state, context.CancellationToken);
             if (ordered.Count == 0)
@@ -40,14 +52,14 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             if (!ordered.Any(static candidate => candidate.HasRemovable))
             {
-                EmitUnfiltered(ordered, state, context.ReportDiagnostic, context.CancellationToken);
+                EmitUnfiltered(ordered, state, report, context.CancellationToken);
                 return;
             }
 
             Dictionary<IOperation, ImmutableArray<TextSpan>> committedByBlock = ResolveCommittedRemovals(ordered, state, context.CancellationToken);
             Dictionary<SyntaxTree, ImmutableArray<TextSpan>>? fullCommitted = BuildMapExcluding(committedByBlock, excludedBlock: null);
             state.SetRemovedClassOneConditions(fullCommitted);
-            EmitWithCommittedRemovals(ordered, committedByBlock, fullCommitted, state, context.ReportDiagnostic, context.CancellationToken);
+            EmitWithCommittedRemovals(ordered, committedByBlock, fullCommitted, state, report, context.CancellationToken);
         }
 
         private readonly record struct RawCandidate(
@@ -388,12 +400,8 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach (IInvocationOperation inv in block.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
-                if (inv.Arguments.Length == sizeof(short)
-                    && FactCalls.IsMathMember(inv.TargetMethod, "Min", "Max")
-                    && !inv.Arguments[0].Value.ConstantValue.HasValue
-                    && !inv.Arguments[sizeof(byte)].Value.ConstantValue.HasValue
-                    && IsSourcePropertyRead(inv.Arguments[0].Value)
-                    && IsSourcePropertyRead(inv.Arguments[sizeof(byte)].Value)
+                if (FactCalls.IsMathMember(inv.TargetMethod, "Min", "Max")
+                    && inv.Arguments.All(argument => !argument.Value.ConstantValue.HasValue && IsSourcePropertyRead(argument.Value))
                     && seenNodes.Add(inv.Syntax))
                 {
                     var clampSite = new GuardSite(
@@ -553,7 +561,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 includeInfoRoutes);
 
             Dictionary<GuardSite, (ImmutableArray<ClassOneFinding> Findings, Footprint Reads)>? initialResults = null;
-            Dictionary<IOperation, List<TextSpan>>? precommitted = analyzable.Count >= sizeof(short)
+            // UGG override: UGG7001
+            // Why: the source of the 2 is what an order is: it is between two things, so there is none to settle among fewer than two guards.
+            Dictionary<IOperation, List<TextSpan>>? precommitted = analyzable.Count >= 2
                 ? ResolveMutualGuardOrderIfNeeded(analyzable, context, out initialResults)
                 : null;
             foreach (AnalyzableGuard item in analyzable)
@@ -610,7 +620,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
-            if (initialWhole.Count < sizeof(short) || initialWhole.All(static item => item.AllNever))
+            // UGG override: UGG7001
+            // Why: the source of the 2 is what an order is: it is between two things, so there is none to settle among fewer than two removals.
+            if (initialWhole.Count < 2 || initialWhole.All(static item => item.AllNever))
             {
                 return null;
             }

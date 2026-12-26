@@ -33,6 +33,9 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         /// <summary>Assembly names passed as this build's project references.</summary>
         public IReadOnlyList<string> ProjectReferences { get; init; } = new List<string>();
 
+        /// <summary>The framework the sources compile against; null for the one the tests run on.</summary>
+        public IReadOnlyList<MetadataReference>? FrameworkReferences { get; init; }
+
         public IReadOnlyList<MetadataReference> ExtraReferences { get; init; } = new List<MetadataReference>();
 
         /// <summary>Indexes (into the source list) of trees treated as source-generator output, not Compile items.</summary>

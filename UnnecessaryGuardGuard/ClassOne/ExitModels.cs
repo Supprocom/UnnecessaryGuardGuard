@@ -21,12 +21,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             !assignment.IsRef
             && assignment.Target is IFieldReferenceOperation
             && FactContext.Unwrap(assignment.Value) is IInvocationOperation slice
-            && IsSequenceSlice(slice, argumentCount: sizeof(byte));
+            && IsSliceWithStart(slice);
 
         /// <summary>True when the call has the syntax/symbol shape of one of the modelled quiet calls before state evaluation.</summary>
         internal static bool CanBeQuietModelledCallShape(IInvocationOperation invocation) =>
-            IsSequenceSlice(invocation, argumentCount: sizeof(byte))
-            || IsSequenceSlice(invocation, argumentCount: sizeof(short))
+            IsSliceWithStart(invocation)
+            || IsSliceWithStartAndLength(invocation)
             || FrameworkApi.Is(invocation.TargetMethod, "System.Buffers.BuffersExtensions.CopyTo<T>(in System.Buffers.ReadOnlySequence<T>, System.Span<T>)")
             || IsReturnOfTrivialValue(invocation);
 
@@ -44,12 +44,12 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         // Rule ReadOnlySequence.Slice(start): the sequence itself when start is 0, and no exception.
         public static bool IsSliceFromZero(IInvocationOperation invocation, MethodFacts facts, FactState state) =>
-            IsSequenceSlice(invocation, argumentCount: 1)
+            IsSliceWithStart(invocation)
             && IsZero(invocation.Arguments[0].Value, facts, state);
 
         // Rule ReadOnlySequence.Slice(start, length): an empty sequence when both are 0, and no exception.
         public static bool IsEmptySlice(IInvocationOperation invocation, MethodFacts facts, FactState state) =>
-            IsSequenceSlice(invocation, argumentCount: 2)
+            IsSliceWithStartAndLength(invocation)
             && IsZero(invocation.Arguments[0].Value, facts, state)
             && IsZero(invocation.Arguments[1].Value, facts, state);
 
@@ -71,13 +71,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             && (target.Instance is null or IInstanceReferenceOperation) == (source.Instance is null or IInstanceReferenceOperation)
             && (target.Instance is null or IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance });
 
-        // UGG override: UGG7001
-        // Why: the source of the 1 is the .NET signature: ReadOnlySequence<T>.Slice(long start) takes one argument, and Slice(start, length) takes two; the count is of the call's arguments.
-        private static bool IsSequenceSlice(IInvocationOperation invocation, int argumentCount) =>
-            invocation.Arguments.Length == argumentCount
-            && (argumentCount == 1
-                ? FrameworkApi.IsAny(invocation.TargetMethod, "System.Buffers.ReadOnlySequence<T>.Slice(int)", "System.Buffers.ReadOnlySequence<T>.Slice(long)")
-                : FrameworkApi.IsAny(invocation.TargetMethod, "System.Buffers.ReadOnlySequence<T>.Slice(int, int)", "System.Buffers.ReadOnlySequence<T>.Slice(int, long)", "System.Buffers.ReadOnlySequence<T>.Slice(long, int)", "System.Buffers.ReadOnlySequence<T>.Slice(long, long)"));
+        private static bool IsSliceWithStart(IInvocationOperation invocation) =>
+            FrameworkApi.IsAny(invocation.TargetMethod, "System.Buffers.ReadOnlySequence<T>.Slice(int)", "System.Buffers.ReadOnlySequence<T>.Slice(long)");
+
+        private static bool IsSliceWithStartAndLength(IInvocationOperation invocation) =>
+            FrameworkApi.IsAny(invocation.TargetMethod, "System.Buffers.ReadOnlySequence<T>.Slice(int, int)", "System.Buffers.ReadOnlySequence<T>.Slice(int, long)", "System.Buffers.ReadOnlySequence<T>.Slice(long, int)", "System.Buffers.ReadOnlySequence<T>.Slice(long, long)");
 
         private static bool IsZero(IOperation value, MethodFacts facts, FactState state)
         {

@@ -46,6 +46,11 @@ namespace UnnecessaryGuardGuard.Tests.Harness
                 .WithWarningLevel(options.WarningLevel)
                 .WithSpecificDiagnosticOptions(specific)
                 .WithSyntaxTreeOptionsProvider(new TestSyntaxTreeOptions(ParseConfig(options).TreeOptions));
+            if (options.FrameworkReferences is not null)
+            {
+                return CSharpCompilation.Create(options.AssemblyName, trees, options.FrameworkReferences.Concat(options.ExtraReferences), compilationOptions);
+            }
+
             if (options.OwnReferences)
             {
                 return CSharpCompilation.Create(options.AssemblyName, trees, LoadFrameworkReferences().AddRange(options.ExtraReferences), compilationOptions);

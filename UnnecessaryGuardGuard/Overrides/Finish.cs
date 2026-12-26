@@ -23,6 +23,23 @@ namespace UnnecessaryGuardGuard.Overrides
             ReportSummary(context, state, counts, unfinished, dialHits);
         }
 
+        /// <summary>Reports every override of a project in which UGG reports nothing for it to cover.</summary>
+        internal static void ReportUnused(CompilationAnalysisContext context, SeverityPolicy policy, IOverrideIndex overrides)
+        {
+            foreach (var block in overrides.AllBlocks())
+            {
+                var location = Location.Create(block.Tree, block.HeaderSpan);
+                foreach (var id in block.Ids)
+                {
+                    if (ProblemOf(block, id) is { } problem
+                        && policy.Apply(Diagnostic.Create(UggDescriptors.StaleOverride, location, problem)) is { } stale)
+                    {
+                        context.ReportDiagnostic(stale);
+                    }
+                }
+            }
+        }
+
         private static NarrowingCounts ReportNarrowings(CompilationAnalysisContext context, UggCompilationState state)
         {
             var counts = new NarrowingCounts();
@@ -40,11 +57,13 @@ namespace UnnecessaryGuardGuard.Overrides
 
             foreach (var diagnostic in InSourceOrder(state.Sink.Deferred()))
             {
-                if (IsSubsumed(diagnostic, state))
+                if (IsSubsumed(diagnostic, state) || state.IsThrownAway(diagnostic))
                 {
                     state.SiteObserver?.Invoke(new NarrowingSite(
                         diagnostic,
-                        state.IsClassOneGuard(diagnostic.Location) ? "not reported: Class 1 reports this guard" : "not reported: a limits error stands for it"));
+                        state.IsThrownAway(diagnostic) ? "not reported: UGG8001 reports this exit"
+                        : state.IsClassOneGuard(diagnostic.Location) ? "not reported: Class 1 reports this guard"
+                        : "not reported: a limits error stands for it"));
                     continue;
                 }
 
@@ -92,7 +111,9 @@ namespace UnnecessaryGuardGuard.Overrides
                 var location = Location.Create(block.Tree, block.HeaderSpan);
                 foreach (var id in block.Ids)
                 {
-                    var problem = ProblemOf(block, id);
+                    // At an exit UGG8001 reports, an override of the narrowing it stands for is not stale: only UGG8001 is reported there.
+                    var answered = block.Target is { } target && state.IsThrownAway(id, block.Tree, target.Start);
+                    var problem = answered ? null : ProblemOf(block, id);
                     if (problem is not null)
                     {
                         state.Sink.Report(Diagnostic.Create(UggDescriptors.StaleOverride, location, problem), context.ReportDiagnostic);
@@ -125,6 +146,11 @@ namespace UnnecessaryGuardGuard.Overrides
             if (!UggDiagnosticSink.IsOverridable(id))
             {
                 return string.Format(CultureInfo.InvariantCulture, "The override names {0}, an ID that can't be overridden. Delete that ID from the comment.", id);
+            }
+
+            if (block.Misplaced)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "This override for {0} covers nothing, because it isn't the first line of its comment. Make it the first line, directly above the code, or delete it.", id);
             }
 
             return block.IsUsed(id)

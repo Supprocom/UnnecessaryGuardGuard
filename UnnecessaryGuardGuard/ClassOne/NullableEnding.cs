@@ -207,6 +207,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } comparison when IsNull(comparison.LeftOperand) => comparison.RightOperand,
                     IIsPatternOperation pattern => pattern.Value,
                     ICoalesceOperation coalesce => coalesce.Value,
+                    ICoalesceAssignmentOperation assignment => assignment.Target,
                     IConditionalAccessOperation access => access.Operation,
                     IArgumentOperation { Parameter: { } parameter } argument when SaysNullness(parameter) => argument.Value,
                     _ => null,

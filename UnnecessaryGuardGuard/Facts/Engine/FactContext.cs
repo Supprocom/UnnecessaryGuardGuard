@@ -141,6 +141,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The method (or local function or lambda) whose body is analysed.</summary>
         public IMethodSymbol Method { get; }
 
+        /// <summary>
+        /// The field a constructor is solved for to see what it leaves there: a call keeps it, and the settable auto-property it
+        /// backs is read and written as the field. Null in every other solve.
+        /// </summary>
+        public IFieldSymbol? HeldField { get; init; }
+
         /// <summary>The facts that come from outside the method.</summary>
         public ISymbolFacts SymbolFacts { get; }
 
@@ -240,7 +246,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             if (!_ids.TryGetValue(key, out int id))
             {
-                id = _ids.Count + sizeof(byte);
+                id = _ids.Count + 1;
                 _ids.Add(key, id);
                 _keys.Add(key);
             }
@@ -287,18 +293,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         {
             if (_solving)
             {
-                return _keys[id - sizeof(byte)];
+                return _keys[id - 1];
             }
 
             TrackedValue[] frozen = _frozenKeys;
-            if ((uint)(id - sizeof(byte)) < (uint)frozen.Length)
+            if ((uint)(id - 1) < (uint)frozen.Length)
             {
-                return frozen[id - sizeof(byte)];
+                return frozen[id - 1];
             }
 
             lock (_ids)
             {
-                return _keys[id - sizeof(byte)];
+                return _keys[id - 1];
             }
         }
 
@@ -610,7 +616,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return null;
             }
 
-            IFieldSymbol? backing = TrackedValue.BackingFieldOf(property);
+            // A setter with code of its own may store another value or none: its write only ends what is known of the field.
+            IFieldSymbol? backing = HeldField is { } held && SymbolEqualityComparer.Default.Equals(held.AssociatedSymbol, property)
+                && TrackedValue.StoresInItsField((IPropertySymbol)property.OriginalDefinition)
+                ? held
+                : TrackedValue.BackingFieldOf(property);
             return backing is null || _untracked.Contains(backing) ? null : InternFieldKey(backing);
         }
 
@@ -871,15 +881,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private TrackedValue? TryGetElementKey(IArrayElementReferenceOperation element)
         {
-            // UGG override: UGG7001
-            // Why: the source of the 1 is the dimensionality of a single-dimensional array element access (`a[i]`), which has one index expression; multi-dimensional arrays are not tracked by single-index keys.
-            if (element.Indices is not [var onlyIndex])
+            if (element.ArrayReference.Type is not IArrayTypeSymbol { IsSZArray: true })
             {
                 return null;
             }
 
             TrackedValue? array = TryGetKey(Unwrap(element.ArrayReference));
-            TrackedValue? index = TryGetKey(Unwrap(onlyIndex));
+            TrackedValue? index = TryGetKey(Unwrap(element.Indices[0]));
             bool simple = array is { Kind: TrackedKind.Local or TrackedKind.Parameter or TrackedKind.Field } && index is { Kind: TrackedKind.Local or TrackedKind.Parameter };
             if (!simple || array is null || index is null || FactTypes.FamilyOf(index.Type) != FactFamily.Integer)
             {
