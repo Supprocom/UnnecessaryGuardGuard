@@ -75,7 +75,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     : null;
             }
 
-            Interval minimum = FactArithmetic.MinRange(smallFact.Range, evaluator.Evaluate(before, difference).Range);
+            Interval minimum = MinRangeOf(evaluator, before, values);
             if (read.MaxExactExclusive is null && !FactTypes.FitsInType(minimum, key.Type))
             {
                 return null;
@@ -173,20 +173,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 ? (FactTypes.IsSingle(returnType) ? SingleExactCeiling : DoubleExactCeiling)
                 : null;
 
+        private static Interval MinRangeOf(FactEvaluator evaluator, FactState before, IOperation[] values)
+        {
+            Interval? minimum = null;
+            foreach (IOperation item in values)
+            {
+                Interval range = evaluator.Evaluate(before, item).Range;
+                minimum = minimum is { } current ? FactArithmetic.MinRange(current, range) : range;
+            }
+
+            return minimum ?? Interval.Empty;
+        }
+
         private static (IMethodSymbol Min, ImmutableArray<IOperation> Values, long? MaxExactExclusive)? ReadMin(FactContext context, IInvocationOperation invocation)
         {
             IMethodSymbol method = invocation.TargetMethod;
             if (FactCalls.IsMathType(method.ContainingType))
             {
-                return FactCalls.NameIs(method.Name, "Min") && FactTypes.FamilyOf(method.ReturnType) == FactFamily.Integer
-                    ? (method.OriginalDefinition, ValuesOf(invocation), ExactCeilingOf(method.ReturnType))
+                return IsIntegerMathMin(method)
+                    ? (method.OriginalDefinition, MinValuesOf(invocation), ExactCeilingOf(method.ReturnType))
                     : null;
             }
 
             if (context.SymbolFacts.ForwardedReturnOf(method.OriginalDefinition) is IInvocationOperation inner
-                && FactCalls.IsMathType(inner.TargetMethod.ContainingType)
-                && FactCalls.NameIs(inner.TargetMethod.Name, "Min")
-                && FactTypes.FamilyOf(inner.TargetMethod.ReturnType) == FactFamily.Integer)
+                && IsIntegerMathMin(inner.TargetMethod))
             {
                 var values = inner.Arguments
                     .Select(forwarded => FactContext.Unwrap(forwarded.Value) is IParameterReferenceOperation read
@@ -200,6 +210,37 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return null;
+        }
+
+        private static bool IsIntegerMathMin(IMethodSymbol method) =>
+            FactCalls.IsMathType(method.ContainingType)
+            && FactCalls.NameIs(method.Name, "Min")
+            && FactTypes.FamilyOf(method.ReturnType) == FactFamily.Integer;
+
+        // Nested integer Math.Min calls flatten to all of their operands because Math.Min is associative and implicit integer
+        // widenings preserve every value.
+        private static ImmutableArray<IOperation> MinValuesOf(IInvocationOperation invocation)
+        {
+            var values = ImmutableArray.CreateBuilder<IOperation>();
+            var pending = new Stack<IInvocationOperation>();
+            pending.Push(invocation);
+            while (pending.Count > 0)
+            {
+                IInvocationOperation current = pending.Pop();
+                foreach (IArgumentOperation argument in current.Arguments)
+                {
+                    if (FactContext.Unwrap(argument.Value) is IInvocationOperation inner && IsIntegerMathMin(inner.TargetMethod))
+                    {
+                        pending.Push(inner);
+                    }
+                    else
+                    {
+                        values.Add(argument.Value);
+                    }
+                }
+            }
+
+            return values.ToImmutable();
         }
 
         private static bool TryMatch(FactContext context, IOperation value, IOperation other, out TrackedValue? small, out TrackedValue? total, out IBinaryOperation? difference)
