@@ -68,25 +68,41 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static IEnumerable<IOperation> Flatten(IOperation operation)
         {
-            var stripped = ValidityTests.StripConversions(operation);
-            switch (stripped)
+            var pending = new List<IOperation> { operation };
+            while (pending.Count > 0)
             {
-                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical:
-                    return Flatten(logical.LeftOperand).Concat(Flatten(logical.RightOperand));
-                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } boolEq
-                    when boolEq.LeftOperand.Type?.SpecialType == SpecialType.System_Boolean
-                        && boolEq.RightOperand.Type?.SpecialType == SpecialType.System_Boolean:
-                    return Flatten(boolEq.LeftOperand).Concat(Flatten(boolEq.RightOperand));
-                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
-                    return Flatten(negation.Operand);
-                case IConditionalOperation { WhenFalse: { } whenFalse } ternary:
-                    return Flatten(ternary.Condition).Concat(Flatten(ternary.WhenTrue)).Concat(Flatten(whenFalse));
-                case IInvocationOperation invocation when TryGetLinqQuantifierBody(invocation) is { } lambdaBody:
-                    return Flatten(lambdaBody);
-                case null:
-                    return Enumerable.Empty<IOperation>();
-                default:
-                    return new[] { stripped };
+                int last = pending.Count - 1;
+                var stripped = ValidityTests.StripConversions(pending[last]);
+                pending.RemoveAt(last);
+                switch (stripped)
+                {
+                    case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical:
+                        pending.Add(logical.RightOperand);
+                        pending.Add(logical.LeftOperand);
+                        break;
+                    case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } boolEq
+                        when boolEq.LeftOperand.Type?.SpecialType == SpecialType.System_Boolean
+                            && boolEq.RightOperand.Type?.SpecialType == SpecialType.System_Boolean:
+                        pending.Add(boolEq.RightOperand);
+                        pending.Add(boolEq.LeftOperand);
+                        break;
+                    case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
+                        pending.Add(negation.Operand);
+                        break;
+                    case IConditionalOperation { WhenFalse: { } whenFalse } ternary:
+                        pending.Add(whenFalse);
+                        pending.Add(ternary.WhenTrue);
+                        pending.Add(ternary.Condition);
+                        break;
+                    case IInvocationOperation invocation when TryGetLinqQuantifierBody(invocation) is { } lambdaBody:
+                        pending.Add(lambdaBody);
+                        break;
+                    case null:
+                        break;
+                    default:
+                        yield return stripped;
+                        break;
+                }
             }
         }
 
@@ -146,62 +162,68 @@ namespace UnnecessaryGuardGuard.Limits
             return null;
         }
 
-        private static IEnumerable<(IOperation Target, IOperation Constant, bool IsEquality)> PatternComparisons(IOperation subject, IPatternOperation pattern)
+        private static IEnumerable<(IOperation Target, IOperation Constant, bool IsEquality)> PatternComparisons(IOperation initialSubject, IPatternOperation initialPattern)
         {
-            switch (pattern)
+            var pending = new List<(IOperation Subject, IPatternOperation Pattern)> { (initialSubject, initialPattern) };
+            while (pending.Count > 0)
             {
-                case IRelationalPatternOperation relational:
-                    yield return (subject, relational.Value, false);
-                    break;
-                case IConstantPatternOperation constant:
-                    yield return (subject, constant.Value, true);
-                    break;
-                case INegatedPatternOperation negated:
-                    foreach (var inner in PatternComparisons(subject, negated.Pattern))
-                    {
-                        yield return inner;
-                    }
-
-                    break;
-                case IBinaryPatternOperation binary:
-                    foreach (var inner in PatternComparisons(subject, binary.LeftPattern).Concat(PatternComparisons(subject, binary.RightPattern)))
-                    {
-                        yield return inner;
-                    }
-
-                    break;
-                case IRecursivePatternOperation recursive:
-                    foreach (var inner in RecursivePatternComparisons(subject, recursive))
-                    {
-                        yield return inner;
-                    }
-
-                    break;
-                case IListPatternOperation listPattern:
-                    if (Literals.CountOfListPattern(listPattern) is { } count)
-                    {
-                        // [_] is Length == 1 and [_, _, ..] is Length >= 2 (owner, 20 Dec): the count is judged as the comparison it equals.
-                        yield return (subject, listPattern, count.IsEquality);
+                int last = pending.Count - 1;
+                var (subject, pattern) = pending[last];
+                pending.RemoveAt(last);
+                switch (pattern)
+                {
+                    case IRelationalPatternOperation relational:
+                        yield return (subject, relational.Value, false);
                         break;
-                    }
+                    case IConstantPatternOperation constant:
+                        yield return (subject, constant.Value, true);
+                        break;
+                    case INegatedPatternOperation negated:
+                        pending.Add((subject, negated.Pattern));
+                        break;
+                    case IBinaryPatternOperation binary:
+                        pending.Add((subject, binary.RightPattern));
+                        pending.Add((subject, binary.LeftPattern));
+                        break;
+                    case IRecursivePatternOperation recursive:
+                        PushRecursivePatternSubpatternsReversed(pending, subject, recursive);
+                        break;
+                    case IListPatternOperation listPattern:
+                        if (Literals.CountOfListPattern(listPattern) is { } count)
+                        {
+                            // [_] is Length == 1 and [_, _, ..] is Length >= 2 (owner, 20 Dec): the count is judged as the comparison it equals.
+                            yield return (subject, listPattern, count.IsEquality);
+                            break;
+                        }
 
-                    foreach (var inner in listPattern.Patterns.SelectMany(sub => PatternComparisons(subject, sub)))
-                    {
-                        yield return inner;
-                    }
+                        for (int i = listPattern.Patterns.Length - 1; i >= 0; i--)
+                        {
+                            pending.Add((subject, listPattern.Patterns[i]));
+                        }
 
-                    break;
-                default:
-                    break;
+                        break;
+                    default:
+                        break;
+                }
             }
         }
 
-        private static IEnumerable<(IOperation Target, IOperation Constant, bool IsEquality)> RecursivePatternComparisons(
+        private static void PushRecursivePatternSubpatternsReversed(
+            List<(IOperation Subject, IPatternOperation Pattern)> pending,
             IOperation subject,
-            IRecursivePatternOperation recursive) =>
-            recursive.PropertySubpatterns
-                .SelectMany(sub => PatternComparisons(sub.Member ?? subject, sub.Pattern))
-                .Concat(recursive.DeconstructionSubpatterns.SelectMany(sub => PatternComparisons(subject, sub)));
+            IRecursivePatternOperation recursive)
+        {
+            for (int i = recursive.DeconstructionSubpatterns.Length - 1; i >= 0; i--)
+            {
+                pending.Add((subject, recursive.DeconstructionSubpatterns[i]));
+            }
+
+            for (int i = recursive.PropertySubpatterns.Length - 1; i >= 0; i--)
+            {
+                var sub = recursive.PropertySubpatterns[i];
+                pending.Add((sub.Member ?? subject, sub.Pattern));
+            }
+        }
 
         // ArgumentOutOfRangeException.ThrowIfGreaterThan(value, other) and its kin refuse a value against another. The one-argument
         // ThrowIfNegative, ThrowIfZero and ThrowIfNegativeOrZero compare with zero, which E3 leaves out.

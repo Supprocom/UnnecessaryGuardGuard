@@ -26,6 +26,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>The footprint of the computation running on this thread, or null.</summary>
         public static Footprint? Current => _current;
 
+        /// <summary>Makes <paramref name="footprint"/> the current footprint on this thread until the returned scope is disposed.</summary>
+        public static Scope Enter(Footprint? footprint)
+        {
+            var previous = _current;
+            _current = footprint;
+            return new Scope(previous);
+        }
+
         /// <summary>Takes a kept answer's footprint: the computation running here has read what it read, and the compilation lists its dial places.</summary>
         public static void Use(Footprint reads)
         {
@@ -203,6 +211,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             return true;
+        }
+
+        /// <summary>Restores the previous current footprint without merging.</summary>
+        public readonly struct Scope : IDisposable
+        {
+            private readonly Footprint? _previous;
+
+            public Scope(Footprint? previous) => _previous = previous;
+
+            public void Dispose() => _current = _previous;
         }
 
         /// <summary>The running footprint; disposing restores the one around it and adds this one to it unless discarded.</summary>

@@ -1,73 +1,60 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using Microsoft.CodeAnalysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Analysis
 {
     /// <summary>
-    /// The analyzer walks code by recursion in many places, and a compiler thread on Windows has 1.5 MB of stack, so deeply nested
-    /// code overflowed it and ended the compiler process. Where a compilation holds code deeper than that stack takes, every action
-    /// runs on another thread whose stack is sized to the code. The thread is taken at the start of an action, before the action
-    /// sets anything of the thread (limits, dial counter, footprint), so nothing has to be carried over. A thread that has ended an
-    /// action waits for the next one: starting a thread for every action cost more than the actions. There are as many as actions
-    /// run at once. <c>Measure</c> says up to which depth this holds.
+    /// Runs work on the calling thread while the runtime reports sufficient execution stack, and hops onto a fresh background
+    /// worker thread when stack space runs low. A worker thread waits for the next hop so repeated hops reuse existing threads.
     /// </summary>
     internal static class DeepStack
     {
-        // UGG override: UGG7001
-        // Why: the source of the 200 is the stack of a compiler thread on Windows, 1.5 MB: code this shallow leaves over 7 KB of it for every level. It only chooses the thread an action runs on; no finding depends on it.
-        private const int ShallowLevels = 200;
+        private static readonly Func<bool> StackCheck = ResolveStackCheck();
 
-        // Room for the walkers' frames of one level of a tree; the stack is reserved, and only the used part takes memory. It only
-        // multiplies the measured depth and bounds no finding.
-        private const int BytesPerLevel = 16 * 1024;
-
-        private static readonly ConditionalWeakTable<Compilation, Lazy<int>> Sizes = new();
-
-        // The threads that wait for an action; locked for every use.
+        // The threads that wait for a hop; locked for every use.
         private static readonly List<Worker> Idle = new();
 
         [ThreadStatic]
         private static int _current;
 
         [ThreadStatic]
-        private static bool _onDeepThread;
+        private static bool _justHopped;
 
-        /// <summary>The stack the running action was given, for work it hands to other threads; 0 where any thread will do.</summary>
+        /// <summary>The stack value carried by the running action, for work it hands to other threads; 0 where none was supplied.</summary>
         public static int Current => _current;
 
-        /// <summary>The stack an action of <paramref name="compilation"/> needs; 0 where any thread will do.</summary>
-        public static int SizeFor(Compilation compilation) =>
-            Sizes.GetValue(compilation, static key => new Lazy<int>(() => Measure(key), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+        /// <summary>True when <c>RuntimeHelpers.TryEnsureSufficientExecutionStack</c> was bound directly from the runtime.</summary>
+        internal static bool UsesNativeTryEnsure => StackCheck.Method.DeclaringType == typeof(RuntimeHelpers);
 
-        /// <summary>Runs <paramref name="action"/> with at least <paramref name="size"/> bytes of stack.</summary>
+        /// <summary>
+        /// Returns 0 because execution stack sufficiency is checked dynamically at runtime via
+        /// <c>RuntimeHelpers.TryEnsureSufficientExecutionStack</c> instead of estimated from syntax depth.
+        /// </summary>
+        public static int SizeFor(Compilation compilation)
+        {
+            if (compilation is null)
+            {
+                throw new ArgumentNullException(nameof(compilation));
+            }
+
+            return 0;
+        }
+
+        /// <summary>Runs <paramref name="action"/> while carrying <paramref name="size"/> as <see cref="Current"/>, hopping threads only if stack runs low.</summary>
         public static void Run(int size, Action action)
         {
             var outer = _current;
             _current = size;
             try
             {
-                if (size == 0 || _onDeepThread)
-                {
-                    action();
-                    return;
-                }
-
-                var worker = Take(size);
-                try
-                {
-                    worker.Run(size, action);
-                }
-                finally
-                {
-                    lock (Idle)
-                    {
-                        Idle.Add(worker);
-                    }
-                }
+                RunOnSufficientStack(action);
             }
             finally
             {
@@ -75,57 +62,59 @@ namespace UnnecessaryGuardGuard.Analysis
             }
         }
 
-        // A waiting thread with enough stack (best fit), or a new one. If none is big enough, the smallest waiting thread ends, so that there are no more threads than have run at once.
-        private static Worker Take(int size)
+        /// <summary>Reports whether the current thread has enough execution stack to continue recursing.</summary>
+        internal static bool HasSufficientExecutionStack() => StackCheck();
+
+        /// <summary>Runs <paramref name="action"/> on the current thread when enough stack remains, or on a fresh worker thread otherwise.</summary>
+        internal static void RunOnSufficientStack(Action action) => RunOnSufficientStack(action, StackCheck);
+
+        /// <summary>Runs <paramref name="func"/> on the current thread when enough stack remains, or on a fresh worker thread otherwise.</summary>
+        internal static TResult RunOnSufficientStack<TResult>(Func<TResult> func) => RunOnSufficientStack(func, StackCheck);
+
+        /// <summary>Runs <paramref name="action"/> using <paramref name="checkStack"/> to decide whether to hop onto a fresh worker thread.</summary>
+        internal static void RunOnSufficientStack(Action action, Func<bool> checkStack)
         {
-            Worker? smaller = null;
-            lock (Idle)
+            if (checkStack())
             {
-                if (Idle.Count > 0)
+                if (_justHopped)
                 {
-                    Worker? best = null;
-                    int bestIndex = 0;
-                    Worker smallest = Idle[0];
-                    int smallestIndex = 0;
-                    for (int i = 0; i < Idle.Count; i++)
-                    {
-                        Worker candidate = Idle[i];
-                        if (candidate.Size < smallest.Size)
-                        {
-                            smallest = candidate;
-                            smallestIndex = i;
-                        }
-
-                        if (candidate.Size >= size && (best is null || candidate.Size < best.Size))
-                        {
-                            best = candidate;
-                            bestIndex = i;
-                        }
-                    }
-
-                    if (best is not null)
-                    {
-                        Idle.RemoveAt(bestIndex);
-                        return best;
-                    }
-
-                    smaller = smallest;
-                    Idle.RemoveAt(smallestIndex);
+                    _justHopped = false;
                 }
+
+                action();
+                return;
             }
 
-            smaller?.End();
-            return new Worker(size);
+            if (_justHopped)
+            {
+                throw new InsufficientExecutionStackException("A fresh thread still had insufficient execution stack to continue.");
+            }
+
+            RunOnWorker(action);
         }
 
-        private static int Measure(Compilation compilation)
+        /// <summary>Runs <paramref name="func"/> using <paramref name="checkStack"/> to decide whether to hop onto a fresh worker thread.</summary>
+        internal static TResult RunOnSufficientStack<TResult>(Func<TResult> func, Func<bool> checkStack)
         {
-            var depth = DepthOf(compilation);
+            TResult result = default!;
+            RunOnSufficientStack(
+                () => result = func(),
+                checkStack);
+            return result;
+        }
 
-            // A stack size is an int. Past it, 131,071 levels at 16 KB a level, the checked conversion throws inside the action; the
-            // compiler reports that as AD0001, a warning: the findings are missing, and the build does not fail by that alone. The code
-            // is never walked on a stack smaller than asked for.
-            return depth <= ShallowLevels ? 0 : checked((int)((long)depth * BytesPerLevel));
+        /// <summary>Fallback stack check for runtimes without <c>RuntimeHelpers.TryEnsureSufficientExecutionStack</c>.</summary>
+        internal static bool EnsureSufficientExecutionStackFallback()
+        {
+            try
+            {
+                RuntimeHelpers.EnsureSufficientExecutionStack();
+                return true;
+            }
+            catch (InsufficientExecutionStackException)
+            {
+                return false;
+            }
         }
 
         /// <summary>The deepest nesting of any tree of <paramref name="compilation"/>, measured with a stack of its own, not by recursion.</summary>
@@ -150,36 +139,115 @@ namespace UnnecessaryGuardGuard.Analysis
             return deepest;
         }
 
-        // One thread and the action it is given. It holds nothing of an action once that has ended.
+        private static Func<bool> ResolveStackCheck()
+        {
+            MethodInfo? method = typeof(RuntimeHelpers).GetMethod(
+                "TryEnsureSufficientExecutionStack",
+                BindingFlags.Public | BindingFlags.Static,
+                binder: null,
+                types: Type.EmptyTypes,
+                modifiers: null);
+            return method is not null && method.ReturnType == typeof(bool)
+                ? (Func<bool>)method.CreateDelegate(typeof(Func<bool>))
+                : EnsureSufficientExecutionStackFallback;
+        }
+
+        private static void RunOnWorker(Action action)
+        {
+            var limits = AnalysisLimits.Current;
+            var dials = DialHits.Current;
+            var footprint = Footprint.Current;
+            var receipt = SolveReceipt.Current;
+            var current = _current;
+            using ExecutionContext? executionContext = ExecutionContext.Capture();
+            var work = new WorkItem(current, limits, dials, footprint, receipt, executionContext, action);
+            var worker = Take();
+            try
+            {
+                worker.Run(work);
+            }
+            finally
+            {
+                lock (Idle)
+                {
+                    Idle.Add(worker);
+                }
+            }
+        }
+
+        private static Worker Take()
+        {
+            lock (Idle)
+            {
+                if (Idle.Count > 0)
+                {
+                    var last = Idle.Count - 1;
+                    var worker = Idle[last];
+                    Idle.RemoveAt(last);
+                    return worker;
+                }
+            }
+
+            return new Worker();
+        }
+
+        private sealed class WorkItem
+        {
+            public WorkItem(
+                int current,
+                AnalysisLimits limits,
+                DialHits? dials,
+                Footprint? footprint,
+                SolveReceipt.Builder? receipt,
+                ExecutionContext? executionContext,
+                Action action)
+            {
+                Current = current;
+                Limits = limits;
+                Dials = dials;
+                Footprint = footprint;
+                Receipt = receipt;
+                ExecutionContext = executionContext;
+                Action = action;
+            }
+
+            public int Current { get; }
+
+            public AnalysisLimits Limits { get; }
+
+            public DialHits? Dials { get; }
+
+            public Footprint? Footprint { get; }
+
+            public SolveReceipt.Builder? Receipt { get; }
+
+            public ExecutionContext? ExecutionContext { get; }
+
+            public Action Action { get; }
+        }
+
+        // One background thread and the work it is given. It holds nothing of an action once that has ended.
         private sealed class Worker
         {
             private readonly object _gate = new();
-            private Action? _action;
+            private WorkItem? _pending;
             private ExceptionDispatchInfo? _failure;
-            private int _asked;
-            private bool _ended;
 
-            public Worker(int size)
+            public Worker()
             {
-                Size = size;
-                // UGG override: UGG7001
-                // Why: the size is the measured depth of the code times 16 KB a level (BytesPerLevel), room for the walkers' frames; it bounds no finding. A size past int.MaxValue throws where it is computed and the compiler reports AD0001; if a level needs more than 16 KB, the stack overflows, which can't be caught and ends the compiler.
-                var thread = new Thread(Work, size) { IsBackground = true };
+                var thread = new Thread(Work) { IsBackground = true };
                 thread.Start();
             }
 
-            public int Size { get; }
-
-            /// <summary>Runs <paramref name="action"/> on this thread and returns when it has ended.</summary>
-            public void Run(int size, Action action)
+            /// <summary>Runs <paramref name="work"/> on this thread and returns when it has ended.</summary>
+            public void Run(WorkItem work)
             {
                 ExceptionDispatchInfo? failure;
                 lock (_gate)
                 {
-                    _asked = size;
-                    _action = action;
+                    _pending = work;
                     Monitor.PulseAll(_gate);
-                    while (_action is not null)
+                    while (_pending is not null)
                     {
                         _ = Monitor.Wait(_gate);
                     }
@@ -191,44 +259,68 @@ namespace UnnecessaryGuardGuard.Analysis
                 failure?.Throw();
             }
 
-            public void End()
-            {
-                lock (_gate)
-                {
-                    _ended = true;
-                    Monitor.PulseAll(_gate);
-                }
-            }
-
             private void Work()
             {
-                _onDeepThread = true;
                 lock (_gate)
                 {
-                    while (!_ended)
+                    while (true)
                     {
-                        if (_action is null)
+                        if (_pending is not { } work)
                         {
                             _ = Monitor.Wait(_gate);
                             continue;
                         }
 
-                        _current = _asked;
-                        try
-                        {
-                            _action();
-                        }
-#pragma warning disable CA1031 // Not swallowed: thrown again on the thread that asked.
-                        catch (Exception exception)
-#pragma warning restore CA1031
-                        {
-                            _failure = ExceptionDispatchInfo.Capture(exception);
-                        }
-
-                        _action = null;
+                        Execute(work);
+                        _pending = null;
                         Monitor.PulseAll(_gate);
                     }
                 }
+            }
+
+            private void Execute(WorkItem work)
+            {
+                try
+                {
+                    Invoke(work);
+                }
+#pragma warning disable CA1031 // Not swallowed: thrown again on the thread that asked.
+                catch (Exception exception)
+#pragma warning restore CA1031
+                {
+                    _failure = ExceptionDispatchInfo.Capture(exception);
+                }
+            }
+
+            private static void Invoke(WorkItem work)
+            {
+                _justHopped = true;
+                _current = work.Current;
+                try
+                {
+                    if (work.ExecutionContext is { } context)
+                    {
+                        ExecutionContext.Run(context, static state => InvokeWithThreadState((WorkItem)state!), work);
+                    }
+                    else
+                    {
+                        InvokeWithThreadState(work);
+                    }
+                }
+                finally
+                {
+                    _current = 0;
+                    _justHopped = false;
+                }
+            }
+
+            private static void InvokeWithThreadState(WorkItem work)
+            {
+                using var limitScope = AnalysisLimits.Enter(work.Limits);
+                using var dialScope = work.Dials?.Enter();
+                using var footprintScope = Footprint.Enter(work.Footprint);
+                using var receiptScope = SolveReceipt.Enter(work.Receipt);
+                work.Action();
             }
         }
     }

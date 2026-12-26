@@ -747,7 +747,10 @@ namespace UnnecessaryGuardGuard.Guards
                     && HasMatchingFinallyRemove(body, call.Instance, call.Arguments[0].Value);
             }
 
-            return _symbolFacts?.IsPure(target) == true || IsRestoredRecursionSetHelper(target, visited);
+            return _symbolFacts?.IsPure(target) == true
+                || (DeepStack.HasSufficientExecutionStack()
+                    ? IsRestoredRecursionSetHelper(target, visited)
+                    : DeepStack.RunOnSufficientStack(() => IsRestoredRecursionSetHelper(target, visited)));
         }
 
         private static bool HasMatchingFinallyRemove(IOperation body, IOperation? setInstance, IOperation addedArg) =>
@@ -1489,25 +1492,66 @@ namespace UnnecessaryGuardGuard.Guards
         // local the method builds, and the call is no log, print or throw.
         private bool HandsInputOn(IOperation statement, IOperation condition)
         {
-            if (statement is IForEachLoopOperation loop)
+            var outer = _loops;
+            var pending = new System.Collections.Generic.List<(IOperation Operation, ImmutableArray<LoopContext> Loops)>
             {
-                var outer = _loops;
-                _loops = outer.Add(new LoopContext(loop.Locals, isForEach: true, loop.Collection));
-                try
+                (statement, outer),
+            };
+            try
+            {
+                while (pending.Count > 0)
                 {
-                    return HandsInputOn(loop.Body, condition);
+                    int last = pending.Count - 1;
+                    var (current, loops) = pending[last];
+                    pending.RemoveAt(last);
+                    if (current is IForEachLoopOperation loop)
+                    {
+                        pending.Add((loop.Body, loops.Add(new LoopContext(loop.Locals, isForEach: true, loop.Collection))));
+                        continue;
+                    }
+
+                    if (current is IConditionalOperation or ILoopOperation or IBlockOperation)
+                    {
+                        PushLoopChildrenReversed(pending, current, loops);
+                        continue;
+                    }
+
+                    _loops = loops;
+                    if (StatementHandsInputOn(current, condition))
+                    {
+                        return true;
+                    }
                 }
-                finally
-                {
-                    _loops = outer;
-                }
+
+                return false;
+            }
+            finally
+            {
+                _loops = outer;
+            }
+        }
+
+        private static void PushLoopChildrenReversed(
+            System.Collections.Generic.List<(IOperation Operation, ImmutableArray<LoopContext> Loops)> pending,
+            IOperation node,
+            ImmutableArray<LoopContext> loops)
+        {
+            int start = pending.Count;
+            foreach (var child in node.ChildOperations)
+            {
+                pending.Add((child, loops));
             }
 
-            if (statement is IConditionalOperation or ILoopOperation or IBlockOperation)
+            for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
             {
-                return statement.ChildOperations.Any(child => HandsInputOn(child, condition));
+                var temp = pending[lo];
+                pending[lo] = pending[hi];
+                pending[hi] = temp;
             }
+        }
 
+        private bool StatementHandsInputOn(IOperation statement, IOperation condition)
+        {
             if (statement is not IExpressionStatementOperation { Operation: var expression })
             {
                 return false;
@@ -1539,7 +1583,9 @@ namespace UnnecessaryGuardGuard.Guards
 
             return body.DescendantsAndSelf().OfType<IExpressionStatementOperation>().Any(statement =>
                 statement.Operation is IInvocationOperation call
-                && (DoesWork(call.TargetMethod, visited)
+                && ((DeepStack.HasSufficientExecutionStack()
+                        ? DoesWork(call.TargetMethod, visited)
+                        : DeepStack.RunOnSufficientStack(() => DoesWork(call.TargetMethod, visited)))
                     || (!TryGetCompilationMethodBody(call.TargetMethod, out _)
                         && !TraceRule.IsTrace(SiteColumnRules.Of(_model.Compilation, "unknown", GuardKind.Skip, ImmutableArray.Create<IOperation>(statement), _returnType, null).Trace))));
         }

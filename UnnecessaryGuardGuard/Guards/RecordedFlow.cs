@@ -889,40 +889,85 @@ namespace UnnecessaryGuardGuard.Guards
                 return HoldsWhereTheDefaultIsTaken(condition, elseArm) ? Reach.Always : Reach.Conditional;
             }
 
+            private enum HoldFrameKind : byte
+            {
+                Eval,
+                And,
+                Or,
+            }
+
             // The condition (or its negation, for an else arm) is true whenever the left operand of the coalesce is null.
-            private bool HoldsWhereTheDefaultIsTaken(ExpressionSyntax condition, bool negate)
+            private bool HoldsWhereTheDefaultIsTaken(ExpressionSyntax initialCondition, bool initialNegate)
+            {
+                var frames = new List<(HoldFrameKind Kind, ExpressionSyntax? Condition, bool Negate)>
+                {
+                    (HoldFrameKind.Eval, initialCondition, initialNegate),
+                };
+                var values = new List<bool>();
+                while (frames.Count > 0)
+                {
+                    int last = frames.Count - 1;
+                    var (kind, condition, negate) = frames[last];
+                    frames.RemoveAt(last);
+                    if (kind == HoldFrameKind.Eval)
+                    {
+                        ExpandHoldNode(condition!, negate, frames, values);
+                        continue;
+                    }
+
+                    int valueLast = values.Count - 1;
+                    bool right = values[valueLast];
+                    values.RemoveAt(valueLast);
+                    valueLast = values.Count - 1;
+                    bool left = values[valueLast];
+                    values.RemoveAt(valueLast);
+                    values.Add(kind == HoldFrameKind.And ? left && right : left || right);
+                }
+
+                return values.Count > 0 && values[0];
+            }
+
+            private void ExpandHoldNode(
+                ExpressionSyntax condition,
+                bool negate,
+                List<(HoldFrameKind Kind, ExpressionSyntax? Condition, bool Negate)> frames,
+                List<bool> values)
             {
                 switch (condition)
                 {
                     case ParenthesizedExpressionSyntax parenthesized:
-                        return HoldsWhereTheDefaultIsTaken(parenthesized.Expression, negate);
+                        frames.Add((HoldFrameKind.Eval, parenthesized.Expression, negate));
+                        break;
                     case PrefixUnaryExpressionSyntax negation when negation.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.LogicalNotExpression):
-                        return HoldsWhereTheDefaultIsTaken(negation.Operand, !negate);
+                        frames.Add((HoldFrameKind.Eval, negation.Operand, !negate));
+                        break;
                     case BinaryExpressionSyntax either when either.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.LogicalOrExpression):
-                        return negate
-                            ? HoldsWhereTheDefaultIsTaken(either.Left, true) && HoldsWhereTheDefaultIsTaken(either.Right, true)
-                            : HoldsWhereTheDefaultIsTaken(either.Left, false) || HoldsWhereTheDefaultIsTaken(either.Right, false);
+                        frames.Add((negate ? HoldFrameKind.And : HoldFrameKind.Or, null, false));
+                        frames.Add((HoldFrameKind.Eval, either.Right, negate));
+                        frames.Add((HoldFrameKind.Eval, either.Left, negate));
+                        break;
                     case BinaryExpressionSyntax both when both.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.LogicalAndExpression):
-                        return negate
-                            ? HoldsWhereTheDefaultIsTaken(both.Left, true) || HoldsWhereTheDefaultIsTaken(both.Right, true)
-                            : HoldsWhereTheDefaultIsTaken(both.Left, false) && HoldsWhereTheDefaultIsTaken(both.Right, false);
+                        frames.Add((negate ? HoldFrameKind.Or : HoldFrameKind.And, null, false));
+                        frames.Add((HoldFrameKind.Eval, both.Right, negate));
+                        frames.Add((HoldFrameKind.Eval, both.Left, negate));
+                        break;
                     case IsPatternExpressionSyntax isPattern when IsTheLeftOperand(isPattern.Expression):
-                        return isPattern.Pattern switch
+                        values.Add(isPattern.Pattern switch
                         {
                             ConstantPatternSyntax { Expression: LiteralExpressionSyntax nullLiteral } when nullLiteral.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression) => !negate,
                             UnaryPatternSyntax { Pattern: ConstantPatternSyntax { Expression: LiteralExpressionSyntax notNull } } when notNull.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression) => negate,
                             _ => false,
-                        };
+                        });
+                        break;
                     case BinaryExpressionSyntax equality when equality.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.EqualsExpression) || equality.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NotEqualsExpression):
-                        {
-                            var againstNull = equality.Right.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression) ? equality.Left
-                                : equality.Left.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression) ? equality.Right : null;
-                            return againstNull is not null && IsTheLeftOperand(againstNull)
-                                && equality.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.EqualsExpression) != negate;
-                        }
-
+                        var againstNull = equality.Right.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression) ? equality.Left
+                            : equality.Left.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.NullLiteralExpression) ? equality.Right : null;
+                        values.Add(againstNull is not null && IsTheLeftOperand(againstNull)
+                            && equality.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.EqualsExpression) != negate);
+                        break;
                     default:
-                        return false;
+                        values.Add(false);
+                        break;
                 }
             }
 

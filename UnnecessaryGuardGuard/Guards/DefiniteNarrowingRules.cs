@@ -382,17 +382,23 @@ namespace UnnecessaryGuardGuard.Guards
             HashSet<IParameterSymbol> parameters,
             HashSet<ILocalSymbol> seenLocals)
         {
-            foreach (var node in NodesWithoutNestedFunctions(root))
+            var queue = new Queue<IOperation>();
+            queue.Enqueue(root);
+            while (queue.Count > 0)
             {
-                if (node is IParameterReferenceOperation parameter)
+                var current = queue.Dequeue();
+                foreach (var node in NodesWithoutNestedFunctions(current))
                 {
-                    parameters.Add(parameter.Parameter);
-                }
-                else if (node is ILocalReferenceOperation local
-                    && seenLocals.Add(local.Local)
-                    && localInits.TryGetValue(local.Local, out var init))
-                {
-                    CollectParameters(init, localInits, parameters, seenLocals);
+                    if (node is IParameterReferenceOperation parameter)
+                    {
+                        parameters.Add(parameter.Parameter);
+                    }
+                    else if (node is ILocalReferenceOperation local
+                        && seenLocals.Add(local.Local)
+                        && localInits.TryGetValue(local.Local, out var init))
+                    {
+                        queue.Enqueue(init);
+                    }
                 }
             }
         }
@@ -429,17 +435,32 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static IEnumerable<IOperation> NodesWithoutNestedFunctions(IOperation root)
         {
-            yield return root;
-            foreach (var child in root.ChildOperations)
+            var pending = new List<IOperation> { root };
+            while (pending.Count > 0)
             {
-                if (child is IAnonymousFunctionOperation or ILocalFunctionOperation)
+                int last = pending.Count - 1;
+                var current = pending[last];
+                pending.RemoveAt(last);
+                yield return current;
+                if (current.ChildOperations.Count == 0)
                 {
                     continue;
                 }
 
-                foreach (var nested in NodesWithoutNestedFunctions(child))
+                int start = pending.Count;
+                foreach (var child in current.ChildOperations)
                 {
-                    yield return nested;
+                    if (child is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
+                    {
+                        pending.Add(child);
+                    }
+                }
+
+                for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
+                {
+                    var temp = pending[lo];
+                    pending[lo] = pending[hi];
+                    pending[hi] = temp;
                 }
             }
         }

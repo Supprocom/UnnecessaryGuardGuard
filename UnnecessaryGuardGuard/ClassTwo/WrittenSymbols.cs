@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.ClassTwo
 {
@@ -14,13 +15,29 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return written;
         }
 
-        private static void Visit(IOperation operation, ISet<IOperation>? ignored, HashSet<ISymbol> written)
+        private static void Visit(IOperation root, ISet<IOperation>? ignored, HashSet<ISymbol> written)
         {
-            if (ignored is not null && ignored.Contains(operation))
+            var pending = new List<IOperation> { root };
+            while (pending.Count > 0)
             {
-                return;
-            }
+                int last = pending.Count - 1;
+                IOperation operation = pending[last];
+                pending.RemoveAt(last);
+                if (ignored is not null && ignored.Contains(operation))
+                {
+                    continue;
+                }
 
+                Collect(operation, written);
+                if (operation.ChildOperations.Count > 0)
+                {
+                    OperationWalk.PushChildrenReversed(pending, operation);
+                }
+            }
+        }
+
+        private static void Collect(IOperation operation, HashSet<ISymbol> written)
+        {
             switch (operation)
             {
                 case IAssignmentOperation assignment:
@@ -57,11 +74,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     break;
                 default:
                     break;
-            }
-
-            foreach (var child in operation.ChildOperations)
-            {
-                Visit(child, ignored, written);
             }
         }
 

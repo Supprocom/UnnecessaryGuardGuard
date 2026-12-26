@@ -157,25 +157,43 @@ namespace UnnecessaryGuardGuard.Guards
 
             public bool Visit(IOperation root)
             {
-                if (!NodeIsReportOnly(root))
+                var pending = new List<IOperation> { root };
+                while (pending.Count > 0)
                 {
-                    return false;
-                }
-
-                foreach (var child in root.ChildOperations)
-                {
-                    if (child is IAnonymousFunctionOperation or ILocalFunctionOperation)
-                    {
-                        continue;
-                    }
-
-                    if (!Visit(child))
+                    int last = pending.Count - 1;
+                    var node = pending[last];
+                    pending.RemoveAt(last);
+                    if (!NodeIsReportOnly(node))
                     {
                         return false;
+                    }
+
+                    if (node.ChildOperations.Count > 0)
+                    {
+                        PushNonFunctionChildrenReversed(pending, node);
                     }
                 }
 
                 return true;
+            }
+
+            private static void PushNonFunctionChildrenReversed(List<IOperation> pending, IOperation node)
+            {
+                int start = pending.Count;
+                foreach (var child in node.ChildOperations)
+                {
+                    if (child is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
+                    {
+                        pending.Add(child);
+                    }
+                }
+
+                for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
+                {
+                    var temp = pending[lo];
+                    pending[lo] = pending[hi];
+                    pending[hi] = temp;
+                }
             }
 
             // Every written field is private, is referenced only inside the code that was followed, and no reflection route reaches it.
@@ -345,7 +363,10 @@ namespace UnnecessaryGuardGuard.Guards
                     _followedSyntax.Add(syntax);
                     var wasInCallee = _inCallee;
                     _inCallee = true;
-                    if (!Visit(body))
+                    var ok = DeepStack.HasSufficientExecutionStack()
+                        ? Visit(body)
+                        : DeepStack.RunOnSufficientStack(() => Visit(body));
+                    if (!ok)
                     {
                         _inCallee = wasInCallee;
                         return false;

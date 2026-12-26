@@ -71,16 +71,37 @@ namespace UnnecessaryGuardGuard.Contracts
             return nested;
         }
 
-        private void Visit(IOperation operation, IMethodSymbol? function, IOperation functionRoot)
+        private void Visit(IOperation root, IMethodSymbol? initialFunction, IOperation initialRoot)
+        {
+            var pending = new List<(IOperation Operation, IMethodSymbol? Function, IOperation FunctionRoot)>
+            {
+                (root, initialFunction, initialRoot),
+            };
+            while (pending.Count > 0)
+            {
+                int last = pending.Count - 1;
+                var (operation, function, functionRoot) = pending[last];
+                pending.RemoveAt(last);
+                switch (operation)
+                {
+                    case IAnonymousFunctionOperation lambda:
+                        PushChildrenReversed(pending, lambda, lambda.Symbol, lambda);
+                        break;
+                    case ILocalFunctionOperation local:
+                        PushChildrenReversed(pending, local, local.Symbol, local);
+                        break;
+                    default:
+                        VisitOperation(operation, function, functionRoot);
+                        PushChildrenReversed(pending, operation, function, functionRoot);
+                        break;
+                }
+            }
+        }
+
+        private void VisitOperation(IOperation operation, IMethodSymbol? function, IOperation functionRoot)
         {
             switch (operation)
             {
-                case IAnonymousFunctionOperation lambda:
-                    VisitNested(lambda, lambda.Symbol);
-                    return;
-                case ILocalFunctionOperation local:
-                    VisitNested(local, local.Symbol);
-                    return;
                 case IInvocationOperation invocation:
                     CheckArguments(invocation.Arguments, invocation.TargetMethod, function, functionRoot);
                     break;
@@ -126,18 +147,30 @@ namespace UnnecessaryGuardGuard.Contracts
                 default:
                     break;
             }
-
-            foreach (var child in operation.ChildOperations)
-            {
-                Visit(child, function, functionRoot);
-            }
         }
 
-        private void VisitNested(IOperation function, IMethodSymbol symbol)
+        private static void PushChildrenReversed(
+            List<(IOperation Operation, IMethodSymbol? Function, IOperation FunctionRoot)> pending,
+            IOperation node,
+            IMethodSymbol? function,
+            IOperation functionRoot)
         {
-            foreach (var child in function.ChildOperations)
+            if (node.ChildOperations.Count == 0)
             {
-                Visit(child, symbol, function);
+                return;
+            }
+
+            int start = pending.Count;
+            foreach (var child in node.ChildOperations)
+            {
+                pending.Add((child, function, functionRoot));
+            }
+
+            for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
+            {
+                var temp = pending[lo];
+                pending[lo] = pending[hi];
+                pending[hi] = temp;
             }
         }
 
