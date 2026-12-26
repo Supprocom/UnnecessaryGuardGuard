@@ -90,6 +90,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
+            return ProveLaterGuard(context, scope, start, part, others);
+        }
+
+        private static ProofResult ProveLaterGuard(ProofContext context, GuardScope scope, FactState start, FirePart part, FactState others)
+        {
             (GuardSite Site, IBlockOperation List, int Index)? found = LaterCoveringGuard(context, scope, others, part);
             if (found is not { } later)
             {

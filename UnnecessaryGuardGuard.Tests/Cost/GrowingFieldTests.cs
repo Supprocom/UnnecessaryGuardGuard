@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
             var found = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, new UggAnalyzer()).ConfigureAwait(true);
 
-            Assert.DoesNotContain(found, d => d.Id == "AD0001");
+            Assert.DoesNotContain(found, d => string.Equals(d.Id, "AD0001", System.StringComparison.Ordinal));
         }
     }
 }

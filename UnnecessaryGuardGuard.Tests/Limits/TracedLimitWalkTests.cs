@@ -10,23 +10,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 {
     public sealed class TracedLimitWalkTests
     {
-        // Twelve methods that call each other in a ring, each with a limit: what is worked out once stays worked out.
-        [Fact]
-        public async Task ARingOfCallsIsWalkedOnceForAllItsLimitsAsync()
-        {
-            var asked = 0;
-            void Count(ISymbol symbol)
-            {
-                if (string.Equals(symbol.ContainingType?.Name, "RingOfTwelve", StringComparison.Ordinal))
-                {
-                    Interlocked.Increment(ref asked);
-                }
-            }
-
-            TracedLimits.Asking += Count;
-            try
-            {
-                await AnalyzerHarness.RunAsync(""""
+        private const string RingSource = """"
             using System.IO;
 
             public static class RingOfTwelve
@@ -133,7 +117,25 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     return next;
                 }
             }
-            """").ConfigureAwait(true);
+            """";
+
+        // Twelve methods that call each other in a ring, each with a limit: what is worked out once stays worked out.
+        [Fact]
+        public async Task ARingOfCallsIsWalkedOnceForAllItsLimitsAsync()
+        {
+            var asked = 0;
+            void Count(ISymbol symbol)
+            {
+                if (string.Equals(symbol.ContainingType?.Name, "RingOfTwelve", StringComparison.Ordinal))
+                {
+                    Interlocked.Increment(ref asked);
+                }
+            }
+
+            TracedLimits.Asking += Count;
+            try
+            {
+                await AnalyzerHarness.RunAsync(RingSource).ConfigureAwait(true);
             }
             finally
             {

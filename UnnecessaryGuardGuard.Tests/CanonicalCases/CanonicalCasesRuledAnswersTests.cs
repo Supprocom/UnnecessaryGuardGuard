@@ -4,6 +4,7 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 {
     /// <summary>Three findings of CSharp2CUDA ruled false, each with its twins (entries CSHARP2CUDA-1 to 3).</summary>
+    [Trait("Lane", "Canonical")]
     public sealed class CanonicalCasesRuledAnswersTests
     {
         // CC-2271: CSHARP2CUDA-1: every empty answer is logged where it is made, and the fourth is a full path; against CC-2272 no empty return lacks a log.

@@ -11,19 +11,6 @@ using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Limits
 {
-    /// <summary>What the use of a size shows about the bound.</summary>
-    internal enum SizeofVerdict
-    {
-        /// <summary>The bound is about the bytes or bits of the type: the size is its source.</summary>
-        Connected,
-
-        /// <summary>The use doesn't show what the bound counts.</summary>
-        Unshown,
-
-        /// <summary>The bound counts something else.</summary>
-        Other,
-    }
-
     /// <summary>
     /// A size (<c>sizeof</c>, <c>Unsafe.SizeOf</c>, <c>Marshal.SizeOf</c>) is the source of a bound about bytes or bits, not of a count of
     /// elements or of events. What the bound counts is read from where the value is used, by symbol and type.
@@ -507,7 +494,7 @@ namespace UnnecessaryGuardGuard.Limits
                         }
                         else
                         {
-                            found.Take(property.Name == "Position" ? SizeofVerdict.Unshown : OfSequence(instance.Type));
+                            found.Take(string.Equals(property.Name, "Position", StringComparison.Ordinal) ? SizeofVerdict.Unshown : OfSequence(instance.Type));
                         }
 
                         break;
@@ -564,6 +551,11 @@ namespace UnnecessaryGuardGuard.Limits
                     current = current.Parent!;
                 }
 
+                ReadUseParent(current, offset, found);
+            }
+
+            private void ReadUseParent(IOperation current, bool offset, Count found)
+            {
                 switch (current.Parent)
                 {
                     case IBinaryOperation binary when IsBitOperation(binary.OperatorKind)

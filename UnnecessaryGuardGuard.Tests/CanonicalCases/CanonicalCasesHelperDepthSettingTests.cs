@@ -3,6 +3,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 {
+    [Trait("Lane", "Canonical")]
     public class CanonicalCasesHelperDepthSettingTests
     {
         // CC-1769: each of four helpers adds to the next one's result, so a non-finite p gives a non-finite result.

@@ -46,21 +46,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             // Any two of the values may be x and n - x. A Min is within both of them; a pick is within n only when every value it can
             // hand back is that x or that difference.
             IOperation[] values = read.Values.Select(UnwrapNumeric).ToArray();
-            TrackedValue? small = null;
-            TrackedValue? total = null;
-            IBinaryOperation? difference = null;
-            foreach (IOperation one in values)
-            {
-                foreach (IOperation other in values)
-                {
-                    if (difference is null && TryMatch(context, one, other, out TrackedValue? matched, out TrackedValue? whole, out IBinaryOperation? subtraction))
-                    {
-                        (small, total, difference) = (matched, whole, subtraction);
-                    }
-                }
-            }
-
-            if (small is null || total is null || difference is null || total.Equals(key) || total.Kind is not (TrackedKind.Local or TrackedKind.Parameter))
+            if (!TryFindDifference(context, values, out TrackedValue? small, out TrackedValue? total, out IBinaryOperation? difference)
+                || total.Equals(key)
+                || total.Kind is not (TrackedKind.Local or TrackedKind.Parameter))
             {
                 return null;
             }
@@ -94,6 +82,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return PredicateKey.CreateHalfRelation(read.Min, key, total, read.MaxExactExclusive);
+        }
+
+        private static bool TryFindDifference(
+            FactContext context,
+            IOperation[] values,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TrackedValue? small,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TrackedValue? total,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IBinaryOperation? difference)
+        {
+            small = null;
+            total = null;
+            difference = null;
+            foreach (IOperation one in values)
+            {
+                foreach (IOperation other in values)
+                {
+                    if (difference is null && TryMatch(context, one, other, out TrackedValue? matched, out TrackedValue? whole, out IBinaryOperation? subtraction))
+                    {
+                        (small, total, difference) = (matched, whole, subtraction);
+                    }
+                }
+            }
+
+            return small is not null && total is not null && difference is not null;
         }
 
         // The value under the conversions that give an integer from an integer or a floating-point value.

@@ -599,5 +599,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // END_CITED
             }
             """";
+
+        [Fact(DisplayName = "CC-1970")]
+        public Task CC1970Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-1970",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.Class1NeverTrue,
+                Source1970);
     }
 }

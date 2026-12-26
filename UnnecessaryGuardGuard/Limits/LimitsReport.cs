@@ -214,7 +214,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            if (descriptor.Id == UggDescriptors.LiteralBound.Id && Literals.IsUnshownSizeAt(location, _state.Compilation))
+            if (string.Equals(descriptor.Id, UggDescriptors.LiteralBound.Id, StringComparison.Ordinal) && Literals.IsUnshownSizeAt(location, _state.Compilation))
             {
                 EmitInfo(DiagnosticIds.LiteralBound, location, message, replaces);
                 return;

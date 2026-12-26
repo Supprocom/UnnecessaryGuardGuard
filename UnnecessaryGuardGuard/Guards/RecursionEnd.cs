@@ -38,6 +38,7 @@ namespace UnnecessaryGuardGuard.Guards
             public ImmutableArray<ISymbol> Path { get; }
         }
 
+        /// <summary>True when the condition stops a recursion that only passes its input over.</summary>
         /// <param name="method">The method that holds the condition.</param>
         /// <param name="condition">The condition.</param>
         /// <param name="goesOnWhenTrue">Whether <paramref name="region"/> runs when the condition holds.</param>
@@ -468,7 +469,7 @@ namespace UnnecessaryGuardGuard.Guards
                 ? new[] { (Step.Into, new List<IParameterSymbol>(), (Place?)new Place(value, path)) }
                 : Enumerable.Empty<(Step, List<IParameterSymbol>, Place?)>();
 
-        private static IEnumerable<(Step Towards, List<IParameterSymbol> Fixed, Place? Tested)> Ends(IOperation sized) =>
+        private static (Step Towards, List<IParameterSymbol> Fixed, Place? Tested)[] Ends(IOperation sized) =>
             new[] { (Step.Into, new List<IParameterSymbol>(), (Place?)new Place(sized, ImmutableArray<ISymbol>.Empty)) };
 
         // The number of elements of an array, a string, a span or a collection, told by the member's symbol.

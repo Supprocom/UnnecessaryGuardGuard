@@ -62,11 +62,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     $"static void M{i}(int limit, int[] a) {{ if (a.Length > limit) return; M{(i + 1) % methods}(limit, a); M{(i + 2) % methods}(limit, a); }} ");
             }
 
-            var tree = CSharpSyntaxTree.ParseText(source.Append('}').ToString());
+            var tree = CSharpSyntaxTree.ParseText(source.Append('}').ToString(), cancellationToken: TestContext.Current.CancellationToken);
             var compilation = CSharpCompilation.Create("sizes", new[] { tree }, new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
-            var size = tree.GetRoot().DescendantNodes().OfType<SizeOfExpressionSyntax>().Single();
+            var size = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<SizeOfExpressionSyntax>().Single();
 
-            var (_, steps) = SizeofBound.Trace(compilation.GetSemanticModel(tree).GetOperation(size)!, compilation);
+            var (_, steps) = SizeofBound.Trace(compilation.GetSemanticModel(tree).GetOperation(size, TestContext.Current.CancellationToken)!, compilation);
 
             // Each method's parameter once, with its three uses, and the comparison's other side.
             Assert.InRange(steps, methods, methods * 8);

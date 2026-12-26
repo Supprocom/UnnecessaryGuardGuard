@@ -129,86 +129,104 @@ namespace UnnecessaryGuardGuard.Limits
                     continue;
                 }
 
-                switch (parent)
+                var step = StepParent(ref current, parent, ref signal);
+                if (step is { } decided)
                 {
-                    case ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Guard, current):
-                        return signal.Sign == Sign.Answer && GuardTells(arm, signal.Past);
-                    case IConversionOperation or IParenthesizedOperation or ISwitchExpressionArmOperation or ISwitchExpressionOperation
-                        or IInterpolationOperation or IInterpolatedStringOperation:
-                        break;
-                    case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } when signal.Sign == Sign.Answer:
-                        signal = signal with { Past = !signal.Past, Kind = Negated(signal.Kind) };
-                        break;
-                    case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical
-                        when signal.Sign == Sign.Answer:
-                        // `strict && violations.Count > 0`: where the other side says no, what was kept is lost, unless it records that itself.
-                        if (signal.Kept && signal.Past == (logical.OperatorKind == BinaryOperatorKind.ConditionalAnd)
-                            && !Traces(ImmutableArray.Create(ReferenceEquals(logical.LeftOperand, current) ? logical.RightOperand : logical.LeftOperand)))
-                        {
-                            return false;
-                        }
-
-                        if (signal.Past is null && logical.LeftOperand is IBinaryOperation left && logical.RightOperand is IBinaryOperation right
-                            && IsComparison(left.OperatorKind) && IsComparison(right.OperatorKind))
-                        {
-                            signal = signal with { Past = logical.OperatorKind == BinaryOperatorKind.ConditionalOr };
-                        }
-
-                        break;
-                    case IBinaryOperation comparison when signal.Sign == Sign.Present && IsComparison(comparison.OperatorKind)
-                        && (ConstantReads.IsNull(ValidityTests.StripConversions(comparison.LeftOperand) ?? comparison.LeftOperand)
-                            || ConstantReads.IsNull(ValidityTests.StripConversions(comparison.RightOperand) ?? comparison.RightOperand)):
-                        signal = new Signal(Sign.Answer, comparison.OperatorKind == BinaryOperatorKind.NotEquals, Kept: true);
-                        break;
-                    case IBinaryOperation text when signal.Sign != Sign.Answer && text.Type?.SpecialType == SpecialType.System_String:
-                        break;
-                    // How many it holds, compared with a number: what the comparison says of a filled collection and not of an empty one.
-                    case IPropertyReferenceOperation { Parent: IBinaryOperation counted } count when signal.Sign == Sign.Filled && IsCount(count.Property):
-                        if (WhenFilled(counted, ReferenceEquals(counted.LeftOperand, count)) is not { } filled)
-                        {
-                            return false;
-                        }
-
-                        signal = new Signal(Sign.Answer, filled, Kept: true);
-                        current = counted;
-                        continue;
-                    case IIsPatternOperation test when signal.Sign != Sign.Answer:
-                        signal = new Signal(Sign.Answer, !IsNullPattern(test.Pattern), Kept: true);
-                        break;
-                    // `x?.Ask()`: what the call answers is what the whole expression answers.
-                    case IConditionalAccessOperation access when ReferenceEquals(access.WhenNotNull, current):
-                        break;
-                    case IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current):
-                        return signal.Sign == Sign.Answer && ArmTells(conditional, signal);
-                    case IConditionalOperation:
-                        break;
-                    case IThrowOperation:
-                        return true;
-                    case IForEachLoopOperation each when signal.Sign == Sign.Filled && ReferenceEquals(each.Collection, current):
-                        return Traces(ImmutableArray.Create(each.Body));
-                    case IReturnOperation { Kind: OperationKind.Return }:
-                        return CallersTell(current, signal);
-                    case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:
-                        return ReadsTell(declarator.Symbol, signal);
-                    case ISimpleAssignmentOperation write when ReferenceEquals(write.Value, current):
-                        return write.Target switch
-                        {
-                            ILocalReferenceOperation local => ReadsTell(local.Local, signal),
-                            IFieldReferenceOperation field => ReadsTell(field.Field, signal),
-                            _ => false,
-                        };
-                    case IArgumentOperation argument:
-                        return ArgumentTells(argument, signal);
-                    case IObjectCreationOperation when signal.Sign != Sign.Answer:
-                        break;
-                    default:
-                        return false;
+                    return decided;
                 }
 
                 current = parent;
             }
 
             return false;
+        }
+
+        private bool? StepParent(ref IOperation current, IOperation parent, ref Signal signal)
+        {
+            switch (parent)
+            {
+                case ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Guard, current):
+                    return signal.Sign == Sign.Answer && GuardTells(arm, signal.Past);
+                case IConversionOperation or IParenthesizedOperation or ISwitchExpressionArmOperation or ISwitchExpressionOperation
+                    or IInterpolationOperation or IInterpolatedStringOperation:
+                    return null;
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } when signal.Sign == Sign.Answer:
+                    signal = signal with { Past = !signal.Past, Kind = Negated(signal.Kind) };
+                    return null;
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical
+                    when signal.Sign == Sign.Answer:
+                    // `strict && violations.Count > 0`: where the other side says no, what was kept is lost, unless it records that itself.
+                    if (signal.Kept && signal.Past == (logical.OperatorKind == BinaryOperatorKind.ConditionalAnd)
+                        && !Traces(ImmutableArray.Create(ReferenceEquals(logical.LeftOperand, current) ? logical.RightOperand : logical.LeftOperand)))
+                    {
+                        return false;
+                    }
+
+                    if (signal.Past is null && logical.LeftOperand is IBinaryOperation left && logical.RightOperand is IBinaryOperation right
+                        && IsComparison(left.OperatorKind) && IsComparison(right.OperatorKind))
+                    {
+                        signal = signal with { Past = logical.OperatorKind == BinaryOperatorKind.ConditionalOr };
+                    }
+
+                    return null;
+                case IBinaryOperation comparison when signal.Sign == Sign.Present && IsComparison(comparison.OperatorKind)
+                    && (ConstantReads.IsNull(ValidityTests.StripConversions(comparison.LeftOperand) ?? comparison.LeftOperand)
+                        || ConstantReads.IsNull(ValidityTests.StripConversions(comparison.RightOperand) ?? comparison.RightOperand)):
+                    signal = new Signal(Sign.Answer, comparison.OperatorKind == BinaryOperatorKind.NotEquals, Kept: true);
+                    return null;
+                case IBinaryOperation text when signal.Sign != Sign.Answer && text.Type?.SpecialType == SpecialType.System_String:
+                    return null;
+                // How many it holds, compared with a number: what the comparison says of a filled collection and not of an empty one.
+                case IPropertyReferenceOperation { Parent: IBinaryOperation counted } count when signal.Sign == Sign.Filled && IsCount(count.Property):
+                    if (WhenFilled(counted, ReferenceEquals(counted.LeftOperand, count)) is not { } filled)
+                    {
+                        return false;
+                    }
+
+                    signal = new Signal(Sign.Answer, filled, Kept: true);
+                    current = counted;
+                    return null;
+                default:
+                    return StepTerminalParent(current, parent, ref signal);
+            }
+        }
+
+        private bool? StepTerminalParent(IOperation current, IOperation parent, ref Signal signal)
+        {
+            switch (parent)
+            {
+                case IIsPatternOperation test when signal.Sign != Sign.Answer:
+                    signal = new Signal(Sign.Answer, !IsNullPattern(test.Pattern), Kept: true);
+                    return null;
+                // `x?.Ask()`: what the call answers is what the whole expression answers.
+                case IConditionalAccessOperation access when ReferenceEquals(access.WhenNotNull, current):
+                    return null;
+                case IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current):
+                    return signal.Sign == Sign.Answer && ArmTells(conditional, signal);
+                case IConditionalOperation:
+                    return null;
+                case IThrowOperation:
+                    return true;
+                case IForEachLoopOperation each when signal.Sign == Sign.Filled && ReferenceEquals(each.Collection, current):
+                    return Traces(ImmutableArray.Create(each.Body));
+                case IReturnOperation { Kind: OperationKind.Return }:
+                    return CallersTell(current, signal);
+                case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:
+                    return ReadsTell(declarator.Symbol, signal);
+                case ISimpleAssignmentOperation write when ReferenceEquals(write.Value, current):
+                    return write.Target switch
+                    {
+                        ILocalReferenceOperation local => ReadsTell(local.Local, signal),
+                        IFieldReferenceOperation field => ReadsTell(field.Field, signal),
+                        _ => false,
+                    };
+                case IArgumentOperation argument:
+                    return ArgumentTells(argument, signal);
+                case IObjectCreationOperation when signal.Sign != Sign.Answer:
+                    return null;
+                default:
+                    return false;
+            }
         }
 
         private bool IsCount(IPropertySymbol property) =>
@@ -468,7 +486,7 @@ namespace UnnecessaryGuardGuard.Limits
             return false;
         }
 
-        private bool ReturnsNullElsewhere(IOperation returned)
+        private static bool ReturnsNullElsewhere(IOperation returned)
         {
             var root = returned;
             while (root.Parent is { } parent and not ILocalFunctionOperation)

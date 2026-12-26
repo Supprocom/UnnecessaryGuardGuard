@@ -20,7 +20,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         {
             var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, ContractTestSupport.Wrap(members));
             var found = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, new UggAnalyzer()).ConfigureAwait(true);
-            return found.Where(d => d.Id == "UGG6003").ToArray();
+            return found.Where(d => string.Equals(d.Id, "UGG6003", System.StringComparison.Ordinal)).ToArray();
         }
 
         [Theory]
@@ -35,7 +35,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
         {
             var finding = Assert.Single(await RunAsync(Chain(9, "x + 1f")));
             Assert.Equal(DiagnosticSeverity.Info, finding.Severity);
-            Assert.Contains("ugg_limit_cross_method_depth = 8", finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+            Assert.Contains("ugg_limit_cross_method_depth = 8", finding.GetMessage(System.Globalization.CultureInfo.InvariantCulture), System.StringComparison.Ordinal);
         }
 
         [Fact]
@@ -78,7 +78,7 @@ namespace UnnecessaryGuardGuard.Tests.Contracts
                 + "private static void Put1(float x, out float r) { Put2(x, out r); }\nprivate static void Put2(float x, out float r) { Put3(x, out r); }\n"
                 + "private static void Put3(float x, out float r) { Put4(x, out r); }\nprivate static void Put4(float x, out float r) { r = 0.5f; }\n"));
             var found = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, new UggAnalyzer()).ConfigureAwait(true);
-            Assert.DoesNotContain(found, d => d.Id == "UGG6001");
+            Assert.DoesNotContain(found, d => string.Equals(d.Id, "UGG6001", System.StringComparison.Ordinal));
         }
     }
 }

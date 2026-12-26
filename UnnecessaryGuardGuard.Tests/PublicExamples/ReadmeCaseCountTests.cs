@@ -21,19 +21,19 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
                 .Select(File.ReadAllText)
                 .ToList();
             var cases = sources
-                .SelectMany(static source => Regex.Matches(source, "\"(CC-\\d+)\",\\s*CanonicalCaseHarness\\.Verdict\\.MustNotFireNeededGuard\\b", RegexOptions.CultureInvariant, MatchTime))
-                .Select(static match => match.Groups[1].Value)
+                .SelectMany(static source => Regex.Matches(source, "\"(?<id>CC-\\d+)\",\\s*CanonicalCaseHarness\\.Verdict\\.MustNotFireNeededGuard\\b", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, MatchTime))
+                .Select(static match => match.Groups["id"].Value)
                 .Distinct(StringComparer.Ordinal)
                 .Count();
 
             // A case that names the verdict in another way than the one counted above must not slip past the count.
-            var verdicts = sources.Sum(static source => Regex.Matches(source, "\\bVerdict\\.MustNotFireNeededGuard,", RegexOptions.CultureInvariant, MatchTime).Count);
+            var verdicts = sources.Sum(static source => Regex.Count(source, "\\bVerdict\\.MustNotFireNeededGuard,", RegexOptions.CultureInvariant, MatchTime));
             var harness = File.ReadAllText(Path.Combine(root, "UnnecessaryGuardGuard.Tests", "CanonicalCases", "CanonicalCaseHarness.cs"));
-            Assert.Equal(verdicts - Regex.Matches(harness, "\\bVerdict\\.MustNotFireNeededGuard,", RegexOptions.CultureInvariant, MatchTime).Count, cases);
+            Assert.Equal(verdicts - Regex.Count(harness, "\\bVerdict\\.MustNotFireNeededGuard,", RegexOptions.CultureInvariant, MatchTime), cases);
 
-            var stated = Regex.Match(File.ReadAllText(Path.Combine(root, "README.md")), "(\\d+) test cases contain a guard that is needed", RegexOptions.CultureInvariant, MatchTime);
+            var stated = Regex.Match(File.ReadAllText(Path.Combine(root, "README.md")), "(?<count>\\d+) test cases contain a guard that is needed", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, MatchTime);
             Assert.True(stated.Success, "README.md no longer says how many test cases contain a needed guard.");
-            Assert.Equal(cases.ToString(CultureInfo.InvariantCulture), stated.Groups[1].Value);
+            Assert.Equal(cases.ToString(CultureInfo.InvariantCulture), stated.Groups["count"].Value);
         }
     }
 }

@@ -122,7 +122,9 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                 }
                 """).ConfigureAwait(true);
 
-            Assert.Equal(new[] { "order", "order" }, found.Where(one => one.Id == "UGG5001").Select(one => one.Location.SourceTree!.GetText().ToString(one.Location.SourceSpan)));
+            Assert.Equal(TwoOrders, found.Where(one => string.Equals(one.Id, "UGG5001", System.StringComparison.Ordinal)).Select(one => one.Location.SourceTree!.GetText().ToString(one.Location.SourceSpan)), System.StringComparer.Ordinal);
         }
+
+        private static readonly string[] TwoOrders = ["order", "order"];
     }
 }

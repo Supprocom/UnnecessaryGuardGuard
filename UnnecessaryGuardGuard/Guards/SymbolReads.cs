@@ -153,8 +153,8 @@ namespace UnnecessaryGuardGuard.Guards
                     var next = new Question();
                     if (_before.Count > 0)
                     {
-                        walk.Join(next, _before[_before.Count - 1]);
-                        walk.Join(next, Read(_before.Count - 1));
+                        Traversal.Join(next, _before[_before.Count - 1]);
+                        Traversal.Join(next, Read(_before.Count - 1));
                     }
 
                     _before.Add(next);
@@ -172,8 +172,8 @@ namespace UnnecessaryGuardGuard.Guards
                     var next = new Question();
                     if (_after.Count > 0)
                     {
-                        walk.Join(next, _after[_after.Count - 1]);
-                        walk.Join(next, Read(count - _after.Count));
+                        Traversal.Join(next, _after[_after.Count - 1]);
+                        Traversal.Join(next, Read(count - _after.Count));
                     }
 
                     _after.Add(next);
@@ -258,7 +258,7 @@ namespace UnnecessaryGuardGuard.Guards
                 Join(user, question);
             }
 
-            public void Join(Question user, Question part)
+            public static void Join(Question user, Question part)
             {
                 user.Waits = true;
                 part.Users.Add(user);
@@ -272,7 +272,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            public void Raise(Question question, LoudSinkOutcome outcome)
+            public static void Raise(Question question, LoudSinkOutcome outcome)
             {
                 if (Compare(outcome, question.Value) <= 0)
                 {
@@ -349,10 +349,42 @@ namespace UnnecessaryGuardGuard.Guards
             var depth = question.Depth;
             if (depth > AnalysisLimits.Current.CrossMethodDepth)
             {
-                walk.Raise(question, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.HopCap));
+                Traversal.Raise(question, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.HopCap));
                 return;
             }
 
+            EvaluatePendingReads(walk, subject, without, question, depth);
+            if (walk.Settled)
+            {
+                return;
+            }
+
+            var reads = subject.Reads.All;
+            if (without.From < without.To)
+            {
+                Traversal.Join(question, subject.Before(walk, without.From));
+                Traversal.Join(question, subject.After(walk, without.To));
+            }
+            else
+            {
+                Traversal.Join(question, subject.Before(walk, reads.Count));
+            }
+
+            if (subject.Symbol is IParameterSymbol parameter
+                && (parameter.RefKind is RefKind.Out or RefKind.Ref || parameter.Type.IsReferenceType))
+            {
+                if (subject.Callers is null)
+                {
+                    subject.Callers = new Question();
+                    FollowCallerArgumentsOfParameter(walk, subject.Callers, parameter, depth);
+                }
+
+                Traversal.Join(question, subject.Callers);
+            }
+        }
+
+        private static void EvaluatePendingReads(Traversal walk, Subject subject, (int From, int To) without, Question question, int depth)
+        {
             var reads = subject.Reads.All;
             for (var i = subject.LeftOut.Count - 1; i >= 0 && !walk.Settled; i--)
             {
@@ -377,39 +409,12 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            if (walk.Settled)
-            {
-                return;
-            }
-
-            if (without.From < without.To)
-            {
-                walk.Join(question, subject.Before(walk, without.From));
-                walk.Join(question, subject.After(walk, without.To));
-            }
-            else
-            {
-                walk.Join(question, subject.Before(walk, reads.Count));
-            }
-
-            if (subject.Symbol is IParameterSymbol parameter
-                && (parameter.RefKind is RefKind.Out or RefKind.Ref || parameter.Type.IsReferenceType))
-            {
-                if (subject.Callers is null)
-                {
-                    subject.Callers = new Question();
-                    FollowCallerArgumentsOfParameter(walk, subject.Callers, parameter, depth);
-                }
-
-                walk.Join(question, subject.Callers);
-            }
-
             // Raised here at once, so that a loud read ends the start before anything is built over the other reads.
             void Evaluate(int index)
             {
                 var read = subject.Read(index);
                 EvaluateReadSyntax(walk, read, reads[index], depth);
-                walk.Raise(question, read.Value);
+                Traversal.Raise(question, read.Value);
             }
         }
 
@@ -484,7 +489,7 @@ namespace UnnecessaryGuardGuard.Guards
             switch (top.Parent)
             {
                 case IThrowOperation:
-                    walk.Raise(into, LoudSinkOutcome.ProvenLoud);
+                    Traversal.Raise(into, LoudSinkOutcome.ProvenLoud);
                     break;
                 case IArgumentOperation argument:
                     EvaluateArgumentSink(walk, into, argument, depth);
@@ -589,7 +594,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || SiteColumnRules.IsLogging(walk.Compilation, call)
                 || SiteColumnRules.IsDiagnosticReport(walk.Compilation, call))
             {
-                walk.Raise(into, LoudSinkOutcome.ProvenLoud);
+                Traversal.Raise(into, LoudSinkOutcome.ProvenLoud);
                 return;
             }
 
@@ -623,7 +628,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (stored.Unknown)
             {
-                walk.Raise(into, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, Kind: UnprovenKind.Reason));
+                Traversal.Raise(into, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, Kind: UnprovenKind.Reason));
             }
         }
 
@@ -650,7 +655,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             // A callee UGG can't read is opaque: whether it reports what it is given is unknown, whichever library it is in.
-            walk.Raise(into, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, call.TargetMethod));
+            Traversal.Raise(into, new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.UnresolvedCall, call.TargetMethod));
         }
 
         private static void EvaluateConditionalSink(
@@ -691,7 +696,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (nodes.Any(node => SiteColumnRules.IsThrowing(walk.Compilation, node))
                 || nodes.OfType<IInvocationOperation>().Any(call => SiteColumnRules.IsLogging(walk.Compilation, call) || SiteColumnRules.IsDiagnosticReport(walk.Compilation, call)))
             {
-                walk.Raise(into, LoudSinkOutcome.ProvenLoud);
+                Traversal.Raise(into, LoudSinkOutcome.ProvenLoud);
                 return;
             }
 
@@ -798,13 +803,13 @@ namespace UnnecessaryGuardGuard.Guards
                     return;
                 }
 
-                walk.Join(question, part);
+                Traversal.Join(question, part);
             }
 
             if (calls.Count > 0)
             {
                 question.Complete = true;
-                walk.Raise(question, question.Parts!.Keys.First());
+                Traversal.Raise(question, question.Parts!.Keys.First());
             }
         }
 
@@ -849,7 +854,7 @@ namespace UnnecessaryGuardGuard.Guards
             return order != 0 ? order : Nullable.Compare(left.Kind, right.Kind);
         }
 
-        private static IReadOnlyList<SyntaxNode> ReadsOf(Compilation compilation, ISymbol symbol) => ReadListOf(compilation, symbol).All;
+        private static List<SyntaxNode> ReadsOf(Compilation compilation, ISymbol symbol) => ReadListOf(compilation, symbol).All;
 
         private static ReadList ReadListOf(Compilation compilation, ISymbol symbol)
         {
@@ -878,7 +883,7 @@ namespace UnnecessaryGuardGuard.Guards
                 All = all;
             }
 
-            public IReadOnlyList<SyntaxNode> All { get; }
+            public List<SyntaxNode> All { get; }
 
             /// <summary>The run of reads inside <paramref name="statement"/>, its end excluded; (0, 0) when it holds none.</summary>
             public (int From, int To) Within(SyntaxNode statement)

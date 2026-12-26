@@ -61,14 +61,21 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
             return feed;
         }
 
+        public static async Task<BuiltProject> BuildAsync(IReadOnlyDictionary<string, string> files, string nullable = "enable", string extra = "", string? editorConfig = null)
+        {
+            var name = "P" + Guid.NewGuid().ToString("N");
+            var built = await BuildAllAsync(new Dictionary<string, Example>(StringComparer.Ordinal) { [name] = new(files, extra, nullable, editorConfig) }, name).ConfigureAwait(false);
+            return built[name];
+        }
+
         /// <summary>
         /// Builds every example, each a project of its own, against the packed package in one <c>dotnet build</c> of one solution: one restore, and a
         /// project that fails to build does not stop the others. Every example's result is read from its own folder and its own lines of the log.
         /// </summary>
-        public static async Task<IReadOnlyDictionary<string, BuiltProject>> BuildAllAsync(IReadOnlyDictionary<string, Example> examples)
+        public static async Task<IReadOnlyDictionary<string, BuiltProject>> BuildAllAsync(IReadOnlyDictionary<string, Example> examples, string folderName = "examples")
         {
             var feed = await FeedAsync().ConfigureAwait(false);
-            var root = Path.Combine(Root, "examples");
+            var root = Path.Combine(Root, folderName);
             var packages = Path.Combine(Root, "packages");
             var solution = new StringBuilder("<Solution>\n");
             foreach (var (name, example) in examples)
@@ -79,7 +86,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
                     Path.Combine(folder, name + ".csproj"),
                     "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <OutputType>Library</OutputType>\n    <AssemblyName>App</AssemblyName>\n    <Nullable>" + example.Nullable + "</Nullable>\n    <ImplicitUsings>disable</ImplicitUsings>\n    <IsPackable>false</IsPackable>\n    <EnableNETAnalyzers>false</EnableNETAnalyzers>\n"
                     + "    <NuGetAudit>false</NuGetAudit>\n    <RestoreSources>" + feed + "</RestoreSources>\n    <RestorePackagesPath>" + packages + "</RestorePackagesPath>\n    <ErrorLog>" + Path.Combine(folder, "app.sarif") + ",version=2.1</ErrorLog>\n  </PropertyGroup>\n"
-                    + "  <ItemGroup>\n    <PackageReference Include=\"" + PackageId + "\" Version=\"0.1.2\" PrivateAssets=\"all\" />\n  </ItemGroup>\n" + example.Extra + "</Project>\n").ConfigureAwait(false);
+                    + "  <ItemGroup>\n    <PackageReference Include=\"" + PackageId + "\" Version=\"0.1.3\" PrivateAssets=\"all\" />\n  </ItemGroup>\n" + example.Extra + "</Project>\n").ConfigureAwait(false);
                 foreach (var file in example.Files)
                 {
                     await File.WriteAllTextAsync(Path.Combine(folder, file.Key), file.Value).ConfigureAwait(false);

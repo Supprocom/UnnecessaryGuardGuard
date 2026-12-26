@@ -146,7 +146,7 @@ namespace UnnecessaryGuardGuard.Overrides
                     continue;
                 }
 
-                if (rest.Any())
+                if (rest.Count > 0)
                 {
                     shared = rest.ToImmutableArray();
                     rest.Clear();

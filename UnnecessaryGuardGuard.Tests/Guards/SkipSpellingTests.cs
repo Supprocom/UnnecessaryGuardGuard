@@ -83,7 +83,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var source = "using System;\nusing System.Collections.Generic;\npublic sealed class Teller { private readonly List<ulong> _seen = new(); public void Offer(ulong seq) { " + offer + " } }\n"
                 + "public static class C { public static void M(ulong seq, int kind, Teller teller) { if (kind != 2) { teller.Offer(seq); } } }\n";
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            Assert.Equal(warns, all.Any(d => d.Id == "UGG3105" && d.Severity >= DiagnosticSeverity.Warning));
+            Assert.Equal(warns, all.Any(d => string.Equals(d.Id, "UGG3105", System.StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning));
         }
 
         [Theory]
@@ -94,7 +94,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             var source = Type("public static List<ulong> Observe(Page page, Learner learner) { " + statements + " }");
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
-            Assert.Contains(all, d => d.Id == id);
+            Assert.Contains(all, d => string.Equals(d.Id, id, System.StringComparison.Ordinal));
         }
 
         [Fact]
@@ -107,7 +107,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             foreach (var method in new[] { "public void A(Target target) { if (target.Symbol is not null) { Register(target); } }", "public void B(Target target) { if (target.Symbol is null) { return; } Register(target); }" })
             {
                 var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), "#nullable enable\n" + Head + method + " }\n").ConfigureAwait(true);
-                verdicts.Add(string.Join(";", all.Where(d => d.Id == "UGG3105").Select(d => d.Severity + " " + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))));
+                verdicts.Add(string.Join(";", all.Where(d => string.Equals(d.Id, "UGG3105", System.StringComparison.Ordinal)).Select(d => d.Severity + " " + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture))));
             }
 
             Assert.Equal(verdicts[1], verdicts[0]);
