@@ -148,13 +148,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
-            using (Footprint.Recording rec = Footprint.Record(out _))
+            using (DialHits.Holding held = DialHits.Hold())
             {
+                using Footprint.Recording rec = Footprint.Record(out _);
                 if (!ExecuteReceiptReplay(backingFacts, receipt))
                 {
                     rec.Discard();
                     return false;
                 }
+
+                held.List();
             }
 
             _activeReceipt?.Merge(receipt);
@@ -450,7 +453,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return DialCuts.None;
             }
 
-            Footprint.Current?.Add(lazy.Value.Reads);
+            Footprint.Use(lazy.Value.Reads);
             return lazy.Value.Cuts;
         }
 
@@ -480,7 +483,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return DialCuts.None;
             }
 
-            Footprint.Current?.Add(lazy.Value.Reads);
+            Footprint.Use(lazy.Value.Reads);
             return lazy.Value.Cuts;
         }
 
@@ -489,7 +492,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (_topFacts.TryGetValue(key, out Lazy<TopFactEntry>? existing) && existing.IsValueCreated)
             {
                 TopFactEntry ready = existing.Value;
-                Footprint.Current?.Add(ready.Reads);
+                Footprint.Use(ready.Reads);
                 return ready;
             }
 
@@ -498,7 +501,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 target => new Lazy<TopFactEntry>(
                     () => _across.TopFacts.Find(target, _mode, _removedByTree) ?? ComputeTopFact(target),
                     LazyThreadSafetyMode.ExecutionAndPublication)).Value;
-            Footprint.Current?.Add(answer.Reads);
+            Footprint.Use(answer.Reads);
             return answer;
         }
 
@@ -537,7 +540,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (_topPure.TryGetValue(key, out Lazy<TopPureEntry>? existing) && existing.IsValueCreated)
             {
                 TopPureEntry ready = existing.Value;
-                Footprint.Current?.Add(ready.Reads);
+                Footprint.Use(ready.Reads);
                 return ready;
             }
 
@@ -546,7 +549,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 target => new Lazy<TopPureEntry>(
                     () => _across.TopPure.Find(target, _mode, _removedByTree) ?? ComputeTopPure(target),
                     LazyThreadSafetyMode.ExecutionAndPublication)).Value;
-            Footprint.Current?.Add(answer.Reads);
+            Footprint.Use(answer.Reads);
             return answer;
         }
 
@@ -827,7 +830,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             Dictionary<TKey, Entry<T>> local = slot.SelectLocal(request);
             if (local.TryGetValue(key, out Entry<T>? seen))
             {
-                Footprint.Current?.Add(seen.Reads);
+                Footprint.Use(seen.Reads);
                 request.Seen(seen);
                 return seen.Value;
             }
@@ -840,7 +843,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (cached is not null && request.CanReuse(cached))
             {
-                Footprint.Current?.Add(cached.Reads);
+                Footprint.Use(cached.Reads);
                 request.Reuse(cached);
                 _ = request.RecordLocal(slot.SelectLocal, id, key, new Entry<T>(cached.Value, Tainted: false, DialCuts.None, cached.Closure, request.NextOrder(), cached.Height, request.Depth, 0, cached.Reads, cached.Cost, cached.Peak, ContextFreeAtDepth: false, ImmutableArray<LocalWrite>.Empty));
                 return cached.Value;
@@ -848,7 +851,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (slot.SharedAtDepth.TryGetValue((key, request.Depth), out SharedAtDepth<T>? depthCached) && request.CanReuseAtDepth(depthCached))
             {
-                Footprint.Current?.Add(depthCached.Reads);
+                Footprint.Use(depthCached.Reads);
                 request.ReuseAtDepth(depthCached);
                 return depthCached.Value;
             }
@@ -1410,6 +1413,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
             }
 
+            private readonly HashSet<ClosureKey> _sliceIds = new();
+
+            private readonly List<LocalWrite> _slice = new();
+
             private ImmutableArray<LocalWrite> CollectDistinctWrites(int startIndex)
             {
                 int count = Writes.Count - startIndex;
@@ -1418,18 +1425,19 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return ImmutableArray<LocalWrite>.Empty;
                 }
 
-                var seenIds = new HashSet<ClosureKey>();
-                ImmutableArray<LocalWrite>.Builder builder = ImmutableArray.CreateBuilder<LocalWrite>(count);
+                // Every frame asks this, so the set and the list it is collected in are the request's own, cleared each time.
+                _sliceIds.Clear();
+                _slice.Clear();
                 for (int i = startIndex; i < Writes.Count; i++)
                 {
                     LocalWrite write = Writes[i];
-                    if (seenIds.Add(write.Id))
+                    if (_sliceIds.Add(write.Id))
                     {
-                        builder.Add(write);
+                        _slice.Add(write);
                     }
                 }
 
-                return builder.ToImmutable();
+                return ImmutableArray.CreateRange(_slice);
             }
 
             /// <summary>The budget check: false while steps remain. A check that fails is a cut-off.</summary>
@@ -1736,7 +1744,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (own.TryGetValue(key, out Lazy<Tracked<TValue>>? existing) && existing.IsValueCreated)
             {
                 Tracked<TValue> ready = existing.Value;
-                Footprint.Current?.Add(ready.Reads);
+                Footprint.Use(ready.Reads);
                 return ready.Value;
             }
 
@@ -1766,7 +1774,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                         return computed;
                     },
                     LazyThreadSafetyMode.PublicationOnly)).Value;
-            Footprint.Current?.Add(answer.Reads);
+            Footprint.Use(answer.Reads);
             return answer.Value;
         }
     }

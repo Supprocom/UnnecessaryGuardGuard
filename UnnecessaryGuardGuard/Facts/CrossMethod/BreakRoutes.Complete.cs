@@ -21,12 +21,10 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             /// <summary>Joins what the walk saw with what the declarations say, and closes the starts and entries over the calls.</summary>
             public BreakRoutes Complete(CallIndex index)
             {
-                AddDeclaredDeserializable();
+                ScanSourceTypeAttributes(index);
                 CloseUninvited();
                 AddUninvitedEdges();
                 CloseHanded(index);
-                AddUnsafeAccessors(index);
-                AddCallbackEdges();
                 AddPointerWrites();
                 AddPointerCalls();
                 AddWritesByType();
@@ -41,34 +39,96 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             private static Location LocationOf(AttributeData attribute, ISymbol fallback) =>
                 attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? fallback.Locations.FirstOrDefault() ?? Location.None;
 
-            // R2: a type that declares itself deserializable, with no call needed. The attribute's namespace says so.
-            private void AddDeclaredDeserializable()
+            // R2, callbacks and Amendment c in one pass over SourceTypes: deserializable declarations, [UnmanagedCallersOnly] callbacks, and [UnsafeAccessor] routes.
+            private void ScanSourceTypeAttributes(CallIndex index)
             {
                 foreach (INamedTypeSymbol type in SourceTypes)
                 {
-                    foreach (ISymbol symbol in new ISymbol[] { type }.Concat(type.GetMembers().Where(member => member is IFieldSymbol or IPropertySymbol or IMethodSymbol { MethodKind: MethodKind.Constructor })))
+                    CheckDeserializerAttributes(type, type);
+                    foreach (ISymbol member in type.GetMembers())
                     {
-                        foreach (AttributeData attribute in symbol.GetAttributes())
+                        switch (member)
                         {
-                            if (IsDeserializerAttribute(attribute))
-                            {
-                                var site = new RouteSite(RouteKind.DeclaredDeserializable, LocationOf(attribute, symbol));
-                                AddUninvited(type, site);
-                                AddNamedByAttribute(attribute, site);
-                            }
+                            case IFieldSymbol or IPropertySymbol:
+                                CheckDeserializerAttributes(type, member);
+                                break;
+                            case IMethodSymbol method:
+                                CheckMethodAttributes(index, type, method);
+                                break;
+                            default:
+                                break;
                         }
                     }
                 }
 
-                foreach (AttributeData attribute in _compilation.Assembly.GetAttributes().Where(IsDeserializerAttribute))
+                foreach (AttributeData attribute in _compilation.Assembly.GetAttributes())
                 {
-                    AddNamedByAttribute(attribute, new RouteSite(RouteKind.DeclaredDeserializable, LocationOf(attribute, _compilation.Assembly)));
+                    if (attribute.AttributeClass is { } cls && IsDeserializerAttribute(cls))
+                    {
+                        AddNamedByAttribute(attribute, new RouteSite(RouteKind.DeclaredDeserializable, LocationOf(attribute, _compilation.Assembly)));
+                    }
                 }
             }
 
-            private bool IsDeserializerAttribute(AttributeData attribute) =>
-                attribute.AttributeClass is { } cls
-                && (UnderSdk(cls, DeserializerNamespaces) || IsNamed(cls, "System.SerializableAttribute"));
+            private void CheckDeserializerAttributes(INamedTypeSymbol type, ISymbol symbol)
+            {
+                foreach (AttributeData attribute in symbol.GetAttributes())
+                {
+                    if (attribute.AttributeClass is { } cls && IsDeserializerAttribute(cls))
+                    {
+                        RecordDeclaredDeserializable(type, attribute, symbol);
+                    }
+                }
+            }
+
+            private void CheckMethodAttributes(CallIndex index, INamedTypeSymbol type, IMethodSymbol method)
+            {
+                bool isConstructor = method.MethodKind == MethodKind.Constructor;
+                bool isCallback = false;
+                AttributeData? unsafeAccessor = null;
+                foreach (AttributeData attribute in method.GetAttributes())
+                {
+                    if (attribute.AttributeClass is not { } cls)
+                    {
+                        continue;
+                    }
+
+                    if (isConstructor && IsDeserializerAttribute(cls))
+                    {
+                        RecordDeclaredDeserializable(type, attribute, method);
+                    }
+
+                    if (!isCallback && IsNamed(cls, "System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute"))
+                    {
+                        isCallback = true;
+                    }
+
+                    if (unsafeAccessor is null && IsNamed(cls, "System.Runtime.CompilerServices.UnsafeAccessorAttribute"))
+                    {
+                        unsafeAccessor = attribute;
+                    }
+                }
+
+                if (isCallback)
+                {
+                    AddCallbackEdge(method);
+                }
+
+                if (unsafeAccessor is not null)
+                {
+                    AddUnsafeAccessor(index, method, unsafeAccessor);
+                }
+            }
+
+            private void RecordDeclaredDeserializable(INamedTypeSymbol type, AttributeData attribute, ISymbol symbol)
+            {
+                var site = new RouteSite(RouteKind.DeclaredDeserializable, LocationOf(attribute, symbol));
+                AddUninvited(type, site);
+                AddNamedByAttribute(attribute, site);
+            }
+
+            private bool IsDeserializerAttribute(INamedTypeSymbol cls) =>
+                UnderSdk(cls, DeserializerNamespaces) || IsNamed(cls, "System.SerializableAttribute");
 
             private void AddNamedByAttribute(AttributeData attribute, RouteSite site)
             {
@@ -84,6 +144,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // The types of the fields and properties of an uninvited type are uninvited too: the deserializer fills them.
             private void CloseUninvited()
             {
+                var seenByType = new Dictionary<INamedTypeSymbol, HashSet<RouteSite>>(_routes.Uninvited.Count, SymbolEqualityComparer.Default);
+                foreach (KeyValuePair<INamedTypeSymbol, List<RouteSite>> pair in _routes.Uninvited)
+                {
+                    seenByType.Add(pair.Key, new HashSet<RouteSite>(pair.Value));
+                }
+
                 var pending = new Queue<INamedTypeSymbol>(_routes.Uninvited.Keys);
                 while (pending.Count > 0)
                 {
@@ -92,15 +158,22 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     foreach (INamedTypeSymbol next in HeldTypes(type))
                     {
                         bool changed = false;
+                        HashSet<RouteSite> seen;
+                        if (!_routes.Uninvited.TryGetValue(next, out List<RouteSite>? nextSites))
+                        {
+                            nextSites = new List<RouteSite>();
+                            _routes.Uninvited.Add(next, nextSites);
+                            seen = new HashSet<RouteSite>();
+                            seenByType.Add(next, seen);
+                        }
+                        else
+                        {
+                            seen = seenByType[next];
+                        }
+
                         foreach (RouteSite site in sites)
                         {
-                            if (!_routes.Uninvited.TryGetValue(next, out List<RouteSite>? nextSites))
-                            {
-                                nextSites = new List<RouteSite>();
-                                _routes.Uninvited.Add(next, nextSites);
-                            }
-
-                            if (!nextSites.Contains(site))
+                            if (seen.Add(site))
                             {
                                 nextSites.Add(site);
                                 changed = true;
@@ -229,98 +302,93 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 foreach (KeyValuePair<INamedTypeSymbol, List<RouteSite>> uninvited in _routes.Uninvited)
                 {
-                    foreach (RouteSite site in uninvited.Value)
+                    List<RouteSite> sites = uninvited.Value;
+                    if (sites.Count == 0)
                     {
-                        AddEdgesToMembers(uninvited.Key, site);
+                        continue;
                     }
-                }
-            }
 
-            private void AddEdgesToMembers(INamedTypeSymbol type, RouteSite site)
-            {
-                foreach (ISymbol member in type.GetMembers())
-                {
-                    switch (member)
+                    foreach (ISymbol member in uninvited.Key.GetMembers())
                     {
-                        case IFieldSymbol { IsStatic: false, IsConst: false } field:
-                            _routes.AddEdge(field, site, null);
-                            break;
-                        case IPropertySymbol { IsStatic: false } property:
-                            _routes.AddEdge(property, site, null);
-                            break;
-                        case IMethodSymbol { MethodKind: MethodKind.Constructor } constructor:
-                            foreach (IParameterSymbol parameter in constructor.Parameters)
-                            {
-                                _routes.AddEdge(parameter, site, null);
-                            }
-
-                            break;
-                        default:
-                            break;
-                    }
-                }
-            }
-
-            private void AddCallbackEdges()
-            {
-                foreach (IMethodSymbol method in SourceTypes.SelectMany(type => type.GetMembers().OfType<IMethodSymbol>()))
-                {
-                    if (method.GetAttributes().Any(attribute => attribute.AttributeClass is { } cls && IsNamed(cls, "System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute")))
-                    {
-                        var site = new RouteSite(RouteKind.Interop, LocationOf(method));
-                        foreach (IParameterSymbol parameter in method.Parameters)
+                        switch (member)
                         {
-                            _routes.AddEdge(parameter, site, null);
-                        }
+                            case IFieldSymbol { IsStatic: false, IsConst: false } field:
+                                AddEdges(field, sites);
+                                break;
+                            case IPropertySymbol { IsStatic: false } property:
+                                AddEdges(property, sites);
+                                break;
+                            case IMethodSymbol { MethodKind: MethodKind.Constructor } constructor:
+                                foreach (IParameterSymbol parameter in constructor.Parameters)
+                                {
+                                    AddEdges(parameter, sites);
+                                }
 
-                        _callbacks.Add((new RouteSite(RouteKind.Entry, LocationOf(method)), new List<IMethodSymbol> { method.OriginalDefinition }));
+                                break;
+                            default:
+                                break;
+                        }
                     }
                 }
+            }
+
+            private void AddEdges(ISymbol member, List<RouteSite> sites)
+            {
+                foreach (RouteSite site in sites)
+                {
+                    _routes.AddEdge(member, site, null);
+                }
+            }
+
+            private void AddCallbackEdge(IMethodSymbol method)
+            {
+                var site = new RouteSite(RouteKind.Interop, LocationOf(method));
+                foreach (IParameterSymbol parameter in method.Parameters)
+                {
+                    _routes.AddEdge(parameter, site, null);
+                }
+
+                _callbacks.Add((new RouteSite(RouteKind.Entry, LocationOf(method)), new List<IMethodSymbol> { method.OriginalDefinition }));
             }
 
             // Amendment c: a method with [UnsafeAccessor] is a route to the member it names, with the values at its call sites.
-            private void AddUnsafeAccessors(CallIndex index)
+            private void AddUnsafeAccessor(CallIndex index, IMethodSymbol accessor, AttributeData attribute)
             {
-                foreach (IMethodSymbol accessor in SourceTypes.SelectMany(type => type.GetMembers().OfType<IMethodSymbol>()))
+                // UGG override: UGG7001
+                // Why: the source of the 1 is the constructor of System.Runtime.CompilerServices.UnsafeAccessorAttribute(UnsafeAccessorKind kind): it has exactly one positional argument, the kind; the number is that arity, not a limit.
+                if (attribute.ConstructorArguments.Length < 1 || ConstantReads.TypedStructOf<int>(attribute.ConstructorArguments[0]) is not { } kind)
                 {
-                    AttributeData? attribute = accessor.GetAttributes().FirstOrDefault(candidate =>
-                        candidate.AttributeClass is { } cls && IsNamed(cls, "System.Runtime.CompilerServices.UnsafeAccessorAttribute"));
-                    // UGG override: UGG7001
-                    // Why: the source of the 1 is the constructor of System.Runtime.CompilerServices.UnsafeAccessorAttribute(UnsafeAccessorKind kind): it has exactly one positional argument, the kind; the number is that arity, not a limit.
-                    if (attribute is null || attribute.ConstructorArguments.Length < 1 || ConstantReads.TypedStructOf<int>(attribute.ConstructorArguments[0]) is not { } kind)
-                    {
-                        continue;
-                    }
+                    return;
+                }
 
-                    var site = new RouteSite(RouteKind.Reflection, LocationOf(attribute, accessor));
-                    string name = ConstantReads.TypedClassOf<string>(attribute.NamedArguments.FirstOrDefault(pair => string.Equals(pair.Key, "Name", StringComparison.Ordinal)).Value) ?? accessor.Name;
-                    bool isConstructor = kind == 0;
-                    bool isMethod = kind is UnsafeAccessorMethod or UnsafeAccessorStaticMethod;
-                    ITypeSymbol? targetType = isConstructor ? accessor.ReturnType : accessor.Parameters.FirstOrDefault()?.Type;
-                    if (targetType is not INamedTypeSymbol owner || !IsInSource(owner))
-                    {
-                        continue;
-                    }
+                var site = new RouteSite(RouteKind.Reflection, LocationOf(attribute, accessor));
+                string name = ConstantReads.TypedClassOf<string>(attribute.NamedArguments.FirstOrDefault(pair => string.Equals(pair.Key, "Name", StringComparison.Ordinal)).Value) ?? accessor.Name;
+                bool isConstructor = kind == 0;
+                bool isMethod = kind is UnsafeAccessorMethod or UnsafeAccessorStaticMethod;
+                ITypeSymbol? targetType = isConstructor ? accessor.ReturnType : accessor.Parameters.FirstOrDefault()?.Type;
+                if (targetType is not INamedTypeSymbol owner || !IsInSource(owner))
+                {
+                    return;
+                }
 
-                    IEnumerable<ISymbol> members = MembersOf(
-                        new[] { owner.OriginalDefinition },
-                        isConstructor ? null : name,
-                        isConstructor ? MemberKinds.Constructor : isMethod ? MemberKinds.Method : MemberKinds.Field,
-                        instance: true,
-                        isStatic: true,
-                        inherited: true).ToList();
-                    if (!members.Any())
-                    {
-                        _routes.AddUnresolved(site, ScopeOf(new[] { owner }), isMethod || isConstructor ? ReachMask.Parameters : ReachMask.Members);
-                        continue;
-                    }
+                IEnumerable<ISymbol> members = MembersOf(
+                    new[] { owner.OriginalDefinition },
+                    isConstructor ? null : name,
+                    isConstructor ? MemberKinds.Constructor : isMethod ? MemberKinds.Method : MemberKinds.Field,
+                    instance: true,
+                    isStatic: true,
+                    inherited: true).ToList();
+                if (!members.Any())
+                {
+                    _routes.AddUnresolved(site, ScopeOf(new[] { owner }), isMethod || isConstructor ? ReachMask.Parameters : ReachMask.Members);
+                    return;
+                }
 
-                    foreach (ISymbol member in members)
+                foreach (ISymbol member in members)
+                {
+                    foreach (CallSite call in index.SitesOf(accessor))
                     {
-                        foreach (CallSite call in index.SitesOf(accessor))
-                        {
-                            AddAccessorEdges(site, member, call, isMethod || isConstructor, skipFirst: kind == UnsafeAccessorMethod);
-                        }
+                        AddAccessorEdges(site, member, call, isMethod || isConstructor, skipFirst: kind == UnsafeAccessorMethod);
                     }
                 }
             }
@@ -391,20 +459,48 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             // A type argument or a struct passed by reference: the fields of that type, and the fields declared with that type.
             private void AddWritesByType()
             {
+                if (_writtenByType.Count == 0)
+                {
+                    return;
+                }
+
+                var fieldsByType = new Dictionary<ITypeSymbol, List<IFieldSymbol>>(SymbolEqualityComparer.Default);
+                foreach (INamedTypeSymbol owner in SourceTypes)
+                {
+                    foreach (ISymbol member in owner.GetMembers())
+                    {
+                        if (member is IFieldSymbol { IsConst: false } field)
+                        {
+                            if (!fieldsByType.TryGetValue(field.Type, out List<IFieldSymbol>? list))
+                            {
+                                list = new List<IFieldSymbol>();
+                                fieldsByType.Add(field.Type, list);
+                            }
+
+                            list.Add(field);
+                        }
+                    }
+                }
+
                 foreach ((RouteSite site, INamedTypeSymbol type) in _writtenByType)
                 {
                     if (IsInSource(type))
                     {
-                        foreach (IFieldSymbol field in type.GetMembers().OfType<IFieldSymbol>().Where(field => !field.IsStatic && !field.IsConst))
+                        foreach (ISymbol member in type.GetMembers())
                         {
-                            _routes.AddEdge(field, site, null);
+                            if (member is IFieldSymbol { IsStatic: false, IsConst: false } field)
+                            {
+                                _routes.AddEdge(field, site, null);
+                            }
                         }
                     }
 
-                    foreach (IFieldSymbol field in SourceTypes.SelectMany(owner => owner.GetMembers().OfType<IFieldSymbol>())
-                        .Where(field => !field.IsConst && SymbolEqualityComparer.Default.Equals(field.Type, type)))
+                    if (fieldsByType.TryGetValue(type, out List<IFieldSymbol>? matching))
                     {
-                        _routes.AddEdge(field, site, null);
+                        foreach (IFieldSymbol field in matching)
+                        {
+                            _routes.AddEdge(field, site, null);
+                        }
                     }
                 }
             }

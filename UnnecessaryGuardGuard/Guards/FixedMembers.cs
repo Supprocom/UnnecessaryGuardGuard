@@ -78,8 +78,8 @@ namespace UnnecessaryGuardGuard.Guards
             var writing = new[]
             {
                 compilation.GetSpecialType(SpecialType.System_Collections_Generic_ICollection_T),
-                compilation.GetTypeByMetadataName("System.Collections.ICollection"),
-                compilation.GetTypeByMetadataName("System.Collections.IList"),
+                UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Collections.ICollection"),
+                UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Collections.IList"),
             };
             return writing.Any(candidate => candidate is not null && (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, candidate) || type.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, candidate))));
         }
@@ -148,8 +148,8 @@ namespace UnnecessaryGuardGuard.Guards
                 nodes =>
                 {
                     var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, nodes.Tree);
-                    return nodes.Invocations.Any(call =>
-                        model.GetSymbolInfo(call).Symbol is IMethodSymbol method && (symbols.IsReflectionDispatch(method) || symbols.IsLookupByName(method)));
+                    return nodes.Invocations.Any(call => symbols.MayBeReflection(call)
+                        && model.GetSymbolInfo(call).Symbol is IMethodSymbol method && (symbols.IsReflectionDispatch(method) || symbols.IsLookupByName(method)));
                 }).Any(found => found);
         }
     }

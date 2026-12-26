@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
@@ -36,10 +38,20 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
         [MemberData(nameof(Sources))]
         public async Task AnalyzerNeverThrowsOnErroneousSourceAsync(string name, string source)
         {
-            foreach (var options in OptionSets)
+            var tree = CSharpSyntaxTree.ParseText(
+                source,
+                new CSharpParseOptions(LanguageVersion.Latest),
+                path: "/src/File0.cs",
+                encoding: Encoding.UTF8,
+                cancellationToken: TestContext.Current.CancellationToken);
+            var tasks = OptionSets.Select(options =>
             {
-                var compilation = AnalyzerHarness.Compile(options, source);
-                var diagnostics = await AnalyzerHarness.RunOnAsync(compilation, options, new UggAnalyzer()).ConfigureAwait(true);
+                var compilation = AnalyzerHarness.CompileTrees(options, [tree]);
+                return AnalyzerHarness.RunOnAsync(compilation, options, new UggAnalyzer());
+            }).ToArray();
+            var results = await Task.WhenAll(tasks).ConfigureAwait(true);
+            foreach (var diagnostics in results)
+            {
                 var thrown = diagnostics.Where(d => d.Id.StartsWith("AD", System.StringComparison.Ordinal)).ToList();
                 Assert.True(
                     thrown.Count == 0,

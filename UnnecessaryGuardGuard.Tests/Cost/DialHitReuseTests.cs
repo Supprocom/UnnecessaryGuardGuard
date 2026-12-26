@@ -29,7 +29,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         private static async Task<string[]> DepthHitMembersAsync(string members)
         {
             var source = "using System;\nclass C\n{\n" + members + "}\n";
-            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default with { OwnReferences = true }, source);
             var seen = new ConcurrentQueue<NarrowingSite>();
             var analyzer = new UggAnalyzer(seen.Enqueue, AnalysisLimits.Defaults with { CrossMethodDepth = 3 });
             _ = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, analyzer).ConfigureAwait(true);
@@ -62,7 +62,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         public async Task AnAnswerAlreadyComputedInTheRequestIsUsedAgainOnlyWhereItStillFitsUnderTheCapAsync(bool shortFirst)
         {
             var source = "using System;\nclass C\n{\n" + TwoWaysToTheSameCallee(shortFirst) + "}\n";
-            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default with { OwnReferences = true }, source);
             var seen = new ConcurrentQueue<NarrowingSite>();
             var analyzer = new UggAnalyzer(seen.Enqueue, AnalysisLimits.Defaults with { CrossMethodDepth = 5 });
             _ = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, analyzer).ConfigureAwait(true);

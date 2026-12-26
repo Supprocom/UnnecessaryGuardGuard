@@ -425,7 +425,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             // UGG override: UGG7001
             // Why: the 0 is the neutral hit count when no DialHits counter is active on the calling thread, used only in a delta across Solve().
             int nonConvBefore = dials?.NonConvergence ?? 0;
-            ISymbol[] solveAsked = RunBodySolve(facts, context, recordedFacts, receiptBuilder);
+            ISymbol[] solveAsked;
+            CrossMethod.Footprint solveReads;
+            using (CrossMethod.Footprint.Record(out solveReads))
+            {
+                solveAsked = RunBodySolve(facts, context, recordedFacts, receiptBuilder);
+            }
+
             facts._solveQueried = recordedFacts.Queried.Copy();
             facts._solveAsked = solveAsked;
             facts._solveCuts = facts.Cuts;
@@ -437,7 +443,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             int nonConvDelta = (dials?.NonConvergence ?? 0) - nonConvBefore;
             if (receiptBuilder is { Uncacheable: false } && refDelta == 0 && nonConvDelta == 0)
             {
-                StoreInSolveBank(shape, bankKey, needed, receiptBuilder.Build(), facts);
+                StoreInSolveBank(shape, bankKey, needed, receiptBuilder.Build(), facts, solveReads);
             }
 
             return facts;
@@ -448,6 +454,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             var context = new FactContext(method, recordedFacts, shape.Untracked, root.SemanticModel?.Compilation)
             {
                 Root = root,
+                HeldField = (recordedFacts.Inner as CrossMethod.StartingValueFacts)?.Field,
                 WriteOnceTernaries = shape.WriteOnceTernaries,
             };
             foreach (CaptureId id in shape.ThisCaptures)
@@ -529,6 +536,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 if (entry.Needed.Equals(needed)
                     && CrossMethod.CompilationFacts.TryMatchAndReplaySolveReceipt(symbolFacts, entry.Receipt, exactNeeded: true, out CrossMethod.Footprint? replayReads))
                 {
+                    CrossMethod.Footprint.UsePlaces(entry.Reads);
                     return new MethodFacts(entry.SolvedFacts, symbolFacts, needed, replayReads);
                 }
             }
@@ -540,6 +548,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     && entry.Needed.Covers(needed)
                     && CrossMethod.CompilationFacts.TryMatchAndReplaySolveReceipt(symbolFacts, entry.Receipt, exactNeeded: false, out CrossMethod.Footprint? replayReads))
                 {
+                    CrossMethod.Footprint.UsePlaces(entry.Reads);
                     return new MethodFacts(entry.SolvedFacts, symbolFacts, needed, replayReads);
                 }
             }
@@ -552,10 +561,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             SolveBankKey bankKey,
             NeededBlocks needed,
             SolveReceipt receipt,
-            MethodFacts solved)
+            MethodFacts solved,
+            CrossMethod.Footprint reads)
         {
             const int MaxEntriesPerBodyKey = sizeof(long) * sizeof(short);
-            var candidate = new CachedSolve(needed, receipt, solved);
+            var candidate = new CachedSolve(needed, receipt, solved, reads);
             _ = ImmutableInterlocked.Update(
                 ref shape.SolveBankRef(bankKey).Entries,
                 static (existing, item) =>
@@ -590,28 +600,29 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             var mask = new bool[graph.Blocks.Length];
-            var queue = new Queue<int>();
+            // Each block is taken once, so the blocks in the order they were marked are also the ones still to be read.
+            var marked = new int[graph.Blocks.Length];
             int count = 0;
-            EnqueueNeeded(mask, queue, ref count, 0);
-            SeedAskedBlocks(shape, asked, mask, queue, ref count);
+            EnqueueNeeded(mask, marked, ref count, 0);
+            SeedAskedBlocks(shape, asked, mask, marked, ref count);
             if (removedConditions is { Count: > 0 })
             {
-                SeedRemovedBlocks(graph, removedConditions, mask, queue, ref count);
+                SeedRemovedBlocks(graph, removedConditions, mask, marked, ref count);
             }
 
-            while (queue.Count > 0)
+            for (int next = 0; next < count; next++)
             {
-                BasicBlock current = graph.Blocks[queue.Dequeue()];
+                BasicBlock current = graph.Blocks[marked[next]];
                 foreach (ControlFlowBranch predecessor in current.Predecessors)
                 {
-                    EnqueueNeeded(mask, queue, ref count, predecessor.Source.Ordinal);
+                    EnqueueNeeded(mask, marked, ref count, predecessor.Source.Ordinal);
                 }
             }
 
             return NeededBlocks.FromMask(mask, count);
         }
 
-        private static void SeedAskedBlocks(BodyShape shape, IReadOnlyList<IOperation> asked, bool[] mask, Queue<int> queue, ref int count)
+        private static void SeedAskedBlocks(BodyShape shape, IReadOnlyList<IOperation> asked, bool[] mask, int[] marked, ref int count)
         {
             for (int i = 0; i < asked.Count; i++)
             {
@@ -619,12 +630,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 SyntaxNode reachedAt = ReachedSyntaxOf(operation);
                 if (LocateInShape(shape, reachedAt) is { } beforePos)
                 {
-                    EnqueueNeeded(mask, queue, ref count, beforePos.Block);
+                    EnqueueNeeded(mask, marked, ref count, beforePos.Block);
                 }
 
                 if (!ReferenceEquals(reachedAt, operation.Syntax) && LocateInShape(shape, operation.Syntax) is { } ownPos)
                 {
-                    EnqueueNeeded(mask, queue, ref count, ownPos.Block);
+                    EnqueueNeeded(mask, marked, ref count, ownPos.Block);
                 }
             }
         }
@@ -633,14 +644,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             ControlFlowGraph graph,
             IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan> removedConditions,
             bool[] mask,
-            Queue<int> queue,
+            int[] marked,
             ref int count)
         {
             foreach (BasicBlock block in graph.Blocks)
             {
                 if (block.BranchValue is { } branchValue && SpanListContains(removedConditions, branchValue.Syntax.Span))
                 {
-                    EnqueueNeeded(mask, queue, ref count, block.Ordinal);
+                    EnqueueNeeded(mask, marked, ref count, block.Ordinal);
                 }
             }
         }
@@ -658,13 +669,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return false;
         }
 
-        private static void EnqueueNeeded(bool[] mask, Queue<int> queue, ref int count, int ordinal)
+        private static void EnqueueNeeded(bool[] mask, int[] marked, ref int count, int ordinal)
         {
             if ((uint)ordinal < (uint)mask.Length && !mask[ordinal])
             {
                 mask[ordinal] = true;
+                marked[count] = ordinal;
                 count++;
-                queue.Enqueue(ordinal);
             }
         }
 
@@ -740,7 +751,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// block's earlier operations. An operation inside another operation gets the state before the outer one.
         /// Unreachable code gets an unreachable state; null means the operation is not part of this method's graph.
         /// </summary>
-        public FactState? FactsBefore(IOperation operation)
+        public FactState? FactsBefore(IOperation operation, WalkMemo? memo = null)
         {
             // An `if` or a `?:` is reached where its condition is evaluated, and a `??` where its value is. The graph may number the block of a
             // branch (a throw) below the block of the condition, so the earliest block among the parts of the statement is not the place it is reached.
@@ -762,6 +773,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             BasicBlock block = _graph.Blocks[position.Block];
+            if (memo is not null)
+            {
+                return WalkOn(memo, block, position.Block, position.Index, start);
+            }
+
             FactState state = start;
             for (int i = 0; i < position.Index; i++)
             {
@@ -769,6 +785,57 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return state;
+        }
+
+        // From the furthest state the memo holds, keeping each further one for as long as applying the operations costs nothing.
+        private FactState WalkOn(WalkMemo memo, BasicBlock block, int number, int end, FactState start)
+        {
+            int from = 0;
+            FactState state = start;
+            if (memo.Reached(this, number, end) is { } kept)
+            {
+                (from, state) = kept;
+            }
+
+            bool free = true;
+            for (int i = from; i < end; i++)
+            {
+                (long, int, int) before = memo.Cost();
+                state = _transfer.Apply(state, block.Operations[i]);
+                free = free && memo.Cost() == before;
+                if (free)
+                {
+                    memo.Keep(this, number, i + 1, state);
+                }
+            }
+
+            return state;
+        }
+
+        /// <summary>
+        /// The states one asker has reached in the blocks it walked, so that asking about many places of one long block walks it once
+        /// and not once for each place. A state is kept only while the operations up to it cost nothing when applied: one that is
+        /// charged steps or counts a dial is applied again, so that the asker is charged and counts what it would without this.
+        /// </summary>
+        public sealed class WalkMemo
+        {
+            private readonly Dictionary<(MethodFacts Facts, int Block), (int Index, FactState State)> _reached = new();
+
+            public WalkMemo(Func<(long Steps, int Refinement, int NonConvergence)> cost) => Cost = cost;
+
+            public Func<(long Steps, int Refinement, int NonConvergence)> Cost { get; }
+
+            // The state kept for the block, when it lies no further than end.
+            internal (int Index, FactState State)? Reached(MethodFacts facts, int block, int end) =>
+                _reached.TryGetValue((facts, block), out (int Index, FactState State) kept) && kept.Index <= end ? kept : null;
+
+            internal void Keep(MethodFacts facts, int block, int index, FactState state)
+            {
+                if (!_reached.TryGetValue((facts, block), out (int Index, FactState State) kept) || kept.Index < index)
+                {
+                    _reached[(facts, block)] = (index, state);
+                }
+            }
         }
 
         /// <summary>
@@ -891,6 +958,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
         }
+
+        private static readonly ConditionalWeakTable<IOperation, ControlFlowGraph?> Graphs = new();
+
+        /// <summary>The flow graph of <paramref name="root"/>, built once for every rule that reads it; null when it has none.</summary>
+        internal static ControlFlowGraph? SharedGraph(IOperation root) => Graphs.GetValue(root, static key => CreateGraph(key));
 
         private static ControlFlowGraph? CreateGraph(IOperation root)
         {
@@ -1046,7 +1118,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private static BodyShape BuildShape(IOperation root)
         {
-            ControlFlowGraph? graph = CreateGraph(root);
+            ControlFlowGraph? graph = SharedGraph(root);
             var positions = new Dictionary<SyntaxNode, BlockPosition>();
             var thisCaptures = new List<CaptureId>();
             var locations = new List<KeyValuePair<CaptureId, IOperation>>();
@@ -1153,7 +1225,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             string RemovedKey,
             bool SeedsFields);
 
-        private sealed record CachedSolve(NeededBlocks Needed, SolveReceipt Receipt, MethodFacts SolvedFacts);
+        private sealed record CachedSolve(NeededBlocks Needed, SolveReceipt Receipt, MethodFacts SolvedFacts, CrossMethod.Footprint Reads);
 
         private sealed class SolveBankBucket
         {
@@ -1368,6 +1440,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 Queried = queried;
                 _cuts = (int)cuts;
             }
+
+            public ISymbolFacts Inner => _inner;
 
             public void BeginSolve()
             {

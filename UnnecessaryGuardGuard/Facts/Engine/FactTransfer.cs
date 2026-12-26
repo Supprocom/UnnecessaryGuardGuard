@@ -15,7 +15,9 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private readonly FactContext _context;
         private readonly FactEvaluator _evaluator;
         private readonly System.Func<IOperation, bool>? _isRemoved;
-        private readonly System.Collections.Generic.Dictionary<(TrackedValue Key, IOperation Value), StorePlan> _storePlans = new(StorePlanKeyComparer.Instance);
+        // Solved states are cached and read by every thread, and a read applies operations: so the plans are written by many threads. A
+        // plan reads the context's outside facts (which fields are shared), so each view of them keeps its own.
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<(TrackedValue Key, IOperation Value), StorePlan> _storePlans = new(StorePlanKeyComparer.Instance);
 
         private readonly record struct StorePlan(bool HasSideEffects, FactDefinition? Definition, bool CanHaveHalfRelation);
 
@@ -485,10 +487,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return narrowed;
         }
 
-        private static bool IsPreservedAcrossCall(TrackedValue key, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
-            !key.IsNonLocal
-            || (key is { Kind: TrackedKind.Field, Symbol: IFieldSymbol field }
-                && compFacts.CanPreservePrivateFieldAcrossCall(field, callee));
+        private bool IsPreservedAcrossCall(TrackedValue key, CrossMethod.CompilationFacts compFacts, IMethodSymbol callee) =>
+            !_context.MayChangeByRoute(key)
+            && (!key.IsNonLocal
+                || (key is { Kind: TrackedKind.Field, Symbol: IFieldSymbol field }
+                    && compFacts.CanPreservePrivateFieldAcrossCall(field, callee)));
 
         private bool TryApplyOutFacts(FactState beforeCall, IInvocationOperation inv, out FactState updated)
         {
@@ -738,10 +741,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return !held.SameAs(ValueFact.Top) && !promised.SameAs(ValueFact.Top) && promised.Meet(held).SameAs(promised);
         }
 
-        private static FactState KillNonLocals(FactState state) =>
+        private FactState KillNonLocals(FactState state) =>
             state
                 .TaintFieldArrays()
-                .KillNonLocalKeys(preserveField: null)
+                .KillNonLocalKeys(_context.HeldField is { } held ? field => SymbolEqualityComparer.Default.Equals(field, held) : null)
                 .ForgetMutableLengths();
 
         internal static bool HasImmutableLength(ITypeSymbol? type, Compilation? compilation) =>

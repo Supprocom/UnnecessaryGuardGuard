@@ -55,7 +55,11 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 await File.WriteAllTextAsync(Path.Combine(root, "Gen", "ThingGenerator.cs"), GeneratorSource, cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "App", "App.csproj"), AppProject, cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "App", "App.cs"), AppSource, cancellation).ConfigureAwait(true);
-                await ChildDotnet.RestoreAsync(Path.Combine(root, "Two.slnx"), cancellation).ConfigureAwait(true);
+                // The build step restores by itself; without it the project is restored here, so that only the build is missing.
+                if (!build)
+                {
+                    await ChildDotnet.RestoreAsync(Path.Combine(root, "Two.slnx"), cancellation).ConfigureAwait(true);
+                }
 
                 using var output = new StringWriter(CultureInfo.InvariantCulture);
                 using var error = new StringWriter(CultureInfo.InvariantCulture);

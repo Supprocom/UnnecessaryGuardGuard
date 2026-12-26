@@ -24,7 +24,7 @@ namespace UnnecessaryGuardGuard.Facts
         private int[] _ids;
         private long[] _bounds;
         private int _count;
-        private bool _closed = true;
+        private volatile bool _closed = true;
         private bool _infeasible;
         private bool _shared;
 
@@ -172,7 +172,11 @@ namespace UnnecessaryGuardGuard.Facts
             return bound == Unknown ? null : bound;
         }
 
-        /// <summary>Derives every implied constraint (Floyd-Warshall) and detects a negative cycle.</summary>
+        /// <summary>
+        /// Derives every implied constraint (Floyd-Warshall) and detects a negative cycle. A store left open near the ends of long is
+        /// kept in states that several threads read, and each read closes it: the constraints are derived in a copy that then takes
+        /// the place of the open one, so that no reader sees or writes a half-closed array.
+        /// </summary>
         public void Close()
         {
             if (_closed)
@@ -180,23 +184,24 @@ namespace UnnecessaryGuardGuard.Facts
                 return;
             }
 
-            EnsureWritable();
+            var bounds = (long[])_bounds.Clone();
             for (int k = 0; k < _count; k++)
             {
                 for (int i = 0; i < _count; i++)
                 {
-                    RelaxThrough(k, i);
+                    RelaxThrough(bounds, k, i);
                 }
             }
 
             for (int i = 0; i < _count; i++)
             {
-                if (_bounds[(i * _size) + i] < 0)
+                if (bounds[(i * _size) + i] < 0)
                 {
                     _infeasible = true;
                 }
             }
 
+            _bounds = bounds;
             _closed = true;
         }
 
@@ -497,9 +502,9 @@ namespace UnnecessaryGuardGuard.Facts
             return a < 0 ? long.MinValue : Unknown;
         }
 
-        private void RelaxThrough(int k, int i)
+        private void RelaxThrough(long[] bounds, int k, int i)
         {
-            long viaStart = _bounds[(i * _size) + k];
+            long viaStart = bounds[(i * _size) + k];
             if (viaStart == Unknown)
             {
                 return;
@@ -507,14 +512,14 @@ namespace UnnecessaryGuardGuard.Facts
 
             for (int j = 0; j < _count; j++)
             {
-                long viaEnd = _bounds[(k * _size) + j];
+                long viaEnd = bounds[(k * _size) + j];
                 if (viaEnd != Unknown)
                 {
                     long candidate = SaturatingAdd(viaStart, viaEnd);
                     int slot = (i * _size) + j;
-                    if (candidate < _bounds[slot])
+                    if (candidate < bounds[slot])
                     {
-                        _bounds[slot] = candidate;
+                        bounds[slot] = candidate;
                     }
                 }
             }

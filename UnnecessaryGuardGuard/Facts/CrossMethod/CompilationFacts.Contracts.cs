@@ -1,9 +1,12 @@
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
-using UnnecessaryGuardGuard.Facts.Engine;
+using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Contracts;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -13,8 +16,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public const string AnalyzedMarkerKey = "UnnecessaryGuardGuard.Analyzed";
 
         private readonly ConcurrentDictionary<IAssemblySymbol, bool> _marked = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IPropertySymbol, bool> _overridesStartWithin = new(SymbolEqualityComparer.Default);
+
+        [ThreadStatic]
+        private static HashSet<ISymbol>? _checkingCollectionAdds;
+
+        [ThreadStatic]
+        private static HashSet<ISymbol>? _checkingReturns;
+
+        [ThreadStatic]
+        private static HashSet<ISymbol>? _checkingFields;
 
         internal bool HasContractAttributes => _hasContractAttributes;
+
+        internal IEnumerable<(IOperation Element, IOperation? Value, IMethodSymbol Add)> CollectionAddCallsOf(ICollectionExpressionOperation collection) =>
+            Index.CollectionAddCallsOf(_compilation, collection);
 
         /// <summary>
         /// True when the symbol's contract attributes count: it is declared in this compilation, or in an assembly that
@@ -72,16 +88,12 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
-            bool strict = Routes.IsReached(key, RouteMode.Strict);
-            bool missed = Routes.IsReached(key, RouteMode.AssumeUnresolvedMiss);
-            bool closed = Routes.IsReached(key, RouteMode.AssumeEntriesClosed);
-            Footprint.Current?.ReadMode(strict, missed, closed);
-            return _mode switch
-            {
-                RouteMode.AssumeUnresolvedMiss => missed,
-                RouteMode.AssumeEntriesClosed => closed,
-                _ => strict,
-            };
+            BreakRoutes routes = Routes;
+            ISymbol routeKey = BreakRoutes.KeyOf(key);
+            bool resolved = routes.HasEdgesForKey(routeKey);
+            bool strict = resolved || routes.HasUnresolvedForKey(routeKey);
+            Footprint.Current?.ReadMode(strict, resolved, strict);
+            return _mode == RouteMode.AssumeUnresolvedMiss ? resolved : strict;
         }
 
         // The symbols a request asked a fact about, and the fields it asked about as shared: the members of its closure that hold them.
@@ -260,15 +272,380 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             switch (key)
             {
                 case IParameterSymbol { RefKind: RefKind.None, ContainingSymbol: IMethodSymbol method } parameter:
-                    return IsOpenToOutside(method) ? null : Contract.Of(parameter);
+                    return IsOpenToOutside(method) || Contract.Of(parameter) is not { } own || !IsHeldByEveryCaller(parameter, method, own) ? null : own;
+                // Nothing checks a write through a returned reference, or through an indexer.
+                case IPropertySymbol { RefKind: not RefKind.None }:
+                case IPropertySymbol { IsIndexer: true, SetMethod: not null }:
+                case IMethodSymbol { RefKind: not RefKind.None }:
+                    return null;
+                case IMethodSymbol method:
+                    return Contract.Of(method) is { } returnContract && IsHeldByEveryReturnImplementation(method, returnContract) ? returnContract : null;
                 case IFieldSymbol { AssociatedSymbol: IPropertySymbol property }:
-                    return Contract.Of(property);
+                    return property.SetMethod is { } backed && IsOpenInALibrary(backed) ? null : ReadWithin(property, WrittenWithin(property));
+                case IFieldSymbol { IsReadOnly: false, IsConst: false } open when IsOpenInALibrary(open):
+                    return null;
+                case IPropertySymbol { SetMethod: { } written } when IsOpenInALibrary(written):
+                    return null;
+                case IPropertySymbol property:
+                    return IsHeldByEveryImplementation(property)
+                        && ReadWithin(property, WrittenWithin(property)) is { } propertyContract
+                        && GetterReturnsWithin(property, property.GetMethod, property.Type, propertyContract)
+                            ? propertyContract
+                            : null;
                 case IParameterSymbol:
                     return null;
+                // What is written through a reference to the field is checked against nothing.
+                case IFieldSymbol field:
+                    return Index.IsHandedOut(field) ? null : ReadWithin(field, Contract.Of(field));
                 default:
                     return Contract.Of(key);
             }
         }
+
+        // A write is checked against the member it names. The property's contract is a fact only where every member its setter can
+        // be called through asks at least as much.
+        private Contract? WrittenWithin(IPropertySymbol property) =>
+            Contract.Of(property) is { } own
+            && property.SetMethod is { } setter
+            && InterfaceImplementations.CalledThrough(_compilation, setter).Any(route =>
+                !SymbolEqualityComparer.Default.Equals(route, setter.OriginalDefinition)
+                && (route.AssociatedSymbol is not IPropertySymbol slot
+                    || IsOpenInALibrary(route)
+                    || !ContractVisible(slot)
+                    || Contract.Of(slot) is not { } asked
+                    || !asked.IsAtLeastAsTightAs(own)))
+                ? null
+                : Contract.Of(property);
+
+        private Contract? ReadWithin(ISymbol member, Contract? contract) =>
+            contract is null || _startsWithin.GetOrAdd(member, held => StartsWithin(held, contract)) ? contract : null;
+
+        private bool OverridesStartWithin(IPropertySymbol property) =>
+            Contract.Of(property) is not { } inherited
+            || SourceNamedTypes()
+                .SelectMany(type => type.GetMembers(property.Name).OfType<IPropertySymbol>())
+                .All(other => !Overrides(other, property) || StartsWithin(other, inherited));
+
+        private static bool Overrides(IPropertySymbol property, IPropertySymbol ancestor)
+        {
+            for (IPropertySymbol? current = property.OverriddenProperty; current is not null; current = current.OverriddenProperty)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, ancestor.OriginalDefinition))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Code outside a packable library writes what it likes into what it can reach (spec 18).</summary>
+        internal bool IsOpenInALibrary(ISymbol member) => _isPackable && IsOpenToOutside(member);
+
+        /// <summary>True when reflection or a deserializer can give the member a value no statement shows.</summary>
+        internal bool IsWrittenBehindTheCode(ISymbol member) =>
+            IsReached(member.OriginalDefinition) || Routes.Uninvited.ContainsKey(member.ContainingType.OriginalDefinition);
+
+        // A caller is checked against the member it names. The body may take the parameter's contract as given only when every member
+        // it can be called through (and every delegate type it is handed to) asks at least as much, and collection expressions that
+        // call Add supply only proven values.
+        private bool IsHeldByEveryCaller(IParameterSymbol parameter, IMethodSymbol method, Contract own)
+        {
+            // Only invocations and creations are checked: not an operator, a conversion or an indexer's arguments.
+            if (method.MethodKind is MethodKind.AnonymousFunction or MethodKind.UserDefinedOperator or MethodKind.Conversion
+                || method.AssociatedSymbol is IPropertySymbol { IsIndexer: true })
+            {
+                return false;
+            }
+
+            foreach (IMethodSymbol member in InterfaceImplementations.CalledThrough(_compilation, method))
+            {
+                if (Index.IsDirectlyEscaped(member)
+                    || !DelegateTargetsHold(member, parameter.Ordinal, own)
+                    || !CollectionAddsHeld(member, parameter, own))
+                {
+                    return false;
+                }
+
+                if (SymbolEqualityComparer.Default.Equals(member, method.OriginalDefinition))
+                {
+                    continue;
+                }
+
+                if (parameter.Ordinal >= member.Parameters.Length)
+                {
+                    return false;
+                }
+
+                IParameterSymbol there = member.Parameters[parameter.Ordinal].OriginalDefinition;
+                if (IsOpenToOutside(member)
+                    || IsReached(there)
+                    || !ContractVisible(there)
+                    || Contract.Of(there) is not { } asked
+                    || !asked.IsAtLeastAsTightAs(own))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool DelegateTargetsHold(IMethodSymbol member, int ordinal, Contract own)
+        {
+            foreach (IMethodSymbol invoke in Index.DelegateTargetsOf(member))
+            {
+                if (Index.IsUntypedDelegate(invoke) || ordinal >= invoke.Parameters.Length)
+                {
+                    return false;
+                }
+
+                IParameterSymbol there = invoke.Parameters[ordinal].OriginalDefinition;
+                if (there.RefKind != RefKind.None
+                    || IsOpenToOutside(invoke)
+                    || IsReached(there)
+                    || !ContractVisible(there)
+                    || Contract.Of(there) is not { } asked
+                    || !asked.IsAtLeastAsTightAs(own))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsCollectionAddElementParameter(IMethodSymbol method, IParameterSymbol parameter)
+        {
+            if (method.Parameters.FirstOrDefault() is not { } first)
+            {
+                return false;
+            }
+
+            IParameterSymbol? expected = method.IsExtensionMethod
+                ? method.Parameters.FirstOrDefault(candidate => !SymbolEqualityComparer.Default.Equals(candidate, first))
+                : first;
+            return expected is not null && SymbolEqualityComparer.Default.Equals(expected.OriginalDefinition, parameter.OriginalDefinition);
+        }
+
+        private bool CollectionAddsHeld(IMethodSymbol member, IParameterSymbol parameter, Contract own)
+        {
+            if (!IsCollectionAddElementParameter(member, parameter))
+            {
+                return true;
+            }
+
+            IReadOnlyList<CallIndex.CollectionAddSite> sites = Index.CollectionAddsOf(member);
+            if (sites.Count == 0)
+            {
+                return true;
+            }
+
+            HashSet<ISymbol> guard = _checkingCollectionAdds ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            if (!guard.Add(member.OriginalDefinition))
+            {
+                return false;
+            }
+
+            try
+            {
+                foreach (CallIndex.CollectionAddSite site in sites)
+                {
+                    if (site.Value is null)
+                    {
+                        return false;
+                    }
+
+                    if (site.Value.ConstantValue.HasValue)
+                    {
+                        if (!own.ValueProven(parameter.Type, FactEvaluator.FromConstant(site.Value.Type, site.Value.ConstantValue.Value)))
+                        {
+                            return false;
+                        }
+
+                        continue;
+                    }
+
+                    if (site.Function is null || site.FunctionRoot is null)
+                    {
+                        return false;
+                    }
+
+                    MethodFacts? facts = ResolveContractCheckFacts(site.Function, site.FunctionRoot);
+                    if (!ContractChecker.ValueProven(own, parameter.Type, site.Value, facts))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+            finally
+            {
+                guard.Remove(member.OriginalDefinition);
+            }
+        }
+
+        // What an implementation returns and what is written into it are checked against the interface property's contract. That can't
+        // be done for one this compilation does not have the source of, one that hands out a reference to write through, or one
+        // that reflection or a deserializer writes.
+        private bool IsHeldByEveryImplementation(IPropertySymbol property)
+        {
+            // An override of the property starts with its own default, and a read through this one sees it.
+            if ((property.IsVirtual || property.IsAbstract || property.IsOverride) && !_overridesStartWithin.GetOrAdd(property, OverridesStartWithin))
+            {
+                return false;
+            }
+
+            if (property.ContainingType is not { TypeKind: TypeKind.Interface } || property.GetMethod is not { } getter)
+            {
+                return true;
+            }
+
+            foreach (IMethodSymbol implementation in InterfaceImplementations.ImplementationsOf(_compilation, getter))
+            {
+                if (implementation.AssociatedSymbol is not IPropertySymbol held
+                    || implementation.IsExtern
+                    || held.RefKind != RefKind.None
+                    || !SymbolEqualityComparer.Default.Equals(held.ContainingAssembly, _compilation.Assembly)
+                    || IsReached(held)
+                    || Routes.Uninvited.ContainsKey(held.ContainingType.OriginalDefinition)
+                    || (Contract.Of(property) is { } asked && (!StartsWithin(held, asked) || !GetterReturnsWithin(held, implementation, held.Type, asked))))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // A return contract on an interface method holds only when every implementation is checked against it; an implementation
+        // from a referenced assembly is only trusted when it is visible and promises at least as much.
+        private bool IsHeldByEveryReturnImplementation(IMethodSymbol method, Contract own)
+        {
+            if ((method.IsVirtual || method.IsAbstract) && IsOpenInALibrary(method))
+            {
+                return false;
+            }
+
+            if (method.ContainingType is not { TypeKind: TypeKind.Interface })
+            {
+                return true;
+            }
+
+            foreach (IMethodSymbol implementation in InterfaceImplementations.ImplementationsOf(_compilation, method))
+            {
+                if (implementation.IsExtern || implementation.RefKind != RefKind.None)
+                {
+                    return false;
+                }
+
+                if (!SymbolEqualityComparer.Default.Equals(implementation.ContainingAssembly, _compilation.Assembly))
+                {
+                    if (!ContractVisible(implementation)
+                        || Contract.Of(implementation) is not { } asked
+                        || !asked.IsAtLeastAsTightAs(own))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private bool GetterReturnsWithin(IPropertySymbol? property, IMethodSymbol? getter, ITypeSymbol type, Contract contract)
+        {
+            if (getter is null || (property is not null && (IsAutoProperty(property) || TrackedValue.HandsOutItsField(property))))
+            {
+                return true;
+            }
+
+            if (getter.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return true;
+            }
+
+            return MethodReturnsWithin(getter, type, contract);
+        }
+
+        private bool MethodReturnsWithin(IMethodSymbol method, ITypeSymbol returnType, Contract contract)
+        {
+            if (method.IsAsync || method.IsExtern || method.RefKind != RefKind.None || _bodies.BodyOf(method)?.Root is not { } root)
+            {
+                return false;
+            }
+
+            HashSet<ISymbol> guard = _checkingReturns ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            if (!guard.Add(method.OriginalDefinition))
+            {
+                return false;
+            }
+
+            try
+            {
+                BodyReturnInfo returnInfo = GetReturnInfo(root);
+                if (!returnInfo.IsEligibleForPlainReturn)
+                {
+                    return false;
+                }
+
+                MethodFacts? facts = null;
+                bool resolved = false;
+                foreach (IReturnOperation returned in returnInfo.Returns)
+                {
+                    if (returned.ReturnedValue is not { } value)
+                    {
+                        return false;
+                    }
+
+                    if (value is IFieldReferenceOperation read
+                        && SymbolEqualityComparer.Default.Equals(read.Field.Type, returnType)
+                        && FieldHoldsForContract(read.Field, contract))
+                    {
+                        continue;
+                    }
+
+                    if (!resolved)
+                    {
+                        facts = ResolveContractCheckFacts(method, root);
+                        resolved = true;
+                    }
+
+                    if (!ContractChecker.ValueProven(contract, returnType, value, facts))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+            finally
+            {
+                guard.Remove(method.OriginalDefinition);
+            }
+        }
+
+        private bool FieldHoldsForContract(IFieldSymbol field, Contract contract)
+        {
+            HashSet<ISymbol> guard = _checkingFields ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            if (!guard.Add(field.OriginalDefinition))
+            {
+                return false;
+            }
+
+            try
+            {
+                return HeldMembers.FieldHolds(_compilation, this, ResolveContractCheckFacts, field, contract);
+            }
+            finally
+            {
+                guard.Remove(field.OriginalDefinition);
+            }
+        }
+
+        private MethodFacts? ResolveContractCheckFacts(IMethodSymbol function, IOperation root) =>
+            MethodFacts.Create(function, root, _isPackable, this);
 
         private static ITypeSymbol? TypeOf(ISymbol key) =>
             key switch

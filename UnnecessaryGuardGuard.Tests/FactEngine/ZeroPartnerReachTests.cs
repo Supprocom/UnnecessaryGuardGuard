@@ -47,7 +47,9 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                 SemanticModel model = compilation.GetSemanticModel(tree);
                 foreach (MethodDeclarationSyntax declaration in tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>())
                 {
+                    // The body is bound only for a method whose signature leaves the question open.
                     if (model.GetDeclaredSymbol(declaration, TestContext.Current.CancellationToken) is { } method
+                        && method.Parameters.Any(CompilationFacts.MayHaveZeroPartnerBySignature)
                         && model.GetOperation(declaration, TestContext.Current.CancellationToken) is IMethodBodyOperation body
                         && method.Parameters.Any(parameter => CompilationFacts.MayHaveZeroPartner(parameter, body)))
                     {

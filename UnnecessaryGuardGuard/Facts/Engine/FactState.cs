@@ -392,7 +392,8 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             IReadOnlyList<TrackedValue> nonLocals = Context.NonLocalKeys;
-            if (nonLocals.Count == 0)
+            IReadOnlyList<TrackedValue> routeChangeable = Context.RouteChangeableKeys;
+            if (nonLocals.Count == 0 && routeChangeable.Count == 0)
             {
                 return this;
             }
@@ -406,18 +407,30 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     && preserveField(field);
                 if (!keep)
                 {
-                    selected ??= new HashSet<TrackedValue>();
-                    if (selected.Add(candidate))
-                    {
-                        foreach (TrackedValue derived in Context.DerivedFrom(candidate))
-                        {
-                            selected.Add(derived);
-                        }
-                    }
+                    selected = AddWithDerived(selected, candidate);
                 }
             }
 
+            for (int i = 0; i < routeChangeable.Count; i++)
+            {
+                selected = AddWithDerived(selected, routeChangeable[i]);
+            }
+
             return selected is null ? this : KillSelected(selected, resetUnsettled: true);
+        }
+
+        private HashSet<TrackedValue> AddWithDerived(HashSet<TrackedValue>? selected, TrackedValue candidate)
+        {
+            selected ??= new HashSet<TrackedValue>();
+            if (selected.Add(candidate))
+            {
+                foreach (TrackedValue derived in Context.DerivedFrom(candidate))
+                {
+                    selected.Add(derived);
+                }
+            }
+
+            return selected;
         }
 
         /// <summary>

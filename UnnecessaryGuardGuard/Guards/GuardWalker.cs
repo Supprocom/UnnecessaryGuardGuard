@@ -3297,7 +3297,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool IsSealedOffFromOutsideAssemblies(INamedTypeSymbol type)
         {
-            var internalsShared = _model.Compilation.GetTypeByMetadataName("System.Runtime.CompilerServices.InternalsVisibleToAttribute") is { } shared
+            var internalsShared = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "System.Runtime.CompilerServices.InternalsVisibleToAttribute") is { } shared
                 && _model.Compilation.Assembly.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, shared));
             for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
             {
@@ -3572,14 +3572,14 @@ namespace UnnecessaryGuardGuard.Guards
             condition.DescendantsAndSelf().OfType<IAwaitOperation>().Any();
 
         private bool ConditionHasSymbolIdentityEquality(IOperation condition) =>
-            _model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.SymbolEqualityComparer") is { } secType
+            UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "Microsoft.CodeAnalysis.SymbolEqualityComparer") is { } secType
             && condition.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
                 SymbolEqualityComparer.Default.Equals(call.TargetMethod.ContainingType?.OriginalDefinition, secType));
 
         private bool ConditionHasConcurrencyPrimitive(IOperation condition)
         {
-            var interlocked = _model.Compilation.GetTypeByMetadataName("System.Threading.Interlocked");
-            var volatileType = _model.Compilation.GetTypeByMetadataName("System.Threading.Volatile");
+            var interlocked = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "System.Threading.Interlocked");
+            var volatileType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "System.Threading.Volatile");
             if (interlocked is null && volatileType is null)
             {
                 return false;
@@ -3765,8 +3765,8 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var walkerType = _model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationWalker");
-            var visitorType = _model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationVisitor");
+            var walkerType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "Microsoft.CodeAnalysis.Operations.OperationWalker");
+            var visitorType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "Microsoft.CodeAnalysis.Operations.OperationVisitor");
             bool IsBaseDispatch(IMethodSymbol m) =>
                 (walkerType is not null && SymbolEqualityComparer.Default.Equals(m.ContainingType?.OriginalDefinition, walkerType))
                 || (visitorType is not null && SymbolEqualityComparer.Default.Equals(m.ContainingType?.OriginalDefinition, visitorType));
@@ -4090,7 +4090,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool ConditionReadsAnalyzerConfigOptions(IOperation condition)
         {
-            if (_model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptions") is not { } optionsType)
+            if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "Microsoft.CodeAnalysis.Diagnostics.AnalyzerConfigOptions") is not { } optionsType)
             {
                 return false;
             }
@@ -4218,14 +4218,31 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool RegionTreeIsInternalNonStubOrSink(IOperation root, System.Collections.Generic.HashSet<IMethodSymbol> visited, int depth)
         {
-            if ((depth == 0 && root.DescendantsAndSelf().Any(static n => n is ITryOperation || n.Type?.TypeKind == TypeKind.Pointer))
+            var read = (depth == 0 ? TopBypassBodies : CalleeBypassBodies).GetValue(root, key => ReadBypassBody(key, depth == 0));
+            return read.Passes && read.Callees.All(callee => !visited.Add(callee.Target) || RegionTreeIsInternalNonStubOrSink(callee.Body, visited, depth + 1));
+        }
+
+        // What one body says by itself, whoever asks: it is read once, and each question only follows its callees. Reading it again
+        // for every guard walked the same trees and asked for the same bodies over and over. The first body of a question is held to
+        // more than the ones it calls, so the two are kept apart.
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IOperation, BypassBody> TopBypassBodies = new();
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IOperation, BypassBody> CalleeBypassBodies = new();
+
+        private sealed record BypassBody(bool Passes, System.Collections.Generic.List<(IMethodSymbol Target, IOperation Body)> Callees);
+
+        private BypassBody ReadBypassBody(IOperation root, bool first)
+        {
+            var callees = new System.Collections.Generic.List<(IMethodSymbol Target, IOperation Body)>();
+            var fails = new BypassBody(Passes: false, callees);
+            if ((first && root.DescendantsAndSelf().Any(static n => n is ITryOperation || n.Type?.TypeKind == TypeKind.Pointer))
                 || StateWrites.Of(root, null).Any(write => !IsAllowedInternalBypassWrite(write)))
             {
-                return false;
+                return fails;
             }
 
-            var consoleType = _model.Compilation.GetTypeByMetadataName("System.Console");
-            var cfgType = depth == 0 ? _model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph") : null;
+            var consoleType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "System.Console");
+            var cfgType = first ? UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph") : null;
             foreach (var call in root.DescendantsAndSelf().OfType<IInvocationOperation>())
             {
                 var target = call.TargetMethod;
@@ -4233,7 +4250,7 @@ namespace UnnecessaryGuardGuard.Guards
                     || (consoleType is not null && SymbolEqualityComparer.Default.Equals(target.ContainingType, consoleType))
                     || (cfgType is not null && SymbolEqualityComparer.Default.Equals(target.ContainingType, cfgType)))
                 {
-                    return false;
+                    return fails;
                 }
 
                 if (target.MethodKind == MethodKind.DelegateInvoke
@@ -4248,15 +4265,17 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (!TryGetCompilationMethodBody(target, out var calleeBody)
                     || calleeBody is null
-                    || (depth == 0 && !target.IsVirtual && IsEmptyOrDefaultStubBody(calleeBody))
-                    || (visited.Add(target.OriginalDefinition) && !RegionTreeIsInternalNonStubOrSink(calleeBody, visited, depth + 1)))
+                    || (first && !target.IsVirtual && IsEmptyOrDefaultStubBody(calleeBody)))
                 {
-                    return false;
+                    return fails;
                 }
+
+                callees.Add((target.OriginalDefinition, calleeBody));
             }
 
-            return true;
+            return new BypassBody(Passes: true, callees);
         }
+
 
         private bool IsAllowedInternalBypassWrite(StateWrite write) =>
             write.Symbol is ILocalSymbol
@@ -4271,7 +4290,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private bool DerivesFromDiagnosticAnalyzer(INamedTypeSymbol type)
         {
-            if (_model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer") is not { } analyzerBase)
+            if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "Microsoft.CodeAnalysis.Diagnostics.DiagnosticAnalyzer") is not { } analyzerBase)
             {
                 return false;
             }
@@ -4365,8 +4384,8 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var diagnosticType = _model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostic");
-            var cfgType = _model.Compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph");
+            var diagnosticType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "Microsoft.CodeAnalysis.Diagnostic");
+            var cfgType = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "Microsoft.CodeAnalysis.FlowAnalysis.ControlFlowGraph");
             bool sawLocalOrOutWrite = false;
             foreach (var root in region)
             {

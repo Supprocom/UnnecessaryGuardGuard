@@ -82,8 +82,45 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
             return rows;
         }
 
+        public static TheoryData<string, string, string, string> PropertyRouteRows()
+        {
+            const string boxPrefix = """
+                #nullable enable
+                using System;
+                public sealed class Box { public string? Name { get; init; } }
+                public static class Entry
+                {
+                    public static string Run()
+                    {
+                        var box = new Box { Name = "a" };
+                        if (box.Name is null) throw new InvalidOperationException("first");
+                        typeof(Box).GetProperty(nameof(Box.Name))!.SetValue(box, null);
+
+                """;
+            var rows = new TheoryData<string, string, string, string>();
+            foreach (var form in new[] { "ThrowIfNull", "IsNullThrow", "Coalesce", "CoalesceThrow" })
+            {
+                var guard = form switch
+                {
+                    "ThrowIfNull" => "ArgumentNullException.ThrowIfNull(box.Name);",
+                    "IsNullThrow" => "if (box.Name is null) throw new InvalidOperationException(\"second\");",
+                    "CoalesceThrow" => "box.Name ?? throw new InvalidOperationException(\"second\")",
+                    _ => "box.Name ?? \"fallback\"",
+                };
+                var tail = form switch
+                {
+                    "Coalesce" or "CoalesceThrow" => "        return " + guard + ";\n",
+                    _ => "        " + guard + " return \"ok\";\n",
+                };
+                rows.Add("reflection-init-property/" + form, boxPrefix + tail + "    }\n}\n", guard, form);
+            }
+
+            return rows;
+        }
+
         [Theory]
         [MemberData(nameof(Rows))]
+        [MemberData(nameof(PropertyRouteRows))]
         public async Task GuardIsRunAndNotReportedAsNeverFiringAsync(string name, string source, string guard, string form)
         {
             var execution = Execute(source);
@@ -116,6 +153,67 @@ namespace UnnecessaryGuardGuard.Tests.NullSafety
                 $"{name}: a null reaches this guard at run time ({execution}), yet UGG reports it:\n"
                     + string.Join("\n", wrong.Select(d => $"  {d.Id} [{d.Location.SourceSpan.Start}..{d.Location.SourceSpan.End}) {d.GetMessage(CultureInfo.InvariantCulture)}"))
                     + "\nAll diagnostics on the guard:\n" + listing);
+        }
+
+        [Fact]
+        public async Task UnresolvedPropertyRouteEmitsInfoInsteadOfErrorAsync()
+        {
+            const string source = """
+                #nullable enable
+                using System;
+                using System.Reflection;
+                public sealed class Box { public string? Name { get; init; } }
+                public static class Entry
+                {
+                    public static int Run(Box box, PropertyInfo prop)
+                    {
+                        if (box.Name is null) throw new InvalidOperationException("first");
+                        prop.SetValue(box, null);
+                        if (box.Name is null) throw new InvalidOperationException("second");
+                        return box.Name.Length;
+                    }
+                }
+                """;
+            const string guard = "if (box.Name is null) throw new InvalidOperationException(\"second\");";
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            var start = source.IndexOf(guard, StringComparison.Ordinal);
+            Assert.True(start >= 0, "guard text not found in source");
+            var span = TextSpan.FromBounds(start, start + guard.Length);
+            var onGuard = diagnostics.Where(d => d.Location.SourceSpan.OverlapsWith(span)).ToList();
+
+            Assert.DoesNotContain(onGuard, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003" or "UGG1005" && d.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error);
+            Assert.Contains(onGuard, d => string.Equals(d.Id, "UGG1004", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info);
+        }
+
+        [Fact]
+        public async Task ReflectionWriteToIntInitPropertyStopsRangeCheckErrorAsync()
+        {
+            const string source = """
+                #nullable enable
+                using System;
+                public sealed class Box { public int Size { get; init; } }
+                public static class Entry
+                {
+                    public static string Run()
+                    {
+                        var box = new Box { Size = 1 };
+                        if (box.Size <= 0) throw new InvalidOperationException("first");
+                        typeof(Box).GetProperty(nameof(Box.Size))!.SetValue(box, 0);
+                        if (box.Size <= 0) throw new InvalidOperationException("second");
+                        return "ok";
+                    }
+                }
+                """;
+            const string guard = "if (box.Size <= 0) throw new InvalidOperationException(\"second\");";
+            Assert.Equal("threw System.InvalidOperationException", Execute(source));
+
+            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, source).ConfigureAwait(true);
+            var start = source.IndexOf(guard, StringComparison.Ordinal);
+            Assert.True(start >= 0, "guard text not found in source");
+            var span = TextSpan.FromBounds(start, start + guard.Length);
+            var onGuard = diagnostics.Where(d => d.Location.SourceSpan.OverlapsWith(span)).ToList();
+
+            Assert.DoesNotContain(onGuard, d => d.Id is "UGG1001" or "UGG1002" or "UGG1003" or "UGG1004" or "UGG1005");
         }
 
         private static string Execute(string source)

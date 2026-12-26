@@ -64,7 +64,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public bool CanFireCondition(int index, MethodFacts callerFacts, FactState callerState, IInvocationOperation call)
         {
             Tracked<(MethodFacts? Facts, ImmutableArray<ValueFact> ParameterDefaults)> tracked = _facts.Value;
-            Footprint.Current?.Add(tracked.Reads);
+            Footprint.Use(tracked.Reads);
             MethodFacts? helper = tracked.Value.Facts;
             if (helper is null || callerState.IsBottom)
             {

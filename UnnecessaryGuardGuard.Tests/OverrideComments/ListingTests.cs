@@ -167,7 +167,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
         [Fact]
         public async Task TheMainAnalyzerReportsTheSameWithOrWithoutTheListingAnalyzer()
         {
-            var options = new HarnessOptions { SpecificDiagnosticOptions = BothOn };
+            var options = new HarnessOptions { SpecificDiagnosticOptions = BothOn, OwnReferences = true };
             var alone = await AnalyzerHarness.RunAsync(options, new UggAnalyzer(), Source).ConfigureAwait(true);
             var together = await AnalyzerHarness.RunAsync(
                 options,

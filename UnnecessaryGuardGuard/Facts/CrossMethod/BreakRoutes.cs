@@ -28,6 +28,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly List<RouteSite> _sharesAll = new();
         private readonly HashSet<IFieldSymbol> _writtenOutsideConstructors = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<ISymbol, IReadOnlyList<RouteSite>> _unresolvedCache = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<ISymbol, RouteWriteKind> _writeKindCache = new(SymbolEqualityComparer.Default);
+        private List<UnresolvedRoute>? _globalUnresolved;
+        private ReachMask _globalUnresolvedMask;
+        private Dictionary<INamedTypeSymbol, ScopedUnresolved>? _scopedUnresolved;
+        private HashSet<INamedTypeSymbol>? _uninvitedAndAncestors;
 
         private BreakRoutes()
         {
@@ -79,9 +84,63 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// <summary>True when some route has a target that cannot be resolved (a reflection call, a deserializer, an unsafe write or a start the code does not name).</summary>
         public bool HasUnresolved => _unresolved.Count > 0 || _sharesAll.Count > 0;
 
+        /// <summary>True when any resolved, uninvited, or unresolved route exists that could write a field or property.</summary>
+        internal bool HasPotentialMemberWriteRoutes => _resolved.Count > 0 || Uninvited.Count > 0 || _unresolved.Count > 0;
+
         /// <summary>The resolved routes that reach the member: its parameter, field or property.</summary>
         public IReadOnlyList<RouteEdge> EdgesOf(ISymbol member) =>
             _resolved.TryGetValue(KeyOf(member), out List<RouteEdge>? edges) ? edges : NoEdges;
+
+        internal bool HasEdgesForKey(ISymbol key) => _resolved.ContainsKey(key);
+
+        /// <summary>True when any unresolved route may reach the member, without allocating a site list.</summary>
+        public bool HasUnresolvedFor(ISymbol member) =>
+            _unresolved.Count > 0 && HasUnresolvedForKey(KeyOf(member));
+
+        internal bool HasUnresolvedForKey(ISymbol key)
+        {
+            if (_unresolved.Count == 0)
+            {
+                return false;
+            }
+
+            ReachMask accepted = MatchesMaskOf(key);
+            if (accepted == ReachMask.None)
+            {
+                return false;
+            }
+
+            if ((_globalUnresolvedMask & accepted) != ReachMask.None)
+            {
+                return true;
+            }
+
+            ScopedUnresolved? scoped = GetScopedUnresolved(key);
+            return scoped is not null && (scoped.Mask & accepted) != ReachMask.None;
+        }
+
+        internal RouteWriteKind WriteKindOfKey(ISymbol key)
+        {
+            if (!HasPotentialMemberWriteRoutes)
+            {
+                return RouteWriteKind.None;
+            }
+
+            return _writeKindCache.TryGetValue(key, out RouteWriteKind cached)
+                ? cached
+                : _writeKindCache.GetOrAdd(key, ComputeWriteKind);
+        }
+
+        private RouteWriteKind ComputeWriteKind(ISymbol key)
+        {
+            if (_resolved.ContainsKey(key)
+                || (!key.IsStatic && key.ContainingType is { } owner && IsUninvitedOrHasUninvitedSubtype(owner)))
+            {
+                return RouteWriteKind.Definite;
+            }
+
+            return HasUnresolvedForKey(key) ? RouteWriteKind.UnresolvedOnly : RouteWriteKind.None;
+        }
 
         /// <summary>The unresolved routes that may reach the member, in file and line order.</summary>
         public IReadOnlyList<RouteSite> UnresolvedSitesOf(ISymbol member)
@@ -99,18 +158,88 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private IReadOnlyList<RouteSite> ComputeUnresolvedSites(ISymbol key)
         {
-            List<RouteSite>? found = null;
-            for (int i = 0; i < _unresolved.Count; i++)
+            ReachMask accepted = MatchesMaskOf(key);
+            if (accepted == ReachMask.None)
             {
-                UnresolvedRoute route = _unresolved[i];
-                if (route.Reaches(key) && (found is null || !route.Site.Equals(found[found.Count - sizeof(byte)])))
+                return NoSites;
+            }
+
+            List<UnresolvedRoute>? global = (_globalUnresolvedMask & accepted) != ReachMask.None ? _globalUnresolved : null;
+            ScopedUnresolved? scopedEntry = GetScopedUnresolved(key);
+            List<UnresolvedRoute>? scoped = scopedEntry is not null && (scopedEntry.Mask & accepted) != ReachMask.None ? scopedEntry.Routes : null;
+            if (global is null)
+            {
+                return scoped is null ? NoSites : FilterUnresolvedSites(scoped, accepted);
+            }
+
+            return scoped is null
+                ? FilterUnresolvedSites(global, accepted)
+                : MergeUnresolvedSites(global, scoped, accepted);
+        }
+
+        private static IReadOnlyList<RouteSite> FilterUnresolvedSites(List<UnresolvedRoute> routes, ReachMask accepted)
+        {
+            List<RouteSite>? found = null;
+            RouteSite? lastAdded = null;
+            for (int i = 0; i < routes.Count; i++)
+            {
+                UnresolvedRoute route = routes[i];
+                if (route.MatchesMask(accepted) && (lastAdded is null || !route.Site.Equals(lastAdded)))
                 {
-                    (found ??= new List<RouteSite>()).Add(route.Site);
+                    lastAdded = route.Site;
+                    (found ??= new List<RouteSite>()).Add(lastAdded);
                 }
             }
 
             return found is null ? NoSites : found;
         }
+
+        private static IReadOnlyList<RouteSite> MergeUnresolvedSites(List<UnresolvedRoute> global, List<UnresolvedRoute> scoped, ReachMask accepted)
+        {
+            List<RouteSite>? found = null;
+            RouteSite? lastAdded = null;
+            int g = 0;
+            int s = 0;
+            while (g < global.Count || s < scoped.Count)
+            {
+                UnresolvedRoute route = s >= scoped.Count || (g < global.Count && global[g].Order < scoped[s].Order)
+                    ? global[g++]
+                    : scoped[s++];
+                if (route.MatchesMask(accepted) && (lastAdded is null || !route.Site.Equals(lastAdded)))
+                {
+                    lastAdded = route.Site;
+                    (found ??= new List<RouteSite>()).Add(lastAdded);
+                }
+            }
+
+            return found is null ? NoSites : found;
+        }
+
+        private ScopedUnresolved? GetScopedUnresolved(ISymbol key)
+        {
+            if (_scopedUnresolved is null)
+            {
+                return null;
+            }
+
+            INamedTypeSymbol? owner = key switch
+            {
+                IParameterSymbol { ContainingSymbol: IMethodSymbol method } => method.ContainingType,
+                _ => key.ContainingType,
+            };
+            return owner is not null && _scopedUnresolved.TryGetValue(owner.OriginalDefinition, out ScopedUnresolved? entry)
+                ? entry
+                : null;
+        }
+
+        private static ReachMask MatchesMaskOf(ISymbol key) =>
+            key switch
+            {
+                IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } } => ReachMask.Parameters | ReachMask.ConstructorParameters,
+                IParameterSymbol { ContainingSymbol: IMethodSymbol } => ReachMask.Parameters,
+                IFieldSymbol or IPropertySymbol => key.IsStatic ? ReachMask.Members : ReachMask.Members | ReachMask.InstanceMembers,
+                _ => ReachMask.None,
+            };
 
         internal void FreezeUnresolved()
         {
@@ -118,11 +247,81 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             {
                 _unresolved.Sort(static (first, second) => RouteSite.Compare(first.Site, second.Site));
             }
+
+            if (_unresolved.Count > 0)
+            {
+                PartitionUnresolved();
+            }
+
+            if (Uninvited.Count > 0)
+            {
+                var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+                foreach (INamedTypeSymbol uninvited in Uninvited.Keys)
+                {
+                    for (INamedTypeSymbol? current = uninvited; current is not null; current = current.BaseType)
+                    {
+                        if (!set.Add(current.OriginalDefinition))
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                _uninvitedAndAncestors = set;
+            }
         }
 
+        private void PartitionUnresolved()
+        {
+            List<UnresolvedRoute>? global = null;
+            ReachMask globalMask = ReachMask.None;
+            Dictionary<INamedTypeSymbol, ScopedUnresolved>? scoped = null;
+            for (int i = 0; i < _unresolved.Count; i++)
+            {
+                UnresolvedRoute route = _unresolved[i];
+                route.Order = i;
+                if (route.Scope is null)
+                {
+                    (global ??= new List<UnresolvedRoute>()).Add(route);
+                    globalMask |= route.Mask;
+                }
+                else
+                {
+                    scoped ??= new Dictionary<INamedTypeSymbol, ScopedUnresolved>(SymbolEqualityComparer.Default);
+                    foreach (INamedTypeSymbol type in route.Scope)
+                    {
+                        INamedTypeSymbol original = type.OriginalDefinition;
+                        if (!scoped.TryGetValue(original, out ScopedUnresolved? entry))
+                        {
+                            entry = new ScopedUnresolved();
+                            scoped.Add(original, entry);
+                        }
+
+                        if (!ReferenceEquals(entry.LastAdded, route))
+                        {
+                            entry.LastAdded = route;
+                            entry.Routes.Add(route);
+                            entry.Mask |= route.Mask;
+                        }
+                    }
+                }
+            }
+
+            _globalUnresolved = global;
+            _globalUnresolvedMask = globalMask;
+            _scopedUnresolved = scoped;
+        }
+
+        /// <summary>True when a deserializer or unconstructor route can fill <paramref name="type"/> or a type derived from it.</summary>
+        public bool IsUninvitedOrHasUninvitedSubtype(INamedTypeSymbol type) =>
+            _uninvitedAndAncestors is { } set && set.Contains(type.OriginalDefinition);
+
         /// <summary>True when some route, resolved or (unless <paramref name="mode"/> assumes them a miss) unresolved, reaches the member.</summary>
-        public bool IsReached(ISymbol member, RouteMode mode) =>
-            EdgesOf(member).Count > 0 || (mode != RouteMode.AssumeUnresolvedMiss && UnresolvedSitesOf(member).Count > 0);
+        public bool IsReached(ISymbol member, RouteMode mode)
+        {
+            ISymbol key = KeyOf(member);
+            return _resolved.ContainsKey(key) || (mode != RouteMode.AssumeUnresolvedMiss && HasUnresolvedForKey(key));
+        }
 
         /// <summary>True when the field may be accessed by several threads while one of them writes it, by a route whose target is known.</summary>
         public bool IsSharedResolved(IFieldSymbol field, RouteMode mode)
@@ -184,42 +383,33 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private void AddUnresolved(RouteSite site, ISet<INamedTypeSymbol>? scope, ReachMask mask) =>
             _unresolved.Add(new UnresolvedRoute(site, scope, mask));
 
+        private sealed class ScopedUnresolved
+        {
+            public List<UnresolvedRoute> Routes { get; } = new();
+
+            public ReachMask Mask { get; set; }
+
+            public UnresolvedRoute? LastAdded { get; set; }
+        }
+
         private sealed class UnresolvedRoute
         {
-            private readonly ISet<INamedTypeSymbol>? _scope;
-            private readonly ReachMask _mask;
-
             public UnresolvedRoute(RouteSite site, ISet<INamedTypeSymbol>? scope, ReachMask mask)
             {
                 Site = site;
-                _scope = scope;
-                _mask = mask;
+                Scope = scope;
+                Mask = mask;
             }
 
             public RouteSite Site { get; }
 
-            public bool Reaches(ISymbol key)
-            {
-                INamedTypeSymbol? owner = key switch
-                {
-                    IParameterSymbol { ContainingSymbol: IMethodSymbol method } => method.ContainingType,
-                    _ => key.ContainingType,
-                };
-                if (_scope is not null && (owner is null || !_scope.Contains(owner.OriginalDefinition)))
-                {
-                    return false;
-                }
+            public ISet<INamedTypeSymbol>? Scope { get; }
 
-                switch (key)
-                {
-                    case IParameterSymbol { ContainingSymbol: IMethodSymbol method }:
-                        return (_mask & ReachMask.Parameters) != ReachMask.None || ((_mask & ReachMask.ConstructorParameters) != ReachMask.None && method.MethodKind == MethodKind.Constructor);
-                    case IFieldSymbol or IPropertySymbol:
-                        return (_mask & ReachMask.Members) != ReachMask.None || ((_mask & ReachMask.InstanceMembers) != ReachMask.None && !key.IsStatic);
-                    default:
-                        return false;
-                }
-            }
+            public ReachMask Mask { get; }
+
+            public int Order { get; set; }
+
+            public bool MatchesMask(ReachMask accepted) => (Mask & accepted) != ReachMask.None;
         }
     }
 }

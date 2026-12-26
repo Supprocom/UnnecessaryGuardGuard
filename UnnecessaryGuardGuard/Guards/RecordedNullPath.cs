@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.FlowAnalysis;
 using Microsoft.CodeAnalysis.Operations;
@@ -16,8 +15,6 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class RecordedNullPath
     {
-        private static readonly ConditionalWeakTable<IOperation, ControlFlowGraph?> Graphs = new();
-
         private enum Null : byte
         {
             Maybe,
@@ -42,7 +39,7 @@ namespace UnnecessaryGuardGuard.Guards
                 root = up;
             }
 
-            var graph = Graphs.GetValue(root, GraphOf);
+            var graph = GraphOf(root);
             return graph is not null
                 && Propagate(compilation, graph, variable, ResultLocal(node), (ValidityTests.StripConversions(value) ?? value).Syntax, onTheNullSide);
         }
@@ -127,13 +124,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static ControlFlowGraph? GraphOf(IOperation root) =>
-            root switch
-            {
-                IMethodBodyOperation method => ControlFlowGraph.Create(method),
-                IBlockOperation block => ControlFlowGraph.Create(block),
-                IConstructorBodyOperation constructor => ControlFlowGraph.Create(constructor),
-                _ => null,
-            };
+            root is IMethodBodyOperation or IBlockOperation or IConstructorBodyOperation ? Facts.Engine.MethodFacts.SharedGraph(root) : null;
 
         // The parameter or local the left operand starts from, through "?." and parentheses.
         private static ISymbol? RootVariable(IOperation value)

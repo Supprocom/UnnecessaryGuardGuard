@@ -26,8 +26,11 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly string[] Members = { "Add", "TryAdd", "Insert", "AddRange", "Append", "AppendLine", "Enqueue", "Push" };
 
+        /// <summary>False when a member written as <paramref name="written"/> cannot be a store, so it need not be bound.</summary>
+        internal static bool MayBeStore(string written) => Array.IndexOf(Members, written) >= 0;
+
         internal static bool IsStore(Compilation compilation, IMethodSymbol method) =>
-            Array.IndexOf(Members, method.Name) >= 0 && method.ContainingType is { } owner && IsCollectionType(compilation, owner);
+            MayBeStore(method.Name) && method.ContainingType is { } owner && IsCollectionType(compilation, owner);
 
         internal static bool IsStore(IInvocationOperation call) =>
             call.SemanticModel?.Compilation is { } compilation && IsStore(compilation, call.TargetMethod);

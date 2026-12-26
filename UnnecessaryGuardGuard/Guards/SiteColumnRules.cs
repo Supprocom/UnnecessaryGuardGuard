@@ -815,6 +815,29 @@ namespace UnnecessaryGuardGuard.Guards
             return UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, syntax.SyntaxTree).GetOperation(syntax) is null ? "no operation for its declaration (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(syntax) + ")" : null;
         }
 
+        /// <summary>
+        /// <see cref="CanInspectHelperBody"/> for a caller that does not read the body. A declaration with a body of its own says so
+        /// in its syntax, so nothing is bound for it; every other declaration is asked as before.
+        /// </summary>
+        internal static bool HasInspectableBody(Compilation compilation, IMethodSymbol method)
+        {
+            var definition = method.OriginalDefinition;
+            var written = !definition.IsAbstract && !definition.IsVirtual && !(definition.IsOverride && !definition.IsSealed)
+                && definition.ContainingType?.TypeKind != TypeKind.Interface
+                && SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, compilation.Assembly)
+                && !definition.DeclaringSyntaxReferences.IsEmpty
+                ? definition.DeclaringSyntaxReferences[0].GetSyntax()
+                : null;
+            SyntaxNode? withBody = written switch
+            {
+                BaseMethodDeclarationSyntax declared when declared.Body is not null || declared.ExpressionBody is not null => declared,
+                LocalFunctionStatementSyntax local when local.Body is not null || local.ExpressionBody is not null => local,
+                AccessorDeclarationSyntax accessor when accessor.Body is not null || accessor.ExpressionBody is not null => accessor,
+                _ => null,
+            };
+            return (withBody is not null && compilation.ContainsSyntaxTree(withBody.SyntaxTree)) || CanInspectHelperBody(compilation, method, out _);
+        }
+
         internal static bool CanInspectHelperBody(Compilation compilation, IMethodSymbol method, out IOperation? bodyOperation)
         {
             var definition = method.OriginalDefinition;
@@ -890,7 +913,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         internal static bool IsDiagnosticReport(Compilation compilation, IInvocationOperation call, IOperation? outerDescriptor = null)
         {
-            if (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Diagnostic") is null)
+            if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Diagnostic") is null)
             {
                 return false;
             }
@@ -1181,7 +1204,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return IsBelowInformation(compilation, call) ? CallSinkResult.None : new CallSinkResult(CallSink.Every, new ChainLink(PlaceOf(call.Syntax.GetLocation()), null));
             }
 
-            return CanInspectHelperBody(compilation, call.TargetMethod, out _)
+            return HasInspectableBody(compilation, call.TargetMethod)
                 ? LogReach.Of(compilation).Answer(call.TargetMethod)
                 : CallSinkResult.None;
         }
@@ -1280,7 +1303,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || IsKnownLoggingApi(compilation, call)
                 || IsCompiledOut(compilation, call)
                 || IsSdkOperationWalkerDispatch(compilation, method)
-                || CanInspectHelperBody(compilation, method, out _))
+                || HasInspectableBody(compilation, method))
             {
                 return null;
             }
@@ -1298,9 +1321,9 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         private static bool IsSdkOperationWalkerDispatch(Compilation compilation, IMethodSymbol method) =>
-            (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationWalker") is { } walkerType
+            (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Operations.OperationWalker") is { } walkerType
                 && SymbolEqualityComparer.Default.Equals(method.ContainingType?.OriginalDefinition, walkerType))
-            || (compilation.GetTypeByMetadataName("Microsoft.CodeAnalysis.Operations.OperationVisitor") is { } visitorType
+            || (UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "Microsoft.CodeAnalysis.Operations.OperationVisitor") is { } visitorType
                 && SymbolEqualityComparer.Default.Equals(method.ContainingType?.OriginalDefinition, visitorType));
 
         // The logging APIs, each one a symbol: ILogger.Log and the LoggerExtensions methods that log (they return void; BeginScope returns the

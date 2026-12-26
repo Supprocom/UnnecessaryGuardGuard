@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public ImmutableArray<IFieldSymbol> ZeroWhenZero(IFieldSymbol field)
         {
             Tracked<ImmutableArray<IFieldSymbol>> tracked = _zeroWhenZero.GetOrAdd(field.OriginalDefinition, TrackZeroWhenZero);
-            Footprint.Current?.Add(tracked.Reads);
+            Footprint.Use(tracked.Reads);
             return tracked.Value;
         }
 

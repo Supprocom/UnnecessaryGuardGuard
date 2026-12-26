@@ -30,6 +30,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return false;
             }
 
+            // Checking asks the solution's questions; their dial places are listed only if the solution fits.
+            using DialHits.Holding held = DialHits.Hold();
             if (!receipt.IsEmpty && !CanMatchSolveReceipt(symbolFacts, compFacts, running, receipt, exactNeeded))
             {
                 return false;
@@ -48,6 +50,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 running?.MarkUpperBoundReuse();
             }
 
+            held.List();
             replayReads = reads;
             return true;
         }
@@ -306,7 +309,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return CanReplayReceiptInRequest(running, receipt);
             }
 
-            return ExecuteReceiptReplay(this, receipt);
+            using DialHits.Holding held = DialHits.Hold();
+            if (!ExecuteReceiptReplay(this, receipt))
+            {
+                return false;
+            }
+
+            held.List();
+            return true;
         }
 
         private static bool MatchPureQueries(
@@ -365,6 +375,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         {
             if (_topPure.TryGetValue(key, out Lazy<TopPureEntry>? existing) && existing.IsValueCreated)
             {
+                Footprint.Use(existing.Value.Reads);
                 isPure = existing.Value.IsPure;
                 cuts = existing.Value.Cuts;
                 return true;
@@ -372,6 +383,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (_across.TopPure.Find(key, _mode, _removedByTree) is { } acrossHit)
             {
+                Footprint.Use(acrossHit.Reads);
                 isPure = acrossHit.IsPure;
                 cuts = acrossHit.Cuts;
                 return true;
@@ -517,6 +529,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (_topFacts.TryGetValue(key, out Lazy<TopFactEntry>? existing) && existing.IsValueCreated)
             {
+                Footprint.Use(existing.Value.Reads);
                 fact = existing.Value.Fact;
                 cuts = existing.Value.Cuts;
                 return true;
@@ -524,6 +537,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (_across.TopFacts.Find(key, _mode, _removedByTree) is { } acrossHit)
             {
+                Footprint.Use(acrossHit.Reads);
                 fact = acrossHit.Fact;
                 cuts = acrossHit.Cuts;
                 return true;

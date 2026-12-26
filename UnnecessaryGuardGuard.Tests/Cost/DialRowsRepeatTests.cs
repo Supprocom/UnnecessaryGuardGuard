@@ -40,7 +40,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
 
         private static async Task<(string Rows, string Summary, int RowCount)> RunAsync(string source)
         {
-            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default with { OwnReferences = true }, source);
             var seen = new ConcurrentQueue<NarrowingSite>();
             var analyzer = new UggAnalyzer(seen.Enqueue, AnalysisLimits.Defaults with { CrossMethodDepth = Depth });
             var diagnostics = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, analyzer).ConfigureAwait(true);

@@ -25,7 +25,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [Fact]
         public async Task SitesNeverSetsTheChildExecSkipVariableInTheProcessAsync()
         {
-            var seen = await ObserveAsync((root, output, error, cancellation) =>
+            var seen = await ObserveAsync(restore: false, command: (root, output, error, cancellation) =>
                 SitesReport.RunAsync(Path.Combine(root, "One.csproj"), previousPath: null, output, error, cancellation)).ConfigureAwait(true);
             Assert.False(seen, "UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP was set in the test process while ugg report --sites ran.");
         }
@@ -33,7 +33,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [Fact]
         public async Task TheWorkspaceReportNeverSetsTheChildExecSkipVariableInTheProcessAsync()
         {
-            var seen = await ObserveAsync(async (root, output, error, cancellation) =>
+            // The workspace report does not build, so the folder is restored for it; the two commands below restore with their own build.
+            var seen = await ObserveAsync(restore: true, command: async (root, output, error, cancellation) =>
             {
                 var empty = new HashSet<string>(StringComparer.Ordinal);
                 await WorkspaceReport.AnalyzeAsync(Path.Combine(root, "One.csproj"), inject: false, empty, empty, cancellation).ConfigureAwait(false);
@@ -45,13 +46,13 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         [Fact]
         public async Task TheReportCommandNeverSetsTheChildExecSkipVariableInTheProcessAsync()
         {
-            var seen = await ObserveAsync((root, output, error, cancellation) =>
+            var seen = await ObserveAsync(restore: false, command: (root, output, error, cancellation) =>
                 ReportCommand.RunAsync(Path.Combine(root, "One.csproj"), inject: false, output, error, cancellation)).ConfigureAwait(true);
             Assert.False(seen, "UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP was set in the test process while ugg report ran.");
         }
 
-        // Runs the command on a restored one-project folder and reports whether the variable was ever "1" in this process meanwhile.
-        private static async Task<bool> ObserveAsync(Func<string, StringWriter, StringWriter, CancellationToken, Task<int>> command)
+        // Runs the command on a one-project folder, restored first if asked, and reports whether the variable was ever "1" in this process meanwhile.
+        private static async Task<bool> ObserveAsync(bool restore, Func<string, StringWriter, StringWriter, CancellationToken, Task<int>> command)
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
@@ -60,7 +61,10 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             {
                 await File.WriteAllTextAsync(Path.Combine(root, "One.csproj"), ProjectXml(), cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "G.cs"), Source, cancellation).ConfigureAwait(true);
-                await ChildDotnet.RestoreAsync(Path.Combine(root, "One.csproj"), cancellation).ConfigureAwait(true);
+                if (restore)
+                {
+                    await ChildDotnet.RestoreAsync(Path.Combine(root, "One.csproj"), cancellation).ConfigureAwait(true);
+                }
 
                 using var output = new StringWriter(CultureInfo.InvariantCulture);
                 using var error = new StringWriter(CultureInfo.InvariantCulture);

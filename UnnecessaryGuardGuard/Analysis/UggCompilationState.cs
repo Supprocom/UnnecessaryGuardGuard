@@ -45,7 +45,7 @@ namespace UnnecessaryGuardGuard.Analysis
             Policy = new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build);
             Sink = new UggDiagnosticSink(overrides, Policy);
             Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits) { ProofObserver = proofObserver };
-            HasBoundaryAttribute = Analysis.Boundaries.ExistsIn(compilation);
+            _hasBoundaryAttribute = new Lazy<bool>(() => Analysis.Boundaries.ExistsIn(compilation));
             HasContractAttributes = Contract.ExistsIn(compilation);
         }
 
@@ -54,7 +54,10 @@ namespace UnnecessaryGuardGuard.Analysis
         public SeverityPolicy Policy { get; }
 
         /// <summary>True when <see cref="Analysis.Boundaries.AttributeFullName"/> exists in this compilation or its referenced assemblies.</summary>
-        public bool HasBoundaryAttribute { get; }
+        public bool HasBoundaryAttribute => _hasBoundaryAttribute.Value;
+
+        // Looked up in every reference only when a rule first asks.
+        private readonly Lazy<bool> _hasBoundaryAttribute;
 
         /// <summary>True when any UGG contract attribute exists in this compilation or its referenced assemblies.</summary>
         public bool HasContractAttributes { get; }
@@ -164,6 +167,14 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private void RecordOperationBlocks(OperationBlockAnalysisContext context)
         {
+            foreach (IOperation block in context.OperationBlocks)
+            {
+                if (block.SemanticModel is { } model)
+                {
+                    CompilationModels.Keep(context.Compilation, model);
+                }
+            }
+
             Facts.SeedOperationBlocks(context.OwningSymbol, context.OperationBlocks);
             for (int i = 0; i < context.OperationBlocks.Length; i++)
             {
@@ -211,7 +222,7 @@ namespace UnnecessaryGuardGuard.Analysis
             if (_strictMethodFacts.TryGetValue(key, out Lazy<Tracked<MethodFacts?>>? existing) && existing.IsValueCreated)
             {
                 Tracked<MethodFacts?> ready = existing.Value;
-                Footprint.Current?.Add(ready.Reads);
+                Footprint.Use(ready.Reads);
                 return ready.Value;
             }
 
@@ -228,7 +239,7 @@ namespace UnnecessaryGuardGuard.Analysis
                     System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
 
             // What solving it read is also read by whoever takes it from the cache.
-            Footprint.Current?.Add(solved.Reads);
+            Footprint.Use(solved.Reads);
             return solved.Value;
         }
 
@@ -255,7 +266,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>? _removedClassOneByTree;
         private CompilationFacts? _currentFacts;
-        private readonly ConcurrentDictionary<MethodFactsKey, Lazy<MethodFacts?>> _currentStrictMethodFacts = new();
+        private readonly ConcurrentDictionary<MethodFactsKey, Lazy<Tracked<MethodFacts?>>> _currentStrictMethodFacts = new();
         private readonly ConcurrentDictionary<IReadOnlyDictionary<SyntaxTree, ImmutableArray<Microsoft.CodeAnalysis.Text.TextSpan>>, CompilationFacts> _removedFactsViews =
             new(RemovedMapReferenceComparer.Instance);
 
@@ -316,21 +327,25 @@ namespace UnnecessaryGuardGuard.Analysis
             IReadOnlyList<Microsoft.CodeAnalysis.Text.TextSpan>? removed = current.RemovedConditionsIn(functionRoot);
             NeededBlocks needed = MethodFacts.NeededOf(functionRoot, asked, removed);
             var key = new MethodFactsKey(functionRoot.Syntax, needed);
-            if (_currentStrictMethodFacts.TryGetValue(key, out Lazy<MethodFacts?>? existing) && existing.IsValueCreated)
+            if (_currentStrictMethodFacts.TryGetValue(key, out Lazy<Tracked<MethodFacts?>>? existing) && existing.IsValueCreated)
             {
-                return existing.Value;
+                Footprint.Use(existing.Value.Reads);
+                return existing.Value.Value;
             }
 
-            return _currentStrictMethodFacts.GetOrAdd(
+            Tracked<MethodFacts?> solved = _currentStrictMethodFacts.GetOrAdd(
                 key,
-                target => new Lazy<MethodFacts?>(
+                target => new Lazy<Tracked<MethodFacts?>>(
                     () =>
                     {
                         using var limitScope = AnalysisLimits.Enter(LimitsFor(functionRoot.Syntax.SyntaxTree));
                         using var dialScope = Dials.Enter();
-                        return MethodFacts.Create(symbol, functionRoot, Build.IsPackable, current, stepLimit: null, removed, target.Needed);
+                        using Footprint.Recording recording = Footprint.Record(out Footprint reads);
+                        return new Tracked<MethodFacts?>(MethodFacts.Create(symbol, functionRoot, Build.IsPackable, current, stepLimit: null, removed, target.Needed), reads);
                     },
                     System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+            Footprint.Use(solved.Reads);
+            return solved.Value;
         }
 
         /// <summary>Full names of the boundaries found, for the summary (spec 13).</summary>

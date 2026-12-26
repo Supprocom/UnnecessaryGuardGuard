@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
@@ -18,6 +19,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return ValueFact.Top;
             }
 
+            if (IsCollectionAddElementParameter(method, parameter) && Index.CollectionAddsOf(method).Count > 0)
+            {
+                return ValueFact.Top;
+            }
+
             var sites = Index.SitesOf(method);
             if (!_hasContractAttributes && HasImmediateOpenParameterForwarding(sites, parameter))
             {
@@ -25,6 +31,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             System.Collections.Generic.Dictionary<IOperation, System.Collections.Generic.List<IOperation>> askedByRoot = GroupParameterArgumentsByRoot(sites, parameter);
+            // The arguments of the calls in one body are asked one after another: the body is walked once for all of them.
+            var walked = new MethodFacts.WalkMemo(() => (request.Steps, DialHits.Current?.RefinementDepth ?? 0, DialHits.Current?.NonConvergence ?? 0));
             ValueFact? joined = null;
             foreach (var site in sites)
             {
@@ -45,7 +53,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     askedByRoot.TryGetValue(callerRoot, out asked);
                 }
 
-                var fact = ArgumentFact(request, site, argument, asked);
+                var fact = ArgumentFact(request, site, argument, asked, walked);
                 if (fact is not null)
                 {
                     joined = joined is null ? fact : joined.Join(fact);
@@ -146,7 +154,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             if (_memberFacts.TryGetValue(key, out System.Lazy<Tracked<MemberFactAnswer>>? cached) && cached.IsValueCreated)
             {
                 Tracked<MemberFactAnswer> ready = cached.Value;
-                Footprint.Current?.Add(ready.Reads);
+                Footprint.Use(ready.Reads);
                 Analysis.DialHits.Current?.AddEngineHits(ready.Value.RefHits, ready.Value.NonConvHits);
                 return ready.Value.Fact;
             }
@@ -296,8 +304,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             Request request,
             CallSite site,
             IArgumentOperation argument,
-            System.Collections.Generic.IReadOnlyList<IOperation>? asked = null) =>
-            ExpressionFact(request, site.Function, site.FunctionRoot, argument.Value, asked);
+            System.Collections.Generic.IReadOnlyList<IOperation>? asked = null,
+            MethodFacts.WalkMemo? walked = null) =>
+            ExpressionFact(request, site.Function, site.FunctionRoot, argument.Value, asked, walked);
 
         // The fact of an expression where it is evaluated, in the method that holds it; null when that code cannot run.
         private ValueFact? ExpressionFact(
@@ -305,7 +314,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             IMethodSymbol? function,
             IOperation? functionRoot,
             IOperation expression,
-            System.Collections.Generic.IReadOnlyList<IOperation>? asked = null)
+            System.Collections.Generic.IReadOnlyList<IOperation>? asked = null,
+            MethodFacts.WalkMemo? walked = null)
         {
             if (functionRoot is null || function is null)
             {
@@ -315,7 +325,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
 
             var facts = MethodFactsOf(request, function, functionRoot, asked ?? new[] { expression });
-            var state = facts?.FactsBefore(expression);
+            var state = facts?.FactsBefore(expression, walked);
             if (facts is null || state is null)
             {
                 return ValueFact.Top;
@@ -330,7 +340,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         public bool HasNoUnknownCallers(IMethodSymbol method)
         {
             Tracked<bool> tracked = _noUnknownCallers.GetOrAdd(method.OriginalDefinition, TrackHasNoUnknownCallers);
-            Footprint.Current?.Add(tracked.Reads);
+            Footprint.Use(tracked.Reads);
             return tracked.Value;
         }
 

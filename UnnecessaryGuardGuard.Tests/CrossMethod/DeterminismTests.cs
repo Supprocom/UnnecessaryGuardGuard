@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
 
         private static Dictionary<string, string> Answers(IEnumerable<int> order)
         {
-            var probe = CrossProbe.Create(Members);
+            var probe = CrossProbe.Create(Members, ownReferences: true);
             var questions = Questions(probe);
             var answers = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (int index in order.Where(i => i < questions.Count))
@@ -61,7 +61,7 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         [Fact]
         public void TheAnswerToAQuestionDoesNotDependOnTheOrderOfTheQuestions()
         {
-            int count = Questions(CrossProbe.Create(Members)).Count;
+            int count = Questions(CrossProbe.Create(Members, ownReferences: true)).Count;
             var forward = Answers(Enumerable.Range(0, count));
             var backward = Answers(Enumerable.Range(0, count).Reverse());
             var shuffled = Answers(Enumerable.Range(0, count).OrderBy(i => (i * 7919) % 31));
@@ -77,7 +77,7 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         [Fact]
         public void AskingAgainGivesTheSameAnswer()
         {
-            var probe = CrossProbe.Create(Members);
+            var probe = CrossProbe.Create(Members, ownReferences: true);
             var first = Questions(probe).Select(q => Describe(probe, q)).ToList();
             var second = Questions(probe).Select(q => Describe(probe, q)).ToList();
 
@@ -89,8 +89,8 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         {
             foreach (int budget in new[] { 1, 3, 8, 25 })
             {
-                var probeA = CrossProbe.Create(Members, stepBudget: budget);
-                var probeB = CrossProbe.Create(Members, stepBudget: budget);
+                var probeA = CrossProbe.Create(Members, stepBudget: budget, ownReferences: true);
+                var probeB = CrossProbe.Create(Members, stepBudget: budget, ownReferences: true);
                 var forward = Questions(probeA).Select(q => q.ToDisplayString() + " " + Describe(probeA, q)).OrderBy(x => x, StringComparer.Ordinal).ToList();
                 var backward = Enumerable.Reverse(Questions(probeB)).Select(q => q.ToDisplayString() + " " + Describe(probeB, q)).OrderBy(x => x, StringComparer.Ordinal).ToList();
 
@@ -101,22 +101,22 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         [Fact]
         public void AnExhaustedBudgetIsCounted()
         {
-            var probe = CrossProbe.Create(Members, stepBudget: 3);
+            var probe = CrossProbe.Create(Members, stepBudget: 3, ownReferences: true);
             _ = Describe(probe, probe.Method("F0"));
 
             Assert.True(probe.Facts.ExhaustedRequests > 0);
-            Assert.Equal(0, CrossProbe.Create(Members).Facts.ExhaustedRequests);
+            Assert.Equal(0, CrossProbe.Create(Members, ownReferences: true).Facts.ExhaustedRequests);
         }
 
         [Fact]
         public void QuestionsFromSeveralThreadsGiveTheSerialAnswers()
         {
-            var serial = CrossProbe.Create(Members);
+            var serial = CrossProbe.Create(Members, ownReferences: true);
             var expected = Questions(serial).Select(q => q.ToDisplayString() + " " + Describe(serial, q)).OrderBy(x => x, StringComparer.Ordinal).ToList();
 
             for (int round = 0; round < 5; round++)
             {
-                var probe = CrossProbe.Create(Members);
+                var probe = CrossProbe.Create(Members, ownReferences: true);
                 var questions = Questions(probe);
                 var results = new System.Collections.Concurrent.ConcurrentBag<string>();
                 System.Threading.Tasks.Parallel.ForEach(

@@ -162,7 +162,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         private static async Task<IReadOnlyList<SiteRow>> RowsAsync(string source)
         {
             var narrowings = new ConcurrentQueue<NarrowingSite>();
-            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default with { OwnReferences = true }, source);
             await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, new UggAnalyzer(narrowings.Enqueue)).ConfigureAwait(true);
             var counted = UnreportedGuardCounter.Sites(compilation, _ => true);
             return SiteRows.From(compilation, narrowings, counted, "/src");

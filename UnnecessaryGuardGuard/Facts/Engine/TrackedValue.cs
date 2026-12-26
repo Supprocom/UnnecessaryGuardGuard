@@ -14,14 +14,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         private static readonly ConditionalWeakTable<IPropertySymbol, Held> BackingFields = new();
 
         private readonly int _hash;
-        private object? _slotDomain;
-        private int _slot;
+        // A kept key is read by every thread that reads the states that hold it, and more than one context may number it. The domain
+        // and its slot are one object, so that a reader never gets one domain's answer with another's number.
+        private volatile CachedNumber? _cached;
 
         private TrackedValue(TrackedKind kind, ISymbol symbol, ITypeSymbol type)
         {
             Kind = kind;
             Symbol = symbol;
             Type = type;
+            IsWriteOncePropertyOrBacking = kind == TrackedKind.Field
+                && symbol is IFieldSymbol { AssociatedSymbol: IPropertySymbol } backing
+                && (backing.IsReadOnly || IsBackingOfWriteOnceProperty(backing));
             _hash = ComputeHash(kind, symbol, default, null, null, null);
         }
 
@@ -40,6 +44,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             Symbol = property;
             Instance = instance;
             Type = property.Type;
+            IsWriteOncePropertyOrBacking = true;
             _hash = ComputeHash(TrackedKind.Member, property, default, null, instance, null);
         }
 
@@ -83,9 +88,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         internal bool TryGetCachedSlot(object domain, out int slot)
         {
-            if (ReferenceEquals(_slotDomain, domain))
+            var cached = _cached;
+            if (cached is not null && ReferenceEquals(cached.Domain, domain))
             {
-                slot = _slot;
+                slot = cached.Slot;
                 return true;
             }
 
@@ -93,15 +99,27 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             return false;
         }
 
-        internal void CacheSlot(object domain, int slot)
+        internal void CacheSlot(object domain, int slot) => _cached = new CachedNumber(domain, slot);
+
+        private sealed class CachedNumber
         {
-            _slotDomain = domain;
-            _slot = slot;
+            public CachedNumber(object domain, int slot)
+            {
+                Domain = domain;
+                Slot = slot;
+            }
+
+            public object Domain { get; }
+
+            public int Slot { get; }
         }
 
         /// <summary>True for values a call, <c>lock</c> or <c>await</c> can change: mutable fields and elements.</summary>
         public bool IsNonLocal =>
             Kind == TrackedKind.Element || (Kind == TrackedKind.Field && Symbol is IFieldSymbol { IsReadOnly: false } mutable && !IsBackingOfWriteOnceProperty(mutable));
+
+        /// <summary>True for a property member key or the backing field of a get-only or init-only property.</summary>
+        public bool IsWriteOncePropertyOrBacking { get; }
 
         /// <summary>
         /// The backing field a get-only or init-only property's value is: null when an accessor does more than hand the field out

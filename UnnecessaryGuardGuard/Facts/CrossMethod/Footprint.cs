@@ -3,13 +3,15 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Text;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     /// <summary>
     /// What one answer read of the checks taken as deleted: every region of code whose removed conditions were asked for, and the
     /// removed spans that lay in one of them. The answer is the same under another set of removed checks exactly when that set has
-    /// the same spans in those regions (<see cref="Holds"/>).
+    /// the same spans in those regions (<see cref="Holds"/>). The answer also carries the places where its computation hit a dial, so that
+    /// whoever takes it from a cache lists what it would have listed working it out (<see cref="Use"/>).
     /// </summary>
     internal sealed class Footprint
     {
@@ -19,9 +21,41 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         private readonly Dictionary<SyntaxTree, HashSet<TextSpan>> _regions = new();
         private readonly HashSet<(SyntaxTree Tree, TextSpan Span)> _seen = new();
         private HashSet<Footprint>? _merged;
+        private HashSet<DialHit>? _places;
 
         /// <summary>The footprint of the computation running on this thread, or null.</summary>
         public static Footprint? Current => _current;
+
+        /// <summary>Takes a kept answer's footprint: the computation running here has read what it read, and the compilation lists its dial places.</summary>
+        public static void Use(Footprint reads)
+        {
+            KeepPlaces(reads);
+            _current?.Add(reads);
+        }
+
+        /// <summary>Takes only the dial places of a kept result: the compilation lists them and the computation running here carries them.</summary>
+        public static void UsePlaces(Footprint reads)
+        {
+            KeepPlaces(reads);
+            if (_current is { } current && !ReferenceEquals(current, reads) && reads._places is { } places)
+            {
+                (current._places ??= new HashSet<DialHit>()).UnionWith(places);
+            }
+        }
+
+        private static void KeepPlaces(Footprint reads)
+        {
+            if (DialHits.Current is { } dials && reads._places is { } places)
+            {
+                foreach (DialHit place in places)
+                {
+                    dials.Keep(place);
+                }
+            }
+        }
+
+        /// <summary>Records a dial hit of the computation this footprint belongs to.</summary>
+        public void AddPlace(DialHit place) => _ = (_places ??= new HashSet<DialHit>()).Add(place);
 
         /// <summary>Starts the footprint of one computation; on dispose it is added to the computation around it.</summary>
         public static Recording Record(out Footprint footprint)
@@ -75,11 +109,14 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             }
         }
 
-        /// <summary>Adds what a finished computation read to this one.</summary>
+        /// <summary>
+        /// Adds what a finished computation read to this one. Its regions are not copied: it is kept, and <see cref="Holds"/>, the only
+        /// reader of regions, walks to it. Copying them into every computation above cost more than all the walks.
+        /// </summary>
         public void Add(Footprint other)
         {
             if (ReferenceEquals(other, this)
-                || (!other.DiffersWhenMissed && !other.DiffersWhenClosed && other._regions.Count == 0 && other._seen.Count == 0)
+                || (!other.DiffersWhenMissed && !other.DiffersWhenClosed && other._regions.Count == 0 && other._seen.Count == 0 && other._places is null && other._merged is null)
                 || !(_merged ??= new HashSet<Footprint>()).Add(other))
             {
                 return;
@@ -87,18 +124,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             DiffersWhenMissed |= other.DiffersWhenMissed;
             DiffersWhenClosed |= other.DiffersWhenClosed;
-            foreach (KeyValuePair<SyntaxTree, HashSet<TextSpan>> entry in other._regions)
-            {
-                if (!_regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))
-                {
-                    regions = new HashSet<TextSpan>();
-                    _regions[entry.Key] = regions;
-                }
-
-                regions.UnionWith(entry.Value);
-            }
-
             _seen.UnionWith(other._seen);
+            if (other._places is { } places)
+            {
+                (_places ??= new HashSet<DialHit>()).UnionWith(places);
+            }
         }
 
         /// <summary>True when the regions read have exactly the removed spans in <paramref name="removedByTree"/> that they had when they were read.</summary>
@@ -117,9 +147,38 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return true;
             }
 
+            var walked = new HashSet<Footprint> { this };
+            var pending = new Stack<Footprint>();
+            pending.Push(this);
+            while (pending.Count > 0)
+            {
+                Footprint read = pending.Pop();
+                if (!UnreadRemovalFree(read, removedByTree))
+                {
+                    return false;
+                }
+
+                if (read._merged is { } merged)
+                {
+                    foreach (Footprint other in merged)
+                    {
+                        if (walked.Add(other))
+                        {
+                            pending.Push(other);
+                        }
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        // True when no region <paramref name="read"/> itself recorded holds a removed span that this answer has not seen.
+        private bool UnreadRemovalFree(Footprint read, IReadOnlyDictionary<SyntaxTree, ImmutableArray<TextSpan>> removedByTree)
+        {
             foreach (KeyValuePair<SyntaxTree, ImmutableArray<TextSpan>> entry in removedByTree)
             {
-                if (!_regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))
+                if (!read._regions.TryGetValue(entry.Key, out HashSet<TextSpan>? regions))
                 {
                     continue;
                 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -24,14 +25,46 @@ namespace UnnecessaryGuardGuard.Tests.Harness
     /// </summary>
     internal static class AnalyzerHarness
     {
+        private const int ParallelParseThreshold = 8;
+
         private static readonly Lazy<ImmutableArray<MetadataReference>> FrameworkReferences = new(LoadFrameworkReferences);
+
+        private static readonly Lazy<string[]> FrameworkReferencePaths = new(LoadFrameworkReferencePaths);
+
+        private static readonly Lazy<AnalyzerConfigOptionsResult> EmptyConfig = new(() => ParseConfigText(string.Empty));
+
+        private static readonly ConcurrentDictionary<string, AnalyzerConfigOptionsResult> ParsedConfigs = new(StringComparer.Ordinal);
+
+        // One compilation per assembly name that binds the framework references once. Every test compilation derives from it, so its
+        // metadata symbols and what they have looked up are made once for the whole run, not once per test.
+        private static readonly ConcurrentDictionary<string, Lazy<CSharpCompilation>> Bases = new(StringComparer.Ordinal);
 
         private static readonly char[] OptionSeparators = { ';', ',' };
 
         public static CSharpCompilation Compile(HarnessOptions options, params string[] sources)
         {
             var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
-            var trees = sources.Select((source, index) => CSharpSyntaxTree.ParseText(source, parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8));
+            var trees = new SyntaxTree[sources.Length];
+            if (sources.Length >= ParallelParseThreshold)
+            {
+                _ = Parallel.For(0, sources.Length, index =>
+                {
+                    trees[index] = CSharpSyntaxTree.ParseText(sources[index], parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8);
+                });
+            }
+            else
+            {
+                for (var index = 0; index < sources.Length; index++)
+                {
+                    trees[index] = CSharpSyntaxTree.ParseText(sources[index], parseOptions, path: $"/src/File{index}.cs", encoding: Encoding.UTF8);
+                }
+            }
+
+            return CompileTrees(options, trees);
+        }
+
+        public static CSharpCompilation CompileTrees(HarnessOptions options, IReadOnlyList<SyntaxTree> trees)
+        {
             var generalOption = options.GeneralDiagnosticOption == ReportDiagnostic.Default && options.TreatWarningsAsErrors
                 ? ReportDiagnostic.Error
                 : options.GeneralDiagnosticOption;
@@ -41,8 +74,23 @@ namespace UnnecessaryGuardGuard.Tests.Harness
                 .WithWarningLevel(options.WarningLevel)
                 .WithSpecificDiagnosticOptions(specific)
                 .WithSyntaxTreeOptionsProvider(new TestSyntaxTreeOptions(ParseConfig(options).TreeOptions));
-            return CSharpCompilation.Create(options.AssemblyName, trees, FrameworkReferences.Value.AddRange(options.ExtraReferences), compilationOptions);
+            if (options.OwnReferences)
+            {
+                return CSharpCompilation.Create(options.AssemblyName, trees, LoadFrameworkReferences().AddRange(options.ExtraReferences), compilationOptions);
+            }
+
+            var framework = BaseFor(options.AssemblyName).WithOptions(compilationOptions);
+            var referenced = options.ExtraReferences.Count == 0 ? framework : framework.AddReferences(options.ExtraReferences);
+            return referenced.AddSyntaxTrees(trees);
         }
+
+        private static CSharpCompilation BaseFor(string assemblyName) =>
+            Bases.GetOrAdd(assemblyName, static name => new Lazy<CSharpCompilation>(() =>
+            {
+                var compilation = CSharpCompilation.Create(name, null, FrameworkReferences.Value, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+                _ = compilation.GetSpecialType(SpecialType.System_Object);
+                return compilation;
+            })).Value;
 
         private static Dictionary<string, ReportDiagnostic> BuildSpecificOptions(HarnessOptions options, ReportDiagnostic generalOption)
         {
@@ -66,9 +114,14 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             return specific;
         }
 
-        private static AnalyzerConfigOptionsResult ParseConfig(HarnessOptions options)
+        private static AnalyzerConfigOptionsResult ParseConfig(HarnessOptions options) =>
+            string.IsNullOrEmpty(options.AnalyzerConfig)
+                ? EmptyConfig.Value
+                : ParsedConfigs.GetOrAdd(options.AnalyzerConfig, ParseConfigText);
+
+        private static AnalyzerConfigOptionsResult ParseConfigText(string analyzerConfig)
         {
-            var config = AnalyzerConfig.Parse("is_global = true\n" + options.AnalyzerConfig, "/src/.globalconfig");
+            var config = AnalyzerConfig.Parse("is_global = true\n" + analyzerConfig, "/src/.globalconfig");
             return AnalyzerConfigSet.Create(new[] { config }).GlobalConfigOptions;
         }
 
@@ -78,21 +131,38 @@ namespace UnnecessaryGuardGuard.Tests.Harness
 
         public static Task<ImmutableArray<Diagnostic>> RunAsync(params string[] sources) => RunAsync(HarnessOptions.Default, null, sources);
 
-        public static async Task<ImmutableArray<Diagnostic>> RunAsync(HarnessOptions options, DiagnosticAnalyzer? analyzer, params string[] sources)
-        {
-            var compilation = Compile(options, sources);
-            var errors = CompilerErrors(compilation);
-            Assert.True(errors.IsEmpty, "Test source does not compile:\n" + string.Join("\n", errors));
-            return await RunOnAsync(compilation, options, analyzer ?? new UggAnalyzer()).ConfigureAwait(false);
-        }
+        public static Task<ImmutableArray<Diagnostic>> RunAsync(HarnessOptions options, DiagnosticAnalyzer? analyzer, params string[] sources) =>
+            RunAsync(options, ImmutableArray.Create(analyzer ?? new UggAnalyzer()), sources);
 
         public static async Task<ImmutableArray<Diagnostic>> RunAsync(HarnessOptions options, ImmutableArray<DiagnosticAnalyzer> analyzers, params string[] sources)
         {
-            var compilation = Compile(options, sources);
-            var errors = CompilerErrors(compilation);
+            var (errors, diagnostics) = await CompileAndAnalyzeAsync(Compile(options, sources), options, analyzers).ConfigureAwait(false);
             Assert.True(errors.IsEmpty, "Test source does not compile:\n" + string.Join("\n", errors));
-            return await RunOnAsync(compilation, options, analyzers).ConfigureAwait(false);
+            FailOnAnalyzerCrash(diagnostics);
+            return diagnostics;
         }
+
+        /// <summary>
+        /// The compiler's errors and the analyzers' diagnostics from one pass, so that the error check binds nothing the analysis binds
+        /// again. The caller checks the errors first and then <see cref="FailOnAnalyzerCrash"/>.
+        /// </summary>
+        public static async Task<(ImmutableArray<Diagnostic> Errors, ImmutableArray<Diagnostic> Diagnostics)> CompileAndAnalyzeAsync(
+            Compilation compilation, HarnessOptions options, ImmutableArray<DiagnosticAnalyzer> analyzers)
+        {
+            var withAnalyzers = compilation.WithAnalyzers(analyzers, AnalyzerOptionsFor(compilation, options));
+            var all = await withAnalyzers.GetAllDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
+            var errors = all.Where(d => IsCompilers(d) && d.Severity == DiagnosticSeverity.Error).ToImmutableArray();
+            return (errors, InSourceOrder(all.Where(d => !IsCompilers(d))));
+        }
+
+        private static bool IsCompilers(Diagnostic diagnostic) => diagnostic.Id.StartsWith("CS", StringComparison.Ordinal);
+
+        private static ImmutableArray<Diagnostic> InSourceOrder(IEnumerable<Diagnostic> diagnostics) =>
+            diagnostics
+                .OrderBy(d => d.Location.SourceTree?.FilePath, StringComparer.Ordinal)
+                .ThenBy(d => d.Location.SourceSpan.Start)
+                .ThenBy(d => d.Id, StringComparer.Ordinal)
+                .ToImmutableArray();
 
         public static Task<ImmutableArray<Diagnostic>> RunOnAsync(Compilation compilation, HarnessOptions options, DiagnosticAnalyzer analyzer) =>
             RunOnAsync(compilation, options, ImmutableArray.Create(analyzer));
@@ -134,11 +204,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var withAnalyzers = compilation.WithAnalyzers(analyzers, analyzerOptions);
             var diagnostics = await withAnalyzers.GetAnalyzerDiagnosticsAsync(CancellationToken.None).ConfigureAwait(false);
             FailOnAnalyzerCrash(diagnostics);
-            return diagnostics
-                .OrderBy(d => d.Location.SourceTree?.FilePath, StringComparer.Ordinal)
-                .ThenBy(d => d.Location.SourceSpan.Start)
-                .ThenBy(d => d.Id, StringComparer.Ordinal)
-                .ToImmutableArray();
+            return InSourceOrder(diagnostics);
         }
 
         /// <summary>
@@ -219,13 +285,16 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             return (output.ToString(), marks.ToImmutable());
         }
 
-        private static ImmutableArray<MetadataReference> LoadFrameworkReferences()
-        {
-            var paths = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty)
+        private static string[] LoadFrameworkReferencePaths() =>
+            ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? string.Empty)
                 .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
                 .Where(path => Path.GetFileName(path).StartsWith("System.", StringComparison.Ordinal)
-                    || Path.GetFileName(path) is "mscorlib.dll" or "netstandard.dll");
-            return paths.Select(path => (MetadataReference)MetadataReference.CreateFromFile(path)).ToImmutableArray();
-        }
+                    || Path.GetFileName(path) is "mscorlib.dll" or "netstandard.dll")
+                .ToArray();
+
+        private static ImmutableArray<MetadataReference> LoadFrameworkReferences() =>
+            FrameworkReferencePaths.Value
+                .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+                .ToImmutableArray();
     }
 }

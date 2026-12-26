@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -46,14 +47,25 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             Assert.Equal(expected, found.Severity);
         }
 
+        // Printing is found at any depth; only where nothing prints does the follower of the value stop at its cap and say so.
         [Fact]
         public async Task AnEndPastTheDepthCapNamesTheCapAndItsSettingAsync()
         {
-            var chain = string.Concat(Enumerable.Range(1, 11).Select(i => "private static void H" + i + "(string v) { H" + (i + 1) + "(v); }\n")) + "private static void H12(string v) { Console.WriteLine(v); }\n";
-            var diagnostics = await GuardDiagnosticsAsync(chain + "public void M(string? p) { H1(p ?? \"none\"); }").ConfigureAwait(true);
-            var found = Assert.Single(diagnostics, d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal));
+            Assert.DoesNotContain(await DiagnosticsOfAChainAsync(12, "Console.WriteLine(v);").ConfigureAwait(true), d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal));
+
+            var silent = await DiagnosticsOfAChainAsync(12, string.Empty).ConfigureAwait(true);
+            var found = Assert.Single(silent, d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal));
             Assert.Equal(DiagnosticSeverity.Info, found.Severity);
             Assert.Contains("the cross-method depth cap was reached (setting ugg_limit_cross_method_depth = ", found.Properties["UggSiteFlow"], StringComparison.Ordinal);
+
+            var within = await DiagnosticsOfAChainAsync(3, string.Empty).ConfigureAwait(true);
+            Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(within, d => string.Equals(d.Id, "UGG3103", StringComparison.Ordinal)).Severity);
+        }
+
+        private static Task<ImmutableArray<Diagnostic>> DiagnosticsOfAChainAsync(int length, string end)
+        {
+            var chain = string.Concat(Enumerable.Range(1, length - 1).Select(i => "private static void H" + i + "(string v) { H" + (i + 1) + "(v); }\n")) + "private static void H" + length + "(string v) { " + end + " }\n";
+            return GuardDiagnosticsAsync(chain + "public void M(string? p) { H1(p ?? \"none\"); }");
         }
 
         [Fact]

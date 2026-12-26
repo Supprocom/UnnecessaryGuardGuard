@@ -104,7 +104,8 @@ namespace UnnecessaryGuardGuard.Limits
                 return true;
             }
 
-            if (compilation?.GetTypeByMetadataName("System.Runtime.InteropServices.LibraryImportAttribute") is not { } libraryImport
+            if (compilation is null
+                || UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Runtime.InteropServices.LibraryImportAttribute") is not { } libraryImport
                 || SymbolEqualityComparer.Default.Equals(libraryImport.ContainingAssembly, compilation.Assembly))
             {
                 return false;

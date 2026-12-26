@@ -9,7 +9,9 @@ using System.Text;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using UnnecessaryGuardGuard.Tests.Harness;
+using UnnecessaryGuardGuard.Tests.Typing;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
@@ -58,6 +60,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             NoClass4,
             RightDropWarning,
             RightUntypedReadError,
+            Class6PropagatesNonFinite,
             RightLimitError,
             InfoOnlyClass3,
             InfoOnlyClass7,
@@ -88,7 +91,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             bool isPackable = false,
             bool roslynReferences = false,
             bool eitherMarkedLine = false,
-            bool isExecutable = false)
+            bool isExecutable = false,
+            string[]? libraries = null)
         {
             CheckNeededGuard(caseId, verdict, expectation);
             var extraRefs = new List<MetadataReference>();
@@ -102,6 +106,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 extraRefs.AddRange(RoslynReferences.Value);
             }
 
+            // Referenced assemblies of the case's own, one for each source; "CanonicalCaseAssembly" is the name they may share internals with.
+            foreach (var (library, index) in (libraries ?? Array.Empty<string>()).Select((library, index) => (library, index)))
+            {
+                extraRefs.Add(InMemoryLibrary.Build(string.Create(CultureInfo.InvariantCulture, $"Library{index}"), library));
+            }
+
             var options = HarnessOptions.Default with
             {
                 AssemblyName = referencingProjectSource is null ? "CanonicalCaseAssembly" : "ProjectA",
@@ -110,13 +120,17 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 ExtraReferences = extraRefs,
             };
 
-            var compilation = CompileAndCheck(caseId, verdict, expectation, options, source);
+            var compilation = AnalyzerHarness.Compile(options, source);
+            var (compilerErrors, allDiagnostics) = await AnalyzerHarness
+                .CompileAndAnalyzeAsync(compilation, options, ImmutableArray.Create<DiagnosticAnalyzer>(new UggAnalyzer()))
+                .ConfigureAwait(false);
+            CheckCompiles(caseId, verdict, expectation, compilerErrors);
+            AnalyzerHarness.FailOnAnalyzerCrash(allDiagnostics);
             if (referencingProjectSource is not null)
             {
                 CompileReferencingProject(caseId, verdict, expectation, compilation, referencingProjectSource);
             }
 
-            var allDiagnostics = await AnalyzerHarness.RunOnAsync(compilation, options, new UggAnalyzer()).ConfigureAwait(false);
             var diagnostics = allDiagnostics
                 .Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
                 .ToImmutableArray();
@@ -185,17 +199,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             FailExpectation(caseId, verdict, expectation, failureReason, diagnostics, citedLines, mustFireLines, mustNotFireLines);
         }
 
-        private static CSharpCompilation CompileAndCheck(string caseId, Verdict verdict, Expectation expectation, HarnessOptions options, string source)
+        private static void CheckCompiles(string caseId, Verdict verdict, Expectation expectation, ImmutableArray<Diagnostic> compilerErrors)
         {
-            var compilation = AnalyzerHarness.Compile(options, source);
-            var compilerErrors = AnalyzerHarness.CompilerErrors(compilation);
             if (!compilerErrors.IsEmpty)
             {
                 var errorText = string.Join("\n", compilerErrors.Select(FormatCompilerError));
                 Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation}) COMPILE_ERROR:\n{errorText}"));
             }
-
-            return compilation;
         }
 
         private static void CompileReferencingProject(string caseId, Verdict verdict, Expectation expectation, CSharpCompilation compilationA, string sourceB)
@@ -357,6 +367,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.NoClass4 => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG4") && AtLeastWarning(d)) ? "Expected no Class 4 Error or Warning on target line." : null,
                 Expectation.RightDropWarning => HasId(diagnostics, exactFireLines, "UGG3002", includeIfBody) ? null : "Expected UGG3002 (>= Warning) on target line.",
                 Expectation.RightUntypedReadError => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG4002") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG4002 Error on target line.",
+                Expectation.Class6PropagatesNonFinite => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG6003") && d.Severity == DiagnosticSeverity.Error) ? null : "Expected UGG6003 Error on target line.",
                 Expectation.RightLimitError => HasLimit(diagnostics, fireRegion) ? null : "Expected Class 7 limit (>= Warning) on target line.",
                 Expectation.InfoOnlyClass3 => EvaluateInfoOnlyClass3(diagnostics, exactFireLines, includeIfBody),
                 Expectation.InfoOnlyClass7 => EvaluateInfoOnlyClass7(diagnostics, exactFireLines, includeIfBody),

@@ -53,18 +53,16 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             </Solution>
             """;
 
-        private static readonly string[] RestoreArguments = { "restore", "Rebuild.slnx", "-v:normal" };
-
         private readonly DotnetProcess _runner;
         private readonly StringWriter _log = new(CultureInfo.InvariantCulture);
 
-        public RebuildSolution(bool withUgg)
+        public RebuildSolution(bool withUgg, string libExtra = "")
         {
             Root = Directory.CreateTempSubdirectory("ugg-rebuild-").FullName;
             _runner = new DotnetProcess(_log);
             WithUgg = withUgg;
             Write("Rebuild.slnx", Slnx);
-            Write("Lib/Lib.csproj", Project(null));
+            Write("Lib/Lib.csproj", Project(null).Replace("</Project>", libExtra + "</Project>", StringComparison.Ordinal));
             Write("App/App.csproj", Project("../Lib/Lib.csproj"));
             Write("Other/Other.csproj", Project(null));
             Write("Lib/Calc.cs", LibSource);
@@ -76,25 +74,41 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
         public bool WithUgg { get; }
 
+        /// <summary>False from an edit, or the start of a build, until a build succeeds.</summary>
+        public bool IsBuilt { get; private set; }
+
         /// <summary>The names of the three projects, in dependency order.</summary>
         public static IReadOnlyList<string> ProjectNames { get; } = new[] { "Lib", "App", "Other" };
 
         /// <summary>Output of every dotnet run so far, for a failure message.</summary>
         public string Log => _log.ToString();
 
-        public async Task RestoreAsync(CancellationToken cancellation) =>
-            await RunAsync(RestoreArguments, cancellation).ConfigureAwait(false);
-
-        /// <summary>Builds the solution in Release without restoring. A binary log is written when <paramref name="binaryLog"/> is set.</summary>
-        public async Task BuildAsync(string? binaryLog, CancellationToken cancellation)
+        /// <summary>
+        /// Builds the solution in Release, without restoring unless <paramref name="restore"/> is set. A binary log is written when
+        /// <paramref name="binaryLog"/> is set. With <paramref name="oneProcess"/> no build server takes part, so that the build's processor
+        /// time is all its own; a build that is there for its outputs uses the compiler server of the test run.
+        /// </summary>
+        public async Task BuildAsync(string? binaryLog, CancellationToken cancellation, bool oneProcess = false, bool restore = false)
         {
-            var arguments = new List<string> { "build", "Rebuild.slnx", "-c", "Release", "--no-restore", "-m:1", "--disable-build-servers", "-nologo", "-v:q" };
+            var arguments = new List<string> { "build", "Rebuild.slnx", "-c", "Release", "-m:1", "-nologo", "-v:q" };
+            if (!restore)
+            {
+                arguments.Add("--no-restore");
+            }
+
+            if (oneProcess)
+            {
+                arguments.Add("--disable-build-servers");
+            }
+
             if (binaryLog is not null)
             {
                 arguments.Add("-bl:" + binaryLog);
             }
 
+            IsBuilt = false;
             await RunAsync(arguments, cancellation).ConfigureAwait(false);
+            IsBuilt = true;
         }
 
         /// <summary>Replaces text in a project's file, which must contain it.</summary>
@@ -107,6 +121,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 throw new InvalidOperationException(relativePath + " does not contain " + oldText);
             }
 
+            IsBuilt = false;
             File.WriteAllText(path, text.Replace(oldText, newText, StringComparison.Ordinal));
         }
 
@@ -128,7 +143,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var exit = await _runner.RunAsync(Root, arguments, cancellation).ConfigureAwait(false);
             if (exit != 0)
             {
-                throw new InvalidOperationException("dotnet " + string.Join(' ', arguments) + " exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + Tail(Log));
+                throw new InvalidOperationException("dotnet " + string.Join(' ', arguments) + " exited with " + exit.ToString(CultureInfo.InvariantCulture) + ":\n" + Tail(Log)
+                    + (arguments.Contains("--no-restore", StringComparer.Ordinal) ? string.Empty : await Harness.ChildDotnet.WhyRestoreFailedAsync(Root, "Rebuild.slnx", cancellation).ConfigureAwait(false)));
             }
         }
 
@@ -155,6 +171,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                     <TargetFramework>net10.0</TargetFramework>
                     <Nullable>enable</Nullable>
                     <ImplicitUsings>disable</ImplicitUsings>
+                    <EnableNETAnalyzers>false</EnableNETAnalyzers>
                   </PropertyGroup>
                 {references}{ugg}</Project>
                 """;
@@ -162,7 +179,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
         private static string AnalyzerPath() => typeof(UggAnalyzer).Assembly.Location;
 
-        private static string TargetsPath() => Path.Combine(RepositoryRoot(), "UnnecessaryGuardGuard", "build", "UnnecessaryGuardGuard.targets");
+        internal static string TargetsPath() => Path.Combine(RepositoryRoot(), "UnnecessaryGuardGuard", "build", "UnnecessaryGuardGuard.targets");
 
         private static string RepositoryRoot()
         {

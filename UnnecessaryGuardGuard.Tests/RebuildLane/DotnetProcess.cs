@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using UnnecessaryGuardGuard.Cli;
 
 namespace UnnecessaryGuardGuard.Tests.RebuildLane
 {
@@ -17,17 +18,8 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
         public async Task<int> RunAsync(string workingDirectory, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
         {
-            var info = new ProcessStartInfo("dotnet")
-            {
-                WorkingDirectory = workingDirectory,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            foreach (var argument in arguments)
-            {
-                info.ArgumentList.Add(argument);
-            }
+            var info = ProcessRunner.StartInfo("dotnet", arguments, environment: null);
+            info.WorkingDirectory = workingDirectory;
 
             using var process = Process.Start(info) ?? throw new InvalidOperationException("dotnet did not start.");
             Write("$ dotnet " + string.Join(' ', arguments));

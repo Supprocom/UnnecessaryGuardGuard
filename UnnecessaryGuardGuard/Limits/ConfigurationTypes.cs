@@ -102,7 +102,11 @@ namespace UnnecessaryGuardGuard.Limits
             }
             while (changed);
 
-            VisitMarked(compilation.GlobalNamespace, result, compilation);
+            foreach (var marked in MarkedTypes(compilation))
+            {
+                Visit(marked, result);
+            }
+
             return result.ToImmutableHashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         }
 
@@ -260,31 +264,55 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsDeclaredHere(INamedTypeSymbol type) => type.Locations.Any(location => location.IsInSource);
 
-        private static void VisitMarked(INamespaceSymbol ns, HashSet<INamedTypeSymbol> result, Compilation compilation)
+        private static readonly ConditionalWeakTable<Compilation, Lazy<List<INamedTypeSymbol>>> Marked = new();
+
+        // The types that carry the marker, searched for once per compilation.
+        private static List<INamedTypeSymbol> MarkedTypes(Compilation compilation) =>
+            Marked.GetValue(compilation, static key => new Lazy<List<INamedTypeSymbol>>(() => FindMarked(key))).Value;
+
+        // Only a type declared in source can become a configuration type (Visit), so only the analysed code and the references that are
+        // there with their source (a referenced project in an editor, retargeted ones too) are walked, never one from metadata, and only
+        // when some assembly declares the marker at all.
+        private static List<INamedTypeSymbol> FindMarked(Compilation compilation)
+        {
+            var found = new List<INamedTypeSymbol>();
+            if (!compilation.GetTypesByMetadataName(MarkerAttributeName).IsEmpty)
+            {
+                VisitMarked(compilation.Assembly.GlobalNamespace, found);
+                foreach (var referenced in compilation.SourceModule.ReferencedAssemblySymbols.Where(assembly => assembly.GlobalNamespace.Locations.Any(location => location.IsInSource)))
+                {
+                    VisitMarked(referenced.GlobalNamespace, found);
+                }
+            }
+
+            return found;
+        }
+
+        private static void VisitMarked(INamespaceSymbol ns, List<INamedTypeSymbol> found)
         {
             foreach (var member in ns.GetMembers())
             {
                 if (member is INamespaceSymbol child)
                 {
-                    VisitMarked(child, result, compilation);
+                    VisitMarked(child, found);
                 }
                 else if (member is INamedTypeSymbol type)
                 {
-                    VisitMarkedType(type, result, compilation);
+                    VisitMarkedType(type, found);
                 }
             }
         }
 
-        private static void VisitMarkedType(INamedTypeSymbol type, HashSet<INamedTypeSymbol> result, Compilation compilation)
+        private static void VisitMarkedType(INamedTypeSymbol type, List<INamedTypeSymbol> found)
         {
-            if (type.GetAttributes().Any(attribute => WellKnown.IsType(attribute.AttributeClass, compilation, MarkerAttributeName)))
+            if (type.GetAttributes().Any(attribute => WellKnown.IsOwnType(attribute.AttributeClass, MarkerAttributeName)))
             {
-                Visit(type, result);
+                found.Add(type);
             }
 
             foreach (var nested in type.GetTypeMembers())
             {
-                VisitMarkedType(nested, result, compilation);
+                VisitMarkedType(nested, found);
             }
         }
 

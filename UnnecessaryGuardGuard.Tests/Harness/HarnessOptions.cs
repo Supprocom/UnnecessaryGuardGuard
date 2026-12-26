@@ -54,5 +54,12 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         public string AssemblyName { get; init; } = "TestAssembly";
 
         public OutputKind OutputKind { get; init; } = OutputKind.DynamicallyLinkedLibrary;
+
+        /// <summary>
+        /// Loads the framework references for this compilation alone, so that it shares no symbol with another test's. UGG keeps static
+        /// tables keyed by symbol, and the test compilations share the framework's symbols: a test that compares two runs with each
+        /// other would read in the second what the first worked out, and so check less. Such a test sets this.
+        /// </summary>
+        public bool OwnReferences { get; init; }
     }
 }

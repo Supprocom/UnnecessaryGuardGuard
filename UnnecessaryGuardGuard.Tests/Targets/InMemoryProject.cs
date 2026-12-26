@@ -16,6 +16,7 @@ namespace UnnecessaryGuardGuard.Tests.Targets
     /// </summary>
     internal sealed class InMemoryProject
     {
+        private static readonly System.Threading.Lock BuildLock = new();
         private readonly ProjectRootElement _root;
         private readonly ProjectTargetElement _resolve;
 
@@ -77,8 +78,11 @@ namespace UnnecessaryGuardGuard.Tests.Targets
         {
             var instance = new ProjectInstance(_root, new Dictionary<string, string>(StringComparer.Ordinal), null, collection);
             var collector = new ErrorCollector();
-            var success = instance.Build(targets, new ILogger[] { collector });
-            return new BuildOutcome(success, collector.Errors, instance);
+            lock (BuildLock)
+            {
+                var success = instance.Build(targets, new ILogger[] { collector });
+                return new BuildOutcome(success, collector.Errors, instance);
+            }
         }
     }
 }
