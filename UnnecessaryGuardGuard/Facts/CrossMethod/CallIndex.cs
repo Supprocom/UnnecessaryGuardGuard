@@ -16,7 +16,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
     /// </summary>
     internal sealed class CallIndex
     {
-        private const int MinExtensionAddParameters = 2;
         private static readonly List<(int ElementIndex, IMethodSymbol Add)> NoIndexedCollectionAddCalls = new();
 
         private readonly Dictionary<ISymbol, List<CallSite>> _sites = new(SymbolEqualityComparer.Default);
@@ -477,7 +476,9 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 if (symbol is IMethodSymbol { Parameters.IsEmpty: false } method)
                 {
                     hasAdd = true;
-                    if ((method.IsExtensionMethod && method.Parameters.Length >= MinExtensionAddParameters)
+                    if ((method.IsExtensionMethod
+                            && method.Parameters.FirstOrDefault() is { } first
+                            && method.Parameters.Any(candidate => !SymbolEqualityComparer.Default.Equals(candidate, first)))
                         || method.ContainingType is { IsExtension: true })
                     {
                         return (true, true);
