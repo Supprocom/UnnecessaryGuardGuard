@@ -17,6 +17,8 @@
     <PackageTags>roslyn-analyzer;static-analysis;code-quality;unnecessary-guards;silent-narrowing;nullable;ai-generated-code</PackageTags>
     <PackageReleaseNotes>Fixes a build that could run for many minutes where methods call each other in a circle. 0.1.0 was slow there too, 0.1.1 much more so.
 Fixes a crash of the compiler on very deeply nested code, such as a sum of thousands of parts, mostly on Windows.
+Fixes a fault where two threads changed the same table at the same time. It could end the analysis with the error AD0001.
+Fixes warnings on types marked with [UnnecessaryGuardGuard.Configuration] when two referenced libraries each declare that attribute, and on logged values when a library declares its own System.Console.
 Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 4.1 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
 This version comes with version 4.1 of the Supprocom Commercial License.
 Security support until December 2031</PackageReleaseNotes>
