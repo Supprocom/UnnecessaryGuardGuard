@@ -1,0 +1,60 @@
+base 03eacae93c8dcf8a2ef700637c9d319d2443da2c
+diff --git a/UnnecessaryGuardGuard.Tests/CanonicalCases/CanonicalCaseHarness.cs b/UnnecessaryGuardGuard.Tests/CanonicalCases/CanonicalCaseHarness.cs
+index 0d7cee16..130b7e51 100644
+--- a/UnnecessaryGuardGuard.Tests/CanonicalCases/CanonicalCaseHarness.cs
++++ b/UnnecessaryGuardGuard.Tests/CanonicalCases/CanonicalCaseHarness.cs
+@@ -113,7 +113,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
+ 
+             var compilation = AnalyzerHarness.Compile(options, source);
+             var (compilerErrors, allDiagnostics) = await AnalyzerHarness
+-                .CompileAndAnalyzeAsync(compilation, options, ImmutableArray.Create<DiagnosticAnalyzer>(new UggAnalyzer()))
++                .CompileAndAnalyzeAsync(compilation, options, ImmutableArray.Create<DiagnosticAnalyzer>(System.Environment.GetEnvironmentVariable("UGG_NOOP") is null ? new UggAnalyzer() : new NoopAnalyzer()))
+                 .ConfigureAwait(false);
+             CheckCompiles(caseId, verdict, expectation, compilerErrors);
+             AnalyzerHarness.FailOnAnalyzerCrash(allDiagnostics);
+@@ -586,3 +586,21 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
+         }
+     }
+ }
++
++namespace UnnecessaryGuardGuard.Tests.CanonicalCases
++{
++    [DiagnosticAnalyzer(Microsoft.CodeAnalysis.LanguageNames.CSharp)]
++    internal sealed class NoopAnalyzer : DiagnosticAnalyzer
++    {
++        private static readonly DiagnosticDescriptor Never = new("ZZ0001", "never", "never", "probe", DiagnosticSeverity.Warning, true);
++
++        public override System.Collections.Immutable.ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => System.Collections.Immutable.ImmutableArray.Create(Never);
++
++        public override void Initialize(AnalysisContext context)
++        {
++            context.EnableConcurrentExecution();
++            context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
++            context.RegisterCompilationAction(_ => { });
++        }
++    }
++}
+diff --git a/UnnecessaryGuardGuard.Tests/Harness/ZzStatsProbe.cs b/UnnecessaryGuardGuard.Tests/Harness/ZzStatsProbe.cs
+new file mode 100644
+index 00000000..a886bea8
+--- /dev/null
++++ b/UnnecessaryGuardGuard.Tests/Harness/ZzStatsProbe.cs
+@@ -0,0 +1,18 @@
++using System;
++using System.Runtime.CompilerServices;
++
++namespace UnnecessaryGuardGuard.Tests.Harness
++{
++    internal static class ZzStatsProbe
++    {
++        [ModuleInitializer]
++        internal static void Start()
++        {
++            if (Environment.GetEnvironmentVariable("UGG_STATS") is { } file)
++            {
++                AppDomain.CurrentDomain.ProcessExit += (_, _) => System.IO.File.WriteAllText(file, FormattableString.Invariant(
++                    $"jit_ms {System.Runtime.JitInfo.GetCompilationTime().TotalMilliseconds:F0} methods {System.Runtime.JitInfo.GetCompiledMethodCount()} gc_pause_ms {GC.GetTotalPauseDuration().TotalMilliseconds:F0} gen0 {GC.CollectionCount(0)} gen2 {GC.CollectionCount(2)} allocated_MB {GC.GetTotalAllocatedBytes() >> 20} cpu_s {System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime.TotalSeconds:F1}\n"));
++            }
++        }
++    }
++}

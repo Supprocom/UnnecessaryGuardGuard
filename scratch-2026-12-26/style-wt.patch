@@ -1,0 +1,228 @@
+base 5bbe20b5fe37fd717e8008bd04f971c06c3f5c76
+diff --git a/UnnecessaryGuardGuard.Tests/ClassOne/CounterProbeTests.cs b/UnnecessaryGuardGuard.Tests/ClassOne/CounterProbeTests.cs
+deleted file mode 100644
+index 4ff6479f..00000000
+--- a/UnnecessaryGuardGuard.Tests/ClassOne/CounterProbeTests.cs
++++ /dev/null
+@@ -1,65 +0,0 @@
+-using System;
+-using System.Collections.Generic;
+-using System.IO;
+-using System.Threading.Tasks;
+-using UnnecessaryGuardGuard.ClassOne;
+-using UnnecessaryGuardGuard.Tests.CanonicalCases;
+-using Xunit;
+-
+-namespace UnnecessaryGuardGuard.Tests.ClassOne
+-{
+-    [CollectionDefinition("CounterProbe", DisableParallelization = true)]
+-    public sealed class CounterProbeCollection
+-    {
+-    }
+-
+-    /// <summary>Probe only, to be taken out again: writes each step of the counter proof for the failing sources.</summary>
+-    [Collection("CounterProbe")]
+-    public sealed class CounterProbeTests
+-    {
+-        [Fact]
+-        public async Task WriteTheStepsAsync()
+-        {
+-            var steps = new List<string>();
+-            CounterPartition.Trace = line =>
+-            {
+-                lock (steps)
+-                {
+-                    steps.Add(line);
+-                }
+-            };
+-            try
+-            {
+-                var batch = new CanonicalCasesBatch12Tests();
+-                await RunAsync(steps, "CC-0514", batch.CC0514Async).ConfigureAwait(true);
+-                await RunAsync(steps, "CC-0525", batch.CC0525Async).ConfigureAwait(true);
+-                await RunAsync(steps, "CounterPartition", new CounterPartitionTests().AGuardOnTheEmptyPartOfAPartitionIsReportedAsync).ConfigureAwait(true);
+-                await RunAsync(steps, "ZeroWorkCallee", new ZeroWorkCalleeTests().ACalleeThatOnlyMakesADelegateIsSilentAsync).ConfigureAwait(true);
+-                await RunAsync(steps, "PairCount", new PairCountTests().TheSameMethodWithAnotherCallerIsSolvedForThatCallerAsync).ConfigureAwait(true);
+-            }
+-            finally
+-            {
+-                CounterPartition.Trace = null;
+-                await File.WriteAllLinesAsync("/home/claude/data/unnecessaryguardguard/b4-d20/counter-steps.txt", steps).ConfigureAwait(true);
+-            }
+-        }
+-
+-        private static async Task RunAsync(List<string> steps, string name, Func<Task> test)
+-        {
+-            lock (steps)
+-            {
+-                steps.Add("=== " + name);
+-            }
+-
+-            try
+-            {
+-                await test().ConfigureAwait(true);
+-                steps.Add("=== " + name + " passed");
+-            }
+-            catch (Exception failure)
+-            {
+-                steps.Add("=== " + name + " failed: " + failure.Message.Split('\n')[0]);
+-            }
+-        }
+-    }
+-}
+diff --git a/UnnecessaryGuardGuard/ClassOne/CounterPartition.cs b/UnnecessaryGuardGuard/ClassOne/CounterPartition.cs
+index ed61ed3c..c15e4be0 100644
+--- a/UnnecessaryGuardGuard/ClassOne/CounterPartition.cs
++++ b/UnnecessaryGuardGuard/ClassOne/CounterPartition.cs
+@@ -24,15 +24,11 @@ namespace UnnecessaryGuardGuard.ClassOne
+             Several,
+         }
+ 
+-        // Probe only, to be taken out again: each step of the proof and why it refuses.
+-        internal static System.Action<string>? Trace;
+-
+         /// <summary>The state with what the loops before the guard say about their counters.</summary>
+         public static FactState Seed(MethodFacts facts, GuardScope scope, FactState seed)
+         {
+             if (seed.IsBottom || scope.List is not { } list)
+             {
+-                Trace?.Invoke($"seed: skipped, bottom={seed.IsBottom}");
+                 return seed;
+             }
+ 
+@@ -52,7 +48,6 @@ namespace UnnecessaryGuardGuard.ClassOne
+             int loopIndex = at.Loop;
+             if (TripCountOf(loop) is not { } trips)
+             {
+-                Trace?.Invoke("loop: no trip count over a parameter");
+                 return seed;
+             }
+ 
+@@ -66,12 +61,14 @@ namespace UnnecessaryGuardGuard.ClassOne
+ 
+             if (counters.Count == 0)
+             {
+-                Trace?.Invoke("loop: no counter starts at zero and grows in it");
+                 return seed;
+             }
+ 
+             var set = new HashSet<ILocalSymbol>(counters, SymbolEqualityComparer.Default);
++<<<<<<< HEAD
+             Trace?.Invoke($"loop: counters={string.Join(",", counters.Select(c => c.Name))} paths={(Paths(loop.Body, set) is { } all ? string.Join(";", all) : "unfollowed")} grownOnlyInLoop={GrownOnlyIn(RootOf(list), loop.Body, set)} tripCountUntouched={LeavesTripCountAlone(facts, loop, trips.Parameter, set)}");
++=======
++>>>>>>> parent of d152447 (chore: probe the counter proof's steps, to be taken out again (unbuilt))
+             if (Paths(loop.Body, set) is not { } paths
+                 || paths.Any(path => path.Grown != Growth.One)
+                 || !GrownOnlyIn(RootOf(list), loop.Body, set)
+@@ -128,11 +125,6 @@ namespace UnnecessaryGuardGuard.ClassOne
+                 }
+             }
+ 
+-            if (open is null)
+-            {
+-                Trace?.Invoke("related: no counter is left open");
+-            }
+-
+             if (open is null
+                 || open.Type.SpecialType != SpecialType.System_Int32
+                 || facts.Context.KeyOfLocal(open) is not { } openKey
+@@ -143,8 +135,6 @@ namespace UnnecessaryGuardGuard.ClassOne
+ 
+             TrackedValue tripKey = facts.Context.TryGetKey(trips) ?? TrackedValue.ForMember(ownerKey, trips.Property);
+ 
+-            Trace?.Invoke($"related: {open.Name} equals {tripKey}; trips has own key={facts.Context.TryGetKey(trips) is not null}; value of trips={seed.Get(tripKey).Range}; evaluated={facts.Evaluate(seed, trips).Range}; counter={seed.Get(openKey).Range}");
+-
+             return seed.WithConstraint(openKey, tripKey, 0).WithConstraint(tripKey, openKey, 0);
+         }
+ 
+diff --git a/UnnecessaryGuardGuard/ClassOne/ExitEquivalence.cs b/UnnecessaryGuardGuard/ClassOne/ExitEquivalence.cs
+index 5c1dfbf8..0570cd23 100644
+--- a/UnnecessaryGuardGuard/ClassOne/ExitEquivalence.cs
++++ b/UnnecessaryGuardGuard/ClassOne/ExitEquivalence.cs
+@@ -28,14 +28,12 @@ namespace UnnecessaryGuardGuard.ClassOne
+         /// <summary>The finding for a part whose exit is the same as what the code below does, or null.</summary>
+         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part, IReadOnlyList<FirePart> remaining)
+         {
+-            CounterPartition.Trace?.Invoke($"check: {scope.Site?.Node}".Split('\n')[0]);
+             if (scope.Site is not { Operation: IConditionalOperation conditional, Node: IfStatementSyntax ifStatement }
+                 || scope.List is null
+                 || scope.Index < 0
+                 || !GuardActions.ContinuesImmediately(scope.Site)
+                 || ExitOf(scope.Site, conditional) is not { } exit)
+             {
+-                CounterPartition.Trace?.Invoke("check: not an exit this proof reads");
+                 return null;
+             }
+ 
+@@ -54,15 +52,17 @@ namespace UnnecessaryGuardGuard.ClassOne
+             }
+ 
+             MethodFacts facts = context.Facts;
++<<<<<<< HEAD
+             CounterPartition.Trace?.Invoke($"check: exit={exit.Kind} seed bottom={seed.IsBottom}");
+             if (CounterPartition.Trace is { } counts && facts.Context.Method is { } solved)
+             {
+                 counts($"check: in {solved.Name} listParent={scope.List.Parent?.Kind} after the check: {string.Join(" ", solved.Parameters.Select(p => $"{p.Name}={seed.Get(TrackedValue.ForParameter(p)).Range}"))}");
+             }
+ 
++=======
++>>>>>>> parent of d152447 (chore: probe the counter proof's steps, to be taken out again (unbuilt))
+             if (!seed.IsBottom && CoveredWithoutARun(facts, scope, conditional, loop, exit.Kind, seed, part))
+             {
+-                CounterPartition.Trace?.Invoke("check: covered without a run");
+                 return Covered(part, exit);
+             }
+ 
+@@ -73,7 +73,6 @@ namespace UnnecessaryGuardGuard.ClassOne
+                 return null;
+             }
+ 
+-            CounterPartition.Trace?.Invoke("check: blocks found");
+             TextSpan? written = WrittenSpanOf(exit.Kind, ifStatement);
+             if (exit.Kind != ExitKind.ReturnVoid && exit.Kind != ExitKind.ReturnConstant && exit.Kind != ExitKind.ReturnEmptyArray && written is null)
+             {
+@@ -85,15 +84,6 @@ namespace UnnecessaryGuardGuard.ClassOne
+                 ? block => !facts.IsInCatch(block.Ordinal) && BlockCanEverBeQuiet(block, facts, exit, written)
+                 : null;
+             MethodFacts.ForwardRun? run = facts.RunForward(seedBlock, seed, fireBlock, canReachBlock);
+-            if (CounterPartition.Trace is { } trace)
+-            {
+-                trace($"run: converged={run?.Converged} seedBlock={seedBlock} fireBlock={fireBlock}");
+-                if (run is { Converged: true })
+-                {
+-                    TraceBlocks(trace, facts, run, exit, written, seedBlock, known);
+-                }
+-            }
+-
+             if (run is not { Converged: true } || !Equivalent(facts, run, exit, written, seedBlock, known, loop, seed))
+             {
+                 CounterPartition.Trace?.Invoke($"check: not equivalent, converged={run?.Converged} stopped={run?.Stopped.Count}");
+@@ -539,6 +529,7 @@ namespace UnnecessaryGuardGuard.ClassOne
+             || ((invocation.Instance is null || invocation.Instance is IInstanceReferenceOperation)
+                 && !invocation.TargetMethod.OriginalDefinition.DeclaringSyntaxReferences.IsEmpty);
+ 
++<<<<<<< HEAD
+         // Probe only: each reached block, the first operation in it that is not quiet, and what it returns.
+         private static void TraceBlocks(System.Action<string> trace, MethodFacts facts, MethodFacts.ForwardRun run, Exit exit, TextSpan? written, int seedBlock, KnownTypes? known)
+         {
+@@ -569,6 +560,8 @@ namespace UnnecessaryGuardGuard.ClassOne
+             }
+         }
+ 
++=======
++>>>>>>> parent of d152447 (chore: probe the counter proof's steps, to be taken out again (unbuilt))
+         private static bool BlockIsQuiet(MethodFacts facts, MethodFacts.ForwardBlock reached, Exit exit, TextSpan? writable)
+         {
+             BasicBlock block = reached.Block;
+diff --git a/UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs b/UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs
+index c1f7c3c4..65932dd4 100644
+--- a/UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs
++++ b/UnnecessaryGuardGuard/Facts/Engine/FactEvaluator.cs
+@@ -310,7 +310,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
+                 return false;
+             }
+ 
+-            UnnecessaryGuardGuard.ClassOne.CounterPartition.Trace?.Invoke($"divide: {binary.Syntax} x={x} y={y} atMost={state.HoldsDifferenceAtMost(x, y, 0)} atLeast={state.HoldsDifferenceAtMost(y, x, 0)} divisor={Evaluate(state, divisor).Range}");
+             Interval range = Evaluate(state, divisor).Range;
+             return !range.IsEmpty && (range.Lo > 0 || range.Hi < 0);
+         }

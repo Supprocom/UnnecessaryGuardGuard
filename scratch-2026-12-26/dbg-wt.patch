@@ -1,0 +1,148 @@
+base 0425ebcd303c0a04f988dc54733594c7745787c7
+diff --git a/UnnecessaryGuardGuard/ClassOne/ExitEquivalence.cs b/UnnecessaryGuardGuard/ClassOne/ExitEquivalence.cs
+index df5bba85..c63dd4c1 100644
+--- a/UnnecessaryGuardGuard/ClassOne/ExitEquivalence.cs
++++ b/UnnecessaryGuardGuard/ClassOne/ExitEquivalence.cs
+@@ -25,6 +25,19 @@ namespace UnnecessaryGuardGuard.ClassOne
+     internal static class ExitEquivalence
+     {
+ 
++        #pragma warning disable RS1035
++        private static void Trace(string text)
++        {
++            if (System.Environment.GetEnvironmentVariable("UGG_TRACE") is { } path)
++            {
++                lock (typeof(ExitEquivalence))
++                {
++                    System.IO.File.AppendAllText(path, text.Replace('\n', ' ') + "\n");
++                }
++            }
++        }
++#pragma warning restore RS1035
++
+         /// <summary>The finding for a part whose exit is the same as what the code below does, or null.</summary>
+         public static ClassOneFinding? Check(ProofContext context, GuardScope scope, FactState start, FirePart part, IReadOnlyList<FirePart> remaining)
+         {
+@@ -37,6 +50,7 @@ namespace UnnecessaryGuardGuard.ClassOne
+                 return null;
+             }
+ 
++            Trace("CHECK " + conditional.Condition.Syntax);
+             ILoopOperation? loop = exit.Kind == ExitKind.Break ? LoopLeftByBreak(conditional) : null;
+ // UGG override: UGG7001
+ // Why: the source of the 1 is the position arithmetic of a statement list: the code below the guard is the next element of the same list, at scope.Index + 1, so the 1 is the distance to the next element.
+@@ -69,6 +83,7 @@ namespace UnnecessaryGuardGuard.ClassOne
+                 return null;
+             }
+ 
++            Trace("RUN " + conditional.Condition.Syntax + " bottom=" + seed.IsBottom);
+             KnownTypes? known = KnownTypes.Of(part, scope.Site.FiresWhenConditionFalse, ifStatement.Condition);
+             if (!RunAgrees(facts, exit, written, known, loop, seed, seedBlock, fireBlock))
+             {
+@@ -87,6 +102,7 @@ namespace UnnecessaryGuardGuard.ClassOne
+                 ? block => !reading.IsInCatch(block.Ordinal) && BlockCanEverBeQuiet(block, reading, exit, written)
+                 : null;
+             MethodFacts.ForwardRun? run = reading.RunForward(seedBlock, seed, fireBlock, canReachBlock);
++            Trace("RAN null=" + (run is null) + " converged=" + run?.Converged);
+             return run is { Converged: true } && Equivalent(reading, run, exit, written, seedBlock, known, loop, seed);
+         }
+ 
+@@ -429,6 +445,7 @@ namespace UnnecessaryGuardGuard.ClassOne
+             {
+                 if (!OperationCanEverBeQuiet(operation, facts, writable))
+                 {
++                    Trace("NEVER " + operation.Kind + " " + operation.Syntax);
+                     return false;
+                 }
+             }
+@@ -628,6 +645,18 @@ namespace UnnecessaryGuardGuard.ClassOne
+             {
+                 if (!IsQuietNode(node, facts, state, writable))
+                 {
++                    var detail = "";
++                    if (node is IArrayElementReferenceOperation e)
++                    {
++                        detail = " len=" + facts.Evaluate(state, e.ArrayReference).Length + " null=" + facts.Evaluate(state, e.ArrayReference).Nullness + " idx=" + string.Join(",", e.Indices.Select(i => facts.Evaluate(state, i).Range.ToString()));
++                    }
++
++                    if (node is IPropertyReferenceOperation { Instance: { } inst, Arguments.IsEmpty: false } sp)
++                    {
++                        detail = " len=" + facts.Evaluate(state, inst).Length + " idx=" + facts.Evaluate(state, sp.Arguments[0].Value).Range;
++                    }
++
++                    Trace("LOUD " + node.Kind + " " + node.Syntax + detail);
+                     return false;
+                 }
+             }
+diff --git a/UnnecessaryGuardGuard/ClassOne/NoOpUpdate.cs b/UnnecessaryGuardGuard/ClassOne/NoOpUpdate.cs
+index e41d9804..653536a2 100644
+--- a/UnnecessaryGuardGuard/ClassOne/NoOpUpdate.cs
++++ b/UnnecessaryGuardGuard/ClassOne/NoOpUpdate.cs
+@@ -31,6 +31,17 @@ namespace UnnecessaryGuardGuard.ClassOne
+             && method.ContainingType.TypeArguments.All(static lane => IsInteger(lane)
+                 || lane.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_IntPtr or SpecialType.System_UIntPtr);
+ 
++        /// <summary>
++        /// True for <c>BitOperations.PopCount</c> and for <c>Vector128.Sum</c> over integer lanes: each gives a number for every input,
++        /// throws for none and changes nothing.
++        /// </summary>
++        public static bool IsCountOrSum(IInvocationOperation call) =>
++            call.Arguments is [var only]
++            && (FrameworkApi.IsAny(call.TargetMethod, "System.Numerics.BitOperations.PopCount(uint)", "System.Numerics.BitOperations.PopCount(ulong)")
++                || (string.Equals(call.TargetMethod.Name, "Sum", System.StringComparison.Ordinal)
++                    && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Runtime.Intrinsics.Vector128")
++                    && IsIntegerVector(only.Value.Type)));
++
+         /// <summary>True when the update adds nothing in the state. The value is read from the body as written, not as lowered.</summary>
+         public static bool Keeps(ICompoundAssignmentOperation update, IOperation root, MethodFacts facts, FactState state) =>
+             CanBe(update)
+@@ -45,6 +56,11 @@ namespace UnnecessaryGuardGuard.ClassOne
+             type?.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
+                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64;
+ 
++        private static bool IsIntegerVector(ITypeSymbol? type) =>
++            type is INamedTypeSymbol { TypeArguments: [var lane] } vector
++            && WellKnown.IsLibraryType(vector, "System.Runtime.Intrinsics.Vector128`1")
++            && IsInteger(lane);
++
+         private sealed record Reader(IOperation Root, MethodFacts Facts, FactState State)
+         {
+             // True when every bit of the value is zero. Only constants, locals written once and operations on those are followed. A
+@@ -64,11 +80,7 @@ namespace UnnecessaryGuardGuard.ClassOne
+                         return IsZeroResult(binary, inInitializer);
+                     case IConditionalOperation { WhenFalse: { } otherwise } choice:
+                         return IsZero(choice.WhenTrue, inInitializer) && IsZero(otherwise, inInitializer);
+-                    case IInvocationOperation { Arguments: [var only] } call
+-                        when FrameworkApi.IsAny(call.TargetMethod, "System.Numerics.BitOperations.PopCount(uint)", "System.Numerics.BitOperations.PopCount(ulong)")
+-                            || (string.Equals(call.TargetMethod.Name, "Sum", System.StringComparison.Ordinal)
+-                                && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Runtime.Intrinsics.Vector128")
+-                                && IsIntegerVector(only.Value.Type)):
++                    case IInvocationOperation { Arguments: [var only] } call when IsCountOrSum(call):
+                         return IsZero(only.Value, inInitializer);
+                     case ILocalReferenceOperation reference:
+                         return IsZeroLocal(reference, inInitializer);
+@@ -156,11 +168,6 @@ namespace UnnecessaryGuardGuard.ClassOne
+                 && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Runtime.Intrinsics.Vector128")
+                 && IsIntegerVector(left.Value.Type);
+ 
+-            private static bool IsIntegerVector(ITypeSymbol? type) =>
+-                type is INamedTypeSymbol { TypeArguments: [var lane] } vector
+-                && WellKnown.IsLibraryType(vector, "System.Runtime.Intrinsics.Vector128`1")
+-                && IsInteger(lane);
+-
+             // A local the state holds zero was made by a method that returns the masks of its arguments, this vector among them.
+             private bool HasZeroMask(ILocalSymbol vector)
+             {
+diff --git a/UnnecessaryGuardGuard/ClassOne/StatementSafety.cs b/UnnecessaryGuardGuard/ClassOne/StatementSafety.cs
+index ae41973f..c5d34768 100644
+--- a/UnnecessaryGuardGuard/ClassOne/StatementSafety.cs
++++ b/UnnecessaryGuardGuard/ClassOne/StatementSafety.cs
+@@ -492,7 +492,7 @@ namespace UnnecessaryGuardGuard.ClassOne
+         private static bool IsQuietCallInState(IInvocationOperation invocation, MethodFacts facts, FactState state)
+         {
+             IMethodSymbol method = invocation.TargetMethod;
+-            if (IsQuietCall(invocation))
++            if (IsQuietCall(invocation) || NoOpUpdate.IsCountOrSum(invocation))
+             {
+                 return true;
+             }

@@ -1,0 +1,78 @@
+base ff4dd2845c2a60591f2963bb0a6fcfff95f109dc
+diff --git a/UnnecessaryGuardGuard/Analysis/DeepStack.cs b/UnnecessaryGuardGuard/Analysis/DeepStack.cs
+index db019aba..2e7b842e 100644
+--- a/UnnecessaryGuardGuard/Analysis/DeepStack.cs
++++ b/UnnecessaryGuardGuard/Analysis/DeepStack.cs
+@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Analysis
+         public static int Current => _current;
+ 
+         /// <summary>The stack an action of <paramref name="compilation"/> needs; 0 where any thread will do.</summary>
+-        public static int SizeFor(Compilation compilation) => Sizes.GetValue(compilation, Measure).Value;
++        public static int SizeFor(Compilation compilation) => 0; // measurement only
+ 
+         /// <summary>Runs <paramref name="action"/> with at least <paramref name="size"/> bytes of stack.</summary>
+         public static void Run(int size, Action action)
+diff --git a/UnnecessaryGuardGuard.Tests/Robustness/MeasureDepthScratch.cs b/UnnecessaryGuardGuard.Tests/Robustness/MeasureDepthScratch.cs
+new file mode 100644
+index 00000000..074cfe57
+--- /dev/null
++++ b/UnnecessaryGuardGuard.Tests/Robustness/MeasureDepthScratch.cs
+@@ -0,0 +1,58 @@
++using System;
++using System.Diagnostics;
++using System.IO;
++using System.Linq;
++using Microsoft.CodeAnalysis.CSharp;
++using UnnecessaryGuardGuard.Analysis;
++using Xunit;
++
++namespace UnnecessaryGuardGuard.Tests.Robustness
++{
++    public sealed class MeasureDepthScratch
++    {
++        [Fact]
++        public void Measure()
++        {
++            if (Environment.GetEnvironmentVariable("UGG_MEASURE_DIR") is not { } dir)
++            {
++                return;
++            }
++
++            var clock = Stopwatch.StartNew();
++            var trees = Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories)
++                .Where(path => !path.Contains("/bin/", StringComparison.Ordinal) && !path.Contains("/obj/", StringComparison.Ordinal))
++                .Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: path, cancellationToken: TestContext.Current.CancellationToken))
++                .ToList();
++            foreach (var tree in trees)
++            {
++                _ = tree.GetRoot(TestContext.Current.CancellationToken);
++            }
++
++            var compilation = CSharpCompilation.Create("m", trees);
++            var parse = clock.Elapsed.TotalMilliseconds;
++            clock.Restart();
++            var depth = DeepStack.DepthOf(compilation);
++            var cold = clock.Elapsed.TotalMilliseconds;
++            clock.Restart();
++            _ = DeepStack.DepthOf(compilation);
++            var warm = clock.Elapsed.TotalMilliseconds;
++            File.AppendAllText(Environment.GetEnvironmentVariable("UGG_MEASURE_OUT")!, $"{dir}: {trees.Count} files, parse {parse:F0} ms, DepthOf first {cold:F0} ms, again {warm:F0} ms, deepest {depth}\n");
++        }
++
++        [Fact]
++        public void CaseDepths()
++        {
++            if (Environment.GetEnvironmentVariable("UGG_MEASURE_OUT") is not { } output)
++            {
++                return;
++            }
++
++            var field = typeof(DeepNestingTests).GetField("Sources", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
++            foreach (var (name, source) in (System.Collections.Generic.IReadOnlyDictionary<string, string>)field.GetValue(null)!)
++            {
++                var tree = CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken);
++                File.AppendAllText(output, $"case depth: {name}: {DeepStack.DepthOf(CSharpCompilation.Create("m", new[] { tree }))}\n");
++            }
++        }
++    }
++}
