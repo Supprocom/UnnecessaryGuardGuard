@@ -346,12 +346,22 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         }
 
         private static List<string> KeptPartTexts(GuardItem guard, List<int> baseKept, ProgramEdit edit) =>
-            edit.SubPartIndex is not null
+            edit.SubPartIndex is not null || edit.ConditionalQuestionOffset is not null
                 ? baseKept.Select(index => ReplacePart(guard.Parts[index], index, edit)).OfType<string>().ToList()
                 : baseKept.Where(index => !edit.RemovedParts.Contains(index)).Select(index => guard.Parts[index]).ToList();
 
         private static string? ReplacePart(string part, int index, ProgramEdit edit)
         {
+            if (edit.ConditionalQuestionOffset is { } questionOffset && edit.RemovedParts.Contains(index))
+            {
+                if (questionOffset < 0 || questionOffset + 1 >= part.Length || part[questionOffset] != '?' || part[questionOffset + 1] != '.')
+                {
+                    throw new InvalidOperationException("Conditional-access offset is out of range for guard part: " + part);
+                }
+
+                return part.Remove(questionOffset, 1);
+            }
+
             if (edit.SubPartIndex is not { } subIndex || !edit.RemovedParts.Contains(index))
             {
                 return part;
@@ -484,7 +494,197 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             {
                 state.Spans?.Add(new PartSpan(state.Program, state.GuardIndex, partIndex, partStart + conjuncts[sub].Offset, conjuncts[sub].Length, isCall: false, subPartIndex: sub));
             }
+
+            AddConditionalAccessSpans(state, partIndex, part, partStart, conjuncts);
         }
+
+        private static void AddConditionalAccessSpans(RenderState state, int partIndex, string part, int partStart, List<(int Offset, int Length)> conjuncts)
+        {
+            if (state.Spans is null)
+            {
+                return;
+            }
+
+            int pos = 0;
+            while (pos < part.Length - 1)
+            {
+                char ch = part[pos];
+                if (ch is '"' or '\'')
+                {
+                    pos = SkipQuotedLiteral(part, pos, ch);
+                    continue;
+                }
+
+                if (ch == '?' && part[pos + 1] == '.')
+                {
+                    TryAddConditionalAccessSpan(state, partIndex, part, partStart, pos, conjuncts);
+                    pos += 2;
+                    continue;
+                }
+
+                pos++;
+            }
+        }
+
+        private static void TryAddConditionalAccessSpan(RenderState state, int partIndex, string part, int partStart, int questionOffset, List<(int Offset, int Length)> conjuncts)
+        {
+            int exprStart = ScanLeftOperandStart(part, questionOffset);
+            if (exprStart >= questionOffset)
+            {
+                return;
+            }
+
+            int afterDot = questionOffset + 2;
+            int exprEnd = ScanRightOperandEnd(part, afterDot);
+            if (exprEnd <= afterDot)
+            {
+                return;
+            }
+
+            int exprLength = exprEnd - exprStart;
+            if ((exprStart == 0 && exprLength == part.Length) || conjuncts.Contains((exprStart, exprLength)))
+            {
+                return;
+            }
+
+            state.Spans?.Add(new PartSpan(state.Program, state.GuardIndex, partIndex, partStart + exprStart, exprLength, isCall: false, subPartIndex: -1, conditionalQuestionOffset: questionOffset));
+        }
+
+        private static int ScanLeftOperandStart(string part, int questionIndex)
+        {
+            int pos = questionIndex;
+            while (true)
+            {
+                int segEnd = pos;
+                while (pos > 0 && IsIdentifierPart(part[pos - 1]))
+                {
+                    pos--;
+                }
+
+                if (pos == segEnd || !IsIdentifierStart(part[pos]))
+                {
+                    return questionIndex;
+                }
+
+                if (pos > 0 && part[pos - 1] == '.')
+                {
+                    pos--;
+                    continue;
+                }
+
+                return pos;
+            }
+        }
+
+        private static int ScanRightOperandEnd(string part, int start)
+        {
+            if (start >= part.Length || !IsIdentifierStart(part[start]))
+            {
+                return start;
+            }
+
+            int pos = ScanIdentifierEnd(part, start);
+            while (pos < part.Length)
+            {
+                char ch = part[pos];
+                if (ch == '.' && pos + 1 < part.Length && IsIdentifierStart(part[pos + 1]))
+                {
+                    pos = ScanIdentifierEnd(part, pos + 1);
+                }
+                else if (ch == '?' && pos + 2 < part.Length && part[pos + 1] == '.' && IsIdentifierStart(part[pos + 2]))
+                {
+                    pos = ScanIdentifierEnd(part, pos + 2);
+                }
+                else if (ch is '(' or '[')
+                {
+                    int close = ScanBalancedEnd(part, pos, ch, ch == '(' ? ')' : ']');
+                    if (close <= pos)
+                    {
+                        break;
+                    }
+
+                    pos = close;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            return pos;
+        }
+
+        private static int ScanIdentifierEnd(string part, int start)
+        {
+            int pos = start;
+            while (pos < part.Length && IsIdentifierPart(part[pos]))
+            {
+                pos++;
+            }
+
+            return pos;
+        }
+
+        private static int ScanBalancedEnd(string part, int start, char open, char close)
+        {
+            int depth = 0;
+            int pos = start;
+            while (pos < part.Length)
+            {
+                char ch = part[pos];
+                if (ch is '"' or '\'')
+                {
+                    pos = SkipQuotedLiteral(part, pos, ch);
+                }
+                else if (ch == open)
+                {
+                    depth++;
+                    pos++;
+                }
+                else if (ch == close)
+                {
+                    depth--;
+                    pos++;
+                    if (depth == 0)
+                    {
+                        return pos;
+                    }
+                }
+                else
+                {
+                    pos++;
+                }
+            }
+
+            return start;
+        }
+
+        private static int SkipQuotedLiteral(string part, int start, char quote)
+        {
+            int pos = start + 1;
+            while (pos < part.Length)
+            {
+                char ch = part[pos];
+                if (ch == '\\' && pos + 1 < part.Length)
+                {
+                    pos += 2;
+                }
+                else if (ch == quote)
+                {
+                    return pos + 1;
+                }
+                else
+                {
+                    pos++;
+                }
+            }
+
+            return part.Length;
+        }
+
+        private static bool IsIdentifierStart(char ch) => ch == '_' || char.IsAsciiLetter(ch);
+
+        private static bool IsIdentifierPart(char ch) => ch == '_' || char.IsAsciiLetterOrDigit(ch);
 
         // With instrumentation the exit of a guard records that it was taken, in the original and in every variant alike.
         private static string ActionText(GuardItem guard, RenderState state) =>

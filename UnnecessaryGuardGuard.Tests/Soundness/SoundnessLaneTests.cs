@@ -474,7 +474,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
             public Dictionary<ProgramSpec, HashSet<(int Guard, int Part)>> Removed { get; } = new();
 
-            public HashSet<(ProgramSpec Program, int Guard, int Part, int SubPart)> Done { get; } = new();
+            public HashSet<(ProgramSpec Program, int Guard, int Part, int SubPart, int ConditionalQuestionOffset)> Done { get; } = new();
 
             public HashSet<(int Guard, int Part)>? RemovedOf(ProgramSpec program) => Removed.GetValueOrDefault(program);
         }
@@ -497,7 +497,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 PartSpan span = spans.FirstOrDefault(s => s.Start == report.Location.SourceSpan.Start && s.Length == report.Location.SourceSpan.Length)
                     ?? spans.FirstOrDefault(s => s.IsCall && s.Start <= report.Location.SourceSpan.Start && report.Location.SourceSpan.End <= s.Start + s.Length)
                     ?? throw new InvalidOperationException("A report is not at a generated part: " + report.Id + " at " + report.Location.SourceSpan + "\n" + source);
-                if (!round.Done.Add((span.Program, span.GuardIndex, span.PartIndex, span.SubPartIndex)))
+                if (!round.Done.Add((span.Program, span.GuardIndex, span.PartIndex, span.SubPartIndex, span.ConditionalQuestionOffset)))
                 {
                     continue;
                 }
@@ -509,7 +509,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 string shapeKey = span.Program.Shape + (span.IsCall ? " call " : " ") + report.Id + (round.Number == 0 ? string.Empty : " later");
                 tally.ReportsByShape[shapeKey] = tally.ReportsByShape.GetValueOrDefault(shapeKey) + 1;
                 bool passed = await CheckAsync(original, span.Program, EditFor(report, span), inputRandom, report, span, tally, round).ConfigureAwait(false);
-                if (passed && span.GuardIndex >= 0 && span.SubPartIndex < 0 && (report.Id is "UGG1001" or "UGG1002"))
+                if (passed && span.GuardIndex >= 0 && span.SubPartIndex < 0 && span.ConditionalQuestionOffset < 0 && (report.Id is "UGG1001" or "UGG1002"))
                 {
                     if (!round.Removed.TryGetValue(span.Program, out HashSet<(int Guard, int Part)>? parts))
                     {
@@ -522,7 +522,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 }
             }
 
-            foreach (var group in located.Where(item => item.Span.GuardIndex >= 0 && item.Span.SubPartIndex < 0 && (item.Report.Id is "UGG1001" or "UGG1002"))
+            foreach (var group in located.Where(item => item.Span.GuardIndex >= 0 && item.Span.SubPartIndex < 0 && item.Span.ConditionalQuestionOffset < 0 && (item.Report.Id is "UGG1001" or "UGG1002"))
                 .GroupBy(item => (item.Span.Program, item.Span.GuardIndex))
                 .Where(group => group.Count() > 1))
             {
@@ -596,6 +596,14 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 string clampMessage = report.GetMessage(CultureInfo.InvariantCulture);
                 ClampSide side = clampMessage.Contains(" < ", StringComparison.Ordinal) ? ClampSide.Lower : clampMessage.Contains(" > ", StringComparison.Ordinal) ? ClampSide.Upper : ClampSide.Whole;
                 return ProgramEdit.RemoveClamp(span.PartIndex, side);
+            }
+
+            if (span.ConditionalQuestionOffset >= 0)
+            {
+                string? questionCovered = string.Equals(report.Id, "UGG1003", StringComparison.Ordinal)
+                    ? CoveredWhen(report)
+                    : null;
+                return ProgramEdit.RemoveConditionalQuestion(span.GuardIndex, span.PartIndex, span.ConditionalQuestionOffset, questionCovered);
             }
 
             if (span.SubPartIndex >= 0)
