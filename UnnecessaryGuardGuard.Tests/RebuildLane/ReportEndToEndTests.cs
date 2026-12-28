@@ -53,10 +53,10 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
             var report = output.ToString();
             Assert.True(exit == 0, "ugg report failed: " + error + report);
-            Assert.True(report.Contains("Build exit code 0", StringComparison.Ordinal), report);
-            Assert.True(report.Contains("  LibA: UGG0001 x1, UGG1001 x1, UGG3103 x1, UGGO3105 x1", StringComparison.Ordinal), report);
-            Assert.True(report.Contains("  LibB (analyzed in tool; no compile-time share): UGG0001 x1, UGG3103 x1", StringComparison.Ordinal), report);
-            Assert.True(report.Contains("  App (analyzed in tool; no compile-time share): UGG0001 x1, UGG1001 x1, UGG3002 x1, UGG3102 x1", StringComparison.Ordinal), report);
+            Assert.True(report.Contains("Build exit code 1", StringComparison.Ordinal), report);
+            Assert.True(report.Contains("  LibA: UGG0001 x1, UGG1001 x1, UGG3103 x1, UGG7001 x2, UGGO3105 x1", StringComparison.Ordinal), report);
+            Assert.True(report.Contains("  LibB (analyzed in tool; no compile-time share): UGG0001 x1, UGG3103 x1, UGG7001 x1", StringComparison.Ordinal), report);
+            Assert.True(report.Contains("  App (analyzed in tool; no compile-time share): UGG0001 x1, UGG1001 x1, UGG3002 x1, UGG3102 x1, UGG7001 x1", StringComparison.Ordinal), report);
             Assert.False(report.Contains("UGG6002", StringComparison.Ordinal), report);
         }
 
@@ -135,6 +135,11 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 Write("LibA/LibA.csproj", ProjectXml(null));
                 Write("LibB/LibB.csproj", ProjectXml("../LibA/LibA.csproj"));
                 Write("App/App.csproj", ProjectXml("../LibB/LibB.csproj"));
+                if (includeErrors)
+                {
+                    Write("LibA/.editorconfig", "root = true\n\n[*.cs]\ndotnet_diagnostic.UGG1001.severity = error\n");
+                }
+
                 Write("LibA/Contracts.cs", AttributesSource);
                 Write("LibA/Numbers.cs", LibASource(includeErrors));
                 Write("LibB/.editorconfig", "root = true\n\n[*.cs]\ndotnet_diagnostic.UGG3103.severity = suggestion\n");

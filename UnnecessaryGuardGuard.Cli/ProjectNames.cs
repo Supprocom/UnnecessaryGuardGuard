@@ -12,7 +12,7 @@ namespace UnnecessaryGuardGuard.Cli
     internal static class ProjectNames
     {
         /// <summary>The MSBuild expression for the name of a project's own SARIF file: its name and a hash of its full path.</summary>
-        public const string Key = "$(MSBuildProjectName)-$([MSBuild]::StableStringHash($(MSBuildProjectFullPath)).ToString(\"X8\"))";
+        public const string Key = "$(MSBuildProjectName)-$([MSBuild]::StableStringHash($(MSBuildProjectFullPath)).ToString('X8'))";
 
         /// <summary>The extension of the file beside a SARIF file that holds the project's full path.</summary>
         public const string PathExtension = ".project";
