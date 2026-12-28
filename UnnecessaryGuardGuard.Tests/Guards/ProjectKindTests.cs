@@ -26,9 +26,16 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public Task AnOverrideInATestProjectCoversNothingAsync() => VerifyAsync(
             """
-            public void M(string? s)
+            public void M1(string? s)
             {
-                {|UGG3004:// UGG override: UGG1001|}
+                {|UGG3004:// UGG override: UGG3105|}
+                // Why: the argument is checked by the caller.
+                if (s == null) throw new InvalidOperationException();
+            }
+
+            public void M2(string? s)
+            {
+                // UGG override: UGG1001
                 // Why: the argument is checked by the caller.
                 if (s == null) throw new InvalidOperationException();
             }

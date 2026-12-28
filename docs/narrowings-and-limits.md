@@ -68,3 +68,11 @@ namespace UnnecessaryGuardGuard
     internal sealed class ConfigurationAttribute : System.Attribute { }
 }
 ```
+
+## Test projects
+
+In a test project (`IsTestProject` is true and `IsPackable` is false), UnnecessaryGuardGuard checks only for code that lets a test pass without testing:
+- an early `return` or `continue` that leaves out the rest without a trace (UGG3105);
+- a `catch` that ends normally (UGG3106).
+
+Any call in that branch clears it, such as an assertion or your test framework's skip. If the test is right as it is, explain it with an override.
