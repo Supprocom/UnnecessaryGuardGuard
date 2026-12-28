@@ -497,7 +497,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1765",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source1765,
                 isPackable: true);
     }

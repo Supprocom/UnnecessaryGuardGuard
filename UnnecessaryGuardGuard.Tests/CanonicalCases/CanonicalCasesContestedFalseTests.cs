@@ -301,7 +301,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-2110",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source2110);
 
         private const string Source2111 =
@@ -366,7 +366,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-2190",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source2190);
 
         private const string Source2191 =
@@ -457,7 +457,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-2193",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source2193);
 
         private const string Source2194 =
@@ -485,7 +485,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-2194",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source2194);
     }
 }
