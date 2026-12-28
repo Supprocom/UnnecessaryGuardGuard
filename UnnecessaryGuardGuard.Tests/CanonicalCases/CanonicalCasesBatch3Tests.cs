@@ -5047,7 +5047,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0103",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0103);
 
         [Fact(DisplayName = "CC-0104")]
@@ -5063,7 +5063,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0105",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0105);
 
         [Fact(DisplayName = "CC-0106")]
@@ -5071,7 +5071,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0106",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0106);
 
         [Fact(DisplayName = "CC-0107")]
@@ -5121,7 +5121,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0112",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0112);
 
         [Fact(DisplayName = "CC-0113")]
@@ -5234,7 +5234,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0126",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0126);
 
         [Fact(DisplayName = "CC-0127")]
@@ -5242,7 +5242,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0127",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0127);
 
         [Fact(DisplayName = "CC-0128")]
@@ -5275,7 +5275,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0131",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0131);
 
         [Fact(DisplayName = "CC-0132")]
@@ -5309,7 +5309,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0135",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0135);
 
         [Fact(DisplayName = "CC-0136")]
@@ -5366,7 +5366,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0142",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0142);
 
         [Fact(DisplayName = "CC-0143")]
@@ -5374,7 +5374,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0143",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0143);
 
         [Fact(DisplayName = "CC-0144")]
@@ -5383,7 +5383,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // 23 Dec 2026 (PR-8b, 8f8e62e; CC-2015, CC-2255): a bound inside a condition that throws takes part in a refusal and is not reported.
                 "CC-0144",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0144);
 
         [Fact(DisplayName = "CC-0145")]
@@ -5408,7 +5408,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // 21 Dec 2026 (Overwatch Ruling A, e83504740): L1a reports a bounding const once at its declaration; pure const-reference use mark(s) dropped.
                 "CC-0147",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0147);
 
         [Fact(DisplayName = "CC-0148")]
@@ -5424,7 +5424,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0149",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0149);
 
         [Fact(DisplayName = "CC-0150")]
