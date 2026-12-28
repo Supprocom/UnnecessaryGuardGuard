@@ -22,6 +22,7 @@ New: UGG7006 (info), for a limit from configuration that says nothing when it's 
 New: UGG1001 and UGG1005 name the file and line that show why the check can't fire.
 New: ugg_logger_methods in .editorconfig names the methods of your own logger.
 New: ugg report lists each project it didn't check, and why. --inject also checks projects that don't use the package.
+New: in test projects, early returns, skips and swallowed exceptions that let a test pass without testing are reported (UGG3105, UGG3106).
 Fixed: false findings on checks that are needed, on reads that are checked, on exceptions that are recorded, on bounds from Math.Min and Math.Max, on bit masks and on values that .NET defines.
 Fixed: the same code gives the same findings, whatever order its files are read in.
 Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 4.1 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
