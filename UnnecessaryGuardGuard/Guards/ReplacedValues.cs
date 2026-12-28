@@ -29,12 +29,14 @@ namespace UnnecessaryGuardGuard.Guards
             private readonly Compilation _compilation;
             private readonly IOperation _body;
             private readonly Func<IOperation, bool> _traces;
+            private readonly Lazy<LocalIndex> _locals;
 
             public Reading(Compilation compilation, IOperation body, Func<IOperation, bool> traces)
             {
                 _compilation = compilation;
                 _body = body;
                 _traces = traces;
+                _locals = new Lazy<LocalIndex>(IndexLocals);
             }
 
             public IEnumerable<ReplacedValue> Of(IOperation operation) => operation switch
@@ -377,15 +379,34 @@ namespace UnnecessaryGuardGuard.Guards
                     || (read is ILocalSymbol local && seen.Add(local)
                         && (IsRewritten(local) || (Initializer(local) is { } initial && DependsOn(initial, symbol, seen)))));
 
-            private bool IsRewritten(ILocalSymbol local) =>
-                _body.DescendantsAndSelf().Any(node => node is IAssignmentOperation or IIncrementOrDecrementOperation
-                    && SymbolEqualityComparer.Default.Equals(Written(node), local));
+            private bool IsRewritten(ILocalSymbol local) => _locals.Value.Rewritten.Contains(local);
 
-            private IOperation? Initializer(ILocalSymbol local) =>
-                IsRewritten(local)
-                    ? null
-                    : _body.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>()
-                        .FirstOrDefault(declarator => SymbolEqualityComparer.Default.Equals(declarator.Symbol, local))?.Initializer?.Value;
+            private IOperation? Initializer(ILocalSymbol local)
+            {
+                var locals = _locals.Value;
+                return !locals.Rewritten.Contains(local) && locals.Initializers.TryGetValue(local, out var initial)
+                    ? initial
+                    : null;
+            }
+
+            private LocalIndex IndexLocals()
+            {
+                var rewritten = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+                var initializers = new Dictionary<ILocalSymbol, IOperation?>(SymbolEqualityComparer.Default);
+                foreach (var node in _body.DescendantsAndSelf())
+                {
+                    if (node is IAssignmentOperation or IIncrementOrDecrementOperation && Written(node) is ILocalSymbol written)
+                    {
+                        rewritten.Add(written);
+                    }
+                    else if (node is IVariableDeclaratorOperation declarator && !initializers.ContainsKey(declarator.Symbol))
+                    {
+                        initializers.Add(declarator.Symbol, declarator.Initializer?.Value);
+                    }
+                }
+
+                return new LocalIndex(rewritten, initializers);
+            }
 
             // The normal value for the failing input, worked out from a few facts of .NET and from source methods that are one expression.
             private Known Work(IOperation value, Dictionary<ISymbol, Known> bound, HashSet<ISymbol> entered)
@@ -486,6 +507,19 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             private static IOperation Strip(IOperation operation) => ValidityTests.StripConversions(operation) ?? operation;
+
+            private sealed class LocalIndex
+            {
+                public LocalIndex(HashSet<ILocalSymbol> rewritten, Dictionary<ILocalSymbol, IOperation?> initializers)
+                {
+                    Rewritten = rewritten;
+                    Initializers = initializers;
+                }
+
+                public HashSet<ILocalSymbol> Rewritten { get; }
+
+                public Dictionary<ILocalSymbol, IOperation?> Initializers { get; }
+            }
         }
 
         // What is worked out of a value: a number, that it holds nothing, that getting it throws; the default is "not known".
