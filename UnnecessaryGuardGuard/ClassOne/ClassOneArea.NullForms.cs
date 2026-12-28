@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
+using Microsoft.CodeAnalysis.Text;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
@@ -19,21 +20,108 @@ namespace UnnecessaryGuardGuard.ClassOne
         // A form, the value it decides on, and the syntax before which nothing in the statement may change that value.
         private readonly record struct NullForm(IOperation Operation, IOperation Value, SyntaxNode Reached);
 
+        private sealed class FunctionWork
+        {
+            public FunctionWork(IOperation function) => Function = function;
+
+            public IOperation Function { get; }
+
+            public List<NullForm> Forms { get; } = new();
+
+            public List<IBinaryOperation> Comparisons { get; } = new();
+
+            public MethodFacts? Facts { get; set; }
+        }
+
+        // Reported guard spans per tree, sorted by start with prefix furthest end so both containment directions skip earlier guards.
+        private sealed class ReportedSpanIndex
+        {
+            private readonly TextSpan[] _spans;
+            private readonly int[] _starts;
+            private readonly int[] _reach;
+
+            private ReportedSpanIndex(TextSpan[] spans, int[] starts, int[] reach)
+            {
+                _spans = spans;
+                _starts = starts;
+                _reach = reach;
+            }
+
+            public static ReportedSpanIndex Create(List<TextSpan> spans)
+            {
+                TextSpan[] ordered = spans.ToArray();
+                System.Array.Sort(ordered, static (a, b) => a.Start.CompareTo(b.Start));
+                var starts = new int[ordered.Length];
+                var reach = new int[ordered.Length];
+                int furthest = ordered[0].End;
+                for (int i = 0; i < ordered.Length; i++)
+                {
+                    starts[i] = ordered[i].Start;
+                    if (ordered[i].End > furthest)
+                    {
+                        furthest = ordered[i].End;
+                    }
+
+                    reach[i] = furthest;
+                }
+
+                return new ReportedSpanIndex(ordered, starts, reach);
+            }
+
+            public bool ContainsOrIsContainedBy(TextSpan span)
+            {
+                int first = FindFirstAtOrAfter(span.Start);
+                if (first > 0 && _reach[first - 1] >= span.End)
+                {
+                    return true;
+                }
+
+                for (int i = first; i < _spans.Length && _starts[i] <= span.End; i++)
+                {
+                    if (_spans[i].Contains(span) || span.Contains(_spans[i]))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private int FindFirstAtOrAfter(int start)
+            {
+                int found = System.Array.BinarySearch(_starts, start);
+                if (found < 0)
+                {
+                    return ~found;
+                }
+
+                while (found > 0 && _starts[found - 1] == start)
+                {
+                    found--;
+                }
+
+                return found;
+            }
+        }
+
         private static void ReportNullForms(CompilationAnalysisContext context, UggCompilationState state, List<Location> reported)
         {
             var blocks = state.GetOrderedOperationBlockBatches()
-                .SelectMany(static batch => batch.OperationBlocks.Select(block => (Block: block, Owner: batch.OwningSymbol as IMethodSymbol)))
-                .Where(item => item.Owner is not null && state.IsAnalyzed(item.Block.Syntax.SyntaxTree))
+                .SelectMany(static batch => batch.OwningSymbol is IMethodSymbol owner
+                    ? batch.OperationBlocks.Select(block => (Block: block, Owner: owner))
+                    : Enumerable.Empty<(IOperation Block, IMethodSymbol Owner)>())
+                .Where(item => state.IsAnalyzed(item.Block.Syntax.SyntaxTree))
                 .OrderBy(static item => item.Block.Syntax.SyntaxTree.FilePath, System.StringComparer.Ordinal)
                 .ThenBy(static item => item.Block.Syntax.SpanStart)
                 .ThenBy(static item => item.Block.Syntax.Span.Length)
                 .ToList();
+            Dictionary<SyntaxTree, ReportedSpanIndex>? reportedByTree = BuildReportedByTree(reported);
             var found = new List<ClassOneFinding>?[blocks.Count];
             ForEachIndex(
                 blocks.Count,
                 index => blocks[index].Block.Syntax.SyntaxTree,
                 state,
-                index => found[index] = JudgeNullForms(blocks[index].Block, blocks[index].Owner!, state, reported),
+                index => found[index] = JudgeNullForms(blocks[index].Block, blocks[index].Owner, state, reportedByTree),
                 context.CancellationToken);
             foreach (ClassOneFinding finding in found.SelectMany(static list => list ?? Enumerable.Empty<ClassOneFinding>()))
             {
@@ -49,13 +137,24 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
-        private static List<ClassOneFinding>? JudgeNullForms(IOperation block, IMethodSymbol owner, UggCompilationState state, List<Location> reported)
+        private static List<ClassOneFinding>? JudgeNullForms(
+            IOperation block,
+            IMethodSymbol owner,
+            UggCompilationState state,
+            Dictionary<SyntaxTree, ReportedSpanIndex>? reportedByTree)
         {
-            List<NullForm> forms = block.DescendantsAndSelf().Select(NullFormOf).Where(static form => form is not null).Select(static form => form!.Value).ToList();
+            var forms = new List<NullForm>();
+            foreach (IOperation operation in block.DescendantsAndSelf())
+            {
+                // A test that stands in a guard's condition, and that the guard's own finding is about, is not reported a second time.
+                if (NullFormOf(operation) is { } form
+                    && (ReadsTheOtherSide(form.Operation) || !SaidByAGuard(form.Operation.Syntax, reportedByTree)))
+                {
+                    forms.Add(form);
+                }
+            }
 
-            // A test that stands in a guard's condition, and that the guard's own finding is about, is not reported a second time.
-            forms.RemoveAll(form => !ReadsTheOtherSide(form.Operation) && SaidByAGuard(form.Operation.Syntax, reported));
-            List<IBinaryOperation> comparisons = NeverWrittenTests(block).Where(test => !SaidByAGuard(test.Syntax, reported)).ToList();
+            List<IBinaryOperation> comparisons = NeverWrittenTests(block).Where(test => !SaidByAGuard(test.Syntax, reportedByTree)).ToList();
             if (forms.Count == 0 && comparisons.Count == 0)
             {
                 return null;
@@ -68,36 +167,139 @@ namespace UnnecessaryGuardGuard.ClassOne
                 top = parent;
             }
 
+            (List<FunctionWork> orderedWork, List<FunctionWork> comparisonOrder) = GroupByFunction(forms, comparisons, top);
             var findings = new List<ClassOneFinding>();
-            foreach (IGrouping<IOperation, NullForm> group in forms.GroupBy(form => EnclosingFunction(form.Operation) ?? top))
+            foreach (FunctionWork work in orderedWork)
             {
-                MethodFacts? facts = CreateFacts(group.Key, owner, state, state.Facts, state.ProofMode, removedConditions: null, group.Select(static form => form.Value).ToList());
-                if (facts is null)
+                work.Facts = CreateFacts(work.Function, owner, state, state.Facts, state.ProofMode, removedConditions: null, AskedOperationsOf(work));
+                if (work.Facts is { } facts)
+                {
+                    foreach (NullForm form in work.Forms)
+                    {
+                        if (JudgeNullForm(facts, form) is { } finding)
+                        {
+                            findings.Add(finding);
+                        }
+                    }
+                }
+            }
+
+            AddComparisonFindings(comparisonOrder, findings);
+            return findings;
+        }
+
+        private static (List<FunctionWork> OrderedWork, List<FunctionWork> ComparisonOrder) GroupByFunction(
+            List<NullForm> forms,
+            List<IBinaryOperation> comparisons,
+            IOperation top)
+        {
+            var byFunction = new Dictionary<IOperation, FunctionWork>();
+            var orderedWork = new List<FunctionWork>();
+            foreach (NullForm form in forms)
+            {
+                FunctionWork work = GetOrAddWork(byFunction, orderedWork, EnclosingFunction(form.Operation) ?? top);
+                work.Forms.Add(form);
+            }
+
+            var comparisonOrder = new List<FunctionWork>();
+            foreach (IBinaryOperation test in comparisons)
+            {
+                FunctionWork work = GetOrAddWork(byFunction, orderedWork, EnclosingFunction(test) ?? top);
+                if (work.Comparisons.Count == 0)
+                {
+                    comparisonOrder.Add(work);
+                }
+
+                work.Comparisons.Add(test);
+            }
+
+            return (orderedWork, comparisonOrder);
+        }
+
+        private static FunctionWork GetOrAddWork(Dictionary<IOperation, FunctionWork> byFunction, List<FunctionWork> orderedWork, IOperation function)
+        {
+            if (!byFunction.TryGetValue(function, out FunctionWork? work))
+            {
+                work = new FunctionWork(function);
+                byFunction[function] = work;
+                orderedWork.Add(work);
+            }
+
+            return work;
+        }
+
+        private static List<IOperation> AskedOperationsOf(FunctionWork work)
+        {
+            var asked = new List<IOperation>(work.Forms.Count + work.Comparisons.Count);
+            foreach (NullForm form in work.Forms)
+            {
+                asked.Add(form.Value);
+            }
+
+            foreach (IBinaryOperation test in work.Comparisons)
+            {
+                asked.Add(test);
+            }
+
+            return asked;
+        }
+
+        private static void AddComparisonFindings(List<FunctionWork> comparisonOrder, List<ClassOneFinding> findings)
+        {
+            foreach (FunctionWork work in comparisonOrder)
+            {
+                if (work.Facts is not { } facts)
                 {
                     continue;
                 }
 
-                foreach (NullForm form in group)
+                foreach (IBinaryOperation test in work.Comparisons)
                 {
-                    if (JudgeNullForm(facts, form) is { } finding)
+                    if (JudgeNeverWritten(facts, test) is { } finding)
                     {
                         findings.Add(finding);
                     }
                 }
             }
+        }
 
-            foreach (IGrouping<IOperation, IBinaryOperation> group in comparisons.GroupBy(test => EnclosingFunction(test) ?? top))
+        private static Dictionary<SyntaxTree, ReportedSpanIndex>? BuildReportedByTree(List<Location> reported)
+        {
+            if (reported.Count == 0)
             {
-                MethodFacts? facts = CreateFacts(group.Key, owner, state, state.Facts, state.ProofMode, removedConditions: null, group.Cast<IOperation>().ToList());
-                if (facts is null)
+                return null;
+            }
+
+            Dictionary<SyntaxTree, List<TextSpan>>? buckets = null;
+            foreach (Location location in reported)
+            {
+                if (location.SourceTree is not { } tree)
                 {
                     continue;
                 }
 
-                findings.AddRange(group.Select(test => JudgeNeverWritten(facts, test)).OfType<ClassOneFinding>());
+                buckets ??= new Dictionary<SyntaxTree, List<TextSpan>>();
+                if (!buckets.TryGetValue(tree, out List<TextSpan>? spans))
+                {
+                    spans = new List<TextSpan>();
+                    buckets[tree] = spans;
+                }
+
+                spans.Add(location.SourceSpan);
             }
 
-            return findings;
+            if (buckets is null)
+            {
+                return null;
+            }
+
+            var index = new Dictionary<SyntaxTree, ReportedSpanIndex>(buckets.Count);
+            foreach (KeyValuePair<SyntaxTree, List<TextSpan>> entry in buckets)
+            {
+                index[entry.Key] = ReportedSpanIndex.Create(entry.Value);
+            }
+
+            return index;
         }
 
         private static ClassOneFinding? JudgeNullForm(MethodFacts facts, NullForm form)
@@ -163,9 +365,10 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static bool ReadsTheOtherSide(IOperation form) =>
             form is ICoalesceOperation or ICoalesceAssignmentOperation or IConditionalAccessOperation;
 
-        private static bool SaidByAGuard(SyntaxNode form, List<Location> reported) =>
-            reported.Exists(location => location.SourceTree == form.SyntaxTree
-                && (location.SourceSpan.Contains(form.Span) || form.Span.Contains(location.SourceSpan)));
+        private static bool SaidByAGuard(SyntaxNode form, Dictionary<SyntaxTree, ReportedSpanIndex>? reportedByTree) =>
+            reportedByTree is not null
+            && reportedByTree.TryGetValue(form.SyntaxTree, out ReportedSpanIndex? index)
+            && index.ContainsOrIsContainedBy(form.Span);
 
         private static NullForm? NullFormOf(IOperation operation)
         {
@@ -202,12 +405,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                 IIsPatternOperation test when TestsForNull(test.Value.Type, test.Pattern) => test.Value,
                 _ => null,
             };
-            if (value is not null && PassesOnlyNull(operation) && DecidesAnExit(operation))
+            if (value is null || (PassesOnlyNull(operation) && DecidesAnExit(operation)))
             {
                 return (null, null);
             }
 
-            return value?.Type is { IsReferenceType: true } || IsNullableStruct(value?.Type) ? (value, value!.Syntax) : (null, null);
+            return value.Type is { IsReferenceType: true } || IsNullableStruct(value.Type) ? (value, value.Syntax) : (null, null);
         }
 
         // `null`, or a pattern that only null fails, with or without one `not` around it.
