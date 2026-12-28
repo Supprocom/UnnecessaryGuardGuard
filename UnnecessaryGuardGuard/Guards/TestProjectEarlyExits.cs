@@ -11,9 +11,6 @@ using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
-    /// <summary>An <c>if</c> statement in a test method whose branch ends early without calling anything.</summary>
-    internal readonly record struct TestProjectEarlyExitSite(IfStatementSyntax Syntax, Location Location, bool IsContinue);
-
     /// <summary>Finds early <c>return</c> and <c>continue</c> branches in test-project entry methods (UGG3105).</summary>
     internal static class TestProjectEarlyExits
     {
