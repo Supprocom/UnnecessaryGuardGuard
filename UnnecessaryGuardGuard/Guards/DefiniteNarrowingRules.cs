@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -9,6 +10,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Limits;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -60,10 +62,39 @@ namespace UnnecessaryGuardGuard.Guards
             TypeTestNull,
         }
 
+        private readonly struct ProducerKey : IEquatable<ProducerKey>
+        {
+            private readonly ISymbol _symbol;
+            private readonly int _depth;
+
+            public ProducerKey(ISymbol symbol, int depth)
+            {
+                _symbol = symbol;
+                _depth = depth;
+            }
+
+            public bool Equals(ProducerKey other) =>
+                _depth == other._depth && SymbolEqualityComparer.Default.Equals(_symbol, other._symbol);
+
+            public override bool Equals(object? obj) => obj is ProducerKey other && Equals(other);
+
+            public override int GetHashCode() =>
+                unchecked((SymbolEqualityComparer.Default.GetHashCode(_symbol) * 397) ^ _depth);
+        }
+
+        private sealed class ProducerState
+        {
+            public HashSet<ISymbol> Visited { get; } = new(SymbolEqualityComparer.Default);
+
+            public Dictionary<ProducerKey, ProducerOrigin> Memo { get; } = new();
+
+            public bool HitCycle { get; set; }
+        }
+
         /// <summary>
-        /// True when an early-return refusal or replacement returns a non-boolean, non-null failure value (such as <c>0</c>, <c>""</c>,
-        /// or <c>[]</c>) while the skipped code reads a parameter tested by the condition and can return a value indistinguishable from
-        /// that failure value.
+        /// True when an early-return refusal or replacement guards a non-pointer parameter with a null or empty check and returns a
+        /// failure sentinel (<c>0</c>, <c>-1</c>, <c>""</c>, or an empty collection) while the skipped code is a single return of a
+        /// call that consumes the tested parameter.
         /// </summary>
         internal static bool IsIndistinguishableFailureReturn(
             GuardKind kind,
@@ -74,7 +105,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             if (kind is not (GuardKind.Reject or GuardKind.Replace)
                 || firesWhenConditionFalse
-                || bypassedRegion is not { Count: > 0 }
+                || bypassedRegion is not [var onlyStatement]
                 || operation is not IConditionalOperation { Syntax: IfStatementSyntax, WhenFalse: null } conditional
                 || containing is not IMethodSymbol { ReturnsVoid: false, IsAsync: false } method
                 || method.Parameters.Any(static parameter => parameter.RefKind is RefKind.Out or RefKind.Ref))
@@ -83,7 +114,12 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var failureValue = BareReturnedValue(conditional.WhenTrue);
-            if (failureValue is null || !IsNonBoolNonNullFailureValue(failureValue))
+            if (failureValue is null || !IsFailureSentinel(failureValue, method.ReturnType))
+            {
+                return false;
+            }
+
+            if (BareReturnedValue(onlyStatement) is not IInvocationOperation call)
             {
                 return false;
             }
@@ -91,38 +127,13 @@ namespace UnnecessaryGuardGuard.Guards
             var root = BodyRootOf(conditional);
             var localInits = CollectSingleInitializerLocals(root);
             var testedParameters = new HashSet<IParameterSymbol>(SymbolEqualityComparer.Default);
-            CollectParameters(conditional.Condition, localInits, testedParameters, new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default));
-            if (testedParameters.Count == 0)
+            if (!CollectNullOrEmptyTestedParameters(conditional.Condition, localInits, testedParameters)
+                || testedParameters.Count == 0)
             {
                 return false;
             }
 
-            var readsTestedInput = false;
-            var hasIndistinguishableReturn = false;
-            foreach (var statement in bypassedRegion)
-            {
-                foreach (var node in NodesWithoutNestedFunctions(statement))
-                {
-                    if (!readsTestedInput && ReadsAnyParameter(node, localInits, testedParameters))
-                    {
-                        readsTestedInput = true;
-                    }
-
-                    if (!hasIndistinguishableReturn
-                        && node is IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } returned }
-                        && !IsProvablyDistinctFromFailure(returned, failureValue))
-                    {
-                        hasIndistinguishableReturn = true;
-                    }
-
-                    if (readsTestedInput && hasIndistinguishableReturn)
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            return ReadsAnyParameter(call, localInits, testedParameters);
         }
 
         /// <summary>
@@ -177,18 +188,18 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         internal static bool IsNullOnlyFromTypeTestReturn(Compilation compilation, IOperation value, bool isPackable = true)
         {
-            var visited = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            var state = new ProducerState();
             var unwrapped = ValidityTests.StripConversions(value);
             if (unwrapped is IConditionalAccessOperation access)
             {
-                var left = ClassifyProducer(compilation, access.Operation, isPackable, visited, depth: 0);
-                var right = ClassifyConditionalAccessMember(compilation, access.WhenNotNull, isPackable, visited, depth: 0);
+                var left = ClassifyProducer(compilation, access.Operation, isPackable, state, depth: 0);
+                var right = ClassifyConditionalAccessMember(compilation, access.WhenNotNull, isPackable, state, depth: 0);
                 return left != ProducerOrigin.Unknown
                     && right != ProducerOrigin.Unknown
                     && (left == ProducerOrigin.TypeTestNull || right == ProducerOrigin.TypeTestNull);
             }
 
-            return ClassifyProducer(compilation, unwrapped, isPackable, visited, depth: 0) == ProducerOrigin.TypeTestNull;
+            return ClassifyProducer(compilation, unwrapped, isPackable, state, depth: 0) == ProducerOrigin.TypeTestNull;
         }
 
         /// <summary>
@@ -256,58 +267,31 @@ namespace UnnecessaryGuardGuard.Guards
                 _ => null,
             };
 
-        private static bool IsNonBoolNonNullFailureValue(IOperation value)
+        private static bool IsFailureSentinel(IOperation value, ITypeSymbol returnType)
         {
             if (value.Type?.SpecialType == SpecialType.System_Boolean || ValidityTests.IsNullConstant(value))
             {
                 return false;
             }
 
-            if (value.ConstantValue.HasValue || SiteColumnRules.IsEmptyValue(value))
+            if (LimitsCollector.IsIntegerType(returnType)
+                && LimitsCollector.IsIntegerType(value.Type)
+                && ConstantReads.BigIntegerOfOperation(value) is { } integer)
             {
-                return true;
+                return integer.IsZero || integer == BigInteger.MinusOne;
             }
 
-            return value is IDefaultValueOperation { Type: { IsValueType: true } defaultType }
-                && defaultType.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T;
+            return (returnType.SpecialType == SpecialType.System_String && IsEmptyStringConstant(value))
+                || SiteColumnRules.IsEmptyValue(value);
         }
 
-        private static bool IsProvablyDistinctFromFailure(IOperation returned, IOperation failureValue)
-        {
-            var stripped = ValidityTests.StripConversions(returned);
-            if (stripped is null)
-            {
-                return false;
-            }
-
-            if (failureValue.ConstantValue.HasValue && stripped.ConstantValue.HasValue)
-            {
-                if (ConstantReads.CompareNumbers(failureValue.ConstantValue.Value, stripped.ConstantValue.Value) is { } compared)
-                {
-                    return compared != 0;
-                }
-
-                return AreDistinctNonNumericConstants(failureValue, stripped);
-            }
-
-            if (SiteColumnRules.IsEmptyValue(failureValue))
-            {
-                return (stripped is ICollectionExpressionOperation { Elements.IsEmpty: false } collection
-                        && collection.Elements.All(static element => element is not ISpreadOperation))
-                    || stripped is IArrayCreationOperation { Initializer.ElementValues.Length: > 0 };
-            }
-
-            return false;
-        }
-
-        // IOperation.ConstantValue.Value is an untyped object; string constants are compared directly here.
+        // IOperation.ConstantValue.Value is an untyped object; empty string constants are checked directly here.
         [GuardBoundary]
-        private static bool AreDistinctNonNumericConstants(IOperation first, IOperation second) =>
-            first.Type?.SpecialType == SpecialType.System_String
-            && second.Type?.SpecialType == SpecialType.System_String
-            && first.ConstantValue.Value is string firstText
-            && second.ConstantValue.Value is string secondText
-            && !string.Equals(firstText, secondText, StringComparison.Ordinal);
+        private static bool IsEmptyStringConstant(IOperation value) =>
+            value.Type?.SpecialType == SpecialType.System_String
+            && value.ConstantValue.HasValue
+            && value.ConstantValue.Value is string text
+            && text.Length == 0;
 
         private static IOperation BodyRootOf(IOperation start)
         {
@@ -376,31 +360,112 @@ namespace UnnecessaryGuardGuard.Guards
             candidates[local] = value;
         }
 
-        private static void CollectParameters(
-            IOperation root,
+        private static bool CollectNullOrEmptyTestedParameters(
+            IOperation condition,
             Dictionary<ILocalSymbol, IOperation> localInits,
-            HashSet<IParameterSymbol> parameters,
-            HashSet<ILocalSymbol> seenLocals)
+            HashSet<IParameterSymbol> testedParameters)
         {
-            var queue = new Queue<IOperation>();
-            queue.Enqueue(root);
-            while (queue.Count > 0)
+            switch (ValidityTests.StripConversions(condition))
             {
-                var current = queue.Dequeue();
-                foreach (var node in NodesWithoutNestedFunctions(current))
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } orOp:
+                    return CollectNullOrEmptyTestedParameters(orOp.LeftOperand, localInits, testedParameters)
+                        && CollectNullOrEmptyTestedParameters(orOp.RightOperand, localInits, testedParameters);
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } equals:
+                    return RecordNullComparedParameter(equals.LeftOperand, equals.RightOperand, localInits, testedParameters)
+                        || RecordNullComparedParameter(equals.RightOperand, equals.LeftOperand, localInits, testedParameters);
+                case IIsPatternOperation { Pattern: IConstantPatternOperation constant } isPattern
+                    when ValidityTests.IsNullConstant(ValidityTests.StripConversions(constant.Value)):
+                    return RecordNullableParameter(isPattern.Value, localInits, testedParameters);
+                case IInvocationOperation call when NullOrEmptyParameterOperand(call) is { } operand:
+                    return RecordNullableParameter(operand, localInits, testedParameters);
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } notOp
+                    when ValidityTests.StripConversions(notOp.Operand) is IPropertyReferenceOperation { Instance: { } instance } propertyRef
+                        && WellKnown.IsNullableProperty(propertyRef.Property, "HasValue"):
+                    return RecordNullableParameter(instance, localInits, testedParameters);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool RecordNullComparedParameter(
+            IOperation nullCandidate,
+            IOperation parameterCandidate,
+            Dictionary<ILocalSymbol, IOperation> localInits,
+            HashSet<IParameterSymbol> testedParameters) =>
+            ValidityTests.IsNullConstant(ValidityTests.StripConversions(nullCandidate))
+            && RecordNullableParameter(parameterCandidate, localInits, testedParameters);
+
+        private static IOperation? NullOrEmptyParameterOperand(IInvocationOperation call)
+        {
+            var method = call.TargetMethod;
+            if (!method.IsStatic || method.ContainingType is not { } owner)
+            {
+                return null;
+            }
+
+            if (owner.SpecialType == SpecialType.System_String
+                && method.Name is nameof(string.IsNullOrEmpty) or nameof(string.IsNullOrWhiteSpace)
+                && call.Arguments is [var only])
+            {
+                return only.Value;
+            }
+
+            if (owner.SpecialType == SpecialType.System_Object
+                && string.Equals(method.Name, "ReferenceEquals", StringComparison.Ordinal)
+                && call.Arguments is [var first, var second])
+            {
+                if (ValidityTests.IsNullConstant(ValidityTests.StripConversions(first.Value)))
                 {
-                    if (node is IParameterReferenceOperation parameter)
-                    {
-                        parameters.Add(parameter.Parameter);
-                    }
-                    else if (node is ILocalReferenceOperation local
-                        && seenLocals.Add(local.Local)
-                        && localInits.TryGetValue(local.Local, out var init))
-                    {
-                        queue.Enqueue(init);
-                    }
+                    return second.Value;
+                }
+
+                if (ValidityTests.IsNullConstant(ValidityTests.StripConversions(second.Value)))
+                {
+                    return first.Value;
                 }
             }
+
+            return null;
+        }
+
+        private static bool RecordNullableParameter(
+            IOperation operand,
+            Dictionary<ILocalSymbol, IOperation> localInits,
+            HashSet<IParameterSymbol> testedParameters)
+        {
+            if (ResolveDirectParameter(operand, localInits) is not { } parameter
+                || !IsNullableNonPointerParameter(parameter))
+            {
+                return false;
+            }
+
+            testedParameters.Add(parameter);
+            return true;
+        }
+
+        private static IParameterSymbol? ResolveDirectParameter(
+            IOperation operand,
+            Dictionary<ILocalSymbol, IOperation> localInits)
+        {
+            var seen = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+            var current = ValidityTests.StripConversions(operand);
+            while (current is ILocalReferenceOperation local
+                && seen.Add(local.Local)
+                && localInits.TryGetValue(local.Local, out var init))
+            {
+                current = ValidityTests.StripConversions(init);
+            }
+
+            return current is IParameterReferenceOperation parameter ? parameter.Parameter : null;
+        }
+
+        private static bool IsNullableNonPointerParameter(IParameterSymbol parameter)
+        {
+            var type = parameter.Type;
+            return type.TypeKind is not (TypeKind.Pointer or TypeKind.FunctionPointer)
+                && (type.IsReferenceType
+                    || type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+                    || (type.TypeKind == TypeKind.TypeParameter && !type.IsValueType));
         }
 
         private static bool ReadsAnyParameter(
@@ -493,16 +558,53 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
+        private static ProducerOrigin ClassifyMemoized(
+            ProducerState state,
+            ISymbol symbol,
+            int depth,
+            Func<ProducerOrigin> compute)
+        {
+            var key = new ProducerKey(symbol, depth);
+            if (state.Memo.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            if (!state.Visited.Add(symbol))
+            {
+                state.HitCycle = true;
+                return ProducerOrigin.Unknown;
+            }
+
+            var outerCycle = state.HitCycle;
+            state.HitCycle = false;
+            try
+            {
+                var result = compute();
+                if (!state.HitCycle)
+                {
+                    state.Memo[key] = result;
+                }
+
+                return result;
+            }
+            finally
+            {
+                state.HitCycle = outerCycle || state.HitCycle;
+                state.Visited.Remove(symbol);
+            }
+        }
+
         private static ProducerOrigin ClassifyConditionalAccessMember(
             Compilation compilation,
             IOperation member,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth) =>
             ValidityTests.StripConversions(member) switch
             {
-                IInvocationOperation call => ClassifyMethodReturns(compilation, call.TargetMethod, isPackable, visited, depth + 1),
-                IPropertyReferenceOperation property => ClassifyProperty(compilation, property.Property, isPackable, visited, depth + 1),
+                IInvocationOperation call => ClassifyMethodReturns(compilation, call.TargetMethod, isPackable, state, depth + 1),
+                IPropertyReferenceOperation property => ClassifyProperty(compilation, property.Property, isPackable, state, depth + 1),
                 _ => ProducerOrigin.Unknown,
             };
 
@@ -510,7 +612,7 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             IOperation? operation,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth)
         {
             if (depth > AnalysisLimits.Current.CrossMethodDepth)
@@ -531,11 +633,11 @@ namespace UnnecessaryGuardGuard.Guards
 
             return stripped switch
             {
-                IInvocationOperation call => ClassifyMethodReturns(compilation, call.TargetMethod, isPackable, visited, depth + 1),
-                IPropertyReferenceOperation property => ClassifyProperty(compilation, property.Property, isPackable, visited, depth + 1),
-                ILocalReferenceOperation local => ClassifyLocal(compilation, local.Local, isPackable, visited, depth + 1),
-                IConditionalOperation conditional => ClassifyConditional(compilation, conditional, isPackable, visited, depth + 1),
-                ISwitchExpressionOperation switchExpr => ClassifySwitchExpression(compilation, switchExpr, isPackable, visited, depth + 1),
+                IInvocationOperation call => ClassifyMethodReturns(compilation, call.TargetMethod, isPackable, state, depth + 1),
+                IPropertyReferenceOperation property => ClassifyProperty(compilation, property.Property, isPackable, state, depth + 1),
+                ILocalReferenceOperation local => ClassifyLocal(compilation, local.Local, isPackable, state, depth + 1),
+                IConditionalOperation conditional => ClassifyConditional(compilation, conditional, isPackable, state, depth + 1),
+                ISwitchExpressionOperation switchExpr => ClassifySwitchExpression(compilation, switchExpr, isPackable, state, depth + 1),
                 _ => ProducerOrigin.Unknown,
             };
         }
@@ -575,7 +677,7 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             IConditionalOperation conditional,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth)
         {
             if (conditional.WhenFalse is not { } whenFalse)
@@ -583,13 +685,13 @@ namespace UnnecessaryGuardGuard.Guards
                 return ProducerOrigin.Unknown;
             }
 
-            var whenTrue = ClassifyConditionalArm(compilation, conditional.Condition, conditional.WhenTrue, armIsTrue: true, isPackable, visited, depth);
+            var whenTrue = ClassifyConditionalArm(compilation, conditional.Condition, conditional.WhenTrue, armIsTrue: true, isPackable, state, depth);
             if (whenTrue == ProducerOrigin.Unknown)
             {
                 return ProducerOrigin.Unknown;
             }
 
-            var other = ClassifyConditionalArm(compilation, conditional.Condition, whenFalse, armIsTrue: false, isPackable, visited, depth);
+            var other = ClassifyConditionalArm(compilation, conditional.Condition, whenFalse, armIsTrue: false, isPackable, state, depth);
             return JoinOrigins(whenTrue, other);
         }
 
@@ -599,7 +701,7 @@ namespace UnnecessaryGuardGuard.Guards
             IOperation arm,
             bool armIsTrue,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth)
         {
             var stripped = ValidityTests.StripConversions(arm);
@@ -608,14 +710,14 @@ namespace UnnecessaryGuardGuard.Guards
                 return ConditionImpliesTypeTest(condition, armIsTrue) ? ProducerOrigin.TypeTestNull : ProducerOrigin.Unknown;
             }
 
-            return ClassifyProducer(compilation, stripped, isPackable, visited, depth);
+            return ClassifyProducer(compilation, stripped, isPackable, state, depth);
         }
 
         private static ProducerOrigin ClassifySwitchExpression(
             Compilation compilation,
             ISwitchExpressionOperation switchExpr,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth)
         {
             if (switchExpr.Arms.IsEmpty)
@@ -650,7 +752,7 @@ namespace UnnecessaryGuardGuard.Guards
                     allNonNullAreTypePatterns = false;
                 }
 
-                result = JoinOrigins(result, ClassifyProducer(compilation, value, isPackable, visited, depth));
+                result = JoinOrigins(result, ClassifyProducer(compilation, value, isPackable, state, depth));
                 if (result == ProducerOrigin.Unknown)
                 {
                     return ProducerOrigin.Unknown;
@@ -664,7 +766,7 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             ILocalSymbol local,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth)
         {
             if (local.IsRef || local.DeclaringSyntaxReferences.IsEmpty)
@@ -688,23 +790,30 @@ namespace UnnecessaryGuardGuard.Guards
                 return ProducerOrigin.Unknown;
             }
 
-            var writes = new List<IOperation>();
-            if (!CollectDirectLocalWrites(scope, local, writes) || HasNestedLocalWrite(scope, local) || writes.Count == 0)
-            {
-                return ProducerOrigin.Unknown;
-            }
-
-            var joined = ProducerOrigin.NonNull;
-            for (var i = 0; i < writes.Count; i++)
-            {
-                joined = JoinOrigins(joined, ClassifyProducer(compilation, writes[i], isPackable, visited, depth));
-                if (joined == ProducerOrigin.Unknown)
+            return ClassifyMemoized(
+                state,
+                local,
+                depth,
+                () =>
                 {
-                    return ProducerOrigin.Unknown;
-                }
-            }
+                    var writes = new List<IOperation>();
+                    if (!CollectDirectLocalWrites(scope, local, writes) || HasNestedLocalWrite(scope, local) || writes.Count == 0)
+                    {
+                        return ProducerOrigin.Unknown;
+                    }
 
-            return joined;
+                    var joined = ProducerOrigin.NonNull;
+                    for (var i = 0; i < writes.Count; i++)
+                    {
+                        joined = JoinOrigins(joined, ClassifyProducer(compilation, writes[i], isPackable, state, depth));
+                        if (joined == ProducerOrigin.Unknown)
+                        {
+                            return ProducerOrigin.Unknown;
+                        }
+                    }
+
+                    return joined;
+                });
         }
 
         private static bool CollectDirectLocalWrites(IOperation scope, ILocalSymbol local, List<IOperation> writes)
@@ -738,15 +847,49 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool HasNestedLocalWrite(IOperation scope, ILocalSymbol local)
         {
-            foreach (var nested in scope.DescendantsAndSelf().Where(static n => n is IAnonymousFunctionOperation or ILocalFunctionOperation))
+            var pending = new Stack<(IOperation Node, bool InNested)>();
+            pending.Push((scope, false));
+            while (pending.Count > 0)
             {
-                if (nested.DescendantsAndSelf().OfType<IAssignmentOperation>().Any(a =>
-                        a.Target.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local)))
-                    || nested.DescendantsAndSelf().OfType<IArgumentOperation>().Any(a =>
-                        a.Parameter?.RefKind is RefKind.Ref or RefKind.Out
-                        && a.Value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(t => SymbolEqualityComparer.Default.Equals(t.Local, local))))
+                var (current, inNested) = pending.Pop();
+                if (inNested && IsLocalWriteTo(current, local))
                 {
                     return true;
+                }
+
+                var childInNested = inNested || current is IAnonymousFunctionOperation or ILocalFunctionOperation;
+                foreach (var child in current.ChildOperations)
+                {
+                    pending.Push((child, childInNested));
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsLocalWriteTo(IOperation operation, ILocalSymbol local) =>
+            operation switch
+            {
+                IAssignmentOperation assignment => ContainsLocalReference(assignment.Target, local),
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => ContainsLocalReference(argument.Value, local),
+                _ => false,
+            };
+
+        private static bool ContainsLocalReference(IOperation root, ILocalSymbol local)
+        {
+            var pending = new Stack<IOperation>();
+            pending.Push(root);
+            while (pending.Count > 0)
+            {
+                var current = pending.Pop();
+                if (current is ILocalReferenceOperation reference && SymbolEqualityComparer.Default.Equals(reference.Local, local))
+                {
+                    return true;
+                }
+
+                foreach (var child in current.ChildOperations)
+                {
+                    pending.Push(child);
                 }
             }
 
@@ -757,7 +900,7 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             IMethodSymbol method,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth)
         {
             var definition = method.OriginalDefinition;
@@ -776,40 +919,34 @@ namespace UnnecessaryGuardGuard.Guards
                 return ProducerOrigin.Unknown;
             }
 
-            if (!visited.Add(definition))
-            {
-                return ProducerOrigin.Unknown;
-            }
-
-            try
-            {
-                var syntax = definition.DeclarationsIn(compilation)[0].GetSyntax();
-
-                var model = CompilationModels.Of(compilation, syntax.SyntaxTree);
-                if (ExpressionBodyOf(syntax) is { } arrowExpr)
+            return ClassifyMemoized(
+                state,
+                definition,
+                depth,
+                () =>
                 {
-                    var exprOp = model.GetOperation(arrowExpr);
-                    return ClassifyProducer(compilation, exprOp, isPackable, visited, depth);
-                }
+                    var syntax = definition.DeclarationsIn(compilation)[0].GetSyntax();
+                    var model = CompilationModels.Of(compilation, syntax.SyntaxTree);
+                    if (ExpressionBodyOf(syntax) is { } arrowExpr)
+                    {
+                        var exprOp = model.GetOperation(arrowExpr);
+                        return ClassifyProducer(compilation, exprOp, isPackable, state, depth);
+                    }
 
-                if (BlockBodyOf(syntax) is not { } blockSyntax || model.GetOperation(blockSyntax) is not { } body)
-                {
-                    return ProducerOrigin.Unknown;
-                }
+                    if (BlockBodyOf(syntax) is not { } blockSyntax || model.GetOperation(blockSyntax) is not { } body)
+                    {
+                        return ProducerOrigin.Unknown;
+                    }
 
-                return ClassifyBodyReturns(compilation, body, isPackable, visited, depth);
-            }
-            finally
-            {
-                visited.Remove(definition);
-            }
+                    return ClassifyBodyReturns(compilation, body, isPackable, state, depth);
+                });
         }
 
         private static ProducerOrigin ClassifyBodyReturns(
             Compilation compilation,
             IOperation body,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth)
         {
             var returns = new List<IReturnOperation>();
@@ -847,7 +984,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
                 else
                 {
-                    joined = JoinOrigins(joined, ClassifyProducer(compilation, stripped, isPackable, visited, depth));
+                    joined = JoinOrigins(joined, ClassifyProducer(compilation, stripped, isPackable, state, depth));
                 }
 
                 if (joined == ProducerOrigin.Unknown)
@@ -863,7 +1000,7 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             IPropertySymbol property,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth)
         {
             var definition = property.OriginalDefinition;
@@ -880,32 +1017,27 @@ namespace UnnecessaryGuardGuard.Guards
                 return ProducerOrigin.Unknown;
             }
 
-            if (!visited.Add(definition))
-            {
-                return ProducerOrigin.Unknown;
-            }
-
-            try
-            {
-                var declaration = definition.DeclarationsIn(compilation)[0].GetSyntax();
-                if (declaration is PropertyDeclarationSyntax propSyntax && !IsAutoPropertyDeclaration(propSyntax))
+            return ClassifyMemoized(
+                state,
+                definition,
+                depth,
+                () =>
                 {
-                    return definition.GetMethod is { } getter
-                        ? ClassifyMethodReturns(compilation, getter, isPackable, visited, depth)
-                        : ProducerOrigin.Unknown;
-                }
+                    var declaration = definition.DeclarationsIn(compilation)[0].GetSyntax();
+                    if (declaration is PropertyDeclarationSyntax propSyntax && !IsAutoPropertyDeclaration(propSyntax))
+                    {
+                        return definition.GetMethod is { } getter
+                            ? ClassifyMethodReturns(compilation, getter, isPackable, state, depth)
+                            : ProducerOrigin.Unknown;
+                    }
 
-                if (isPackable && definition.SetMethod is { } setter && SymbolReads.IsExposed(setter))
-                {
-                    return ProducerOrigin.Unknown;
-                }
+                    if (isPackable && definition.SetMethod is { } setter && SymbolReads.IsExposed(setter))
+                    {
+                        return ProducerOrigin.Unknown;
+                    }
 
-                return ClassifyAutoPropertyWrites(compilation, definition, owner, declaration, isPackable, visited, depth);
-            }
-            finally
-            {
-                visited.Remove(definition);
-            }
+                    return ClassifyAutoPropertyWrites(compilation, definition, owner, declaration, isPackable, state, depth);
+                });
         }
 
         private static ProducerOrigin ClassifyAutoPropertyWrites(
@@ -914,7 +1046,7 @@ namespace UnnecessaryGuardGuard.Guards
             INamedTypeSymbol owner,
             SyntaxNode declaration,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth)
         {
             var sawWrite = false;
@@ -923,7 +1055,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (declaration is PropertyDeclarationSyntax { Initializer.Value: { } initExpr })
             {
                 var initOp = CompilationModels.Of(compilation, initExpr.SyntaxTree).GetOperation(initExpr);
-                result = JoinOrigins(result, ClassifyProducer(compilation, initOp, isPackable, visited, depth));
+                result = JoinOrigins(result, ClassifyProducer(compilation, initOp, isPackable, state, depth));
                 if (result == ProducerOrigin.Unknown)
                 {
                     return ProducerOrigin.Unknown;
@@ -940,7 +1072,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return ProducerOrigin.Unknown;
                 }
 
-                var ctorWrites = ClassifyRecordParameterWrites(compilation, owner, ctorParam, isPackable, visited, depth, ref sawWrite);
+                var ctorWrites = ClassifyRecordParameterWrites(compilation, owner, ctorParam, isPackable, state, depth, ref sawWrite);
                 result = JoinOrigins(result, ctorWrites);
                 if (result == ProducerOrigin.Unknown)
                 {
@@ -952,7 +1084,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return ProducerOrigin.Unknown;
             }
 
-            var refWrites = ClassifyExplicitPropertyWrites(compilation, property, isPackable, visited, depth, ref sawWrite);
+            var refWrites = ClassifyExplicitPropertyWrites(compilation, property, isPackable, state, depth, ref sawWrite);
             result = JoinOrigins(result, refWrites);
             return sawWrite ? result : ProducerOrigin.Unknown;
         }
@@ -962,7 +1094,7 @@ namespace UnnecessaryGuardGuard.Guards
             INamedTypeSymbol owner,
             IParameterSymbol primaryParameter,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth,
             ref bool sawWrite)
         {
@@ -998,7 +1130,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return ProducerOrigin.Unknown;
                 }
 
-                result = JoinOrigins(result, ClassifyProducer(compilation, argument.Value, isPackable, visited, depth));
+                result = JoinOrigins(result, ClassifyProducer(compilation, argument.Value, isPackable, state, depth));
                 if (result == ProducerOrigin.Unknown)
                 {
                     return ProducerOrigin.Unknown;
@@ -1030,7 +1162,7 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             IPropertySymbol property,
             bool isPackable,
-            HashSet<ISymbol> visited,
+            ProducerState state,
             int depth,
             ref bool sawWrite)
         {
@@ -1047,7 +1179,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return ProducerOrigin.Unknown;
                     }
 
-                    result = JoinOrigins(result, ClassifyProducer(compilation, simple.Value, isPackable, visited, depth));
+                    result = JoinOrigins(result, ClassifyProducer(compilation, simple.Value, isPackable, state, depth));
                     if (result == ProducerOrigin.Unknown)
                     {
                         return ProducerOrigin.Unknown;
