@@ -14,6 +14,12 @@ namespace UnnecessaryGuardGuard.Cli
             @"UGG9002: analyzers are switched off[^\r\n]*\[(?<path>[^\]\r\n]*?proj)(::[^\]\r\n]*)?\]",
             RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.NonBacktracking);
 
+        /// <summary>The full paths of projects for which MSBuild logged UGG9002 because analyzers were switched off.</summary>
+        internal static HashSet<string> SwitchedOffPaths(string buildLog) =>
+            new(
+                SwitchedOff.Matches(buildLog).Cast<Match>().Select(match => Path.GetFullPath(match.Groups["path"].Value)),
+                StringComparer.Ordinal);
+
         /// <summary>
         /// UGG checked a project when it has a UGG result other than the ones that say it did not run: every project UGG runs in reports
         /// at least its summary, UGG0001. For the others the reason is what the build and the workspace show.
@@ -25,9 +31,7 @@ namespace UnnecessaryGuardGuard.Cli
             string buildLog)
         {
             var results = findings.ToLookup(finding => finding.Project, StringComparer.Ordinal);
-            var off = new HashSet<string>(
-                SwitchedOff.Matches(buildLog).Cast<Match>().Select(match => Path.GetFullPath(match.Groups["path"].Value)),
-                StringComparer.Ordinal);
+            var off = SwitchedOffPaths(buildLog);
             var names = new SortedSet<string>(builtProjects, StringComparer.Ordinal);
             names.UnionWith(workspaceProjects?.Keys ?? Enumerable.Empty<string>());
 

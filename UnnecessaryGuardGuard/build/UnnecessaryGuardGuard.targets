@@ -73,7 +73,7 @@
   </Target>
 
   <!-- UGG9002: analyzers are off, or the UnnecessaryGuardGuard analyzer is not among them. -->
-  <Target Name="UnnecessaryGuardGuardCheckAnalyzers" BeforeTargets="CoreCompile" DependsOnTargets="UnnecessaryGuardGuardResolveOff" Condition="'$(IsImplicitlyTriggeredBuild)' != 'true' and '$(UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP)' != '1'">
+  <Target Name="UnnecessaryGuardGuardCheckAnalyzers" BeforeTargets="CoreCompile" DependsOnTargets="UnnecessaryGuardGuardResolveOff" Condition="'$(IsImplicitlyTriggeredBuild)' != 'true' and '$(DesignTimeBuild)' != 'true' and '$(UNNECESSARYGUARDGUARD_CHILD_EXEC_SKIP)' != '1'">
     <PropertyGroup>
       <_UnnecessaryGuardGuardAnalyzerCount>@(Analyzer->WithMetadataValue('Filename', 'UnnecessaryGuardGuard')->WithMetadataValue('Extension', '.dll')->Count())</_UnnecessaryGuardGuardAnalyzerCount>
     </PropertyGroup>

@@ -115,7 +115,8 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlyList<ReportFinding>? buildFindings = null,
             SharedWorkspace? sharedWorkspace = null,
             IReadOnlyDictionary<string, UnreportedGuards>? sarifUnreportedByCompilation = null,
-            IReadOnlyDictionary<string, UnreportedGuards>? sarifUnreportedByProject = null)
+            IReadOnlyDictionary<string, UnreportedGuards>? sarifUnreportedByProject = null,
+            IReadOnlySet<string>? analyzersOffProjects = null)
         {
             if (!MSBuildLocator.IsRegistered)
             {
@@ -132,6 +133,7 @@ namespace UnnecessaryGuardGuard.Cli
                 sharedWorkspace,
                 sarifUnreportedByCompilation ?? ImmutableDictionary<string, UnreportedGuards>.Empty,
                 sarifUnreportedByProject ?? ImmutableDictionary<string, UnreportedGuards>.Empty,
+                analyzersOffProjects ?? ImmutableHashSet<string>.Empty,
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -146,6 +148,7 @@ namespace UnnecessaryGuardGuard.Cli
             SharedWorkspace? sharedWorkspace,
             IReadOnlyDictionary<string, UnreportedGuards> sarifUnreportedByCompilation,
             IReadOnlyDictionary<string, UnreportedGuards> sarifUnreportedByProject,
+            IReadOnlySet<string> analyzersOffProjects,
             CancellationToken cancellationToken)
         {
             var targetFile = ResolveTargetFile(path);
@@ -172,6 +175,7 @@ namespace UnnecessaryGuardGuard.Cli
                     buildFindings,
                     sarifUnreportedByCompilation,
                     sarifUnreportedByProject,
+                    analyzersOffProjects,
                     cancellationToken).ConfigureAwait(false);
                 if (sharedWorkspace is not null)
                 {
@@ -253,6 +257,7 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlyList<ReportFinding> buildFindings,
             IReadOnlyDictionary<string, UnreportedGuards> sarifUnreportedByCompilation,
             IReadOnlyDictionary<string, UnreportedGuards> sarifUnreportedByProject,
+            IReadOnlySet<string> analyzersOffProjects,
             CancellationToken cancellationToken)
         {
             var ordered = OrderByDependencies(solution);
@@ -280,7 +285,7 @@ namespace UnnecessaryGuardGuard.Cli
                 var reached = multiTargeted && ready.TargetFramework.Length > 0
                     ? reachedCompilations.Contains(projectPath + SarifReader.FrameworkSeparator + ready.TargetFramework)
                     : reachedProjects.Contains(projectPath);
-                if (!reached && (inject || ready.Build.TargetsImported || HasUggAnalyzer(project)))
+                if (!reached && (inject || (!analyzersOffProjects.Contains(projectPath) && (ready.Build.TargetsImported || HasUggAnalyzer(project)))))
                 {
                     unreachedTasks.Add(RunAnalyzersForProjectAsync(ready.Compilation, ready.Options, projectPath, cancellationToken));
                 }

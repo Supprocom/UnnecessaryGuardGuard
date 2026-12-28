@@ -260,6 +260,33 @@ namespace UnnecessaryGuardGuard.Tests.Targets
             Assert.True(outcome.Success);
         }
 
+        [Theory]
+        [InlineData("RunAnalyzers", "false")]
+        [InlineData("RunAnalyzersDuringBuild", "false")]
+        public void DesignTimeBuildIsExemptFromUgg9002(string name, string value)
+        {
+            var outcome = Compile(Analyzed().Property(name, value).Property("DesignTimeBuild", "true"));
+
+            Assert.True(outcome.Success);
+            Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
+        }
+
+        [Fact]
+        public void DesignTimeBuildIsExemptWhenTheAnalyzerIsMissing()
+        {
+            var project = new InMemoryProject(Collection, "DesignTimeNoAnalyzer")
+                .Item("Compile", "A.cs")
+                .Property("DesignTimeBuild", "true")
+                .ImportTargets();
+
+            var outcome = Compile(project);
+
+            Assert.True(outcome.Success);
+            Assert.Empty(outcome.Errors);
+            Assert.Empty(outcome.Warnings);
+        }
+
         [Fact]
         public void TestProjectThatIsPackableRaisesUgg9005()
         {
