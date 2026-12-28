@@ -112,13 +112,13 @@ namespace UnnecessaryGuardGuard.Guards
                 Return,
             }
 
-            private sealed record SlotFrame(SlotKind Kind, int TupleIndex, SlotFrame? Next)
+            private sealed record SlotFrame(SlotKind Kind, int TupleIndex, SlotFrame? Next, int Depth)
             {
-                public static SlotFrame ForElement(SlotFrame? next) => new(SlotKind.Element, -1, next);
+                public static SlotFrame ForElement(SlotFrame? next) => new(SlotKind.Element, -1, next, next is null ? 1 : next.Depth + 1);
 
-                public static SlotFrame ForTupleElement(int index, SlotFrame? next) => new(SlotKind.TupleElement, index, next);
+                public static SlotFrame ForTupleElement(int index, SlotFrame? next) => new(SlotKind.TupleElement, index, next, next is null ? 1 : next.Depth + 1);
 
-                public static SlotFrame ForReturn(SlotFrame? next) => new(SlotKind.Return, -1, next);
+                public static SlotFrame ForReturn(SlotFrame? next) => new(SlotKind.Return, -1, next, next is null ? 1 : next.Depth + 1);
             }
 
             private readonly struct ActiveKey
@@ -146,13 +146,88 @@ namespace UnnecessaryGuardGuard.Guards
                     unchecked((SymbolEqualityComparer.Default.GetHashCode(obj.Symbol) * 397) ^ (obj.Slot?.GetHashCode() ?? 0));
             }
 
+            private readonly struct MemoKey
+            {
+                public MemoKey(ActiveKey target, SyntaxTree tree, Microsoft.CodeAnalysis.Text.TextSpan span)
+                {
+                    Target = target;
+                    Tree = tree;
+                    Span = span;
+                }
+
+                public ActiveKey Target { get; }
+
+                public SyntaxTree Tree { get; }
+
+                public Microsoft.CodeAnalysis.Text.TextSpan Span { get; }
+            }
+
+            private sealed class MemoKeyComparer : IEqualityComparer<MemoKey>
+            {
+                public static readonly MemoKeyComparer Instance = new();
+
+                public bool Equals(MemoKey x, MemoKey y) =>
+                    ActiveKeyComparer.Instance.Equals(x.Target, y.Target)
+                    && ReferenceEquals(x.Tree, y.Tree)
+                    && x.Span == y.Span;
+
+                public int GetHashCode(MemoKey obj) =>
+                    (ActiveKeyComparer.Instance.GetHashCode(obj.Target), System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Tree), obj.Span.GetHashCode()).GetHashCode();
+            }
+
+            private readonly struct DepthMemoKey
+            {
+                public DepthMemoKey(MemoKey memo, int depth)
+                {
+                    Memo = memo;
+                    Depth = depth;
+                }
+
+                public MemoKey Memo { get; }
+
+                public int Depth { get; }
+            }
+
+            private sealed class DepthMemoKeyComparer : IEqualityComparer<DepthMemoKey>
+            {
+                public static readonly DepthMemoKeyComparer Instance = new();
+
+                public bool Equals(DepthMemoKey x, DepthMemoKey y) =>
+                    x.Depth == y.Depth && MemoKeyComparer.Instance.Equals(x.Memo, y.Memo);
+
+                public int GetHashCode(DepthMemoKey obj) =>
+                    (MemoKeyComparer.Instance.GetHashCode(obj.Memo), obj.Depth).GetHashCode();
+            }
+
+            private readonly struct MemoEntry
+            {
+                public MemoEntry(Flow result, int usedDepth, HashSet<ActiveKey>? entered)
+                {
+                    Result = result;
+                    UsedDepth = usedDepth;
+                    Entered = entered;
+                }
+
+                public Flow Result { get; }
+
+                public int UsedDepth { get; }
+
+                public HashSet<ActiveKey>? Entered { get; }
+            }
+
             private readonly Compilation _compilation;
             private readonly HashSet<ActiveKey> _active = new(ActiveKeyComparer.Instance);
+            private readonly Dictionary<MemoKey, MemoEntry> _symbolMemo = new(MemoKeyComparer.Instance);
+            private readonly Dictionary<DepthMemoKey, MemoEntry> _depthTruncatedMemo = new(DepthMemoKeyComparer.Instance);
 
             private readonly SyntaxNode _left;
             private readonly ConstantFold.Folded _default;
             private readonly bool _isPassedOn;
             private ISymbol? _holder;
+            private bool _hitCycle;
+            private bool _hitDepthCap;
+            private int _maxDepthReached;
+            private HashSet<ActiveKey>? _entered;
 
             public Walk(Compilation compilation, SyntaxNode left, ConstantFold.Folded defaultValue, bool isPassedOn = false)
             {
@@ -167,9 +242,10 @@ namespace UnnecessaryGuardGuard.Guards
 
             private Flow? ValueOrSkip(IOperation start, int depth, SlotFrame? slot)
             {
-                if (depth > AnalysisLimits.Current.CrossMethodDepth)
+                var maxDepth = AnalysisLimits.Current.CrossMethodDepth;
+                if (IsPastDepthCap(depth, slot, maxDepth))
                 {
-                    return Unnamed("the cross-method depth cap was reached (setting ugg_limit_cross_method_depth = " + AnalysisLimits.Current.CrossMethodDepth.ToString(CultureInfo.InvariantCulture) + ")", info: true);
+                    return DepthCapReached(maxDepth);
                 }
 
                 var top = start;
@@ -715,59 +791,185 @@ namespace UnnecessaryGuardGuard.Guards
                 return Through(EveryPath(flows), "out " + parameter.Name);
             }
 
+            private static Flow DepthCapReached(int maxDepth) =>
+                Unnamed("the cross-method depth cap was reached (setting ugg_limit_cross_method_depth = " + maxDepth.ToString(CultureInfo.InvariantCulture) + ")", info: true);
+
+            private bool IsPastDepthCap(int depth, SlotFrame? slot, int maxDepth)
+            {
+                if (depth > maxDepth || (slot is not null && slot.Depth > maxDepth))
+                {
+                    _hitDepthCap = true;
+                    return true;
+                }
+
+                if (depth > _maxDepthReached)
+                {
+                    _maxDepthReached = depth;
+                }
+
+                return false;
+            }
+
+            private Flow CycleHit()
+            {
+                _hitCycle = true;
+                return new Flow(FlowEnd.Silent);
+            }
+
+            private void RecordEntered(ActiveKey key)
+            {
+                _entered ??= new HashSet<ActiveKey>(ActiveKeyComparer.Instance);
+                _entered.Add(key);
+            }
+
+            private static HashSet<ActiveKey> MergeEntered(HashSet<ActiveKey>? outerEntered, ActiveKey key, HashSet<ActiveKey>? innerEntered)
+            {
+                outerEntered ??= new HashSet<ActiveKey>(ActiveKeyComparer.Instance);
+                outerEntered.Add(key);
+                if (innerEntered is not null)
+                {
+                    outerEntered.UnionWith(innerEntered);
+                }
+
+                return outerEntered;
+            }
+
+            private bool AnyActiveIn(HashSet<ActiveKey>? entered, ActiveKey currentKey)
+            {
+                if (entered is null || _active.Count <= 1)
+                {
+                    return false;
+                }
+
+                foreach (var activeKey in _active)
+                {
+                    if (!ActiveKeyComparer.Instance.Equals(activeKey, currentKey) && entered.Contains(activeKey))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
             // The reads of a symbol outside the statement that writes it, each followed: every one must end in a sink for the value to be traced.
             private Flow Symbol(ISymbol symbol, SyntaxNode writing, int depth, SlotFrame? slot)
             {
-                if (depth > AnalysisLimits.Current.CrossMethodDepth)
+                var maxDepth = AnalysisLimits.Current.CrossMethodDepth;
+                if (IsPastDepthCap(depth, slot, maxDepth))
                 {
-                    return Unnamed("the cross-method depth cap was reached (setting ugg_limit_cross_method_depth = " + AnalysisLimits.Current.CrossMethodDepth.ToString(CultureInfo.InvariantCulture) + ")", info: true);
+                    return DepthCapReached(maxDepth);
                 }
 
                 var definition = symbol.OriginalDefinition;
                 var key = new ActiveKey(definition, slot);
                 if (!_active.Add(key))
                 {
-                    return new Flow(FlowEnd.Silent);
+                    return CycleHit();
                 }
 
+                var outerHitCycle = _hitCycle;
+                var outerHitDepthCap = _hitDepthCap;
+                var outerMaxDepthReached = _maxDepthReached;
+                var outerEntered = _entered;
+                _hitCycle = false;
+                _hitDepthCap = false;
+                _maxDepthReached = depth;
+                _entered = null;
                 try
                 {
-                    if (SymbolReads.IsVisibleOutside(definition))
-                    {
-                        return Unnamed("member visible outside the assembly (" + definition.Name + ")", info: true);
-                    }
-
-                    var scope = ScopeOf(definition);
-                    var reads = new List<(SyntaxNode Node, Flow Flow)>();
-                    foreach (var read in SymbolReads.ReadsOutside(_compilation, definition, writing))
-                    {
-                        var node = read.Parent is MemberAccessExpressionSyntax access && access.Name == read ? access : read.Parent is MemberBindingExpressionSyntax binding && binding.Name == read ? binding : read;
-                        Flow? followed = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, node.SyntaxTree).GetOperation(node) is { } operation
-                            ? ValueOrSkip(operation, depth, slot)
-                            : Unnamed("a read with no operation (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(node) + " inside " + node.Parent?.GetType().Name + ")", node);
-                        if (followed is { } flow)
-                        {
-                            reads.Add((node, flow));
-                        }
-                    }
-
-                    // A sink that is reached only when a condition holds is not reached on every path, unless the other branch reaches one too,
-                    // the condition is the code base's own configuration switch, or it holds wherever the default is taken. A branch that can
-                    // never run (a condition fixed in code) reaches nothing.
-                    var loud = reads.Where(read => read.Flow.End == FlowEnd.Loud).Select(read => read.Node).ToList();
-                    _holder = definition;
-                    var judged = reads.Select(read => (read.Node, Flow: Judge(read.Node, read.Flow, scope, loud))).ToList();
-
-                    // The test in an if whose arm records the value (and runs wherever the default is taken) is the check, not a path of its own.
-                    var recording = judged.Where(read => read.Flow.End == FlowEnd.Loud).Select(read => read.Node).ToList();
-                    var flows = judged.Where(read => !(read.Flow.End == FlowEnd.Silent && IsTheCheckOfARecordingArm(read.Node, recording))).Select(read => read.Flow).ToList();
-
-                    return Through(EveryPath(flows), definition.Name);
+                    return ComputeMemoizedSymbol(definition, key, writing, depth, slot, maxDepth);
                 }
                 finally
                 {
                     _active.Remove(key);
+                    _hitCycle = outerHitCycle || _hitCycle;
+                    _hitDepthCap = outerHitDepthCap || _hitDepthCap;
+                    if (outerMaxDepthReached > _maxDepthReached)
+                    {
+                        _maxDepthReached = outerMaxDepthReached;
+                    }
+
+                    _entered = _hitCycle ? outerEntered : MergeEntered(outerEntered, key, _entered);
                 }
+            }
+
+            private Flow ComputeMemoizedSymbol(ISymbol definition, ActiveKey key, SyntaxNode writing, int depth, SlotFrame? slot, int maxDepth)
+            {
+                var memoKey = new MemoKey(key, writing.SyntaxTree, writing.Span);
+                if (_symbolMemo.TryGetValue(memoKey, out var cached)
+                    && cached.UsedDepth <= maxDepth - depth
+                    && !AnyActiveIn(cached.Entered, key))
+                {
+                    var reached = depth + cached.UsedDepth;
+                    if (reached > _maxDepthReached)
+                    {
+                        _maxDepthReached = reached;
+                    }
+
+                    _entered = cached.Entered;
+                    return cached.Result;
+                }
+
+                var depthMemoKey = new DepthMemoKey(memoKey, depth);
+                if (_depthTruncatedMemo.TryGetValue(depthMemoKey, out var truncated)
+                    && !AnyActiveIn(truncated.Entered, key))
+                {
+                    _hitDepthCap = true;
+                    _entered = truncated.Entered;
+                    return truncated.Result;
+                }
+
+                var result = ComputeSymbol(definition, writing, depth, slot);
+                if (!_hitCycle)
+                {
+                    var entry = new MemoEntry(result, _maxDepthReached - depth, _entered);
+                    if (!_hitDepthCap)
+                    {
+                        _symbolMemo[memoKey] = entry;
+                    }
+                    else
+                    {
+                        _depthTruncatedMemo[depthMemoKey] = entry;
+                    }
+                }
+
+                return result;
+            }
+
+            private Flow ComputeSymbol(ISymbol definition, SyntaxNode writing, int depth, SlotFrame? slot)
+            {
+                if (SymbolReads.IsVisibleOutside(definition))
+                {
+                    return Unnamed("member visible outside the assembly (" + definition.Name + ")", info: true);
+                }
+
+                var scope = ScopeOf(definition);
+                var reads = new List<(SyntaxNode Node, Flow Flow)>();
+                foreach (var read in SymbolReads.ReadsOutside(_compilation, definition, writing))
+                {
+                    var node = read.Parent is MemberAccessExpressionSyntax access && access.Name == read ? access : read.Parent is MemberBindingExpressionSyntax binding && binding.Name == read ? binding : read;
+                    Flow? followed = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, node.SyntaxTree).GetOperation(node) is { } operation
+                        ? ValueOrSkip(operation, depth, slot)
+                        : Unnamed("a read with no operation (" + Microsoft.CodeAnalysis.CSharp.CSharpExtensions.Kind(node) + " inside " + node.Parent?.GetType().Name + ")", node);
+                    if (followed is { } flow)
+                    {
+                        reads.Add((node, flow));
+                    }
+                }
+
+                // A sink that is reached only when a condition holds is not reached on every path, unless the other branch reaches one too,
+                // the condition is the code base's own configuration switch, or it holds wherever the default is taken. A branch that can
+                // never run (a condition fixed in code) reaches nothing.
+                var loud = reads.Where(read => read.Flow.End == FlowEnd.Loud).Select(read => read.Node).ToList();
+                _holder = definition;
+                var judged = reads.Select(read => (read.Node, Flow: Judge(read.Node, read.Flow, scope, loud))).ToList();
+
+                // The test in an if whose arm records the value (and runs wherever the default is taken) is the check, not a path of its own.
+                var recording = judged.Where(read => read.Flow.End == FlowEnd.Loud).Select(read => read.Node).ToList();
+                var flows = judged.Where(read => !(read.Flow.End == FlowEnd.Silent && IsTheCheckOfARecordingArm(read.Node, recording))).Select(read => read.Flow).ToList();
+
+                return Through(EveryPath(flows), definition.Name);
             }
 
             // The block a local lives in, or the body of the method a parameter belongs to; null for a member, whose reads are all in other methods.
@@ -918,7 +1120,7 @@ namespace UnnecessaryGuardGuard.Guards
                     frames.RemoveAt(last);
                     if (kind == HoldFrameKind.Eval)
                     {
-                        ExpandHoldNode(condition!, negate, frames, values);
+                        ExpandHoldNode(condition ?? throw new System.Diagnostics.UnreachableException("An Eval frame always carries a condition."), negate, frames, values);
                         continue;
                     }
 
@@ -1025,13 +1227,19 @@ namespace UnnecessaryGuardGuard.Guards
                     return Unnamed("returned from a member that is not followed (" + enclosing?.Kind + (enclosing is IMethodSymbol kindOfMethod ? " " + kindOfMethod.MethodKind : string.Empty) + ")", top.Syntax);
                 }
 
+                return ReturnedFromMethod(method, depth, slot);
+            }
+
+            private Flow ReturnedFromMethod(IMethodSymbol method, int depth, SlotFrame? slot)
+            {
                 var definition = method.OriginalDefinition;
                 var key = new ActiveKey(definition, slot);
                 if (!_active.Add(key))
                 {
-                    return new Flow(FlowEnd.Silent);
+                    return CycleHit();
                 }
 
+                RecordEntered(key);
                 try
                 {
                     var calls = SymbolReads.CallSitesOf(_compilation, definition);
