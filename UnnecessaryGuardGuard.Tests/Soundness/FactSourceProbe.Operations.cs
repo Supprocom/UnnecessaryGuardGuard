@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
@@ -17,6 +16,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private readonly HashSet<ITypeSymbol> _news = new(SymbolEqualityComparer.Default);
         private readonly HashSet<ITypeSymbol> _structArrays = new(SymbolEqualityComparer.Default);
         private readonly Dictionary<ISymbol, int> _callSites = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<IFieldSymbol> _readonlyFields = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<IFieldSymbol> _assignedFields = new(SymbolEqualityComparer.Default);
         private bool _userCall;
         private bool _fieldRead;
         private bool _jsonCall;
@@ -93,6 +94,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             return name is not null && (string.Equals(name, "System", StringComparison.Ordinal) || name.StartsWith("System.", StringComparison.Ordinal));
         }
 
+        private static bool HasInitializer(IFieldSymbol field) =>
+            field.DeclaringSyntaxReferences.Any(static reference => reference.GetSyntax() is VariableDeclaratorSyntax { Initializer: not null });
+
         private void Classify(IOperation op, ISymbol? method)
         {
             switch (op)
@@ -113,6 +117,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     ClassifyProperty(property);
                     break;
                 case IFieldReferenceOperation field:
+                    NoteReadonlyField(field.Field);
                     ClassifyField(field);
                     break;
                 case IArrayElementReferenceOperation element:
@@ -128,6 +133,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     ClassifyPattern(op);
                     break;
                 case IVariableDeclaratorOperation or ISimpleAssignmentOperation or ICompoundAssignmentOperation or IIncrementOrDecrementOperation:
+                    NoteAssignedField(op);
                     ClassifyWrite(op);
                     break;
                 default:
@@ -455,6 +461,10 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             if (argument.Parameter is { RefKind: RefKind.Ref or RefKind.Out })
             {
                 Add("arg:ref-out");
+                if (Strip(argument.Value) is IFieldReferenceOperation field)
+                {
+                    _assignedFields.Add(field.Field.OriginalDefinition);
+                }
             }
 
             bool arrayReference = Strip(argument.Value) is ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation && argument.Value.Type is IArrayTypeSymbol;
@@ -519,12 +529,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 Add("kill:call-field");
             }
 
-            foreach (Match field in Regex.Matches(_text, @"public readonly \w+ (?<n>\w+);", RegexOptions.CultureInvariant, Timeout))
+            if (_readonlyFields.Any(field => !_assignedFields.Contains(field)))
             {
-                if (!Regex.IsMatch(_text, @"\b" + field.Groups["n"].Value + @"\s*=[^=>]", RegexOptions.CultureInvariant, Timeout))
-                {
-                    Add("field:default-readonly");
-                }
+                Add("field:default-readonly");
             }
         }
 
@@ -543,6 +550,32 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             if (_structArrays.Contains(type))
             {
                 Add("null:struct-field-array");
+            }
+        }
+
+        private void NoteReadonlyField(IFieldSymbol field)
+        {
+            IFieldSymbol definition = field.OriginalDefinition;
+            if (definition.IsReadOnly && !definition.IsStatic && !definition.IsConst && !definition.IsImplicitlyDeclared
+                && definition.Locations.Any(static location => location.IsInSource)
+                && !_assignedFields.Contains(definition) && !HasInitializer(definition))
+            {
+                _readonlyFields.Add(definition);
+            }
+        }
+
+        private void NoteAssignedField(IOperation operation)
+        {
+            IOperation? target = operation switch
+            {
+                ISimpleAssignmentOperation assignment => assignment.Target,
+                ICompoundAssignmentOperation compound => compound.Target,
+                IIncrementOrDecrementOperation increment => increment.Target,
+                _ => null,
+            };
+            if (target is not null && Strip(target) is IFieldReferenceOperation field)
+            {
+                _assignedFields.Add(field.Field.OriginalDefinition);
             }
         }
     }
