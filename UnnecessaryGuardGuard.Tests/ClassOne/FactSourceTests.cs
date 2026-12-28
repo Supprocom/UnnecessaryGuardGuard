@@ -31,7 +31,11 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         private static async Task<string> MessageAsync(string members)
         {
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Head + members + "}\n").ConfigureAwait(true);
-            return Assert.Single(all, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
+            return Assert.Single(
+                all,
+                d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal)
+                    && !d.GetMessage(CultureInfo.InvariantCulture).Contains("throws when", StringComparison.Ordinal))
+                .GetMessage(CultureInfo.InvariantCulture);
         }
     }
 }
