@@ -123,7 +123,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var x = 5;
             for (var i = 0; i < {|UGG7001:32|}; i++)
             {
-                if (((x >> i) & 1) != 0)
+                {|UGG3105:if (((x >> i) & 1) != 0)|}
                 {
                     list.Add(i);
                 }
@@ -132,7 +132,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             long y = 5;
             for (var j = 0; j < {|UGG7001:64|}; j++)
             {
-                if (((y >> j) & 1) != 0)
+                {|UGG3105:if (((y >> j) & 1) != 0)|}
                 {
                     list.Add(j);
                 }
@@ -144,7 +144,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var x = 5;
             for (var i = 0; i < {|UGG7001:16|}; i++)
             {
-                if (((x >> i) & 1) != 0)
+                {|UGG3105:if (((x >> i) & 1) != 0)|}
                 {
                     list.Add(i);
                 }
@@ -183,8 +183,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public Task OneRefusalOfAConfiguredValueAgainstALiteralThatThrowsIsNoLimitFindingAsync() => VerifyAsync("""
             public void Check(Settings o, IEnumerable<int> seq)
             {
-                var r = seq.Take(o.Max);
-                if (o.Max > 8) throw new InvalidOperationException();
+                var r = seq.Take({|UGG7006:o.Max|});
+                if (o.Max > {|UGG7006:8|}) throw new InvalidOperationException();
             }
             """);
 
@@ -288,7 +288,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 foreach (var line in lines)
                 {
                     var fields = line.Split('\t');
-                    if (fields.Length != 2 || !int.TryParse(fields[0], out _))
+                    if (fields.Length != {|UGG7006:2|} || !int.TryParse(fields[0], out _))
                     {
                         _malformed++;
                         continue;
@@ -306,7 +306,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 foreach (var line in lines)
                 {
                     var fields = line.Split('\t');
-                    if (fields.Length != 2 || !int.TryParse(fields[0], out _))
+                    if (fields.Length != {|UGG7006:2|} || !int.TryParse(fields[0], out _))
                     {
                         throw new InvalidDataException("expected two tab-separated fields");
                     }
@@ -319,7 +319,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             public void ValidateSettings(Settings cfg)
             {
                 var min = cfg.Max;
-                if (min <= 1)
+                if (min <= {|UGG7006:1|})
                 {
                     throw new InvalidDataException("minimum must exceed 1");
                 }
@@ -337,7 +337,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     throw new InvalidDataException("word bits");
                 }
 
-                if (elapsed > TimeSpan.FromSeconds(5))
+                if (elapsed > {|UGG7006:TimeSpan.FromSeconds(5)|})
                 {
                     throw new TimeoutException();
                 }
@@ -348,8 +348,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public Task RefusalsThatThrowAtSeveralSitesAreNoFindingAsync() => VerifyAsync("""
             public void Use(Settings o, IEnumerable<int> seq)
             {
-                _ = seq.Take(o.Max);
-                if (o.Max != 2)
+                _ = seq.Take({|UGG7006:o.Max|});
+                if (o.Max != {|UGG7006:2|})
                 {
                     throw new InvalidDataException("bad max");
                 }
@@ -357,7 +357,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void CheckAgain(Settings o)
             {
-                if (o.Max > 8)
+                if (o.Max > {|UGG7006:8|})
                 {
                     throw new InvalidDataException("too large");
                 }

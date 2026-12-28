@@ -129,10 +129,11 @@ namespace UnnecessaryGuardGuard.Cli
                 return refused;
             }
             var (buildFindings, unreportedByCompilation, unreportedByProject) = await ReadSarifReportsAsync(sarifFiles, cancellationToken).ConfigureAwait(false);
+            var buildLog = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
             WorkspaceAnalysisResult? workspaceResult;
             try
             {
-                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, buildFindings, unreportedByCompilation, unreportedByProject, error, sharedWorkspace, cancellationToken).ConfigureAwait(false);
+                (workspaceResult, _) = await TryAnalyzeWorkspaceAsync(full, inject, sarifFiles, buildFindings, unreportedByCompilation, unreportedByProject, buildLog, error, sharedWorkspace, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception problem) when (problem is WorkspaceLoadException or WorkspaceIncompleteException)
             {
@@ -155,7 +156,7 @@ namespace UnnecessaryGuardGuard.Cli
                 builtProjects.Concat(found.Select(finding => finding.Project)).Concat(workspaceResult?.Projects.Keys ?? Enumerable.Empty<string>()),
                 File.Exists(full) ? Path.GetDirectoryName(full) ?? full : full);
             collectedFindings?.AddRange(found.Select(finding => finding with { Project = labels[finding.Project] }));
-            var otherErrors = await WriteReportOutputAsync(output, found, workspaceResult, builtProjects, labels, logFile, exitCode, cancellationToken).ConfigureAwait(false);
+            var otherErrors = await WriteReportOutputAsync(output, found, workspaceResult, builtProjects, labels, buildLog, exitCode).ConfigureAwait(false);
             Directory.Delete(work, recursive: true);
             return otherErrors > 0 ? CommandLine.Findings : CommandLine.Success;
         }
@@ -281,12 +282,14 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlyList<ReportFinding> buildFindings,
             IReadOnlyDictionary<string, UnreportedGuards> unreportedByCompilation,
             IReadOnlyDictionary<string, UnreportedGuards> unreportedByProject,
+            string buildLog,
             TextWriter error,
             WorkspaceReport.SharedWorkspace? sharedWorkspace,
             CancellationToken cancellationToken)
         {
             var reachedCompilations = new HashSet<string>(sarifFiles.Select(ProjectNames.CompilationOf), StringComparer.Ordinal);
             var reachedProjects = new HashSet<string>(sarifFiles.Select(ProjectNames.Of), StringComparer.Ordinal);
+            HashSet<string>? analyzersOffProjects = inject ? null : UncheckedProjects.SwitchedOffPaths(buildLog);
             try
             {
                 var result = await WorkspaceReport.AnalyzeAsync(
@@ -299,7 +302,8 @@ namespace UnnecessaryGuardGuard.Cli
                     buildFindings,
                     sharedWorkspace,
                     unreportedByCompilation,
-                    unreportedByProject).ConfigureAwait(false);
+                    unreportedByProject,
+                    analyzersOffProjects).ConfigureAwait(false);
                 return (result, null);
             }
             catch (InvalidOperationException problem)
@@ -353,14 +357,12 @@ namespace UnnecessaryGuardGuard.Cli
             WorkspaceAnalysisResult? workspaceResult,
             IReadOnlyList<string> builtProjects,
             IReadOnlyDictionary<string, string> labels,
-            string logFile,
-            int exitCode,
-            CancellationToken cancellationToken)
+            string buildLog,
+            int exitCode)
         {
             var crashes = everything.Where(f => f.IsAnalyzerCrash).ToList();
             var combined = everything.Where(f => !f.IsAnalyzerCrash).ToList();
             var (byProject, dialHits, limits) = TallyFindings(combined);
-            var buildLog = await File.ReadAllTextAsync(logFile, cancellationToken).ConfigureAwait(false);
             var notChecked = UncheckedProjects.Find(workspaceResult?.Projects, builtProjects, combined, buildLog).Labelled(labels);
             var lines = ReportFormatter.Format(
                 Labelled(byProject, labels),
