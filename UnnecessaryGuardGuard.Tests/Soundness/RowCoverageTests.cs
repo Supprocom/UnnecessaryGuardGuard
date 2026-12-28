@@ -41,7 +41,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     return Task.CompletedTask;
                 }).ConfigureAwait(true);
 
-            IReadOnlyList<string> below = tally.RowsBelow(SoundnessLaneTests.MinimumProgramsPerRow)
+            List<string> below = tally.RowsBelow(SoundnessLaneTests.MinimumProgramsPerRow)
                 .Where(row => !StandaloneCoveredRows.ContainsKey(row))
                 .ToList();
 

@@ -33,7 +33,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var second = TestCompilerServer.BuildPipeName(Path.Combine(sdkRoot, "11.0.100") + separator, 1234, "abc123");
             var sanitized = TestCompilerServer.BuildPipeName(Path.Combine(sdkRoot, "11.0.100+build meta") + separator, 1234, "abc123");
 
-            Assert.NotEqual(first, second);
+            Assert.NotEqual(first, second, System.StringComparer.Ordinal);
             Assert.Equal("ugg-tests-10.0.405-1234-abc123", first);
             Assert.Equal("ugg-tests-11.0.100-1234-abc123", second);
             Assert.Equal("ugg-tests-11.0.100buildmeta-1234-abc123", sanitized);
