@@ -96,8 +96,8 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         [Theory]
         [InlineData("""{"runs":[{"results":[{"ruleId":"UGG0001","level":"note","message":{"text":"old summary"}}]}]}""")]
         [InlineData("""{"runs":[{"results":[{"ruleId":"UGG0001","level":"note","message":{"text":"partial"},"properties":{"UggUnreportedCoalesceDefaults":"1","UggUnreportedConditionalAccesses":"2","UggUnreportedWhereCalls":"3"}}]}]}""")]
-        [InlineData("""{"runs":[{"results":[{"ruleId":"UGG0001","level":"note","message":{"text":"negative"},"properties":{"UggUnreportedCoalesceDefaults":"-1","UggUnreportedConditionalAccesses":"0","UggUnreportedWhereCalls":"0","UggUnreportedLazyInits":"0"}}]}""")]
-        [InlineData("""{"runs":[{"results":[{"ruleId":"UGG0001","level":"note","message":{"text":"bad"},"properties":{"UggUnreportedCoalesceDefaults":"abc","UggUnreportedConditionalAccesses":"0","UggUnreportedWhereCalls":"0","UggUnreportedLazyInits":"0"}}]}""")]
+        [InlineData("""{"runs":[{"results":[{"ruleId":"UGG0001","level":"note","message":{"text":"negative"},"properties":{"UggUnreportedCoalesceDefaults":"-1","UggUnreportedConditionalAccesses":"0","UggUnreportedWhereCalls":"0","UggUnreportedLazyInits":"0"}}]}]}""")]
+        [InlineData("""{"runs":[{"results":[{"ruleId":"UGG0001","level":"note","message":{"text":"bad"},"properties":{"UggUnreportedCoalesceDefaults":"abc","UggUnreportedConditionalAccesses":"0","UggUnreportedWhereCalls":"0","UggUnreportedLazyInits":"0"}}]}]}""")]
         [InlineData("""{"runs":[{"results":[{"ruleId":"UGG7001","level":"warning","message":{"text":"not summary"},"properties":{"UggUnreportedCoalesceDefaults":"1","UggUnreportedConditionalAccesses":"2","UggUnreportedWhereCalls":"3","UggUnreportedLazyInits":"4"}}]}]}""")]
         public void ReadUnreportedGuardsReturnsNullWhenMissingOrInvalid(string sarifJson) =>
             Assert.Null(SarifReader.ReadUnreportedGuards(sarifJson));
