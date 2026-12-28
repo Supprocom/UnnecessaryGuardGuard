@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 new RawItem("string e7 = k[i] > 3 ? \"f\" : null!;"),
                 Guard("e1 is null", "e2 is null", "e3 == null", "e4 is null", "e5 is null", "e7 is null"),
                 new CallGuardItem("ArgumentNullException.ThrowIfNull(e" + _random.Pick(NullTargets) + ")"),
-                Store(type, "(e1 is null ? 0 : e1.Length) + (e2 is null ? 0 : 1) + (e5 is null ? 0 : 2) + e6 + (e7 is null ? 0 : 4)"),
+                Store(type, "ObserveString(e1) + ObservePresence(e2, 1) + ObservePresence(e5, 2) + e6 + ObservePresence(e7, 4)"),
             };
             return Packable(new ProgramSpec(name, type, items) { Shape = "null-blind", Members = members, Helpers = helpers });
         }
@@ -60,7 +60,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 new CallGuardItem("ArgumentOutOfRangeException.ThrowIfGreaterThan(p, 7)"),
                 new CallGuardItem("ObjectDisposedException.ThrowIf(cl.Closed, cl)"),
                 new CallGuardItem(name + "_Require(p >= 0)"),
-                Store(type, "p + sc.Length + (nv ?? 0) + sp.Length + sw.Length"),
+                Store(type, "p + sc.Length + ObserveNullableInt(nv) + sp.Length + sw.Length"),
             };
             return Packable(new ProgramSpec(name, type, items) { Shape = "patterns-tests", Members = members });
         }
