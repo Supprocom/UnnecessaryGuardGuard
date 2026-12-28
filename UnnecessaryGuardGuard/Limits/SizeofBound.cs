@@ -362,6 +362,9 @@ namespace UnnecessaryGuardGuard.Limits
             private readonly bool _bitWidth;
             private readonly Queue<ISymbol> _holders = new Queue<ISymbol>();
             private readonly HashSet<ISymbol> _held = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            private readonly Dictionary<IOperation, SizeofVerdict> _measured = new Dictionary<IOperation, SizeofVerdict>(OperationReferenceComparer.Instance);
+            private readonly Dictionary<ITypeSymbol, SizeofVerdict> _sequenceVerdicts = new Dictionary<ITypeSymbol, SizeofVerdict>(SymbolEqualityComparer.Default);
+            private readonly Dictionary<ITypeSymbol, ITypeSymbol?> _elementTypes = new Dictionary<ITypeSymbol, ITypeSymbol?>(SymbolEqualityComparer.Default);
 
             public Reading(Compilation compilation, Unit unit, ITypeSymbol? written, bool bitWidth)
             {
@@ -572,6 +575,18 @@ namespace UnnecessaryGuardGuard.Limits
                     return SizeofVerdict.Unshown;
                 }
 
+                if (_sequenceVerdicts.TryGetValue(type, out var cached))
+                {
+                    return cached;
+                }
+
+                var verdict = ComputeOfSequence(type);
+                _sequenceVerdicts[type] = verdict;
+                return verdict;
+            }
+
+            private SizeofVerdict ComputeOfSequence(ITypeSymbol type)
+            {
                 if (type.SpecialType == SpecialType.System_String || WellKnown.IsType(type, _compilation, "System.Text.StringBuilder"))
                 {
                     return _unit == Unit.Characters ? SizeofVerdict.Connected : SizeofVerdict.Other;
@@ -596,10 +611,38 @@ namespace UnnecessaryGuardGuard.Limits
                 return ElementOf(type) is { } element ? OfElement(element) : SizeofVerdict.Unshown;
             }
 
-            private static ITypeSymbol? ElementOf(ITypeSymbol? type) =>
-                type?.AllInterfaces.Concat(new[] { type }.OfType<INamedTypeSymbol>())
-                    .FirstOrDefault(candidate => candidate.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
-                    ?.TypeArguments[0];
+            private ITypeSymbol? ElementOf(ITypeSymbol? type)
+            {
+                if (type is null)
+                {
+                    return null;
+                }
+
+                if (_elementTypes.TryGetValue(type, out var cached))
+                {
+                    return cached;
+                }
+
+                var element = FindEnumerableElement(type);
+                _elementTypes[type] = element;
+                return element;
+            }
+
+            private static ITypeSymbol? FindEnumerableElement(ITypeSymbol type)
+            {
+                foreach (var iface in type.AllInterfaces)
+                {
+                    if (iface.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
+                    {
+                        return iface.TypeArguments[0];
+                    }
+                }
+
+                return type is INamedTypeSymbol named
+                    && named.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T
+                        ? named.TypeArguments[0]
+                        : null;
+            }
 
             private static (IMethodSymbol? Method, IOperation? Receiver, List<IOperation> Others) CallOf(IArgumentOperation argument)
             {
@@ -662,7 +705,9 @@ namespace UnnecessaryGuardGuard.Limits
                 if (WellKnown.IsType(method.ContainingType, _compilation, "System.Linq.Enumerable", "System.Linq.Queryable")
                     && method.Name is "Take" or "Skip" or "TakeLast" or "SkipLast" or "Chunk")
                 {
-                    return OfSequence(Unconverted(((IInvocationOperation)argument.Parent!).Arguments[0].Value));
+                    return argument.Parent is IInvocationOperation { Arguments: { Length: > 0 } arguments }
+                        ? OfSequence(Unconverted(arguments[0].Value))
+                        : SizeofVerdict.Unshown;
                 }
 
                 if (WellKnown.IsType(method.ContainingType, _compilation, "System.Math") && method.Name is "Min" or "Max" or "Clamp")
@@ -683,6 +728,18 @@ namespace UnnecessaryGuardGuard.Limits
 
             // What the value on the other side of the bound counts. Everything it is made of and stored in is looked at once.
             private SizeofVerdict Measure(IOperation value)
+            {
+                if (_measured.TryGetValue(value, out var cached))
+                {
+                    return cached;
+                }
+
+                var verdict = ComputeMeasure(value);
+                _measured[value] = verdict;
+                return verdict;
+            }
+
+            private SizeofVerdict ComputeMeasure(IOperation value)
             {
                 var found = new Count();
                 found.Values.Enqueue(value);
@@ -784,12 +841,13 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 var current = reference;
                 bool offset = false;
-                while (current.Parent is IConversionOperation or IParenthesizedOperation
-                    || (current.Parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
-                        && IsFixed(ReferenceEquals(sum.LeftOperand, current) ? sum.RightOperand : sum.LeftOperand)))
+                while (current.Parent is { } parent
+                    && (parent is IConversionOperation or IParenthesizedOperation
+                        || (parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
+                            && IsFixed(ReferenceEquals(sum.LeftOperand, current) ? sum.RightOperand : sum.LeftOperand))))
                 {
-                    offset |= current.Parent is IBinaryOperation;
-                    current = current.Parent!;
+                    offset |= parent is IBinaryOperation;
+                    current = parent;
                 }
 
                 ReadUseParent(current, offset, found);
@@ -875,9 +933,10 @@ namespace UnnecessaryGuardGuard.Limits
                 foreach (var name in SymbolReads.ReferencesTo(_compilation, symbol))
                 {
                     SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
-                    if (CompilationModels.Of(_compilation, name.SyntaxTree).GetOperation(node) is ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation)
+                    var operation = CompilationModels.Of(_compilation, name.SyntaxTree).GetOperation(node);
+                    if (operation is ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation)
                     {
-                        yield return CompilationModels.Of(_compilation, name.SyntaxTree).GetOperation(node)!;
+                        yield return operation;
                     }
                 }
             }
