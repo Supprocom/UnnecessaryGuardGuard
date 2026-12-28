@@ -25,9 +25,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         private static async Task<string[]> LimitsAsync(string members)
         {
             var all = await LimitsTestSupport.RunAsync(members).ConfigureAwait(true);
-            // UGG7006 (Information) notes traced literal limits that do not come from configuration; keep UGG7001..7004 (and any non-Info UGG7006) checked at every severity.
+            // UGG7006 (Information) notes traced literal limits that do not come from configuration, and DotNetValue Information marks values .NET gives meaning; keep UGG7001..7004 (and any non-Info UGG7006) checked at every severity.
             return all
                 .Where(found => found.Id.StartsWith("UGG7", StringComparison.Ordinal)
+                    && !found.Properties.ContainsKey(Analysis.DiagnosticProperties.DotNetValue)
                     && !(string.Equals(found.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal) && found.Severity == DiagnosticSeverity.Info))
                 .Select(found => found.ToString())
                 .ToArray();
