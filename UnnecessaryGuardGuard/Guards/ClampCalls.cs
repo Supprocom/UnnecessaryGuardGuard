@@ -1,4 +1,3 @@
-using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -16,14 +15,29 @@ namespace UnnecessaryGuardGuard.Guards
         /// The two operands of a call of System.Math or System.MathF Min or Max, resolved by symbol: every such method has exactly the two
         /// parameters, so its first and its last argument are the two operands. False for any other call.
         /// </summary>
-        public static bool TryGetMinMaxOperands(IInvocationOperation call, out IArgumentOperation first, out IArgumentOperation second)
+        public static bool TryGetMinMaxOperands(
+            IInvocationOperation call,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IArgumentOperation? first,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out IArgumentOperation? second)
         {
-            first = call.Arguments.FirstOrDefault()!;
-            second = call.Arguments.LastOrDefault()!;
-            return call.TargetMethod.IsStatic
-                && !call.Arguments.IsEmpty
-                && !ReferenceEquals(first, second)
-                && UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(call.TargetMethod, "Min", "Max");
+            first = null;
+            second = null;
+            if (!call.TargetMethod.IsStatic || call.Arguments.IsEmpty)
+            {
+                return false;
+            }
+
+            var head = call.Arguments[0];
+            var tail = call.Arguments[call.Arguments.Length - 1];
+            if (ReferenceEquals(head, tail)
+                || !UnnecessaryGuardGuard.Facts.Engine.FactCalls.IsMathMember(call.TargetMethod, "Min", "Max"))
+            {
+                return false;
+            }
+
+            first = head;
+            second = tail;
+            return true;
         }
 
         public static bool IsClamp(IInvocationOperation call) =>

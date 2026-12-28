@@ -632,7 +632,7 @@ namespace UnnecessaryGuardGuard.Guards
                 frames.RemoveAt(last);
                 if (kind == TruthFrameKind.Eval)
                 {
-                    ExpandTruthNode(node!, frames, values);
+                    ExpandTruthNode(node ?? throw new System.Diagnostics.UnreachableException("Eval frames always carry an operation."), frames, values);
                 }
                 else
                 {

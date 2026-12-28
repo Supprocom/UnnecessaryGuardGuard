@@ -68,7 +68,8 @@ namespace UnnecessaryGuardGuard.Limits
             return value switch
             {
                 IPropertyReferenceOperation property =>
-                    IdentityUse.PropertyFact(property.Property, property.Instance?.Type, value.SemanticModel!.Compilation) is not null
+                    (value.SemanticModel is { } model
+                        && IdentityUse.PropertyFact(property.Property, property.Instance?.Type, model.Compilation) is not null)
                     || facts.FactOf(property.Property.OriginalDefinition).Range.Lo is >= 0,
                 IFieldReferenceOperation field => facts.FactOf(field.Field.OriginalDefinition).Range.Lo is >= 0,
                 IInvocationOperation call => IsLinqCount(call) || ReturnsNeverNegative(call.TargetMethod, facts),
@@ -92,7 +93,7 @@ namespace UnnecessaryGuardGuard.Limits
             if (reference.SemanticModel is not { } model
                 || reference.Local.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not VariableDeclaratorSyntax { Initializer.Value: { } initial } declaration
                 || declaration.FirstAncestorOrSelf<MemberDeclarationSyntax>() is not { } member
-                || model.GetOperation(initial) is not { } initialValue)
+                || ValidityTests.StripConversions(model.GetOperation(initial)) is not { } initialValue)
             {
                 return false;
             }
@@ -100,7 +101,7 @@ namespace UnnecessaryGuardGuard.Limits
             var written = member.DescendantNodes().OfType<IdentifierNameSyntax>()
                 .Where(name => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, reference.Local))
                 .Any(IsWrittenAt);
-            return !written && IsNeverNegative(ValidityTests.StripConversions(initialValue)!, facts);
+            return !written && IsNeverNegative(initialValue, facts);
         }
 
         internal static bool IsWrittenAt(IdentifierNameSyntax name) =>

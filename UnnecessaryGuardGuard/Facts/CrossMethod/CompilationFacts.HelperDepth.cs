@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
@@ -8,6 +10,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
     internal sealed partial class CompilationFacts
     {
+        private static readonly ConditionalWeakTable<IOperation, Dictionary<ISymbol, IOperation[]>> SourcesByRoot = new();
+
         /// <summary>
         /// True when what flows into <paramref name="value"/> comes through a chain of helpers longer than
         /// <c>ugg_limit_cross_method_depth</c>, so that a proof about it stopped before the end of the chain: the calls in the
@@ -16,36 +20,98 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         /// </summary>
         public bool HelperChainPassesDepth(IOperation value, IOperation root)
         {
-            var seen = new HashSet<(ISymbol Helper, int Depth)>();
-            var pending = new Stack<(IEnumerable<IOperation> Values, IOperation Root, int Depth)>();
-            pending.Push((new[] { value }, root, 0));
-            while (pending.Count > 0)
+            var maxChain = new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
+            var visiting = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            var frames = new Stack<ChainFrame>();
+            if (TryPushFrame(frames, new[] { value }, SourcesFor(root), owner: null, depth: 0, visiting))
             {
-                var (values, within, depth) = pending.Pop();
-                foreach (var call in CallsInto(values, within))
+                return true;
+            }
+
+            while (frames.Count > 0)
+            {
+                var frame = frames.Peek();
+                if (frame.Index >= frame.Callees.Count)
                 {
-                    var helper = call.TargetMethod.OriginalDefinition;
-                    if (!IsFollowedHelper(helper) || _bodies.BodyOf(helper) is not { } next)
+                    frames.Pop();
+                    if (frame.Owner is { } finished)
                     {
-                        continue;
+                        visiting.Remove(finished);
+                        maxChain[finished] = frame.Height;
+                        if (frames.Count > 0)
+                        {
+                            frames.Peek().NoteChild(frame.Height);
+                        }
                     }
 
-                    if (depth >= _limits.CrossMethodDepth)
+                    continue;
+                }
+
+                var (helper, nextRoot) = frame.Callees[frame.Index++];
+                if (visiting.Contains(helper))
+                {
+                    return true;
+                }
+
+                if (maxChain.TryGetValue(helper, out int known))
+                {
+                    if (known >= _limits.CrossMethodDepth - frame.Depth)
                     {
                         return true;
                     }
 
-                    if (seen.Add((helper, depth + 1)))
-                    {
-                        var handedOut = GetReturnInfo(next.Root).ValueOperations
-                            .Concat(helper.Parameters.Where(IsWrittenBack).SelectMany(parameter => SourcesOf(parameter, next.Root)));
-                        pending.Push((handedOut.ToList(), next.Root, depth + 1));
-                    }
+                    frame.NoteChild(known);
+                    continue;
+                }
+
+                Dictionary<ISymbol, IOperation[]> nextSources = SourcesFor(nextRoot);
+                if (TryPushFrame(frames, HandedOut(helper, nextRoot, nextSources), nextSources, helper, frame.Depth + 1, visiting))
+                {
+                    return true;
                 }
             }
 
             return false;
         }
+
+        private bool TryPushFrame(
+            Stack<ChainFrame> frames,
+            IEnumerable<IOperation> values,
+            Dictionary<ISymbol, IOperation[]> sources,
+            IMethodSymbol? owner,
+            int depth,
+            HashSet<ISymbol> visiting)
+        {
+            var callees = new List<(IMethodSymbol Helper, IOperation Root)>();
+            var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var call in CallsInto(values, sources))
+            {
+                var helper = call.TargetMethod.OriginalDefinition;
+                if (!seen.Add(helper) || !IsFollowedHelper(helper) || _bodies.BodyOf(helper) is not { } next)
+                {
+                    continue;
+                }
+
+                if (depth >= _limits.CrossMethodDepth)
+                {
+                    return true;
+                }
+
+                callees.Add((helper, next.Root));
+            }
+
+            if (owner is not null)
+            {
+                visiting.Add(owner);
+            }
+
+            frames.Push(new ChainFrame(owner, depth, callees));
+            return false;
+        }
+
+        private static IEnumerable<IOperation> HandedOut(IMethodSymbol helper, IOperation root, Dictionary<ISymbol, IOperation[]> sources) =>
+            GetReturnInfo(root).ValueOperations
+                .Concat(helper.Parameters.Where(IsWrittenBack).SelectMany(parameter => SourcesOf(parameter, sources)));
 
         // Whether the helper is as deep as the setting allows, so that it isn't read; where it could have been, that is recorded.
         private bool DepthReached(IMethodSymbol definition)
@@ -61,7 +127,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         }
 
         // The calls in the values, and in every write of what they read, transitively.
-        private static IEnumerable<IInvocationOperation> CallsInto(IEnumerable<IOperation> values, IOperation root)
+        private static IEnumerable<IInvocationOperation> CallsInto(IEnumerable<IOperation> values, Dictionary<ISymbol, IOperation[]> sources)
         {
             var read = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             var pending = new Stack<IOperation>(values);
@@ -82,7 +148,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                     if (ReadOrWritten(node) is { } symbol && read.Add(symbol))
                     {
-                        foreach (var source in SourcesOf(symbol, root))
+                        foreach (var source in SourcesOf(symbol, sources))
                         {
                             pending.Push(source);
                         }
@@ -101,30 +167,117 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 _ => null,
             };
 
-        // What a value of the symbol can come from: what is assigned or matched into it, and a call that takes it by reference.
-        private static IEnumerable<IOperation> SourcesOf(ISymbol symbol, IOperation root)
-        {
-            bool Names(IOperation target) =>
-                target.DescendantsAndSelf().Any(node => SymbolEqualityComparer.Default.Equals(ReadOrWritten(node), symbol));
+        private static Dictionary<ISymbol, IOperation[]> SourcesFor(IOperation root) =>
+            SourcesByRoot.GetValue(root, static r => BuildSourceIndex(r));
 
+        // What a value of the symbol can come from: what is assigned or matched into it, and a call that takes it by reference.
+        private static IOperation[] SourcesOf(ISymbol symbol, Dictionary<ISymbol, IOperation[]> sources) =>
+            sources.TryGetValue(symbol, out var found) ? found : Array.Empty<IOperation>();
+
+        private static Dictionary<ISymbol, IOperation[]> BuildSourceIndex(IOperation root)
+        {
+            var buckets = new Dictionary<ISymbol, List<IOperation>>(SymbolEqualityComparer.Default);
+            var seenInNode = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             foreach (var node in root.DescendantsAndSelf())
             {
-                var source = node switch
+                switch (node)
                 {
-                    IVariableDeclaratorOperation declarator when SymbolEqualityComparer.Default.Equals(declarator.Symbol, symbol) =>
-                        declarator.GetVariableInitializer()?.Value,
-                    IAssignmentOperation write when Names(write.Target) => write.Value,
-                    IForEachLoopOperation loop when loop.Locals.Contains(symbol, SymbolEqualityComparer.Default) => loop.Collection,
-                    IDeclarationPatternOperation pattern when SymbolEqualityComparer.Default.Equals(pattern.DeclaredSymbol, symbol) => Matched(pattern),
-                    IRecursivePatternOperation pattern when SymbolEqualityComparer.Default.Equals(pattern.DeclaredSymbol, symbol) => Matched(pattern),
-                    IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument when Names(argument.Value) => argument.Parent,
-                    _ => null,
-                };
-                if (source is not null)
-                {
-                    yield return source;
+                    case IVariableDeclaratorOperation declarator:
+                        if (declarator.GetVariableInitializer()?.Value is { } initial)
+                        {
+                            AddSource(buckets, declarator.Symbol, initial);
+                        }
+
+                        break;
+                    case IAssignmentOperation write:
+                        AddNamedSources(buckets, write.Target, write.Value, seenInNode);
+                        break;
+                    case IForEachLoopOperation loop:
+                        seenInNode.Clear();
+                        foreach (var local in loop.Locals)
+                        {
+                            if (seenInNode.Add(local))
+                            {
+                                AddSource(buckets, local, loop.Collection);
+                            }
+                        }
+
+                        break;
+                    case IDeclarationPatternOperation declarationPattern:
+                        AddPatternSource(buckets, declarationPattern, declarationPattern.DeclaredSymbol);
+                        break;
+                    case IRecursivePatternOperation recursivePattern:
+                        AddPatternSource(buckets, recursivePattern, recursivePattern.DeclaredSymbol);
+                        break;
+                    case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument:
+                        if (argument.Parent is { } parent)
+                        {
+                            AddNamedSources(buckets, argument.Value, parent, seenInNode);
+                        }
+
+                        break;
+                    default:
+                        break;
                 }
             }
+
+            var result = new Dictionary<ISymbol, IOperation[]>(buckets.Count, SymbolEqualityComparer.Default);
+            foreach (var entry in buckets)
+            {
+                result.Add(entry.Key, entry.Value.ToArray());
+            }
+
+            return result;
+        }
+
+        private static void AddNamedSources(
+            Dictionary<ISymbol, List<IOperation>> buckets,
+            IOperation target,
+            IOperation source,
+            HashSet<ISymbol> seenInNode)
+        {
+            if (target is ILocalReferenceOperation local)
+            {
+                AddSource(buckets, local.Local, source);
+                return;
+            }
+
+            if (target is IParameterReferenceOperation parameter)
+            {
+                AddSource(buckets, parameter.Parameter, source);
+                return;
+            }
+
+            seenInNode.Clear();
+            foreach (var node in target.DescendantsAndSelf())
+            {
+                if (ReadOrWritten(node) is { } symbol && seenInNode.Add(symbol))
+                {
+                    AddSource(buckets, symbol, source);
+                }
+            }
+        }
+
+        private static void AddPatternSource(
+            Dictionary<ISymbol, List<IOperation>> buckets,
+            IOperation pattern,
+            ISymbol? declared)
+        {
+            if (declared is not null && Matched(pattern) is { } matched)
+            {
+                AddSource(buckets, declared, matched);
+            }
+        }
+
+        private static void AddSource(Dictionary<ISymbol, List<IOperation>> buckets, ISymbol symbol, IOperation source)
+        {
+            if (!buckets.TryGetValue(symbol, out var list))
+            {
+                list = new List<IOperation>();
+                buckets[symbol] = list;
+            }
+
+            list.Add(source);
         }
 
         private static IOperation? Matched(IOperation pattern)
@@ -156,5 +309,34 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             && definition.MethodKind is MethodKind.Ordinary
             && !definition.IsAsync && !definition.IsExtern && definition.RefKind == RefKind.None
             && (!definition.ReturnsVoid || definition.Parameters.Any(IsWrittenBack));
+
+        private sealed class ChainFrame
+        {
+            public ChainFrame(IMethodSymbol? owner, int depth, List<(IMethodSymbol Helper, IOperation Root)> callees)
+            {
+                Owner = owner;
+                Depth = depth;
+                Callees = callees;
+            }
+
+            public IMethodSymbol? Owner { get; }
+
+            public int Depth { get; }
+
+            public List<(IMethodSymbol Helper, IOperation Root)> Callees { get; }
+
+            public int Index { get; set; }
+
+            public int Height { get; set; }
+
+            public void NoteChild(int childHeight)
+            {
+                int candidate = childHeight + 1;
+                if (candidate > Height)
+                {
+                    Height = candidate;
+                }
+            }
+        }
     }
 }

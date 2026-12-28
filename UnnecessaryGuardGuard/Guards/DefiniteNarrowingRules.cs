@@ -55,6 +55,11 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly ConditionalWeakTable<Compilation, Lazy<Dictionary<INamedTypeSymbol, List<ImplicitObjectCreationExpressionSyntax>>>> ImplicitCreations = new();
 
+        private static readonly ConditionalWeakTable<IOperation, ImmutableDictionary<ILocalSymbol, ImmutableArray<IOperation>>> LocalWritesByBody = new();
+
+        private static readonly ImmutableDictionary<ILocalSymbol, ImmutableArray<IOperation>> EmptyLocalWrites =
+            ImmutableDictionary.Create<ILocalSymbol, ImmutableArray<IOperation>>(SymbolEqualityComparer.Default);
+
         private enum ProducerOrigin : byte
         {
             Unknown,
@@ -212,7 +217,7 @@ namespace UnnecessaryGuardGuard.Guards
             IReadOnlyList<IOperation>? bypassedRegion,
             ImmutableArray<LoopContext> loops)
         {
-            var writes = CollectAllLocalWrites(body);
+            var writes = LocalWritesByBody.GetValue(body, static key => CollectAllLocalWrites(key));
             var queue = new Queue<ILocalSymbol>();
             var visited = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
 
@@ -247,7 +252,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                for (var i = 0; i < values.Count; i++)
+                for (var i = 0; i < values.Length; i++)
                 {
                     if (ScanForInput(values[i], loops, queue, visited))
                     {
@@ -1483,7 +1488,7 @@ namespace UnnecessaryGuardGuard.Guards
                 : ProducerOrigin.NonNull;
         }
 
-        private static Dictionary<ILocalSymbol, List<IOperation>> CollectAllLocalWrites(IOperation body)
+        private static ImmutableDictionary<ILocalSymbol, ImmutableArray<IOperation>> CollectAllLocalWrites(IOperation body)
         {
             var writes = new Dictionary<ILocalSymbol, List<IOperation>>(SymbolEqualityComparer.Default);
             foreach (var operation in body.DescendantsAndSelf())
@@ -1529,7 +1534,23 @@ namespace UnnecessaryGuardGuard.Guards
                 }
             }
 
-            return writes;
+            return FreezeLocalWrites(writes);
+        }
+
+        private static ImmutableDictionary<ILocalSymbol, ImmutableArray<IOperation>> FreezeLocalWrites(Dictionary<ILocalSymbol, List<IOperation>> writes)
+        {
+            if (writes.Count == 0)
+            {
+                return EmptyLocalWrites;
+            }
+
+            var builder = ImmutableDictionary.CreateBuilder<ILocalSymbol, ImmutableArray<IOperation>>(SymbolEqualityComparer.Default);
+            foreach (var entry in writes)
+            {
+                builder.Add(entry.Key, entry.Value.ToImmutableArray());
+            }
+
+            return builder.ToImmutable();
         }
 
         private static void AddLocalWrite(Dictionary<ILocalSymbol, List<IOperation>> writes, ILocalSymbol local, IOperation value)

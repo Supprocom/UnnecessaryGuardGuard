@@ -97,11 +97,13 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>Runs <paramref name="func"/> using <paramref name="checkStack"/> to decide whether to hop onto a fresh worker thread.</summary>
         internal static TResult RunOnSufficientStack<TResult>(Func<TResult> func, Func<bool> checkStack)
         {
-            TResult result = default!;
+            ResultBox<TResult>? box = null;
             RunOnSufficientStack(
-                () => { result = func(); },
+                () => { box = new ResultBox<TResult>(func()); },
                 checkStack);
-            return result;
+            return box is { } completed
+                ? completed.Value
+                : throw new System.Diagnostics.UnreachableException("RunOnSufficientStack always executes the callback before returning.");
         }
 
         /// <summary>Fallback stack check for runtimes without <c>RuntimeHelpers.TryEnsureSufficientExecutionStack</c>.</summary>
@@ -174,6 +176,13 @@ namespace UnnecessaryGuardGuard.Analysis
                     worker.Stop();
                 }
             }
+        }
+
+        private sealed class ResultBox<TResult>
+        {
+            public ResultBox(TResult value) => Value = value;
+
+            public TResult Value { get; }
         }
 
         private sealed class WorkItem
@@ -296,7 +305,18 @@ namespace UnnecessaryGuardGuard.Analysis
                 {
                     if (work.ExecutionContext is { } context)
                     {
-                        ExecutionContext.Run(context, static state => InvokeWithThreadState((WorkItem)state!), work);
+                        ExecutionContext.Run(
+                            context,
+                            static state =>
+                            {
+                                if (state is not WorkItem item)
+                                {
+                                    throw new System.Diagnostics.UnreachableException("ExecutionContext.Run always passes the WorkItem state argument.");
+                                }
+
+                                InvokeWithThreadState(item);
+                            },
+                            work);
                     }
                     else
                     {

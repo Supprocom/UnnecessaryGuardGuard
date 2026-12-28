@@ -572,10 +572,17 @@ namespace UnnecessaryGuardGuard.Limits
 
         // A member that nothing outside the assembly sees, that is compared for equality with a named constant and of which every
         // read is known to be harmless. Its own uses then decide whether something bounds.
-        private bool HoldsATag(ISymbol target) =>
-            !IsSeenOutside(target)
-            && UsesOf(target).Any(use => IsTestedForAName(use.Node, use.Model))
-            && UsesOf(target).All(use => IsWrittenOnly(use.Node) || IsHarmlessRead(use.Node, use.Model, target));
+        private bool HoldsATag(ISymbol target)
+        {
+            if (IsSeenOutside(target))
+            {
+                return false;
+            }
+
+            var uses = UsesOf(target).ToList();
+            return uses.Any(use => IsTestedForAName(use.Node, use.Model))
+                && uses.All(use => IsWrittenOnly(use.Node) || IsHarmlessRead(use.Node, use.Model, target));
+        }
 
         private static bool IsSeenOutside(ISymbol symbol)
         {

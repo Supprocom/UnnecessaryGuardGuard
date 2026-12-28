@@ -332,7 +332,9 @@ namespace UnnecessaryGuardGuard.Typing
 
         private static long Bits(INamedTypeSymbol kinds, Func<IFieldSymbol, bool> wanted) =>
             kinds.GetMembers().OfType<IFieldSymbol>().Where(field => field.HasConstantValue && wanted(field))
-                .Aggregate(0L, (bits, field) => bits | Bit(field.ConstantValue!));
+                .Aggregate(
+                    0L,
+                    (bits, field) => bits | Bit(field.ConstantValue ?? throw new System.Diagnostics.UnreachableException("JSON kind enum members have non-null constant values.")));
 
         private static void AddMembers(HashSet<ISymbol> into, INamedTypeSymbol? type, params string[] names)
         {

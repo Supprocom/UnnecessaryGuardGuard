@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
@@ -16,6 +19,11 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class RuledAnswers
     {
+        // Keyed by (compilation, method.OriginalDefinition): the sole caller supplies GuardWalker.IsRecording, which depends only on compilation and the operation.
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> EmptyOnlyRecordedCache = new();
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<IMethodSymbol, bool>> ResolversOnlyCache = new();
+        private static readonly ConditionalWeakTable<IOperation, Dictionary<ILocalSymbol, ImmutableArray<IOperation>>> LocalWritesCache = new();
+
         // The test passes over an empty text, and the method that made the text gives an empty one only after it has said so.
         public static bool SkipsOnlyWhatWasRecorded(Compilation compilation, IConditionalOperation skip, bool firesWhenConditionFalse, Func<IOperation, bool> traces)
         {
@@ -35,26 +43,79 @@ namespace UnnecessaryGuardGuard.Guards
         // Every value the method returns is never empty, or comes after a log, a print or a throw in its own block.
         private static bool AnswersEmptyOnlyRecorded(Compilation compilation, IMethodSymbol method, Func<IOperation, bool> traces, HashSet<ISymbol> asked)
         {
-            if (method.IsVirtual || method.IsOverride || method.IsAbstract || method.IsAsync
-                || method.DeclarationsIn(compilation).Length != 1 || !asked.Add(method.OriginalDefinition))
+            if (method.IsVirtual || method.IsOverride || method.IsAbstract || method.IsAsync)
             {
                 return false;
             }
 
-            var syntax = method.DeclarationsIn(compilation)[0].GetSyntax();
-            if (CompilationModels.Of(compilation, syntax.SyntaxTree).GetOperation(syntax) is not { } body
-                || body.DescendantsAndSelf().OfType<IReturnOperation>().Any(exit => exit.Kind != OperationKind.Return))
+            var declarations = method.DeclarationsIn(compilation);
+            if (declarations.Length != 1)
             {
                 return false;
             }
 
-            var exits = body.DescendantsAndSelf().OfType<IReturnOperation>()
-                .Where(exit => ReferenceEquals(FunctionOf(exit), FunctionOf(body)))
-                .ToList();
-            var answer = exits.Count > 0 && exits.All(exit => exit.ReturnedValue is { } value
-                && (Recorded(exit, traces) || NeverEmpty(compilation, value, traces, asked)));
-            asked.Remove(method.OriginalDefinition);
+            var key = method.OriginalDefinition;
+            var cache = EmptyOnlyRecordedCache.GetValue(compilation, static _ => new ConcurrentDictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default));
+            if (cache.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            // Pure AND-conjunctive recursion with cycle answer false: a node reaching an active ancestor is false from any root.
+            if (!asked.Add(key))
+            {
+                return false;
+            }
+
+            var answer = ComputeAnswersEmptyOnlyRecorded(compilation, declarations[0], traces, asked);
+            asked.Remove(key);
+            cache.TryAdd(key, answer);
             return answer;
+        }
+
+        private static bool ComputeAnswersEmptyOnlyRecorded(Compilation compilation, SyntaxReference declaration, Func<IOperation, bool> traces, HashSet<ISymbol> asked)
+        {
+            var syntax = declaration.GetSyntax();
+            if (CompilationModels.Of(compilation, syntax.SyntaxTree).GetOperation(syntax) is not { } body)
+            {
+                return false;
+            }
+
+            var bodyFunction = FunctionOf(body);
+            var exits = new List<IReturnOperation>();
+            foreach (var node in body.DescendantsAndSelf())
+            {
+                if (node is not IReturnOperation exit)
+                {
+                    continue;
+                }
+
+                if (exit.Kind != OperationKind.Return)
+                {
+                    return false;
+                }
+
+                if (ReferenceEquals(FunctionOf(exit), bodyFunction))
+                {
+                    exits.Add(exit);
+                }
+            }
+
+            if (exits.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (var exit in exits)
+            {
+                if (exit.ReturnedValue is not { } value
+                    || (!Recorded(exit, traces) && !NeverEmpty(compilation, value, traces, asked)))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static bool NeverEmpty(Compilation compilation, IOperation value, Func<IOperation, bool> traces, HashSet<ISymbol> asked)
@@ -74,14 +135,31 @@ namespace UnnecessaryGuardGuard.Guards
                 IConditionalOperation { WhenFalse: { } otherwise } choice =>
                     NeverEmpty(compilation, choice.WhenTrue, traces, asked) && NeverEmpty(compilation, otherwise, traces, asked),
                 ISwitchExpressionOperation choice => choice.Arms.All(arm => NeverEmpty(compilation, arm.Value, traces, asked)),
-                ILocalReferenceOperation local => WrittenValues(local) is { Count: > 0 } written
-                    && written.TrueForAll(part => NeverEmpty(compilation, part, traces, asked)),
+                ILocalReferenceOperation local => AllNeverEmpty(compilation, WrittenValues(local), traces, asked),
                 _ => false,
             };
         }
 
+        private static bool AllNeverEmpty(Compilation compilation, ImmutableArray<IOperation> written, Func<IOperation, bool> traces, HashSet<ISymbol> asked)
+        {
+            if (written.Length == 0)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < written.Length; i++)
+            {
+                if (!NeverEmpty(compilation, written[i], traces, asked))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         // What the local is given, or nothing when it is also written in a way that gives no value to look at.
-        private static List<IOperation> WrittenValues(ILocalReferenceOperation reference)
+        private static ImmutableArray<IOperation> WrittenValues(ILocalReferenceOperation reference)
         {
             IOperation top = reference;
             while (top.Parent is { } parent)
@@ -89,41 +167,73 @@ namespace UnnecessaryGuardGuard.Guards
                 top = parent;
             }
 
-            var values = new List<IOperation>();
+            var writes = LocalWritesCache.GetValue(top, BuildLocalWrites);
+            return writes.TryGetValue(reference.Local, out var values) ? values : ImmutableArray<IOperation>.Empty;
+        }
+
+        private static Dictionary<ILocalSymbol, ImmutableArray<IOperation>> BuildLocalWrites(IOperation top)
+        {
+            var collected = new Dictionary<ILocalSymbol, List<IOperation>?>(SymbolEqualityComparer.Default);
             foreach (var node in top.DescendantsAndSelf())
             {
-                switch (node)
+                RecordLocalWrite(collected, node);
+            }
+
+            var result = new Dictionary<ILocalSymbol, ImmutableArray<IOperation>>(collected.Count, SymbolEqualityComparer.Default);
+            foreach (var entry in collected)
+            {
+                if (entry.Value is { Count: > 0 } values)
                 {
-                    case IVariableDeclaratorOperation declarator when SymbolEqualityComparer.Default.Equals(declarator.Symbol, reference.Local):
-                        if (declarator.Initializer is { } initializer)
-                        {
-                            values.Add(initializer.Value);
-                        }
-                        else if (declarator.Parent?.Parent is not IVariableDeclarationGroupOperation)
-                        {
-                            return new List<IOperation>();
-                        }
-
-                        break;
-                    case ILocalReferenceOperation use when SymbolEqualityComparer.Default.Equals(use.Local, reference.Local):
-                        if (use.Parent is ISimpleAssignmentOperation write && ReferenceEquals(write.Target, use))
-                        {
-                            values.Add(write.Value);
-                        }
-                        else if (use.IsDeclaration
-                            || use.Parent is ICompoundAssignmentOperation or ICoalesceAssignmentOperation or ITupleOperation
-                            || use.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out })
-                        {
-                            return new List<IOperation>();
-                        }
-
-                        break;
-                    default:
-                        break;
+                    result[entry.Key] = values.ToImmutableArray();
                 }
             }
 
-            return values;
+            return result;
+        }
+
+        private static void RecordLocalWrite(Dictionary<ILocalSymbol, List<IOperation>?> collected, IOperation node)
+        {
+            switch (node)
+            {
+                case IVariableDeclaratorOperation declarator:
+                    if (declarator.Initializer is { } initializer)
+                    {
+                        AddLocalWrite(collected, declarator.Symbol, initializer.Value);
+                    }
+                    else if (declarator.Parent?.Parent is not IVariableDeclarationGroupOperation)
+                    {
+                        collected[declarator.Symbol] = null;
+                    }
+
+                    break;
+                case ILocalReferenceOperation use:
+                    if (use.Parent is ISimpleAssignmentOperation write && ReferenceEquals(write.Target, use))
+                    {
+                        AddLocalWrite(collected, use.Local, write.Value);
+                    }
+                    else if (use.IsDeclaration
+                        || use.Parent is ICompoundAssignmentOperation or ICoalesceAssignmentOperation or ITupleOperation
+                        || use.Parent is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out })
+                    {
+                        collected[use.Local] = null;
+                    }
+
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private static void AddLocalWrite(Dictionary<ILocalSymbol, List<IOperation>?> collected, ILocalSymbol local, IOperation value)
+        {
+            if (!collected.TryGetValue(local, out var values))
+            {
+                collected[local] = new List<IOperation> { value };
+            }
+            else if (values is not null)
+            {
+                values.Add(value);
+            }
         }
 
         // A statement that runs on the way to the exit, in the same block, logs, prints or throws.
@@ -155,93 +265,199 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
+            var resolverType = WellKnown.ResolveSdkType(compilation, "System.Runtime.InteropServices.DllImportResolver");
             for (var up = site.Parent; up is not null; up = up.Parent)
             {
                 if (up is IAnonymousFunctionOperation lambda)
                 {
-                    return IsResolver(compilation, lambda.Parent);
+                    return IsResolver(resolverType, lambda.Parent);
                 }
 
                 if (up is ILocalFunctionOperation local)
                 {
-                    return AnswersResolversOnly(compilation, local.Symbol, new HashSet<ISymbol>(SymbolEqualityComparer.Default));
+                    return AnswersResolversOnly(compilation, resolverType, local.Symbol);
                 }
             }
 
-            return containing is IMethodSymbol method && AnswersResolversOnly(compilation, method, new HashSet<ISymbol>(SymbolEqualityComparer.Default));
+            return containing is IMethodSymbol method && AnswersResolversOnly(compilation, resolverType, method);
         }
 
-        private static bool IsResolver(Compilation compilation, IOperation? made) =>
-            made is IDelegateCreationOperation { Type: { } type }
-            && WellKnown.IsSdkType(compilation, type, "System.Runtime.InteropServices.DllImportResolver");
+        private static bool IsResolver(INamedTypeSymbol? resolverType, IOperation? made) =>
+            resolverType is not null
+            && made is IDelegateCreationOperation { Type: { } type }
+            && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, resolverType);
+
+        private static bool CanBeResolverHelper(IMethodSymbol method) =>
+            method.MethodKind == MethodKind.LocalFunction || method.DeclaredAccessibility == Accessibility.Private;
 
         // Nobody outside can ask the method, and every use makes it a resolver or hands its answer on as a resolver's own.
-        private static bool AnswersResolversOnly(Compilation compilation, IMethodSymbol method, HashSet<ISymbol> asked)
+        private static bool AnswersResolversOnly(Compilation compilation, INamedTypeSymbol? resolverType, IMethodSymbol method)
         {
-            if (method.MethodKind != MethodKind.LocalFunction && method.DeclaredAccessibility != Accessibility.Private)
+            if (!CanBeResolverHelper(method))
             {
                 return false;
             }
 
-            if (!asked.Add(method.OriginalDefinition))
+            var cache = ResolversOnlyCache.GetValue(compilation, static _ => new ConcurrentDictionary<IMethodSymbol, bool>(SymbolEqualityComparer.Default));
+            var key = method.OriginalDefinition;
+            if (cache.TryGetValue(key, out var cached))
             {
-                return true;
+                return cached;
             }
 
-            IEnumerable<SimpleNameSyntax> names = ProgramIndex.Of(compilation).Names.TryGetValue(method.Name, out var found) ? found : Enumerable.Empty<SimpleNameSyntax>();
-            var used = false;
-            foreach (var name in names.Where(name => !name.IsPartOfStructuredTrivia()))
+            var search = new ResolverSearch(compilation, resolverType, cache);
+            var hitCycle = false;
+            var answer = search.Check(method, ref hitCycle);
+            if (answer)
             {
-                var model = CompilationModels.Of(compilation, name.SyntaxTree);
-                var info = model.GetSymbolInfo(name);
-                var named = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
-                if (!SymbolEqualityComparer.Default.Equals(named?.OriginalDefinition, method.OriginalDefinition))
-                {
-                    continue;
-                }
+                search.CommitTrue();
+            }
 
-                SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
-                if (node.Parent is InvocationExpressionSyntax invocation && ReferenceEquals(invocation.Expression, node))
-                {
-                    if (model.GetOperation(invocation) is not { } call || !HandedToResolver(compilation, model, call, asked))
-                    {
-                        return false;
-                    }
-                }
-                else if (!IsResolver(compilation, model.GetOperation(node)?.Parent))
+            return answer;
+        }
+
+        private sealed class ResolverSearch
+        {
+            private readonly Compilation _compilation;
+            private readonly INamedTypeSymbol? _resolverType;
+            private readonly ConcurrentDictionary<IMethodSymbol, bool> _cache;
+            private readonly HashSet<IMethodSymbol> _active = new(SymbolEqualityComparer.Default);
+            private readonly HashSet<IMethodSymbol> _provisionalTrue = new(SymbolEqualityComparer.Default);
+
+            public ResolverSearch(Compilation compilation, INamedTypeSymbol? resolverType, ConcurrentDictionary<IMethodSymbol, bool> cache)
+            {
+                _compilation = compilation;
+                _resolverType = resolverType;
+                _cache = cache;
+            }
+
+            public bool Check(IMethodSymbol method, ref bool hitCycle)
+            {
+                if (!CanBeResolverHelper(method))
                 {
                     return false;
                 }
 
-                used = true;
-            }
-
-            return used;
-        }
-
-        // The answer is returned unchanged by a resolver, or by a method that is one in the same sense.
-        private static bool HandedToResolver(Compilation compilation, SemanticModel model, IOperation call, HashSet<ISymbol> asked)
-        {
-            var current = call;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
-            if (current.Parent is not IReturnOperation returned)
-            {
-                return false;
-            }
-
-            for (var up = returned.Parent; up is not null; up = up.Parent)
-            {
-                if (up is IAnonymousFunctionOperation lambda)
+                var key = method.OriginalDefinition;
+                if (_cache.TryGetValue(key, out var cached))
                 {
-                    return IsResolver(compilation, lambda.Parent);
+                    return cached;
+                }
+
+                if (_provisionalTrue.Contains(key) || !_active.Add(key))
+                {
+                    hitCycle = true;
+                    return true;
+                }
+
+                var localHitCycle = false;
+                var answer = CheckAllUses(method, key, ref localHitCycle);
+                _active.Remove(key);
+                if (!answer)
+                {
+                    _cache.TryAdd(key, value: false);
+                    return false;
+                }
+
+                if (localHitCycle)
+                {
+                    _provisionalTrue.Add(key);
+                    hitCycle = true;
+                }
+                else
+                {
+                    _cache.TryAdd(key, value: true);
+                }
+
+                return true;
+            }
+
+            public void CommitTrue()
+            {
+                foreach (var symbol in _provisionalTrue)
+                {
+                    _cache.TryAdd(symbol, value: true);
                 }
             }
 
-            return model.GetEnclosingSymbol(call.Syntax.SpanStart) is IMethodSymbol outer && AnswersResolversOnly(compilation, outer, asked);
+            private bool CheckAllUses(IMethodSymbol method, IMethodSymbol key, ref bool hitCycle)
+            {
+                var names = CandidateNames(method);
+                if (names.Count == 0)
+                {
+                    return false;
+                }
+
+                var used = false;
+                foreach (var name in names)
+                {
+                    if (name.IsPartOfStructuredTrivia())
+                    {
+                        continue;
+                    }
+
+                    var model = CompilationModels.Of(_compilation, name.SyntaxTree);
+                    var info = model.GetSymbolInfo(name);
+                    var named = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+                    if (!SymbolEqualityComparer.Default.Equals(named?.OriginalDefinition, key))
+                    {
+                        continue;
+                    }
+
+                    SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
+                    if (node.Parent is InvocationExpressionSyntax invocation && ReferenceEquals(invocation.Expression, node))
+                    {
+                        if (model.GetOperation(invocation) is not { } call || !HandedToResolver(model, call, ref hitCycle))
+                        {
+                            return false;
+                        }
+                    }
+                    else if (!IsResolver(_resolverType, model.GetOperation(node)?.Parent))
+                    {
+                        return false;
+                    }
+
+                    used = true;
+                }
+
+                return used;
+            }
+
+            private IReadOnlyList<SimpleNameSyntax> CandidateNames(IMethodSymbol method)
+            {
+                var index = ProgramIndex.Of(_compilation);
+                if (method.MethodKind == MethodKind.LocalFunction && method.DeclarationsIn(_compilation) is [var declaration])
+                {
+                    return index.NamesInTree(declaration.SyntaxTree, method.Name);
+                }
+
+                return index.Names.TryGetValue(method.Name, out var found) ? found : Array.Empty<SimpleNameSyntax>();
+            }
+
+            // The answer is returned unchanged by a resolver, or by a method that is one in the same sense.
+            private bool HandedToResolver(SemanticModel model, IOperation call, ref bool hitCycle)
+            {
+                var current = call;
+                while (current.Parent is IConversionOperation or IParenthesizedOperation)
+                {
+                    current = current.Parent;
+                }
+
+                if (current.Parent is not IReturnOperation returned)
+                {
+                    return false;
+                }
+
+                for (var up = returned.Parent; up is not null; up = up.Parent)
+                {
+                    if (up is IAnonymousFunctionOperation lambda)
+                    {
+                        return IsResolver(_resolverType, lambda.Parent);
+                    }
+                }
+
+                return model.GetEnclosingSymbol(call.Syntax.SpanStart) is IMethodSymbol outer && Check(outer, ref hitCycle);
+            }
         }
 
         // `items.Where(x => filter?.Invoke(x) ?? true)`: without a filter every item stays. Where the answer goes decides which

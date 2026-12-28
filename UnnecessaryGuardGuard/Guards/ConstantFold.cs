@@ -110,7 +110,12 @@ namespace UnnecessaryGuardGuard.Guards
                 frames.RemoveAt(last);
                 if (frame.Kind == FoldFrameKind.Eval)
                 {
-                    ExpandFoldNode(frame.Operation!, variable, value, frames, values);
+                    ExpandFoldNode(
+                        frame.Operation ?? throw new System.Diagnostics.UnreachableException("An Eval fold frame always carries an operation."),
+                        variable,
+                        value,
+                        frames,
+                        values);
                 }
                 else
                 {
@@ -181,7 +186,12 @@ namespace UnnecessaryGuardGuard.Guards
                     values.Add(right.IsNumber ? Folded.OfNumber(-right.Number) : Folded.Unknown);
                     break;
                 case FoldFrameKind.Pattern:
-                    values.Add(right.IsKnown ? Pattern(frame.Pattern!, right) : Folded.Unknown);
+                    values.Add(
+                        right.IsKnown
+                            ? Pattern(
+                                frame.Pattern ?? throw new System.Diagnostics.UnreachableException("A Pattern fold frame always carries a pattern."),
+                                right)
+                            : Folded.Unknown);
                     break;
                 case FoldFrameKind.Binary:
                     last = values.Count - 1;
@@ -255,7 +265,11 @@ namespace UnnecessaryGuardGuard.Guards
                 frames.RemoveAt(last);
                 if (kind == FoldFrameKind.Pattern)
                 {
-                    ExpandPatternNode(pattern!, subject, frames, values);
+                    ExpandPatternNode(
+                        pattern ?? throw new System.Diagnostics.UnreachableException("A Pattern frame always carries a pattern."),
+                        subject,
+                        frames,
+                        values);
                 }
                 else
                 {

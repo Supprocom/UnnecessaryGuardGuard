@@ -158,10 +158,11 @@ namespace UnnecessaryGuardGuard.Typing
 
         // IDictionary's own contract: its enumerator yields DictionaryEntry.
         private bool IsEntryOfDictionary(ITypeSymbol? collection, ITypeSymbol? variable) =>
-            SymbolEqualityComparer.Default.Equals(variable, _entry)
+            _dictionary is { } dictionary
+            && SymbolEqualityComparer.Default.Equals(variable, _entry)
             && collection is not null
-            && (SymbolEqualityComparer.Default.Equals(collection, _dictionary)
-                || (collection.TypeKind == TypeKind.Interface && collection.AllInterfaces.Contains(_dictionary!, SymbolEqualityComparer.Default)));
+            && (SymbolEqualityComparer.Default.Equals(collection, dictionary)
+                || (collection.TypeKind == TypeKind.Interface && collection.AllInterfaces.Contains(dictionary, SymbolEqualityComparer.Default)));
 
         private bool IsRead(IOperation operation) =>
             operation switch
