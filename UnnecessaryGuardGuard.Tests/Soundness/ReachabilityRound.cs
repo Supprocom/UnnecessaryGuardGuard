@@ -96,13 +96,13 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     .Select(d => (Report: d, Span: FullFacts.Find(spans, d)))
                     .Where(item => item.Span is { GuardIndex: >= 0 })
                     .ToList();
-                if (reports.Any(item => string.Equals(item.Report.Id, reportId, StringComparison.Ordinal) && item.Span!.GuardIndex == guard && (part < 0 || item.Span.PartIndex == part)))
+                if (reports.Any(item => string.Equals(item.Report.Id, reportId, StringComparison.Ordinal) && item.Span!.GuardIndex == guard && (part < 0 || (item.Span.PartIndex == part && item.Span.SubPartIndex == (edit.SubPartIndex ?? -1)))))
                 {
                     return null;
                 }
 
                 var hiders = reports
-                    .Where(item => item.Span!.GuardIndex != guard && (item.Report.Id is "UGG1001" or "UGG1002") && !current.Contains((item.Span.GuardIndex, item.Span.PartIndex))
+                    .Where(item => item.Span!.GuardIndex != guard && item.Span.SubPartIndex < 0 && (item.Report.Id is "UGG1001" or "UGG1002") && !current.Contains((item.Span.GuardIndex, item.Span.PartIndex))
                         && inFront.Contains(item.Span.GuardIndex))
                     .ToList();
                 bool progressed = false;

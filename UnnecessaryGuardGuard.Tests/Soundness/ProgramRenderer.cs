@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -325,31 +326,120 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 return;
             }
 
-            var kept = baseKept.Where(index => !edit.RemovedParts.Contains(index)).ToList();
+            List<string> kept = KeptPartTexts(guard, baseKept, edit);
             if (edit.OnlyWhen is null)
             {
                 if (kept.Count > 0)
                 {
-                    RenderCondition(text, guard, indent, state, kept);
+                    RenderConditionTexts(text, guard, indent, state, kept);
                 }
 
                 return;
             }
 
             string all = string.Join(" || ", baseKept.Select(index => guard.Parts[index]));
-            string rest = string.Join(" || ", kept.Select(index => guard.Parts[index]));
+            string rest = string.Join(" || ", kept);
             string condition = kept.Count == 0
                 ? "!(" + edit.OnlyWhen + ") && (" + all + ")"
                 : "(" + edit.OnlyWhen + ") ? (" + rest + ") : (" + all + ")";
             text.Append(indent).Append("if (").Append(condition).Append(") ").Append(ActionText(guard, state)).Append('\n');
         }
 
+        private static List<string> KeptPartTexts(GuardItem guard, List<int> baseKept, ProgramEdit edit) =>
+            edit.SubPartIndex is not null
+                ? baseKept.Select(index => ReplacePart(guard.Parts[index], index, edit)).OfType<string>().ToList()
+                : baseKept.Where(index => !edit.RemovedParts.Contains(index)).Select(index => guard.Parts[index]).ToList();
+
+        private static string? ReplacePart(string part, int index, ProgramEdit edit)
+        {
+            if (edit.SubPartIndex is not { } subIndex || !edit.RemovedParts.Contains(index))
+            {
+                return part;
+            }
+
+            List<(int Offset, int Length)> conjuncts = SplitConjuncts(part);
+            if (subIndex < 0 || subIndex >= conjuncts.Count)
+            {
+                throw new InvalidOperationException("Sub-part index is out of range for guard part: " + part);
+            }
+
+            if (edit.SubPartValue)
+            {
+                var remaining = new List<string>(conjuncts.Count - 1);
+                for (int i = 0; i < conjuncts.Count; i++)
+                {
+                    if (i != subIndex)
+                    {
+                        remaining.Add(part.Substring(conjuncts[i].Offset, conjuncts[i].Length));
+                    }
+                }
+
+                return remaining.Count == 0 ? "true" : string.Join(" && ", remaining);
+            }
+
+            if (subIndex == 0)
+            {
+                return null;
+            }
+
+            var replaced = new List<string>(conjuncts.Count);
+            for (int i = 0; i < conjuncts.Count; i++)
+            {
+                replaced.Add(i == subIndex ? "false" : part.Substring(conjuncts[i].Offset, conjuncts[i].Length));
+            }
+
+            return string.Join(" && ", replaced);
+        }
+
+        private static List<(int Offset, int Length)> SplitConjuncts(string part)
+        {
+            var conjuncts = new List<(int Offset, int Length)>();
+            if (!part.Contains(" && ", StringComparison.Ordinal))
+            {
+                return conjuncts;
+            }
+
+            int start = 0;
+            int depth = 0;
+            int i = 0;
+            while (i <= part.Length - 4)
+            {
+                char ch = part[i];
+                if (ch == '(')
+                {
+                    depth++;
+                    i++;
+                }
+                else if (ch == ')')
+                {
+                    depth--;
+                    i++;
+                }
+                else if (depth == 0 && ch == ' ' && part[i + 1] == '&' && part[i + 2] == '&' && part[i + 3] == ' ')
+                {
+                    conjuncts.Add((start, i - start));
+                    i += 4;
+                    start = i;
+                }
+                else
+                {
+                    i++;
+                }
+            }
+
+            if (conjuncts.Count > 0)
+            {
+                conjuncts.Add((start, part.Length - start));
+            }
+
+            return conjuncts;
+        }
+
         private static void RenderCondition(StringBuilder text, GuardItem guard, string indent, RenderState state, List<int> kept)
         {
             text.Append(indent).Append("if (");
-            IEnumerable<int> indexes = kept;
             bool first = true;
-            foreach (int index in indexes)
+            foreach (int index in kept)
             {
                 if (!first)
                 {
@@ -357,11 +447,43 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 }
 
                 first = false;
-                state.Spans?.Add(new PartSpan(state.Program, state.GuardIndex, index, text.Length, guard.Parts[index].Length));
-                text.Append(guard.Parts[index]);
+                string part = guard.Parts[index];
+                if (state.Spans is not null)
+                {
+                    int partStart = text.Length;
+                    state.Spans.Add(new PartSpan(state.Program, state.GuardIndex, index, partStart, part.Length));
+                    AddSubPartSpans(state, index, part, partStart);
+                }
+
+                text.Append(part);
             }
 
             text.Append(") ").Append(ActionText(guard, state)).Append('\n');
+        }
+
+        private static void RenderConditionTexts(StringBuilder text, GuardItem guard, string indent, RenderState state, List<string> kept)
+        {
+            text.Append(indent).Append("if (");
+            for (int i = 0; i < kept.Count; i++)
+            {
+                if (i > 0)
+                {
+                    text.Append(" || ");
+                }
+
+                text.Append(kept[i]);
+            }
+
+            text.Append(") ").Append(ActionText(guard, state)).Append('\n');
+        }
+
+        private static void AddSubPartSpans(RenderState state, int partIndex, string part, int partStart)
+        {
+            List<(int Offset, int Length)> conjuncts = SplitConjuncts(part);
+            for (int sub = 0; sub < conjuncts.Count; sub++)
+            {
+                state.Spans?.Add(new PartSpan(state.Program, state.GuardIndex, partIndex, partStart + conjuncts[sub].Offset, conjuncts[sub].Length, isCall: false, subPartIndex: sub));
+            }
         }
 
         // With instrumentation the exit of a guard records that it was taken, in the original and in every variant alike.
