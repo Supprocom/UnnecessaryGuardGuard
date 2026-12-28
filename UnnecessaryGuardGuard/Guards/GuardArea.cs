@@ -1,6 +1,9 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
@@ -36,7 +39,9 @@ namespace UnnecessaryGuardGuard.Guards
             using var dials = state.Dials.Enter();
             foreach (IOperation block in batch.OperationBlocks)
             {
-                if (state.IsAnalyzed(block.Syntax.SyntaxTree) && block.SemanticModel is { } model)
+                if (state.IsAnalyzed(block.Syntax.SyntaxTree)
+                    && block.SemanticModel is { } model
+                    && (!state.IsTestProjectOnly || HasPotentialTestSkipOrSwallow(block.Syntax)))
                 {
                     _ = state.FindAll(block, model, batch.OwningSymbol);
                 }
@@ -66,6 +71,12 @@ namespace UnnecessaryGuardGuard.Guards
             UggCompilationState state,
             System.Action<Diagnostic> reportDiagnostic)
         {
+            if (state.IsTestProjectOnly)
+            {
+                EmitTestProjectBlock(block, model, owner, state, reportDiagnostic);
+                return;
+            }
+
             if (state.HasBoundaryAttribute && owner is IMethodSymbol method && Boundaries.IsBoundary(method))
             {
                 state.Boundaries.TryAdd(method.ToDisplayString(), value: 0);
@@ -112,6 +123,141 @@ namespace UnnecessaryGuardGuard.Guards
                     listedObserver(new NarrowingSite(CreateListedDiagnostic(listed), StatusOf(listed.Columns.Rule), listed.Columns.Rule));
                 }
             }
+        }
+
+        private static void EmitTestProjectBlock(
+            IOperation block,
+            SemanticModel model,
+            ISymbol owner,
+            UggCompilationState state,
+            Action<Diagnostic> reportDiagnostic)
+        {
+            var earlyExits = owner is IMethodSymbol method
+                ? TestProjectEarlyExits.Find(block, method, state)
+                : ImmutableArray<TestProjectEarlyExitSite>.Empty;
+            HashSet<SyntaxNode>? handledIfs = null;
+            if (!earlyExits.IsEmpty)
+            {
+                handledIfs = new HashSet<SyntaxNode>();
+                foreach (var exit in earlyExits)
+                {
+                    handledIfs.Add(exit.Syntax);
+                    EmitTestProjectDiagnostic(CreateEarlyExitDiagnostic(exit, owner), isInfo: false, state, reportDiagnostic);
+                }
+            }
+
+            if (HasPotentialTestSkipOrSwallow(block.Syntax))
+            {
+                var found = state.FindAll(block, model, owner);
+                foreach (var guard in found.NarrowingOnly.IsDefault ? found.Guards : found.Guards.AddRange(found.NarrowingOnly))
+                {
+                    if (guard.Kind is GuardKind.Skip or GuardKind.Swallow
+                        && (guard.Kind != GuardKind.Skip || handledIfs is null || !handledIfs.Contains(guard.Node))
+                        && guard.Columns.Reported
+                        && !guard.Exempt)
+                    {
+                        EmitTestProjectDiagnostic(CreateGuardDiagnostic(guard), isInfo: guard.Columns.UnprovenMaybe, state, reportDiagnostic);
+                    }
+                }
+            }
+        }
+
+        private static void EmitTestProjectDiagnostic(
+            Diagnostic diagnostic,
+            bool isInfo,
+            UggCompilationState state,
+            Action<Diagnostic> reportDiagnostic)
+        {
+            var belowWarning = isInfo
+                || state.Sink.EffectiveSeverity(diagnostic) is not { } severity
+                || severity < DiagnosticSeverity.Warning;
+            if (belowWarning)
+            {
+                _ = state.Sink.TryCoverOnly(diagnostic);
+            }
+            else
+            {
+                _ = state.Sink.Report(diagnostic, reportDiagnostic);
+            }
+        }
+
+        private static Diagnostic CreateEarlyExitDiagnostic(TestProjectEarlyExitSite exit, ISymbol owner)
+        {
+            var properties = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+            properties[DiagnosticProperties.SiteMember] = MemberName(owner);
+            properties[DiagnosticProperties.SiteKind] = GuardKinds.Name(GuardKind.Skip);
+            properties[DiagnosticProperties.SiteConditionHash] = StableHash.OfCondition(exit.Syntax.Condition.ToString());
+            properties[DiagnosticProperties.SiteCode] = DivertingCode(exit.Syntax, DivertsInElse(exit.Syntax));
+            properties[DiagnosticProperties.SiteFailing] = "unknown";
+            properties[DiagnosticProperties.SiteTrace] = "none";
+            properties[DiagnosticProperties.SiteChain] = string.Empty;
+            properties[DiagnosticProperties.SiteValue] = "none";
+            properties[DiagnosticProperties.SiteRule] = TraceRule.TracelessPrefix + "test-early-exit";
+            return Diagnostic.Create(
+                UggDescriptors.SkipWithoutOverride,
+                exit.Location,
+                properties.ToImmutable(),
+                exit.IsContinue ? TestProjectEarlyExits.ContinueMessage : TestProjectEarlyExits.ReturnMessage);
+        }
+
+        private static bool HasPotentialTestSkipOrSwallow(SyntaxNode syntax)
+        {
+            bool hasForEach = false;
+            bool hasWhere = false;
+            foreach (var node in syntax.DescendantNodesAndSelf())
+            {
+                if (node is IfStatementSyntax or CatchClauseSyntax or SwitchStatementSyntax or SwitchExpressionSyntax)
+                {
+                    return true;
+                }
+
+                if (node is ForEachStatementSyntax)
+                {
+                    hasForEach = true;
+                }
+                else if (node is SimpleNameSyntax { Identifier.ValueText: nameof(Enumerable.Where) })
+                {
+                    hasWhere = true;
+                }
+
+                if (hasForEach && hasWhere)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool DivertsInElse(IfStatementSyntax statement) =>
+            statement.Else is { Statement: var elseBranch }
+            && !IsBareEarlyExitBranchSyntax(statement.Statement)
+            && IsBareEarlyExitBranchSyntax(elseBranch);
+
+        private static bool IsBareEarlyExitBranchSyntax(StatementSyntax branch)
+        {
+            var last = branch is BlockSyntax block
+                ? (block.Statements.Count > 0 ? block.Statements[block.Statements.Count - 1] : null)
+                : branch;
+            if (last is not (ReturnStatementSyntax or ContinueStatementSyntax))
+            {
+                return false;
+            }
+
+            foreach (var node in branch.DescendantNodes())
+            {
+                if (node is InvocationExpressionSyntax
+                    or ObjectCreationExpressionSyntax
+                    or ImplicitObjectCreationExpressionSyntax
+                    or AwaitExpressionSyntax
+                    or ThrowStatementSyntax
+                    or ThrowExpressionSyntax)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         // A traceless clamp waits for the end of the compilation, when the configuration types are known; the rest are reported now.

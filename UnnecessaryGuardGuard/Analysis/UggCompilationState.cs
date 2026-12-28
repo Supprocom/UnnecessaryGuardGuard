@@ -44,12 +44,12 @@ namespace UnnecessaryGuardGuard.Analysis
             };
             DeclaredLoggers.Declare(compilation, options.AnalyzerConfigOptionsProvider, _limitProblems);
             Policy = new SeverityPolicy(compilation, options.AnalyzerConfigOptionsProvider, build);
-            Sink = new UggDiagnosticSink(overrides, Policy);
+            Sink = new UggDiagnosticSink(overrides, Policy, compilation, options.AnalyzerConfigOptionsProvider, build);
             Facts = new CompilationFacts(compilation, build.IsPackable, GlobalLimits) { ProofObserver = proofObserver, TreeLimits = LimitsFor };
             Guards.ConsoleWriters.Register(compilation, Facts);
             Guards.ImpliedThrows.Register(compilation, this);
             _hasBoundaryAttribute = new Lazy<bool>(() => Analysis.Boundaries.ExistsIn(compilation));
-            HasContractAttributes = Contract.ExistsIn(compilation);
+            HasContractAttributes = !IsTestProjectOnly && Contract.ExistsIn(compilation);
         }
 
         public Compilation Compilation { get; }
@@ -137,6 +137,9 @@ namespace UnnecessaryGuardGuard.Analysis
         public AnalyzerOptions Options { get; }
 
         public BuildProperties Build { get; }
+
+        /// <summary>True when the compilation is a non-packable test project, where only silent skips and swallows are checked.</summary>
+        public bool IsTestProjectOnly => Build.IsTestProject && !Build.IsPackable;
 
         public IOverrideIndex Overrides { get; }
 

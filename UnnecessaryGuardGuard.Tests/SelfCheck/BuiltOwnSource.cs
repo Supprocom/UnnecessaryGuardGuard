@@ -76,8 +76,8 @@ namespace UnnecessaryGuardGuard.Tests.SelfCheck
 
         // The test project stays in the copy and in the solution, with its project file and what that file names, so that the
         // build shows that the targets' errors about test projects (UGG9004, UGG9005) do not fire on ours. Its code is not for
-        // that: UGG skips a test project, no check reads anything from it, and it is several times the size of the projects that
-        // are read. One small file that needs no other stands for it.
+        // that: in a test project UGG checks only for silent skips and swallowed exceptions, the site listing skips test projects,
+        // and the full test suite is several times the size of the other projects. One small file that needs no other stands for it.
         private static void LeaveOneFileOfTheTestProject(string root)
         {
             var project = Path.Combine(root, "UnnecessaryGuardGuard.Tests");

@@ -7,8 +7,8 @@ using Xunit;
 namespace UnnecessaryGuardGuard.Tests.Summary
 {
     /// <summary>
-    /// The skip of a test project rests on the SDK's IsTestProject and IsPackable only (owner rule of 20 Dec 2026: no ruling on a name, so no package-id
-    /// list); the summary has no hint about test framework packages.
+    /// Test-project mode rests on the SDK's IsTestProject and IsPackable only (no package-id list); the summary has no hint about test
+    /// framework packages.
     /// </summary>
     public sealed class TestFrameworkSummaryTests
     {
@@ -21,11 +21,11 @@ namespace UnnecessaryGuardGuard.Tests.Summary
         }
 
         [Fact]
-        public async Task ATestProjectThatIsSkippedGetsTheSkipTextOnlyAsync()
+        public async Task ATestProjectGetsItsOwnSummaryAsync()
         {
             var summary = await SummaryAsync(new HarnessOptions { IsTestProject = true, IsPackable = false }).ConfigureAwait(true);
 
-            Assert.Equal("UnnecessaryGuardGuard: skipped as a test project.", summary);
+            Assert.Equal("UnnecessaryGuardGuard: test project, checked only for silent skips and swallowed exceptions: skip 0, swallow 0; overrides: none.", summary);
         }
 
         [Theory]
@@ -35,9 +35,9 @@ namespace UnnecessaryGuardGuard.Tests.Summary
         {
             var summary = await SummaryAsync(new HarnessOptions { IsTestProject = isTestProject, IsPackable = isPackable }).ConfigureAwait(true);
 
-            Assert.DoesNotContain("not skipped as a test project", summary, StringComparison.Ordinal);
+            Assert.DoesNotContain("test project, checked only for", summary, StringComparison.Ordinal);
             Assert.Contains("generated files not analyzed: 0; limits: ", summary, StringComparison.Ordinal);
-            Assert.EndsWith("snippet-length 60 (default), hardcoded-value-depth 8 (default), throw-helper-depth 3 (default).", summary, StringComparison.Ordinal);
+            Assert.EndsWith("snippet-length 60 (default), hardcoded-value-depth 8 (default), throw-helper-depth 3 (default), solve-entries-per-body 16 (default).", summary, StringComparison.Ordinal);
         }
     }
 }
