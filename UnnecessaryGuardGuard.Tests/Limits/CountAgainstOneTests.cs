@@ -13,12 +13,12 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         private const string Note = "is never negative";
 
         [Theory]
-        [InlineData("public static void M(int[] a) { if (a.Length < 1) throw new ArgumentException(\"e\"); }", "a.Length <= 0")]
-        [InlineData("public static void M(string s) { if (1 > s.Length) throw new ArgumentException(\"e\"); }", "s.Length <= 0")]
-        [InlineData("public static void M(System.Collections.Generic.List<int> a) { if (a.Count >= 1) Console.WriteLine(a); }", "a.Count > 0")]
-        [InlineData("private static int Moves(int[] a) => a.Length;\npublic static void M(int[] a) { if (Moves(a) < 1) throw new ArgumentException(\"e\"); }", "Moves(a) <= 0")]
-        [InlineData("public static void M(int[] a) { var n = a.Length; if (n < 1) throw new ArgumentException(\"e\"); }", "n <= 0")]
-        [InlineData("public static void M(uint x) { if (x < 1) throw new ArgumentException(\"e\"); }", "x <= 0")]
+        [InlineData("public static void M(int[] a) { if (a.Length < 1) return; }", "a.Length <= 0")]
+        [InlineData("public static void M(string s) { if (1 > s.Length) return; }", "s.Length <= 0")]
+        [InlineData("public static void M(System.Collections.Generic.List<int> a) { if (a.Count >= 1) return; }", "a.Count > 0")]
+        [InlineData("private static int Moves(int[] a) => a.Length;\npublic static void M(int[] a) { if (Moves(a) < 1) return; }", "Moves(a) <= 0")]
+        [InlineData("public static void M(int[] a) { var n = a.Length; if (n < 1) return; }", "n <= 0")]
+        [InlineData("public static void M(uint x) { if (x < 1) return; }", "x <= 0")]
         public async Task ATestOfACountAgainstOneNamesTheZeroFormAsync(string members, string zeroForm)
         {
             var message = await MessageAsync(members).ConfigureAwait(true);
@@ -26,11 +26,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Theory]
-        [InlineData("public static void M(int x) { if (x < 1) throw new ArgumentException(\"e\"); }")]
-        [InlineData("public static void M(int[] a) { if (a.Length < 2) throw new ArgumentException(\"e\"); }")]
-        [InlineData("public static void M(int[] a) { if (a.Length <= 1) throw new ArgumentException(\"e\"); }")]
-        [InlineData("public static void M(int[] a, int k) { var n = a.Length; n -= k; if (n < 1) throw new ArgumentException(\"e\"); }")]
-        [InlineData("private static int Balance(int k) => k;\npublic static void M(int k) { if (Balance(k) < 1) throw new ArgumentException(\"e\"); }")]
+        [InlineData("public static void M(int x) { if (x < 1) return; }")]
+        [InlineData("public static void M(int[] a) { if (a.Length < 2) return; }")]
+        [InlineData("public static void M(int[] a) { if (a.Length <= 1) return; }")]
+        [InlineData("public static void M(int[] a, int k) { var n = a.Length; n -= k; if (n < 1) return; }")]
+        [InlineData("private static int Balance(int k) => k;\npublic static void M(int k) { if (Balance(k) < 1) return; }")]
         public async Task OtherTestsKeepTheirMessageAsync(string members)
         {
             var message = await MessageAsync(members).ConfigureAwait(true);
