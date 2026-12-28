@@ -382,7 +382,9 @@ namespace UnnecessaryGuardGuard.Limits
             foreach (var named in Literals.DotNetValuesIn(operand))
             {
                 // .NET gives TimeSpan.Zero a meaning only in some places; BoundByTimeTarget notes it there.
-                if (!Literals.IsZeroTimeSpanValue(ValidityTests.StripConversions(named)!))
+                var unwrapped = ValidityTests.StripConversions(named)
+                    ?? throw new System.Diagnostics.UnreachableException("DotNetValuesIn yields field or property references, so StripConversions cannot return null.");
+                if (!Literals.IsZeroTimeSpanValue(unwrapped))
                 {
                     _store.DotNetValues.Add(named);
                 }

@@ -98,7 +98,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             public void Count(LoudSinkOutcome part, int change)
             {
-                var tally = Parts!;
+                var tally = Parts ?? throw new System.Diagnostics.UnreachableException("Count is only called on questions created with everyPart.");
                 tally.TryGetValue(part, out var count);
                 if (count + change == 0)
                 {
@@ -235,7 +235,8 @@ namespace UnnecessaryGuardGuard.Guards
                     if (!question.Asked)
                     {
                         question.Asked = true;
-                        question.Ask!(question);
+                        var ask = question.Ask ?? throw new System.Diagnostics.UnreachableException("Every queued question is given an Ask action before Open is called.");
+                        ask(question);
                     }
                 }
 
@@ -831,8 +832,9 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (calls.Count > 0)
             {
+                var parts = question.Parts ?? throw new System.Diagnostics.UnreachableException("AskCallers is only used for questions created with everyPart.");
                 question.Complete = true;
-                Traversal.Raise(question, question.Parts!.Keys.First());
+                Traversal.Raise(question, parts.Keys.First());
             }
         }
 
