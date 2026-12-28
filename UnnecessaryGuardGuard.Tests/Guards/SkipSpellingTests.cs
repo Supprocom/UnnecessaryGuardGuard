@@ -15,19 +15,32 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("learner.Offer(page.Seq);", "", true)]
         [InlineData("learner.Offer(page.Seq);", "Console.WriteLine(page.Seq);", false)]
         [InlineData("learner.Offer(page.Seq);", "throw new InvalidOperationException();", false)]
-        [InlineData("kept.Add(page.Seq);", "", false)]
+        [InlineData("kept.Add(page.Seq);", "", true)]
         public async Task EverySpellingOfASkipGetsOneVerdictAsync(string body, string record, bool warns)
+        {
+            var verdicts = await VerdictsOfAllSpellingsAsync(body, record, doc: string.Empty).ConfigureAwait(true);
+            Assert.Equal(Enumerable.Repeat(warns, verdicts.Count), verdicts);
+        }
+
+        [Fact]
+        public async Task EverySpellingOfADocumentedOutputOnlyFilterGetsNoVerdictAsync()
+        {
+            var verdicts = await VerdictsOfAllSpellingsAsync("kept.Add(page.Seq);", "", "/// <summary>Keeps pages with another kind.</summary>\n").ConfigureAwait(true);
+            Assert.Equal(Enumerable.Repeat(false, verdicts.Count), verdicts);
+        }
+
+        private static async Task<System.Collections.Generic.List<bool>> VerdictsOfAllSpellingsAsync(string body, string record, string doc)
         {
             var otherwise = record.Length == 0 ? "" : " else { " + record + " }";
             var before = record.Length == 0 ? "" : record + " ";
             var throws = record.StartsWith("throw", System.StringComparison.Ordinal);
             var spellings = new[]
             {
-                Loop("if (" + Keep + ") { " + body + " }" + otherwise),
-                Loop("if (!(" + Keep + ")) { " + before + (throws ? "" : "continue; ") + "} " + body),
-                Single("if (" + Keep + ") { " + body + " }" + otherwise),
-                Single("if (!(" + Keep + ")) { " + before + (throws ? "" : "return kept; ") + "} " + body),
-                Loop(body, "Enumerable.Where(pages, page => { if (!(" + Keep + ")) { " + before + "return false; } return true; })"),
+                Loop("if (" + Keep + ") { " + body + " }" + otherwise, doc: doc),
+                Loop("if (!(" + Keep + ")) { " + before + (throws ? "" : "continue; ") + "} " + body, doc: doc),
+                Single("if (" + Keep + ") { " + body + " }" + otherwise, doc: doc),
+                Single("if (!(" + Keep + ")) { " + before + (throws ? "" : "return kept; ") + "} " + body, doc: doc),
+                Loop(body, "Enumerable.Where(pages, page => { if (!(" + Keep + ")) { " + before + "return false; } return true; })", doc: doc),
             };
             if (throws)
             {
@@ -41,14 +54,14 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 verdicts.Add(all.Any(d => d.Id.StartsWith("UGG3", System.StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning));
             }
 
-            Assert.Equal(Enumerable.Repeat(warns, spellings.Length), verdicts);
+            return verdicts;
         }
 
-        private static string Loop(string statements, string over = "pages") =>
-            Type("public static List<ulong> Observe(IReadOnlyList<Page> pages, Learner learner) { var kept = new List<ulong>(); foreach (var page in " + over + ") { " + statements + " } return kept; }");
+        private static string Loop(string statements, string over = "pages", string doc = "") =>
+            Type(doc + "public static List<ulong> Observe(IReadOnlyList<Page> pages, Learner learner) { var kept = new List<ulong>(); foreach (var page in " + over + ") { " + statements + " } return kept; }");
 
-        private static string Single(string statements) =>
-            Type("public static List<ulong> Observe(Page page, Learner learner) { var kept = new List<ulong>(); " + statements + " return kept; }");
+        private static string Single(string statements, string doc = "") =>
+            Type(doc + "public static List<ulong> Observe(Page page, Learner learner) { var kept = new List<ulong>(); " + statements + " return kept; }");
 
         private static string Type(string method) =>
             "using System;\nusing System.Collections.Generic;\nusing System.Linq;\npublic sealed record Page(ulong Seq, int Kind);\n"

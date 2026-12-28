@@ -532,7 +532,7 @@ namespace UnnecessaryGuardGuard.Guards
                 && operation is ICatchClauseOperation caught
                 && (ExceptionPaths.LosesByReturning(caught, IsRecording) || ExceptionPaths.LosesByFallingThrough(caught, IsRecording));
             var unprovenMaybe = applied.Reported
-                && (columns.TraceUnproven is not null
+                && ((columns.TraceUnproven is not null && !IsUnprovenFromKnownPredicateFilter(columns, kind, operation))
                     || (!losesException
                         && ((!undocumentedFilter && !IsCheckedLoss(kind, operation, firesWhenConditionFalse))
                             || (kind == GuardKind.Clamp && columns.Phrase is null && columns.OneSided is null)
@@ -608,11 +608,68 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
+            if (_bareSkips.Contains(continuing))
+            {
+                return BypassedOnlyFeedsResult(region);
+            }
+
             var exiting = firesWhenConditionFalse ? continuing.WhenFalse : continuing.WhenTrue;
             var isKeptLocalReturn = exiting is not null && LocalOfTerminalReturn(exiting) is not null;
-            return (SkipExitOf(exiting) == SkipExit.Continue || isKeptLocalReturn)
+            return IsBareExitBranch(exiting)
+                && (SkipExitOf(exiting) == SkipExit.Continue || isKeptLocalReturn)
                 && BypassedOnlyFeedsResult(region, allowTerminalLocalReturn: isKeptLocalReturn);
         }
+
+        private static bool IsBareExitBranch(IOperation? branch)
+        {
+            var current = branch;
+            while (current is IBlockOperation block)
+            {
+                if (block.Operations is not [var only])
+                {
+                    return false;
+                }
+
+                current = only;
+            }
+
+            return current is IBranchOperation or IReturnOperation;
+        }
+
+        private bool IsUnprovenFromKnownPredicateFilter(SiteColumns columns, GuardKind kind, IOperation operation) =>
+            kind == GuardKind.Replace
+            && columns.TraceUnproven is { Reason: UnprovenReason.UnresolvedCall, Kind: UnprovenKind.Reason, Callee: null }
+            && columns.TraceVia is { } traceVia
+            && traceVia.StartsWith("flow=call-unfollowable: ", StringComparison.Ordinal)
+            && operation is ICoalesceOperation
+            {
+                Parent: IReturnOperation
+                {
+                    Parent: IBlockOperation
+                    {
+                        Operations: [_],
+                        Parent: IAnonymousFunctionOperation
+                        {
+                            Parent: IDelegateCreationOperation
+                            {
+                                Parent: IArgumentOperation
+                                {
+                                    Parent: IInvocationOperation asks,
+                                },
+                            },
+                        },
+                    },
+                },
+            } coalesce
+            && IsHardcodedDefaultCoalesce(coalesce)
+            && CoalesceLeftRootIsParameter(coalesce)
+            && IsKnownPredicateConsumer(_model.Compilation, asks.TargetMethod.ReducedFrom ?? asks.TargetMethod);
+
+        private static bool IsKnownPredicateConsumer(Compilation compilation, IMethodSymbol method) =>
+            (string.Equals(method.Name, nameof(Enumerable.Where), StringComparison.Ordinal)
+                && WellKnown.IsLibraryType(method.ContainingType, "System.Linq.Enumerable"))
+            || (string.Equals(method.Name, "RemoveAll", StringComparison.Ordinal)
+                && WellKnown.IsSdkType(compilation, method.ContainingType.OriginalDefinition, "System.Collections.Generic.List`1"));
 
         // The bypassed code only puts the loop's element, or a projection of it, into the collection the method returns: an Add-style call or a store
         // into an element of that collection, an index step, a local computed on the way. Anything else (a write elsewhere, a report, a total) is more.
@@ -1456,8 +1513,7 @@ namespace UnnecessaryGuardGuard.Guards
             var region = BlockOperationsOf(conditional.WhenTrue);
             var handsAny = region.Any(statement => HandsInputOn(statement, conditional.Condition));
             var testsAmount = TestsTheAmountHandedOn(conditional.Condition, region);
-            var gate = !handsAny || testsAmount;
-            if (gate)
+            if (testsAmount || (!handsAny && (FilterDocumentation.Has(_containing) || !BypassedOnlyFeedsResult(region))))
             {
                 return;
             }
@@ -1624,9 +1680,20 @@ namespace UnnecessaryGuardGuard.Guards
             if (dropExit is null || dropBranch is null || IsSearchResultBreak(conditional, divertsWhenFalse, loops)
                 || IsExistenceAnswer(conditional, dropBranch)
                 || ReturnsTheElement(dropBranch, loops)
-                || ReportOnlyBypass.OnlyReports(conditional, region)
-                || (LastBranchOperation(dropBranch) is { BranchKind: BranchKind.Continue } && BypassedOnlyFeedsResult(region)))
+                || ReportOnlyBypass.OnlyReports(conditional, region))
             {
+                return;
+            }
+
+            if (LastBranchOperation(dropBranch) is { BranchKind: BranchKind.Continue }
+                && IsBareExitBranch(dropBranch)
+                && BypassedOnlyFeedsResult(region))
+            {
+                if (!FilterDocumentation.Has(_containing))
+                {
+                    VisitExitOnlySkip(conditional, ifStatement, thenExit, elseExit);
+                }
+
                 return;
             }
 
@@ -2886,9 +2953,14 @@ namespace UnnecessaryGuardGuard.Guards
 
             var outer = _loops;
             _loops = outer.Add(new LoopContext(loop.Locals, isForEach: true, loop.Collection));
-            var handsOn = BlockOperationsOf(loop.Body).Any(statement => HandsInputOn(statement, condition));
+            var loopBody = BlockOperationsOf(loop.Body);
+            var handsOn = loopBody.Any(statement => HandsInputOn(statement, condition));
             _loops = outer;
-            if (!handsOn)
+            var undocumentedOutputOnly = !handsOn
+                && (rejected is null || IsBareExitBranch(rejected))
+                && !FilterDocumentation.Has(_containing)
+                && BypassedOnlyFeedsResult(loopBody);
+            if (!handsOn && !undocumentedOutputOnly)
             {
                 return;
             }
@@ -2898,10 +2970,15 @@ namespace UnnecessaryGuardGuard.Guards
                 GuardKind.Skip,
                 SiteShape.Condition,
                 testsInput: true);
+            var undocumentedFilter = undocumentedOutputOnly && columns.Reported;
             _narrowingOnly.Add(new GuardSite(
                 filter.Syntax, filter, filter.Syntax.GetLocation(), condition.Syntax.ToString(), GuardKind.Skip, Flatten(condition), firesWhenConditionFalse: true,
                 exceptionType: null, _containing, _insideBoundary, exempt: false,
-                columns with { UnprovenMaybe = columns.Reported && (ConditionHasDictionaryLookup(condition) || ConditionHasSetContains(condition) || ConditionHasFloatingPointArithmeticComparison(condition)) }));
+                columns with
+                {
+                    UndocumentedFilter = undocumentedFilter,
+                    UnprovenMaybe = !undocumentedFilter && columns.Reported && (ConditionHasDictionaryLookup(condition) || ConditionHasSetContains(condition) || ConditionHasFloatingPointArithmeticComparison(condition)),
+                }));
         }
 
         // What a predicate tests, and the branch that runs for what it rejects: `p => C`, or `p => { if (D) { ...; return false; } return true; }`.
@@ -3704,7 +3781,10 @@ namespace UnnecessaryGuardGuard.Guards
             || (kind == GuardKind.Clamp && operation is IConditionalOperation saturating && ProvenLoss.IsSaturatingNarrowing(saturating))
             || (kind == GuardKind.Replace && operation is ISwitchExpressionOperation dispatch && IsHardcodedDefaultArm(dispatch))
             || (kind == GuardKind.Replace && operation is ISwitchOperation switchStmt && IsHardcodedDefaultSection(switchStmt))
-            || (kind is GuardKind.Reject or GuardKind.Replace && operation is IConditionalOperation failureCond && DefiniteNarrowingRules.IsIndistinguishableFailureReturn(kind, failureCond, firesWhenConditionFalse, failureCond.Syntax is IfStatementSyntax ? BypassedRegionOf(failureCond) : null, _containing));
+            || (kind is GuardKind.Reject or GuardKind.Replace
+                && operation is IConditionalOperation failureCond
+                && ValidityTests.FailingSide(failureCond.Condition) == FailSide.WhenTrue
+                && DefiniteNarrowingRules.IsIndistinguishableFailureReturn(kind, failureCond, firesWhenConditionFalse, failureCond.Syntax is IfStatementSyntax ? BypassedRegionOf(failureCond) : null, _containing));
 
         private void TryRecordFixedFieldBoolSwitchArmSkip(ISwitchExpressionOperation switchExpression)
         {
@@ -3970,6 +4050,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || IsNegativeIndexGuardForBypassedRead(conditional, firesWhenConditionFalse, region)
                 || (skipExit == SkipExit.Continue && IsBitwiseOrZeroFastPathContinue(conditional, firesWhenConditionFalse, region))
                 || (skipExit == SkipExit.Continue && IsBooleanScanLoopFlagContinue(conditional, firesWhenConditionFalse))
+                || (skipExit == SkipExit.Continue && exitingBranch is not null && ExitingBranchWritesReturnedLocal(exitingBranch))
                 || (skipExit == SkipExit.Return && exitingBranch is not null && IsPureBooleanWalkerPredicateVisit(exitingBranch, region))
                 || RegionIsPureValidator(region)
                 || IsInternalNonStubHelperOrSinkBypass(conditional.Condition, region))
@@ -4000,6 +4081,24 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 return false;
+        }
+
+        private bool ExitingBranchWritesReturnedLocal(IOperation exitingBranch)
+        {
+            if (_body is not { } body || _containing is not IMethodSymbol { ReturnsVoid: false })
+            {
+                return false;
+            }
+
+            var preExit = PreExitStatements(exitingBranch);
+            return !preExit.IsEmpty
+                && preExit.Any(statement =>
+                    statement is IExpressionStatementOperation { Operation: var expr }
+                    && SiteColumnRules.CountedTarget(expr) is ILocalReferenceOperation { Local: var local }
+                    && body.DescendantsAndSelf().OfType<IReturnOperation>().Any(returned =>
+                        returned.ReturnedValue is { } value
+                        && value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(read =>
+                            SymbolEqualityComparer.Default.Equals(read.Local, local))));
         }
 
         private static bool RegionReferencesAnyStateOrInput(System.Collections.Generic.List<IOperation> region) =>

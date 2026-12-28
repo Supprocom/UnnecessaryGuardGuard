@@ -528,7 +528,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1998Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1998", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source1998);
 
-        // CC-1999: what the early return passes over only fills the returned local.
+        // CC-1999: what the early return passes over only fills the returned local, in a method without XML documentation (0.1.3 filter documentation rule: UGG3105 Warning).
         private const string Source1999 =
             """"
             #nullable enable
@@ -544,7 +544,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     {
                         ArgumentNullException.ThrowIfNull(learner);
                         var kept = new List<ulong>();
-                        if (kind == 2)   // <- MUST-NOT-FIRE here
+                        if (kind == 2)   // <- MUST-FIRE here
                         {
                             return kept;
                         }
@@ -559,7 +559,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-1999")]
         public Task CC1999Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-1999", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source1999);
+            CanonicalCaseHarness.VerifyAsync("CC-1999", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source1999);
 
         // CC-2196: the sink writes a file through .NET and prints.
         private const string Source2196 =
