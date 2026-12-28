@@ -2452,9 +2452,50 @@ namespace UnnecessaryGuardGuard.Limits
                     {
                         _store.LiteralBounds.Add(new LiteralBoundSite(compOrigin.Syntax.GetLocation(), Literals.TextOf(compOrigin), "refusal", compBound.PendingFields, Provenance.Unknown, guardLocation, WrittenProperty: null, IsRefusal: true, ContainingType: containingType, Origin: compOrigin));
                     }
+                    else
+                    {
+                        NoteRefusalParameterDefault(left, right, isEquality, flow);
+                    }
                 }
             }
         }
+
+        // TrySplit returns false when both sides are from properties or parameters (for example a.Length > max),
+        // which would otherwise skip a named-source parameter default that CollectParameter leaves to its bound uses.
+        private void NoteRefusalParameterDefault(IOperation left, IOperation right, bool isEquality, ValueFlow flow)
+        {
+            if (!IsRefusalBoundType(left, right, isEquality))
+            {
+                return;
+            }
+
+            var leftProvenance = flow.Classify(left);
+            var rightProvenance = flow.Classify(right);
+            IParameterSymbol? parameter = null;
+            if (rightProvenance.DefaultOf is { } rightDefault && leftProvenance.DefaultOf is null && !leftProvenance.IsLiteral)
+            {
+                parameter = rightDefault.OriginalDefinition;
+            }
+            else if (leftProvenance.DefaultOf is { } leftDefault && rightProvenance.DefaultOf is null && !rightProvenance.IsLiteral)
+            {
+                parameter = leftDefault.OriginalDefinition;
+            }
+
+            if (parameter is not null && HasNamedParameterDefault(parameter))
+            {
+                _store.ParameterDefaults.Add(new ParameterDefaultSite(parameter, "refusal"));
+            }
+        }
+
+        private bool HasNamedParameterDefault(IParameterSymbol parameter) =>
+            IsNumericOrTimeSpan(UnwrapNullableType(parameter.Type))
+            && parameter.DeclarationsIn(_state.Compilation).FirstOrDefault()?.GetSyntax() is ParameterSyntax { Default.Value: { } value }
+            && _state.IsAnalyzed(value.SyntaxTree)
+            && _state.GetSemanticModel(value.SyntaxTree).GetOperation(value) is { } defaultOp
+            && !ConstantReads.IsNull(defaultOp)
+            && !IsDefaultNotZeroNumber(defaultOp)
+            && !IsNamedZero(defaultOp)
+            && !IsLiteralInitializer(defaultOp, dotNetNamedClears: !ConfigurationTypes.IsMemberOf(parameter.ContainingSymbol, ConfigurationTypes.Of(_state.Compilation)));
 
         private void RecordRefusalBound(
             IOperation valueOperation,
