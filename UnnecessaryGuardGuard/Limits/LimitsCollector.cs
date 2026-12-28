@@ -571,7 +571,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             _store.LiteralBounds.Add(new LiteralBoundSite(
-                origin.Syntax.GetLocation(),
+                (SizeofBound.CastEnum(origin) is not null ? ValidityTests.StripConversions(origin) ?? origin : origin).Syntax.GetLocation(),
                 Literals.TextOf(origin),
                 "quantity check",
                 bound.PendingFields,
@@ -904,7 +904,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             _store.LiteralBounds.Add(new LiteralBoundSite(
-                origin.Syntax.GetLocation(),
+                (SizeofBound.CastEnum(origin) is not null ? ValidityTests.StripConversions(origin) ?? origin : origin).Syntax.GetLocation(),
                 Literals.TextOf(origin),
                 candidate.Position,
                 provenance.PendingFields,
@@ -1076,7 +1076,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             _store.LiteralBounds.Add(new LiteralBoundSite(
-                origin.Syntax.GetLocation(),
+                (SizeofBound.CastEnum(origin) is not null ? ValidityTests.StripConversions(origin) ?? origin : origin).Syntax.GetLocation(),
                 Literals.TextOf(origin),
                 "duration",
                 flow.Classify(timeSpanOp).PendingFields,

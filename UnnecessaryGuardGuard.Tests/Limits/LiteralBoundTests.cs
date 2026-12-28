@@ -332,7 +332,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     throw new InvalidDataException("overflow");
                 }
 
-                if (items.Count > sizeof(ulong) * 8)
+                if (items.Count > {|UGG7006:sizeof(ulong) * 8|})
                 {
                     throw new InvalidDataException("word bits");
                 }
