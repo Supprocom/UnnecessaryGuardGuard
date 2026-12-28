@@ -6343,7 +6343,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     foreach (VariableDeclaratorSyntax value7 in value3)
                     {
-                        if (value2.GetDeclaredSymbol(value7, value6)   // <- MUST-NOT-FIRE here
+                        if (value2.GetDeclaredSymbol(value7, value6)   // <- MUST-FIRE here
                             is not ILocalSymbol value8
                             || !Name2.Name3.Name4(
                                 value8.Type,
@@ -8457,13 +8457,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Source1177,
                 roslynReferences: true);
 
-        // Corrected 2026-12-21 (Overwatch confirmation to 20261221T215645Z-0ca9a19e): bypassed body only adds a projection of the element to the output builder parameter (owner 20 Dec 18:59Z / Overwatch 19:40Z rule, 4e35f58).
+        // Corrected 2026-12-28: bypassed body only adds a projection of the element to the output builder parameter, with no XML <summary>; the 2026-12-21 ruling did not say the filter is documented, so under the 0.1.3 filter documentation rule UGG3105 Warning is expected.
         [Fact(DisplayName = "CC-1178")]
         public Task CC1178Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1178",
-                CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoClass3,
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.SilentSkip,
                 Source1178,
                 roslynReferences: true);
 

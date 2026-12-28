@@ -7399,12 +7399,13 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Source0739,
                 roslynReferences: true);
 
+        // Why (0.1.3 undocumented output-only filter rule): undocumented output-only continue filters emit UGG3105 Warning (matching OutputOnlySkipTests and CC-1578..1579).
         [Fact(DisplayName = "CC-1580")]
         public Task CC1580Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-1580",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.RightDropWarning,
+                CanonicalCaseHarness.Expectation.SilentSkip,
                 Source1580,
                 roslynReferences: true);
     }
