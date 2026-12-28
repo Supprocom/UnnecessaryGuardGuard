@@ -71,7 +71,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 Guard(
                     "t is null", "t == null", "u is null", "u == null", "made is null", "s is null", "s == null", "w is null", "o is null", "arr == null",
                     "s is not null", "o is not null", "t is not null", "arr is not null", "s?.Length == 0", "w?.Length > 1", "u.Length == 0", "t.Length < 1"),
-                Store(type, "t.Length + u.Length + made.Length + (s?.Length ?? 0) + (w?.Length ?? 0)"),
+                Store(type, "t.Length + u.Length + made.Length + ObserveString(s) + ObserveString(w)"),
                 Guard("t is null", "u is null", "made is null", "s is null", "w is null", "s == null", "arr is null", "o == null"),
             };
             return new ProgramSpec(name, type, items) { Shape = "null-state", Members = members };

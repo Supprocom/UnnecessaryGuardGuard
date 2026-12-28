@@ -85,6 +85,15 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                     return text.ToString();
                 }
 
+                public static int ObserveString(string? value) => value is null ? 0 : value.Length;
+
+                public static int ObservePresence(object? value, int score) => value is null ? 0 : score;
+
+                public static int ObserveNullableInt(int? value) => value ?? 0;
+
+                public static int ObserveProbe(bool present) =>
+                    ObserveString(present ? "a" : null) + ObservePresence(present ? "b" : null, present ? 1 : 0) + ObserveNullableInt(present ? (int?)1 : null);
+
             """;
 
         public static int PreludeLength => Prelude.Length;
