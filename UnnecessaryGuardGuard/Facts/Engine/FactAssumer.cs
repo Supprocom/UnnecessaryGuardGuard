@@ -388,6 +388,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             BinaryOperatorKind effective = truth ? kind : FactRelations.Negate(kind);
             FloatInterval leftRange = leftFact.FloatRange;
             FloatInterval rightRange = rightFact.FloatRange;
+            if (!narrowed.IsBottom && IsStrictRangeImpossible(effective, leftRange, rightRange))
+            {
+                return NarrowImpossibleStrictFloatRange(narrowed, left, leftClasses, right, rightClasses, truth);
+            }
+
             if (truth || rightClasses.Intersect(FloatClass.NaN).IsEmpty)
             {
                 narrowed = NarrowFloatRange(narrowed, left, RangeAllowed(effective, rightRange));
@@ -399,6 +404,42 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             }
 
             return narrowed;
+        }
+
+        // Strict `<` and `>` over closed float intervals: when left's lower bound is already >= right's upper bound
+        // (for `<`) or left's upper bound is already <= right's lower bound (for `>`), no non-NaN pair satisfies it.
+        private static bool IsStrictRangeImpossible(BinaryOperatorKind effective, FloatInterval leftRange, FloatInterval rightRange) =>
+            !leftRange.IsEmpty
+            && !rightRange.IsEmpty
+            && ((effective == BinaryOperatorKind.LessThan && leftRange.Lo >= rightRange.Hi)
+                || (effective == BinaryOperatorKind.GreaterThan && leftRange.Hi <= rightRange.Lo));
+
+        private FactState NarrowImpossibleStrictFloatRange(
+            FactState narrowed,
+            IOperation left,
+            FloatClass leftClasses,
+            IOperation right,
+            FloatClass rightClasses,
+            bool truth)
+        {
+            if (truth)
+            {
+                return narrowed.AsBottom();
+            }
+
+            bool leftNoNaN = leftClasses.Intersect(FloatClass.NaN).IsEmpty;
+            bool rightNoNaN = rightClasses.Intersect(FloatClass.NaN).IsEmpty;
+            if (leftNoNaN && rightNoNaN)
+            {
+                return narrowed.AsBottom();
+            }
+
+            if (rightNoNaN)
+            {
+                return NarrowFloatRange(narrowed, left, FloatInterval.Empty);
+            }
+
+            return leftNoNaN ? NarrowFloatRange(narrowed, right, FloatInterval.Empty) : narrowed;
         }
 
         // The values a comparison with a value in the other range allows; NaN is the classes' business.
