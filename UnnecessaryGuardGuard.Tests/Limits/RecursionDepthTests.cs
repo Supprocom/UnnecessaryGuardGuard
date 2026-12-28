@@ -14,7 +14,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         {
             var all = await RunAsync(members).ConfigureAwait(true);
             return all
-                .Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal))
+                .Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal) && !d.Properties.ContainsKey(Analysis.DiagnosticProperties.DotNetValue))
                 .OrderBy(d => d.Location.SourceSpan.Start)
                 .Select(d => d.Id + ":" + d.Location.SourceTree?.GetText(TestContext.Current.CancellationToken).ToString(d.Location.SourceSpan))
                 .ToList();

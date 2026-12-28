@@ -251,7 +251,7 @@ namespace UnnecessaryGuardGuard.Limits
         private void EmitInfo(string id, Location location, string message, Location? replaces = null, bool anyPlace = false, bool dotNetValue = false)
         {
             // A limit that throws, logs or prints when it is reached is no finding, and the guard keeps its own verdict.
-            if (_traced.Of(location, anyPlace) == LimitReach.Traced)
+            if (!dotNetValue && _traced.Of(location, anyPlace) == LimitReach.Traced)
             {
                 return;
             }

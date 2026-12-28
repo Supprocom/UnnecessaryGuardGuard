@@ -25,9 +25,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         private static async Task<string[]> LimitsAsync(string members)
         {
             var all = await LimitsTestSupport.RunAsync(members).ConfigureAwait(true);
-            // UGG7006 (Information) notes traced literal limits that do not come from configuration; keep UGG7001..7004 (and any non-Info UGG7006) checked at every severity.
+            // UGG7006 (Information) notes traced literal limits that do not come from configuration, and DotNetValue Information marks values .NET gives meaning; keep UGG7001..7004 (and any non-Info UGG7006) checked at every severity.
             return all
                 .Where(found => found.Id.StartsWith("UGG7", StringComparison.Ordinal)
+                    && !found.Properties.ContainsKey(Analysis.DiagnosticProperties.DotNetValue)
                     && !(string.Equals(found.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal) && found.Severity == DiagnosticSeverity.Info))
                 .Select(found => found.ToString())
                 .ToArray();
@@ -40,6 +41,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("if (orders.Count > 50) Console.Error.WriteLine(\"over\"); foreach (var o in orders.Take(50)) { }")]
         // CHECK: thrown, printed, and counted with the count printed after.
         [InlineData("if (orders.Count > 100) throw new ArgumentException(\"too many\");")]
+        // PR-8b, 8f8e62e, CC-2015..2018: a bound in a condition that throws is recorded, whatever is asked after it.
+        [InlineData("if (orders.Count > 100 && flag) throw new ArgumentException(\"too many\");")]
         [InlineData("if (flag && orders.Count > 100) throw new ArgumentException(\"too many\");")]
         [InlineData("if (orders is { Count: > 100 }) throw new ArgumentException(\"too many\");")]
         [InlineData("if (flag ? orders.Count > 100 : others.Count > 5) throw new ArgumentException(\"too many\");")]
@@ -67,8 +70,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("if (orders.Count > 50) Console.WriteLine(\"over\"); orders = others; foreach (var o in orders.Take(50)) { }")]
         [InlineData("if (orders.Count > 50) Console.WriteLine(\"over\"); orders.Add(1); foreach (var o in orders.Take(50)) { }")]
         [InlineData("Console.WriteLine(orders.Count); foreach (var o in orders.Take(50)) { }")]
-        // Something asked after the limit can let it pass with nothing recorded.
-        [InlineData("if (orders.Count > 100 && flag) throw new ArgumentException(\"too many\");")]
+        // Something asked after the limit can let it pass with nothing recorded (a logged return does not throw; throwing is PR-8b).
+        [InlineData("if (orders.Count > 100 && flag) { Console.WriteLine(\"too many\"); return; }")]
         // Counted on some paths only.
         [InlineData("var skipped = 0; foreach (var o in orders) { if (o > 10) { if (flag) { skipped++; } continue; } } Console.WriteLine(skipped);")]
         // A log only when the limit is not reached.
@@ -210,9 +213,16 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Empty(await LimitsAsync(members).ConfigureAwait(true));
         }
 
+        // PR-8b, 8f8e62e, CC-2015..2018: a bound in a condition that throws is recorded, whatever is asked after it.
+        [Fact]
+        public async Task AThrownBoundAskedAboutAgainIsNoFindingAsync()
+        {
+            Assert.Empty(await LimitsAsync("public void M(int count, bool flag) { if (count == 100 && flag) throw new ArgumentException(\"full\"); }").ConfigureAwait(true));
+        }
+
         [Theory]
-        // A real bound with something asked after it, and a zero whose condition records nothing.
-        [InlineData("public void M(int count, bool flag) { if (count == 100 && flag) throw new ArgumentException(\"full\"); }")]
+        // A real bound with something asked after it (a logged return does not throw), and a zero whose condition records nothing.
+        [InlineData("public void M(int count, bool flag) { if (count == 100 && flag) { Console.WriteLine(\"full\"); return; } }")]
         [InlineData("public void M(int value, int n) { if (value != 0 && n > 6) { return; } }")]
         public async Task ABoundAskedAboutAgainOrASilentExitIsStillAFindingAsync(string members)
         {

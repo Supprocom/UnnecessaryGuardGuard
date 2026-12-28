@@ -58,8 +58,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         {
             var found = await ClassSevenAsync(string.Empty, "JsonSerializer.Deserialize<Settings>(json)!").ConfigureAwait(true);
 
-            var ids = found.Select(d => d.Id + ":" + d.Severity).OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            // UGG7006 (Information) reports the two traced literals (`settings.Limit > 10` and `settings.Limit > 20`) not from configuration.
+            var ids = found
+                .Where(d => !(string.Equals(d.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info))
+                .Select(d => d.Id + ":" + d.Severity)
+                .OrderBy(x => x, StringComparer.Ordinal)
+                .ToArray();
             Assert.Equal(AllInfo, ids);
+            Assert.Equal(2, found.Count(d => string.Equals(d.Id, DiagnosticIds.MissingLimitHalf, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info));
         }
 
         [Fact]

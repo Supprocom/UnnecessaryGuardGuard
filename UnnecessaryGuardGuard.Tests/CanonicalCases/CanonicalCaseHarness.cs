@@ -423,8 +423,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             bool includeIfBody) =>
             expectation switch
             {
-                Expectation.NoLimitAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7")) ? "Expected no UGG7* finding at any severity on target lines." : null,
-                Expectation.NoLimitExceptMissingHalf => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7") && !(IsId(d, "UGG7006") && d.Severity == DiagnosticSeverity.Info)) ? "Expected no UGG7* finding at any severity (other than UGG7006 Information) on target lines." : null,
+                Expectation.NoLimitAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7") && !IsDotNetValue(d)) ? "Expected no UGG7* finding at any severity (other than .NET value Information) on target lines." : null,
+                Expectation.NoLimitExceptMissingHalf => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG7") && !IsDotNetValue(d) && !(IsId(d, "UGG7006") && d.Severity == DiagnosticSeverity.Info)) ? "Expected no UGG7* finding at any severity (other than UGG7006 or .NET value Information) on target lines." : null,
                 Expectation.NoClass3 => HasNarrowing(diagnostics, forbidLines) ? "Expected no Class 3 Error or Warning on target lines." : null,
                 Expectation.NoClass3AtAnySeverity => HasOn(diagnostics, forbidLines, d => IsClass(d, "UGG3")) ? "Expected no Class 3 finding at any severity on target lines." : null,
                 Expectation.NoDropAtAnySeverity => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3002")) ? "Expected no UGG3002 (a drop) at any severity on target lines." : null,
@@ -644,6 +644,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         private static bool IsClass1Or2(Diagnostic diagnostic) =>
             IsClass(diagnostic, "UGG1") || IsClass(diagnostic, "UGG2");
+
+        private static bool IsDotNetValue(Diagnostic d) =>
+            d.Properties.ContainsKey(Analysis.DiagnosticProperties.DotNetValue);
 
         private static (HashSet<int> CitedLines, HashSet<int> MustFireLines, HashSet<int> MustNotFireLines) ParseLines(string source)
         {

@@ -390,9 +390,14 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static IParameterSymbol? ConstructorParameterForMember(IMethodSymbol constructor, ISymbol member, UggCompilationState state)
         {
+            if (constructor.ContainingType is { IsRecord: true } && RecordPrimaryParameter(constructor, member) is { } recordParam)
+            {
+                return recordParam;
+            }
+
             if (constructor.IsImplicitlyDeclared)
             {
-                return RecordPrimaryParameter(constructor, member);
+                return null;
             }
 
             var ctorDecls = constructor.DeclarationsIn(state.Compilation);

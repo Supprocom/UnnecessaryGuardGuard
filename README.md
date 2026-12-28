@@ -47,7 +47,7 @@ private static void Submit(Order order)
 ```
 
 ```
-UGG1001 Warning line 14: 'order is null' is never true here: order is not null. Delete this check.
+UGG1001 Warning line 14: 'order is null' is never true here: order is not null (from the caller at A.cs:10). Delete this check.
 ```
 
 The only caller passes a new order, so `order` is never null here and the check can't fire. Run your tests before you delete it.
