@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -18,6 +19,16 @@ namespace UnnecessaryGuardGuard.Limits
     internal static class DeserializerRecordCheck
     {
         private static readonly ConditionalWeakTable<Compilation, Lazy<ScanResult>> OfCompilation = new();
+
+        private static readonly HashSet<string> SerializerMethodNames = new(StringComparer.Ordinal)
+        {
+            "Deserialize",
+            "DeserializeObject",
+            "Serialize",
+            "SerializeAsync",
+            "SerializeToUtf8Bytes",
+            "SerializeObject",
+        };
 
         /// <summary>
         /// True when <paramref name="member"/> only belongs to unproven deserialized configuration types and every such
@@ -78,7 +89,14 @@ namespace UnnecessaryGuardGuard.Limits
                 genericCalls.AddRange(found.GenericCalls);
             }
 
-            return new ScanResult(ResolveMasks(reads, genericCalls), ResolveMasks(writes, genericCalls));
+            var readTarget = SeedMasks(reads);
+            var writeTarget = SeedMasks(writes);
+            if (readTarget.TypeParameters.Count > 0 || writeTarget.TypeParameters.Count > 0)
+            {
+                PropagateAcrossCompilation(compilation, genericCalls, readTarget, writeTarget);
+            }
+
+            return new ScanResult(readTarget.Result, writeTarget.Result);
         }
 
         private static TreeScan ScanTree(Compilation compilation, ProgramIndex.TreeNodes nodes)
@@ -86,9 +104,16 @@ namespace UnnecessaryGuardGuard.Limits
             var reads = new List<TypedCall>();
             var writes = new List<TypedCall>();
             var genericCalls = new List<GenericCall>();
-            SemanticModel model = CompilationModels.Of(compilation, nodes.Tree);
+            SemanticModel? model = null;
             foreach (var syntax in nodes.Invocations)
             {
+                string? name = InvokedMethodName(syntax);
+                if (name is not null && !SerializerMethodNames.Contains(name))
+                {
+                    continue;
+                }
+
+                model ??= CompilationModels.Of(compilation, nodes.Tree);
                 if (model.GetOperation(syntax) is not IInvocationOperation invocation)
                 {
                     continue;
@@ -111,6 +136,23 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             return new TreeScan(reads, writes, genericCalls);
+        }
+
+        private static string? InvokedMethodName(InvocationExpressionSyntax syntax)
+        {
+            ExpressionSyntax expression = syntax.Expression;
+            while (expression is ParenthesizedExpressionSyntax parenthesized)
+            {
+                expression = parenthesized.Expression;
+            }
+
+            return expression switch
+            {
+                MemberAccessExpressionSyntax access => access.Name.Identifier.ValueText,
+                MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+                SimpleNameSyntax simple => simple.Identifier.ValueText,
+                _ => null,
+            };
         }
 
         private static TypedCall? ReadCall(IInvocationOperation invocation, Compilation compilation)
@@ -182,7 +224,7 @@ namespace UnnecessaryGuardGuard.Limits
                 ? new TypedCall(family, null, parameter)
                 : new TypedCall(family, target, null);
 
-        private static Dictionary<INamedTypeSymbol, SerializerMask> ResolveMasks(List<TypedCall> calls, List<GenericCall> genericCalls)
+        private static MaskTarget SeedMasks(List<TypedCall> calls)
         {
             var result = new Dictionary<INamedTypeSymbol, SerializerMask>(SymbolEqualityComparer.Default);
             var typeParameters = new HashSet<(SerializerMask Family, IMethodSymbol Method, int Index)>(MethodParameterComparer.Instance);
@@ -198,50 +240,120 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
 
-            if (typeParameters.Count > 0 && genericCalls.Count > 0)
-            {
-                PropagateTypeParameters(typeParameters, genericCalls, result);
-            }
-
-            return result;
+            return new MaskTarget(typeParameters, result);
         }
 
-        private static void PropagateTypeParameters(
-            HashSet<(SerializerMask Family, IMethodSymbol Method, int Index)> typeParameters,
-            List<GenericCall> genericCalls,
-            Dictionary<INamedTypeSymbol, SerializerMask> result)
+        private static void PropagateAcrossCompilation(
+            Compilation compilation,
+            List<GenericCall> initialGenericCalls,
+            MaskTarget readTarget,
+            MaskTarget writeTarget)
         {
-            Dictionary<IMethodSymbol, List<GenericCall>> callsByDefinition = IndexGenericCalls(genericCalls);
-            var pending = new Queue<(SerializerMask Family, IMethodSymbol Method, int Index)>(typeParameters);
+            Dictionary<IMethodSymbol, List<GenericCall>> callsByDefinition = IndexGenericCalls(initialGenericCalls);
+            var scannedNames = new HashSet<string>(SerializerMethodNames, StringComparer.Ordinal);
+            var pending = new Queue<PendingParameter>();
+            EnqueueInitial(readTarget, pending);
+            EnqueueInitial(writeTarget, pending);
+
             while (pending.Count > 0)
             {
-                (SerializerMask family, IMethodSymbol method, int index) = pending.Dequeue();
-                if (!callsByDefinition.TryGetValue(method, out List<GenericCall>? calls))
+                HashSet<string> newNames = CollectUnscannedNames(pending, scannedNames);
+                if (newNames.Count > 0)
+                {
+                    var perTree = ProgramIndex.InParallel(ProgramIndex.Of(compilation).Trees, nodes => ScanGenericCallsInTree(compilation, nodes, newNames));
+                    foreach (List<GenericCall> found in perTree)
+                    {
+                        AddGenericCalls(found, callsByDefinition);
+                    }
+                }
+
+                int roundCount = pending.Count;
+                for (int i = 0; i < roundCount; i++)
+                {
+                    PropagateOne(pending.Dequeue(), callsByDefinition, pending);
+                }
+            }
+        }
+
+        private static void EnqueueInitial(MaskTarget target, Queue<PendingParameter> pending)
+        {
+            foreach (var entry in target.TypeParameters)
+            {
+                pending.Enqueue(new PendingParameter(target, entry.Family, entry.Method, entry.Index));
+            }
+        }
+
+        private static HashSet<string> CollectUnscannedNames(Queue<PendingParameter> pending, HashSet<string> scannedNames)
+        {
+            var newNames = new HashSet<string>(StringComparer.Ordinal);
+            foreach (PendingParameter entry in pending)
+            {
+                if (scannedNames.Add(entry.Method.Name))
+                {
+                    _ = newNames.Add(entry.Method.Name);
+                }
+            }
+
+            return newNames;
+        }
+
+        private static List<GenericCall> ScanGenericCallsInTree(
+            Compilation compilation,
+            ProgramIndex.TreeNodes nodes,
+            HashSet<string> methodNames)
+        {
+            var genericCalls = new List<GenericCall>();
+            SemanticModel? model = null;
+            foreach (var syntax in nodes.Invocations)
+            {
+                string? name = InvokedMethodName(syntax);
+                if (name is null || !methodNames.Contains(name))
                 {
                     continue;
                 }
 
-                for (int i = 0; i < calls.Count; i++)
+                model ??= CompilationModels.Of(compilation, nodes.Tree);
+                if (model.GetOperation(syntax) is IInvocationOperation invocation
+                    && invocation.TargetMethod.IsGenericMethod)
                 {
-                    GenericCall call = calls[i];
-                    if (index >= call.TypeArguments.Length)
-                    {
-                        continue;
-                    }
+                    genericCalls.Add(new GenericCall(invocation.TargetMethod.OriginalDefinition, invocation.TargetMethod.TypeArguments));
+                }
+            }
 
-                    ITypeSymbol argument = call.TypeArguments[index];
-                    if (argument is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol outer } passed)
+            return genericCalls;
+        }
+
+        private static void PropagateOne(
+            PendingParameter item,
+            Dictionary<IMethodSymbol, List<GenericCall>> callsByDefinition,
+            Queue<PendingParameter> pending)
+        {
+            if (!callsByDefinition.TryGetValue(item.Method, out List<GenericCall>? calls))
+            {
+                return;
+            }
+
+            for (int i = 0; i < calls.Count; i++)
+            {
+                GenericCall call = calls[i];
+                if (item.Index >= call.TypeArguments.Length)
+                {
+                    continue;
+                }
+
+                ITypeSymbol argument = call.TypeArguments[item.Index];
+                if (argument is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol outer } passed)
+                {
+                    IMethodSymbol outerDefinition = outer.OriginalDefinition;
+                    (SerializerMask Family, IMethodSymbol Method, int Index) next = (item.Family, outerDefinition, passed.Ordinal);
+                    if (item.Target.TypeParameters.Add(next))
                     {
-                        var next = (family, outer.OriginalDefinition, passed.Ordinal);
-                        if (typeParameters.Add(next))
-                        {
-                            pending.Enqueue(next);
-                        }
+                        pending.Enqueue(new PendingParameter(item.Target, item.Family, outerDefinition, passed.Ordinal));
                     }
-                    else
-                    {
-                        Visit(argument, family, result);
-                    }
+                }
+                else
+                {
+                    Visit(argument, item.Family, item.Target.Result);
                 }
             }
         }
@@ -249,6 +361,12 @@ namespace UnnecessaryGuardGuard.Limits
         private static Dictionary<IMethodSymbol, List<GenericCall>> IndexGenericCalls(List<GenericCall> genericCalls)
         {
             var callsByDefinition = new Dictionary<IMethodSymbol, List<GenericCall>>(SymbolEqualityComparer.Default);
+            AddGenericCalls(genericCalls, callsByDefinition);
+            return callsByDefinition;
+        }
+
+        private static void AddGenericCalls(List<GenericCall> genericCalls, Dictionary<IMethodSymbol, List<GenericCall>> callsByDefinition)
+        {
             for (int i = 0; i < genericCalls.Count; i++)
             {
                 GenericCall call = genericCalls[i];
@@ -260,8 +378,6 @@ namespace UnnecessaryGuardGuard.Limits
 
                 list.Add(call);
             }
-
-            return callsByDefinition;
         }
 
         private static void Visit(ITypeSymbol type, SerializerMask family, Dictionary<INamedTypeSymbol, SerializerMask> result)
@@ -367,6 +483,16 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly record struct TypedCall(SerializerMask Family, ITypeSymbol? Type, ITypeParameterSymbol? TypeParameter);
 
         private readonly record struct TreeScan(List<TypedCall> Reads, List<TypedCall> Writes, List<GenericCall> GenericCalls);
+
+        private readonly record struct MaskTarget(
+            HashSet<(SerializerMask Family, IMethodSymbol Method, int Index)> TypeParameters,
+            Dictionary<INamedTypeSymbol, SerializerMask> Result);
+
+        private readonly record struct PendingParameter(
+            MaskTarget Target,
+            SerializerMask Family,
+            IMethodSymbol Method,
+            int Index);
 
         private sealed class ScanResult
         {
