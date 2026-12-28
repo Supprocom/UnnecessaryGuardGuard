@@ -16,6 +16,8 @@ namespace UnnecessaryGuardGuard.Overrides
     /// </summary>
     internal static class Finish
     {
+        private static readonly char[] IdSeparator = { ',' };
+
         /// <summary>Reports the narrowings and the override problems, and prints the summary line.</summary>
         public static void Run(CompilationAnalysisContext context, UggCompilationState state)
         {
@@ -23,23 +25,6 @@ namespace UnnecessaryGuardGuard.Overrides
             ReportOverrideProblems(context, state);
             var (unfinished, dialHits) = ReportDialHits(state);
             ReportSummary(context, state, counts, unfinished, dialHits);
-        }
-
-        /// <summary>Reports every override of a project in which UGG reports nothing for it to cover.</summary>
-        internal static void ReportUnused(CompilationAnalysisContext context, SeverityPolicy policy, IOverrideIndex overrides)
-        {
-            foreach (var block in overrides.AllBlocks())
-            {
-                var location = Location.Create(block.Tree, block.HeaderSpan);
-                foreach (var id in block.Ids)
-                {
-                    if (ProblemOf(block, id) is { } problem
-                        && policy.Apply(Diagnostic.Create(UggDescriptors.StaleOverride, location, problem)) is { } stale)
-                    {
-                        context.ReportDiagnostic(stale);
-                    }
-                }
-            }
         }
 
         private static NarrowingCounts ReportNarrowings(CompilationAnalysisContext context, UggCompilationState state)
@@ -109,6 +94,11 @@ namespace UnnecessaryGuardGuard.Overrides
         {
             foreach (var header in state.Overrides.MisplacedHeaders())
             {
+                if (state.IsTestProjectOnly && !NamesTestProjectFinding(header))
+                {
+                    continue;
+                }
+
                 var problem = header.AfterCode
                     ? "This override header covers nothing: it stands after code on its line. Put the comment on its own lines directly above the statement."
                     : header.Second
@@ -117,12 +107,21 @@ namespace UnnecessaryGuardGuard.Overrides
                 state.Sink.Report(Diagnostic.Create(UggDescriptors.StaleOverride, Location.Create(header.Tree, header.Span), problem), context.ReportDiagnostic);
             }
 
-            var blocks = state.Overrides.AllBlocks();
+            ReportBlockProblems(context, state, state.Overrides.AllBlocks());
+        }
+
+        private static void ReportBlockProblems(CompilationAnalysisContext context, UggCompilationState state, IReadOnlyList<OverrideBlock> blocks)
+        {
             foreach (var block in blocks)
             {
                 var location = Location.Create(block.Tree, block.HeaderSpan);
                 foreach (var id in block.Ids)
                 {
+                    if (state.IsTestProjectOnly && !DiagnosticIds.IsTestProjectFinding(id))
+                    {
+                        continue;
+                    }
+
                     // At an exit UGG8001 reports, an override of the narrowing it stands for is not stale: only UGG8001 is reported there.
                     var answered = block.Target is { } target && state.IsThrownAway(id, block.Tree, target.Start);
                     var problem = answered ? null : ProblemOf(block, id);
@@ -138,6 +137,11 @@ namespace UnnecessaryGuardGuard.Overrides
                 var location = Location.Create(block.Tree, block.HeaderSpan);
                 foreach (var missing in block.MissingLines())
                 {
+                    if (state.IsTestProjectOnly && !DiagnosticIds.IsTestProjectFinding(missing.Key))
+                    {
+                        continue;
+                    }
+
                     var message = string.Format(
                         CultureInfo.InvariantCulture,
                         "The override for {0} lacks the line(s): {1}. Add them to the comment.",
@@ -146,6 +150,13 @@ namespace UnnecessaryGuardGuard.Overrides
                     state.Sink.Report(Diagnostic.Create(UggDescriptors.OverrideMissingLine, location, message), context.ReportDiagnostic);
                 }
             }
+        }
+
+        private static bool NamesTestProjectFinding(MisplacedHeader header)
+        {
+            var text = header.Tree.GetText().ToString(header.Span);
+            return text.StartsWith(OverrideParser.HeaderPrefix, StringComparison.Ordinal)
+                && text.Substring(OverrideParser.HeaderPrefix.Length).Split(IdSeparator).Any(part => DiagnosticIds.IsTestProjectFinding(part.Trim()));
         }
 
         private static string? ProblemOf(OverrideBlock block, string id)
@@ -180,6 +191,8 @@ namespace UnnecessaryGuardGuard.Overrides
                 var kind = diagnostic.Properties.TryGetValue(DiagnosticProperties.SiteKind, out var name) ? name ?? string.Empty : string.Empty;
                 _byKind[kind] = _byKind.TryGetValue(kind, out var count) ? count + 1 : 1;
             }
+
+            public int CountOf(string kind) => _byKind.TryGetValue(kind, out var count) ? count : 0;
 
             public string Describe() => ListOf(_byKind);
         }
@@ -262,6 +275,12 @@ namespace UnnecessaryGuardGuard.Overrides
 
         private static void ReportSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts, int unfinished, string dialHits)
         {
+            if (state.IsTestProjectOnly)
+            {
+                ReportTestProjectSummary(context, state, counts, unfinished);
+                return;
+            }
+
             var overrides = state.Sink.OverrideCounts
                 .OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => pair.Key + " x" + pair.Value.ToString(CultureInfo.InvariantCulture))
@@ -287,6 +306,30 @@ namespace UnnecessaryGuardGuard.Overrides
             var unreported = Guards.UnreportedGuardCounter.Count(state.Compilation, state.IsAnalyzed, ReportedBy(state.Sink.ReportedNeverFires()));
             var properties = UnreportedProperties(unreported);
             if (state.Policy.Apply(Diagnostic.Create(UggDescriptors.Summary, Location.None, additionalLocations: null, properties: properties, message)) is { } summary)
+            {
+                context.ReportDiagnostic(summary);
+            }
+        }
+
+        private static void ReportTestProjectSummary(CompilationAnalysisContext context, UggCompilationState state, NarrowingCounts counts, int unfinished)
+        {
+            var overrides = state.Sink.OverrideCounts
+                .Where(pair => DiagnosticIds.IsTestProjectFinding(pair.Key))
+                .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .Select(pair => pair.Key + " x" + pair.Value.ToString(CultureInfo.InvariantCulture))
+                .ToList();
+            var message = string.Format(
+                CultureInfo.InvariantCulture,
+                "UnnecessaryGuardGuard: test project, checked only for silent skips and swallowed exceptions: skip {0}, swallow {1}; overrides: {2}.",
+                counts.CountOf("skip"),
+                counts.CountOf("swallow"),
+                overrides.Count == 0 ? "none" : string.Join(", ", overrides));
+            if (unfinished > 0)
+            {
+                message += " " + CouldNotFinish(unfinished);
+            }
+
+            if (state.Policy.Apply(Diagnostic.Create(UggDescriptors.Summary, Location.None, message)) is { } summary)
             {
                 context.ReportDiagnostic(summary);
             }

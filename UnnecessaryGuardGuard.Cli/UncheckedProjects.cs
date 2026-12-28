@@ -35,14 +35,13 @@ namespace UnnecessaryGuardGuard.Cli
             foreach (string name in names)
             {
                 var own = results[name].ToList();
-                bool skipped = own.Any(IsTestSkip);
-                if (own.Any(finding => !IsTestSkip(finding) && !string.Equals(finding.Id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal)))
+                if (own.Any(finding => !string.Equals(finding.Id, DiagnosticIds.ToolInputsMissing, StringComparison.Ordinal)))
                 {
                     continue;
                 }
 
                 ProjectUse? use = workspaceProjects is not null && workspaceProjects.TryGetValue(name, out var known) ? known : null;
-                UncheckedReason reason = skipped || use is { IsTestProject: true } ? UncheckedReason.TestProject
+                UncheckedReason reason = use is { IsTestProject: true } ? UncheckedReason.TestProject
                     : own.Count > 0 ? UncheckedReason.AssetsNotImported
                     : off.Contains(name) ? UncheckedReason.AnalyzersOff
                     : use is { HasAnalyzer: false } ? UncheckedReason.NotReferenced
@@ -61,8 +60,5 @@ namespace UnnecessaryGuardGuard.Cli
                 .OrderBy(pair => pair.Project, StringComparer.Ordinal)
                 .ToList(),
         };
-
-        private static bool IsTestSkip(ReportFinding finding) =>
-            string.Equals(finding.Id, DiagnosticIds.Summary, StringComparison.Ordinal) && string.Equals(finding.Message, UggAnalyzer.SkippedTestProject, StringComparison.Ordinal);
     }
 }
