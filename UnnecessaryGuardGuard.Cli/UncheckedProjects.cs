@@ -45,8 +45,7 @@ namespace UnnecessaryGuardGuard.Cli
                 }
 
                 ProjectUse? use = workspaceProjects is not null && workspaceProjects.TryGetValue(name, out var known) ? known : null;
-                UncheckedReason reason = use is { IsTestProject: true } ? UncheckedReason.TestProject
-                    : own.Count > 0 ? UncheckedReason.AssetsNotImported
+                UncheckedReason reason = own.Count > 0 ? UncheckedReason.AssetsNotImported
                     : off.Contains(name) ? UncheckedReason.AnalyzersOff
                     : use is { HasAnalyzer: false } ? UncheckedReason.NotReferenced
                     : UncheckedReason.NothingReported;

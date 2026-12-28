@@ -70,7 +70,6 @@ namespace UnnecessaryGuardGuard.Cli
             UncheckedReason.AnalyzersOff => "analyzers are switched off (RunAnalyzers or RunAnalyzersDuringBuild)",
             UncheckedReason.AssetsNotImported => "the package's build assets aren't imported",
             UncheckedReason.NothingReported => "it reported nothing, not even its summary (UGG0001)",
-            UncheckedReason.TestProject => "it is a test project",
             _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "An UncheckedReason member has no branch here."),
         };
 

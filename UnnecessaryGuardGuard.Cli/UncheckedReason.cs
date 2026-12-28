@@ -7,6 +7,5 @@ namespace UnnecessaryGuardGuard.Cli
         AnalyzersOff,
         AssetsNotImported,
         NothingReported,
-        TestProject,
     }
 }

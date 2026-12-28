@@ -281,7 +281,7 @@ namespace UnnecessaryGuardGuard.Cli
                 var multiTargeted = needTfmByProject[project.Id];
                 var projectPath = Path.GetFullPath(projectFile);
                 bool hasAnalyzer = inject || HasUggAnalyzer(project) || (projects.TryGetValue(projectPath, out var seen) && seen.HasAnalyzer);
-                projects[projectPath] = new ProjectUse(hasAnalyzer, ready.Build.IsTestProject && !ready.Build.IsPackable);
+                projects[projectPath] = new ProjectUse(hasAnalyzer);
                 var reached = multiTargeted && ready.TargetFramework.Length > 0
                     ? reachedCompilations.Contains(projectPath + SarifReader.FrameworkSeparator + ready.TargetFramework)
                     : reachedProjects.Contains(projectPath);

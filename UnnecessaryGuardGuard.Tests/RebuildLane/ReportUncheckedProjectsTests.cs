@@ -13,6 +13,20 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
     [Trait("Slow", "true")]
     public sealed class ReportUncheckedProjectsTests
     {
+        private const string TestProjectSource =
+            "namespace Checks;\n"
+            + "[System.AttributeUsage(System.AttributeTargets.Method)]\n"
+            + "public sealed class CheckAttribute : System.Attribute { }\n"
+            + "public sealed class Sample\n"
+            + "{\n"
+            + "    [Check]\n"
+            + "    public void EarlyReturn(object? order)\n"
+            + "    {\n"
+            + "        if (order is null) return;\n"
+            + "        System.Console.WriteLine(order);\n"
+            + "    }\n"
+            + "}\n";
+
         private static readonly string[] RestoreArgs = { "restore", "Unchecked.slnx" };
 
         [Fact]
@@ -40,14 +54,39 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             Assert.Contains("  Checked: UGG0001 x1", report, StringComparison.Ordinal);
         }
 
+        [Fact]
+        public async Task InjectChecksATestProjectWithoutUggAsync()
+        {
+            var (exit, report) = await ReportAsync(inject: true, ("Checks", Kind.TestProject)).ConfigureAwait(true);
+
+            Assert.True(exit == CommandLine.Success, report);
+            Assert.Contains("  Checks: UGG0001 x1, UGG3105 x1", report, StringComparison.Ordinal);
+            Assert.DoesNotContain(ReportFormatter.UncheckedHeading, report, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task ATestProjectWithoutUggAndWithoutInjectIsReportedAsNotReferencedAsync()
+        {
+            var (exit, report) = await ReportAsync(inject: false, ("Checks", Kind.TestProject)).ConfigureAwait(true);
+
+            Assert.True(exit == CommandLine.Findings, report);
+            Assert.Contains("  Checks: it doesn't reference UnnecessaryGuardGuard", report, StringComparison.Ordinal);
+            Assert.Contains(ReportFormatter.InjectHint, report, StringComparison.Ordinal);
+            Assert.DoesNotContain("it is a test project", report, StringComparison.Ordinal);
+        }
+
         private enum Kind
         {
             With,
             Without,
             AnalyzersOff,
+            TestProject,
         }
 
-        private static async Task<(int Exit, string Report)> ReportAsync(params (string Name, Kind Kind)[] projects)
+        private static Task<(int Exit, string Report)> ReportAsync(params (string Name, Kind Kind)[] projects) =>
+            ReportAsync(inject: false, projects);
+
+        private static async Task<(int Exit, string Report)> ReportAsync(bool inject, params (string Name, Kind Kind)[] projects)
         {
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
@@ -59,17 +98,25 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 var solution = "<Solution>\n";
                 foreach (var (name, kind) in projects)
                 {
-                    var ugg = kind == Kind.Without
+                    var ugg = kind is Kind.Without or Kind.TestProject
                         ? string.Empty
                         : "<ItemGroup><Analyzer Include=\"" + typeof(UggAnalyzer).Assembly.Location + "\" /></ItemGroup><Import Project=\"" + targets + "\" />";
-                    var off = kind == Kind.AnalyzersOff ? "<RunAnalyzers>false</RunAnalyzers>" : string.Empty;
+                    var extra = kind switch
+                    {
+                        Kind.AnalyzersOff => "<RunAnalyzers>false</RunAnalyzers>",
+                        Kind.TestProject => "<IsTestProject>true</IsTestProject>",
+                        _ => string.Empty,
+                    };
+                    var source = kind == Kind.TestProject
+                        ? TestProjectSource
+                        : "namespace " + name + "; public static class Code { public static int One() => 1; }";
                     Directory.CreateDirectory(Path.Combine(root, name));
                     await File.WriteAllTextAsync(
                         Path.Combine(root, name, name + ".csproj"),
                         "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><IsPackable>false</IsPackable>"
-                            + off + "</PropertyGroup>" + ugg + "</Project>",
+                            + extra + "</PropertyGroup>" + ugg + "</Project>",
                         cancellation).ConfigureAwait(false);
-                    await File.WriteAllTextAsync(Path.Combine(root, name, "Code.cs"), "namespace " + name + "; public static class Code { public static int One() => 1; }", cancellation).ConfigureAwait(false);
+                    await File.WriteAllTextAsync(Path.Combine(root, name, "Code.cs"), source, cancellation).ConfigureAwait(false);
                     solution += "<Project Path=\"" + name + "/" + name + ".csproj\" />\n";
                 }
 
@@ -80,7 +127,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
 
                 using var output = new StringWriter(CultureInfo.InvariantCulture);
                 using var error = new StringWriter(CultureInfo.InvariantCulture);
-                var exit = await ReportCommand.RunAsync(solutionPath, inject: false, output, error, cancellation).ConfigureAwait(false);
+                var exit = await ReportCommand.RunAsync(solutionPath, inject, output, error, cancellation).ConfigureAwait(false);
                 return (exit, output.ToString() + error);
             }
             finally

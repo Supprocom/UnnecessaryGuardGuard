@@ -5,5 +5,5 @@
     of compile time;
   - doesn't fail on findings;
   - names each project it did not check, and why;
-  - `--inject` also checks projects that don't use the package, except test projects. It doesn't change your project files, and no setting hides a finding;
+  - `--inject` also checks projects that don't use the package. It doesn't change your project files, and no setting hides a finding;
   - `--sites` lists every narrowing site with its trace, the traced ones included.
