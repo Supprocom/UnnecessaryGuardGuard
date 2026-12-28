@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -17,8 +18,29 @@ namespace UnnecessaryGuardGuard.Guards
     /// </summary>
     internal static class RecordedCounter
     {
+        private static readonly ConditionalWeakTable<Compilation, ConditionalWeakTable<IOperation, CacheEntry>> HoldsCache = new();
+
         /// <summary>True when the count <paramref name="count"/> of <paramref name="counter"/> is said on every path that follows it.</summary>
         public static bool Holds(Compilation compilation, IOperation count, ILocalSymbol counter, ControlFlowGraph? graph = null)
+        {
+            if (graph is not null)
+            {
+                return ComputeHolds(compilation, count, counter, graph);
+            }
+
+            var crossMethodDepth = AnalysisLimits.Current.CrossMethodDepth;
+            var byCount = HoldsCache.GetValue(compilation, static _ => new ConditionalWeakTable<IOperation, CacheEntry>());
+            var entry = byCount.TryGetValue(count, out var cached)
+                ? cached
+                : byCount.GetValue(
+                    count,
+                    key => new CacheEntry(counter, crossMethodDepth, ComputeHolds(compilation, key, counter, null)));
+            return entry.Matches(counter, crossMethodDepth)
+                ? entry.Holds
+                : ComputeHolds(compilation, count, counter, null);
+        }
+
+        private static bool ComputeHolds(Compilation compilation, IOperation count, ILocalSymbol counter, ControlFlowGraph? graph)
         {
             graph ??= GraphAround(count);
             if (graph is null)
@@ -44,13 +66,9 @@ namespace UnnecessaryGuardGuard.Guards
                 root = up;
             }
 
-            return root switch
-            {
-                IMethodBodyOperation method => ControlFlowGraph.Create(method),
-                IBlockOperation block => ControlFlowGraph.Create(block),
-                IConstructorBodyOperation constructor => ControlFlowGraph.Create(constructor),
-                _ => null,
-            };
+            return root is IMethodBodyOperation or IBlockOperation or IConstructorBodyOperation
+                ? MethodFacts.SharedGraph(root)
+                : null;
         }
 
         // The places in the graph right after the count (or after the foreach-owned Enumerable.Where call holding a lambda count).
@@ -247,5 +265,24 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsCounter(IOperation operation, ILocalSymbol counter) =>
             ValidityTests.StripConversions(operation) is ILocalReferenceOperation local && SymbolEqualityComparer.Default.Equals(local.Local, counter);
+
+        private sealed class CacheEntry
+        {
+            public CacheEntry(ILocalSymbol counter, int crossMethodDepth, bool holds)
+            {
+                Counter = counter;
+                CrossMethodDepth = crossMethodDepth;
+                Holds = holds;
+            }
+
+            public ILocalSymbol Counter { get; }
+
+            public int CrossMethodDepth { get; }
+
+            public bool Holds { get; }
+
+            public bool Matches(ILocalSymbol counter, int crossMethodDepth) =>
+                CrossMethodDepth == crossMethodDepth && SymbolEqualityComparer.Default.Equals(Counter, counter);
+        }
     }
 }
