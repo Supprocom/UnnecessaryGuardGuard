@@ -20,11 +20,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Theory]
         // Every caller passes the console.
-        [InlineData(Skip + "public static void Main1() { Run(Console.Error, 1); Run(Console.Out, 2); }")]
+        [InlineData(Skip + "public static void Main1(int x, int y) { Run(Console.Error, x); Run(Console.Out, y); }")]
         // Passed through another method.
-        [InlineData(Skip + "private static void Middle(TextWriter writer) => Run(writer, 1); public static void Main1() => Middle(Console.Out);")]
+        [InlineData(Skip + "private static void Middle(TextWriter writer, int x) => Run(writer, x); public static void Main1(int x) => Middle(Console.Out, x);")]
         // A conditional call.
-        [InlineData("private static void Run(TextWriter error, int x) { if (x < 0) { error?.WriteLine(x); return; } Use(); }\npublic static void Main1() => Run(Console.Error, 1);")]
+        [InlineData("private static void Run(TextWriter error, int x) { if (x < 0) { error?.WriteLine(x); return; } Use(); }\npublic static void Main1(int x) => Run(Console.Error, x);")]
         // A field whose every value is the console.
         [InlineData("private static TextWriter _log = Console.Out; public static void UseError() => _log = Console.Error; public static void Run(int x) { if (x < 0) { _log.WriteLine(x); return; } Use(); }")]
         public async Task AWriterThatIsAlwaysTheConsoleIsATraceAsync(string members) =>
@@ -32,11 +32,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Theory]
         // One caller passes another writer.
-        [InlineData(Skip + "public static void Main1() { Run(Console.Error, 1); Run(new StringWriter(), 2); }")]
+        [InlineData(Skip + "public static void Main1(int x, int y) { Run(Console.Error, x); Run(new StringWriter(), y); }")]
         // A caller UGG does not see may pass anything.
         [InlineData("public static void Run(TextWriter error, int x) { if (x < 0) { error.WriteLine(x); return; } Use(); }\npublic static void Main1() => Run(Console.Error, 1);")]
         // The parameter is given another writer inside the method.
-        [InlineData("private static void Run(TextWriter error, int x) { if (x > 9) error = new StringWriter(); if (x < 0) { error.WriteLine(x); return; } Use(); }\npublic static void Main1() => Run(Console.Error, 1);")]
+        [InlineData("private static void Run(TextWriter error, int x) { if (x > 9) error = new StringWriter(); if (x < 0) { error.WriteLine(x); return; } Use(); }\npublic static void Main1(int x) => Run(Console.Error, x);")]
         // The field is sometimes a file.
         [InlineData("private static TextWriter _log = Console.Out; public static void ToFile(string path) => _log = new StreamWriter(path); public static void Run(int x) { if (x < 0) { _log.WriteLine(x); return; } Use(); }")]
         // Nothing is known of a writer built here.
@@ -52,7 +52,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         // A write through an interface the property implements.
         [InlineData("private interface ISink { TextWriter W { get; set; } } private sealed class Sink : ISink { public TextWriter W { get; set; } = Console.Out; } private static readonly Sink Held = new Sink(); public static void ToFile(string path) => ((ISink)Held).W = new StreamWriter(path); public static void Run(int x) { if (x < 0) { Held.W.WriteLine(x); return; } Use(); }")]
         // A primary constructor's parameter written in another part of the type.
-        [InlineData("private sealed partial class Sink(TextWriter w) { public void Run(int x) { if (x < 0) { w.WriteLine(x); return; } Use(); } } private sealed partial class Sink { public void Retarget() => w = new StringWriter(); } public static void Main1() { var sink = new Sink(Console.Out); sink.Retarget(); sink.Run(1); }")]
+        [InlineData("private sealed partial class Sink(TextWriter w) { public void Run(int x) { if (x < 0) { w.WriteLine(x); return; } Use(); } } private sealed partial class Sink { public void Retarget() => w = new StringWriter(); } public static void Main1(int x) { var sink = new Sink(Console.Out); sink.Retarget(); sink.Run(x); }")]
         public async Task AWriterThatMayBeSomethingElseIsNoTraceAsync(string members) =>
             Assert.True(await SkipIsReportedAsync(members).ConfigureAwait(true));
     }
