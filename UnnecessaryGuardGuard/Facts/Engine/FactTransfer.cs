@@ -36,7 +36,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 unchecked((obj.Key.GetHashCode() * 397) ^ System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj.Value));
         }
 
-        private static readonly ConditionalWeakTable<IOperation, ConditionalWeakTable<Compilation, TextSpan[]>> ConditionalCallsCache = new();
+        private static readonly ConditionalWeakTable<Compilation, ConditionalWeakTable<IOperation, TextSpan[]>> ConditionalCallsCache = new();
 
         private TextSpan[]? _conditionalCalls;
 
@@ -263,9 +263,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return _conditionalCalls = Array.Empty<TextSpan>();
             }
 
-            ConditionalWeakTable<Compilation, TextSpan[]> byCompilation =
-                ConditionalCallsCache.GetValue(root, static _ => new ConditionalWeakTable<Compilation, TextSpan[]>());
-            return _conditionalCalls = byCompilation.GetValue(compilation, _ => CollectConditionalCalls(compilation, root));
+            if (!ConditionalCallsCache.TryGetValue(compilation, out var byRoot))
+            {
+                byRoot = ConditionalCallsCache.GetValue(compilation, static _ => new ConditionalWeakTable<IOperation, TextSpan[]>());
+            }
+
+            if (byRoot.TryGetValue(root, out var calls))
+            {
+                return _conditionalCalls = calls;
+            }
+
+            return _conditionalCalls = byRoot.GetValue(root, key => CollectConditionalCalls(compilation, key));
         }
 
         private static TextSpan[] CollectConditionalCalls(Compilation compilation, IOperation root)

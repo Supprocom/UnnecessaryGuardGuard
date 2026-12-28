@@ -20,18 +20,20 @@ namespace UnnecessaryGuardGuard.Guards
         /// <summary>The columns of a site whose diverting branch is <paramref name="branch"/> and whose substitute value is <paramref name="value"/>.</summary>
         public static SiteColumns Of(Compilation compilation, string failing, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, IOperation? value)
         {
-            var (trace, unproven) = EvaluateTrace(compilation, kind, branch, returnType, branchIsValue: false, value);
-            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null, Chain: ChainFor(compilation, trace, kind, branch, returnType, branchIsValue: false));
+            Dictionary<IOperation, bool>? bothArmsMemo = null;
+            var (trace, unproven) = EvaluateTrace(compilation, kind, branch, returnType, branchIsValue: false, value, ref bothArmsMemo);
+            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null, Chain: ChainFor(compilation, trace, kind, branch, returnType, branchIsValue: false, ref bothArmsMemo));
         }
 
-        private static ChainLink? ChainFor(Compilation compilation, string trace, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue) =>
-            string.Equals(trace, "logs", StringComparison.Ordinal) ? ChainOf(compilation, kind, branch, returnType, branchIsValue) : null;
+        private static ChainLink? ChainFor(Compilation compilation, string trace, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue, ref Dictionary<IOperation, bool>? bothArmsMemo) =>
+            string.Equals(trace, "logs", StringComparison.Ordinal) ? ChainOf(compilation, kind, branch, returnType, branchIsValue, ref bothArmsMemo) : null;
 
         /// <summary>The columns of an expression arm whose value is <paramref name="value"/>.</summary>
         public static SiteColumns OfExpression(Compilation compilation, string failing, GuardKind kind, IOperation value, ITypeSymbol? returnType)
         {
-            var (trace, unproven) = EvaluateTrace(compilation, kind, Branch(value), returnType, branchIsValue: true, value);
-            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null, Chain: ChainFor(compilation, trace, kind, Branch(value), returnType, branchIsValue: true));
+            Dictionary<IOperation, bool>? bothArmsMemo = null;
+            var (trace, unproven) = EvaluateTrace(compilation, kind, Branch(value), returnType, branchIsValue: true, value, ref bothArmsMemo);
+            return new SiteColumns(failing, trace, ValueOf(kind, value), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: kind is GuardKind.Replace or GuardKind.Reject ? ReplacementPhrase(value) : null, Chain: ChainFor(compilation, trace, kind, Branch(value), returnType, branchIsValue: true, ref bothArmsMemo));
         }
 
         /// <summary>The columns of a null-coalescing expression whose fallback is <paramref name="whenNull"/>.</summary>
@@ -387,6 +389,19 @@ namespace UnnecessaryGuardGuard.Guards
             bool branchIsValue,
             IOperation? value)
         {
+            Dictionary<IOperation, bool>? bothArmsMemo = null;
+            return EvaluateTrace(compilation, kind, branch, returnType, branchIsValue, value, ref bothArmsMemo);
+        }
+
+        private static (string Trace, LoudSinkOutcome? Unproven) EvaluateTrace(
+            Compilation compilation,
+            GuardKind kind,
+            ImmutableArray<IOperation> branch,
+            ITypeSymbol? returnType,
+            bool branchIsValue,
+            IOperation? value,
+            ref Dictionary<IOperation, bool>? bothArmsMemo)
+        {
             _ = returnType;
             if (kind == GuardKind.Refuse)
             {
@@ -394,7 +409,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var allNodes = branch.SelectMany(Nodes).ToList();
-            var nodes = TraceNodes(compilation, kind, branch, returnType, branchIsValue);
+            var nodes = TraceNodes(compilation, kind, branch, returnType, branchIsValue, ref bothArmsMemo);
             var calls = nodes.OfType<IInvocationOperation>().ToList();
             if (nodes.Any(node => IsThrowing(compilation, node) || IsImpliedThrow(compilation, kind, branch, node)))
             {
@@ -483,18 +498,18 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        private static List<IOperation> TraceNodes(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue)
+        private static List<IOperation> TraceNodes(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue, ref Dictionary<IOperation, bool>? bothArmsMemo)
         {
             var result = new List<IOperation>();
             foreach (var root in branch)
             {
-                CollectTraceNodes(compilation, kind, root, returnType, branchIsValue, result);
+                CollectTraceNodes(compilation, kind, root, returnType, branchIsValue, result, ref bothArmsMemo);
             }
 
             return result;
         }
 
-        private static void CollectTraceNodes(Compilation compilation, GuardKind kind, IOperation root, ITypeSymbol? returnType, bool branchIsValue, List<IOperation> result)
+        private static void CollectTraceNodes(Compilation compilation, GuardKind kind, IOperation root, ITypeSymbol? returnType, bool branchIsValue, List<IOperation> result, ref Dictionary<IOperation, bool>? bothArmsMemo)
         {
             var pending = new List<IOperation> { root };
             while (pending.Count > 0)
@@ -505,12 +520,12 @@ namespace UnnecessaryGuardGuard.Guards
                 result.Add(operation);
                 if (operation.ChildOperations.Count > 0)
                 {
-                    PushTraceChildrenReversed(compilation, kind, operation, returnType, branchIsValue, pending);
+                    PushTraceChildrenReversed(compilation, kind, operation, returnType, branchIsValue, pending, ref bothArmsMemo);
                 }
             }
         }
 
-        private static void PushTraceChildrenReversed(Compilation compilation, GuardKind kind, IOperation operation, ITypeSymbol? returnType, bool branchIsValue, List<IOperation> pending)
+        private static void PushTraceChildrenReversed(Compilation compilation, GuardKind kind, IOperation operation, ITypeSymbol? returnType, bool branchIsValue, List<IOperation> pending, ref Dictionary<IOperation, bool>? bothArmsMemo)
         {
             var conditional = operation as IConditionalOperation;
             var fixedValue = conditional is null ? null : ConstantTruth(conditional.Condition);
@@ -533,12 +548,18 @@ namespace UnnecessaryGuardGuard.Guards
                             continue;
                         }
                     }
-                    else if (!IsConfigurationSwitch(compilation, conditional.Condition)
-                        && !(DeepStack.HasSufficientExecutionStack()
-                            ? BothArmsTrace(compilation, kind, conditional, returnType, branchIsValue)
-                            : DeepStack.RunOnSufficientStack(() => BothArmsTrace(compilation, kind, conditional, returnType, branchIsValue))))
+                    else if (!IsConfigurationSwitch(compilation, conditional.Condition))
                     {
-                        continue;
+                        if (conditional.WhenFalse is not { } whenFalse)
+                        {
+                            continue;
+                        }
+
+                        bothArmsMemo ??= new Dictionary<IOperation, bool>(OperationReferenceComparer.Instance);
+                        if (!GetBothArmsTrace(compilation, kind, conditional, whenFalse, returnType, branchIsValue, bothArmsMemo))
+                        {
+                            continue;
+                        }
                     }
                 }
 
@@ -553,10 +574,42 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        private static bool BothArmsTrace(Compilation compilation, GuardKind kind, IConditionalOperation conditional, ITypeSymbol? returnType, bool branchIsValue) =>
-            conditional.WhenFalse is { } whenFalse
-            && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(conditional.WhenTrue), returnType, branchIsValue, null).Trace, "none", StringComparison.Ordinal)
-            && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(whenFalse), returnType, branchIsValue, null).Trace, "none", StringComparison.Ordinal);
+        private static bool GetBothArmsTrace(
+            Compilation compilation,
+            GuardKind kind,
+            IConditionalOperation conditional,
+            IOperation whenFalse,
+            ITypeSymbol? returnType,
+            bool branchIsValue,
+            Dictionary<IOperation, bool> bothArmsMemo)
+        {
+            if (bothArmsMemo.TryGetValue(conditional, out bool cached))
+            {
+                return cached;
+            }
+
+            bool result = DeepStack.HasSufficientExecutionStack()
+                ? BothArmsTrace(compilation, kind, conditional, whenFalse, returnType, branchIsValue, bothArmsMemo)
+                : DeepStack.RunOnSufficientStack(() => BothArmsTrace(compilation, kind, conditional, whenFalse, returnType, branchIsValue, bothArmsMemo));
+            bothArmsMemo[conditional] = result;
+            return result;
+        }
+
+        private static bool BothArmsTrace(Compilation compilation, GuardKind kind, IConditionalOperation conditional, IOperation whenFalse, ITypeSymbol? returnType, bool branchIsValue, Dictionary<IOperation, bool> bothArmsMemo)
+        {
+            Dictionary<IOperation, bool>? memo = bothArmsMemo;
+            return !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(conditional.WhenTrue), returnType, branchIsValue, null, ref memo).Trace, "none", StringComparison.Ordinal)
+                && !string.Equals(EvaluateTrace(compilation, kind, ImmutableArray.Create(whenFalse), returnType, branchIsValue, null, ref memo).Trace, "none", StringComparison.Ordinal);
+        }
+
+        private sealed class OperationReferenceComparer : IEqualityComparer<IOperation>
+        {
+            public static OperationReferenceComparer Instance { get; } = new();
+
+            public bool Equals(IOperation? x, IOperation? y) => ReferenceEquals(x, y);
+
+            public int GetHashCode(IOperation obj) => RuntimeHelpers.GetHashCode(obj);
+        }
 
         private enum TruthFrameKind : byte
         {
@@ -1413,8 +1466,8 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         /// <summary>The chain of the first call in the branch that reaches a sink on every path, for the listing.</summary>
-        private static ChainLink? ChainOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue) =>
-            TraceNodes(compilation, kind, branch, returnType, branchIsValue)
+        private static ChainLink? ChainOf(Compilation compilation, GuardKind kind, ImmutableArray<IOperation> branch, ITypeSymbol? returnType, bool branchIsValue, ref Dictionary<IOperation, bool>? bothArmsMemo) =>
+            TraceNodes(compilation, kind, branch, returnType, branchIsValue, ref bothArmsMemo)
                 .OfType<IInvocationOperation>()
                 .Select(call => FollowCall(compilation, call))
                 .FirstOrDefault(found => found.Level == CallSink.Every).Chain;
