@@ -28,10 +28,40 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         [Theory]
         [InlineData("public int Count(string? path) { if (path is null) return 0; return Read(path); } private static int Read(string p) => p.Length;", nameof(GuardKind.Replace), true)]
+        [InlineData("public int Index(string? path) { if (path == null) return -1; return Find(path); } private static int Find(string p) => p.Length;", nameof(GuardKind.Replace), true)]
+        [InlineData("public int Count(string? path) { if (string.IsNullOrEmpty(path)) return 0; return Read(path); } private static int Read(string p) => p.Length;", nameof(GuardKind.Replace), true)]
+        [InlineData("public int Count(string? path) { if (string.IsNullOrWhiteSpace(path)) return -1; return Read(path); } private static int Read(string p) => p.Length;", nameof(GuardKind.Replace), true)]
+        [InlineData("public int Count(int? value) { if (!value.HasValue) return 0; return Compute(value.Value); } private static int Compute(int x) => x;", nameof(GuardKind.Replace), true)]
+        [InlineData("public string Load(string? path) { if (path is null) return \"\"; return Read(path); } private static string Read(string p) => p;", nameof(GuardKind.Replace), true)]
+        [InlineData("public string[] Items(string? path) { if (path is null) return []; return Read(path); } private static string[] Read(string p) => new[] { p };", nameof(GuardKind.Replace), true)]
+        [InlineData("public int Count(string? a, string? b) { if (a is null || b is null) return 0; return Read(a, b); } private static int Read(string x, string y) => x.Length + y.Length;", nameof(GuardKind.Replace), true)]
+        [InlineData("public int Count(string? path) { var p = path; if (p is null) return 0; return Read(p); } private static int Read(string p) => p.Length;", nameof(GuardKind.Replace), true)]
+        [InlineData("public int Count(string? path) { if (object.ReferenceEquals(path, null)) return 0; return Read(path); } private static int Read(string? p) => p is null ? 0 : p.Length;", nameof(GuardKind.Replace), true)]
         [InlineData("public int Count(string? path) { if (path is null) return 0; return 1; }", nameof(GuardKind.Replace), false)]
         [InlineData("public int Count(string? path) { if (path is null) return 0; return Other(); } private static int Other() => 2;", nameof(GuardKind.Replace), false)]
         [InlineData("public bool IsPositive(int x) { if (x <= 0) return false; return true; }", nameof(GuardKind.Reject), false)]
         [InlineData("public string? Find(object? o) { if (o == null) return null; return \"ok\"; }", nameof(GuardKind.Reject), false)]
+        [InlineData("public double Scale(string? path) { if (path is null) return 1.0; return Read(path); } private static double Read(string p) => p.Length;", nameof(GuardKind.Replace), false)]
+        [InlineData("public double Scale(string? path) { if (path is null) return 0d; return Read(path); } private static double Read(string p) => p.Length;", nameof(GuardKind.Replace), false)]
+        [InlineData("public float Scale(float x) { if (x < 0f) return 0f; return Compute(x); } private static float Compute(float v) => v;", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Count(string? path) { if (path is null) return int.MaxValue; return Read(path); } private static int Read(string p) => p.Length;", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Count(string? path) { if (path is null) return int.MinValue; return Read(path); } private static int Read(string p) => p.Length;", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Count(string? path) { if (path is null) return 1; return Read(path); } private static int Read(string p) => p.Length;", nameof(GuardKind.Replace), false)]
+        [InlineData("public string Load(string? path) { if (path is null) return \"none\"; return Read(path); } private static string Read(string p) => p;", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Count(string? path) { if (path is null) return 0; return path.Length; }", nameof(GuardKind.Replace), false)]
+        [InlineData("public double Exp(double x) { if (x < -745.0) return 0d; return Math.Exp(x); }", nameof(GuardKind.Replace), false)]
+        [InlineData("public double Cos(int bits) { if (bits < 0x3e400000) return 1.0; return Compute(bits); } private static double Compute(int b) => b;", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Exponent(int bits) { if (bits == 0x7ff) return int.MaxValue; return Compute(bits); } private static int Compute(int b) => b;", nameof(GuardKind.Replace), false)]
+        [InlineData("public int LeadingZeros(uint x) { if (x == 0u) return 32; return Compute(x); } private static int Compute(uint b) => (int)b;", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Handle(IntPtr ptr) { if (ptr == IntPtr.Zero) return 0; return Compute(ptr); } private static int Compute(IntPtr p) => p.ToInt32();", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Read(string? a, int flag) { if (a is null || flag == 0) return 0; return Compute(a, flag); } private static int Compute(string s, int f) => s.Length + f;", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Read(Span<byte> buf) { if (buf.Length == 0) return 0; var n = buf.Length; return n; }", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Read(string[] items) { if (items.Length == 0) return 0; return Compute(items); } private static int Compute(string[] xs) => xs.Length;", nameof(GuardKind.Replace), false)]
+        [InlineData("public string[] Rent(int size) { if (size == 0) return []; return Allocate(size); } private static string[] Allocate(int n) => new string[n];", nameof(GuardKind.Replace), false)]
+        [InlineData("private string? _cached; public int Read(int x) { var local = _cached; if (local is null) return 0; return Compute(local, x); } private static int Compute(string s, int x) => s.Length + x;", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Count(string? path) { if (path is null) return 0; var len = Read(path); return len; } private static int Read(string p) => p.Length;", nameof(GuardKind.Replace), false)]
+        [InlineData("public int Read(int x) { if (x == 0) return 0; return Compute(x); } private static int Compute(int v) => v;", nameof(GuardKind.Replace), false)]
+        [InlineData("public unsafe int Read(int* ptr) { if (ptr == null) return 0; return Compute(ptr); } private static unsafe int Compute(int* p) => *p;", nameof(GuardKind.Replace), false)]
         public void IndistinguishableFailureReturnDistinguishesWarningFromAnswer(string member, string kindName, bool expected)
         {
             var kind = Enum.Parse<GuardKind>(kindName);
@@ -50,6 +80,28 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
             var actual = DefiniteNarrowingRules.IsIndistinguishableFailureReturn(kind, conditional, firesWhenConditionFalse: false, bypassed, containing);
             Assert.Equal(expected, actual);
+        }
+
+        [Fact]
+        public void IndistinguishableFailureReturnRejectsMultiStatementBypass()
+        {
+            const string Member =
+                "public int Count(string? path) { if (path is null) return 0; if (path.Length == 0) return 0; return Read(path); } "
+                + "private static int Read(string p) => p.Length;";
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default, Wrap(Member));
+            Assert.Empty(AnalyzerHarness.CompilerErrors(compilation));
+            var tree = compilation.SyntaxTrees.Single();
+            var model = compilation.GetSemanticModel(tree);
+            var classC = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<ClassDeclarationSyntax>()
+                .Single(static c => string.Equals(c.Identifier.ValueText, "C", StringComparison.Ordinal));
+            var ifSyntax = classC.DescendantNodes().OfType<IfStatementSyntax>().First();
+            var conditional = Assert.IsAssignableFrom<IConditionalOperation>(model.GetOperation(ifSyntax, TestContext.Current.CancellationToken));
+            var block = Assert.IsAssignableFrom<IBlockOperation>(conditional.Parent);
+            var bypassed = block.Operations.Skip(block.Operations.IndexOf(conditional) + 1).ToList();
+            var containing = model.GetEnclosingSymbol(ifSyntax.SpanStart, TestContext.Current.CancellationToken);
+
+            var actual = DefiniteNarrowingRules.IsIndistinguishableFailureReturn(GuardKind.Replace, conditional, firesWhenConditionFalse: false, bypassed, containing);
+            Assert.False(actual);
         }
 
         [Theory]
