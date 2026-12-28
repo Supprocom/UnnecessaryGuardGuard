@@ -19,6 +19,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static readonly string[] ConstructorValues = { "3", "-2", "a < 0 ? -1 : 5", "a", "FIX(a)", "a > 3 ? a : 3", "0", "Array.IndexOf(Digits, a)", "a < 0 ? -1 : Array.IndexOf(Digits, a)" };
         private static readonly string[] CallArguments = { "3", "7", "0", "k[i]", "(k[i] & 3)", "(k[i] > 0 ? 2 : 4)" };
         private static readonly string[] LambdaFloorParts = { "q < 1" };
+        private static readonly string[] AwaitGuardParts = { "b.N != 3" };
 
         private readonly SoundnessRandom _random;
         private readonly ClassTwoShapeGenerator _classTwo;
@@ -49,8 +50,9 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             "silent-callee", "silent-callee", "half-relation", "half-relation", "shift-division", "shift-division",
         };
 
-        public ProgramSpec Next(string name, string type, int shape) =>
-            shape switch
+        public ProgramSpec Next(string name, string type, int shape)
+        {
+            ProgramSpec spec = shape switch
             {
                 0 => ConstantsNewLength(name, type),
                 1 => MethodResult(name, type),
@@ -89,6 +91,165 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 >= 39 and <= 52 => BatchTwo(name, type, (shape - 39) / 2),
                 _ => _missing.PatternsTests(name, type),
             };
+            return ApplyCoverage(shape, spec);
+        }
+
+        private static ProgramSpec ApplyCoverage(int shape, ProgramSpec spec) =>
+            shape switch
+            {
+                0 => WithLoopCarried(WithTryFinally(WithIntMax(spec))),
+                1 => WithIntMax(spec),
+                2 => WithDelegateEscape(spec),
+                3 => WithPropertySetter(WithInitForeignWrite(spec)),
+                5 => WithDelegateEscape(spec),
+                6 => WithLoopCarried(WithStringIsNullOrEmpty(spec)),
+                7 => WithDelegateEscape(spec),
+                8 => WithInitForeignWrite(WithTypePattern(spec)),
+                9 => WithLoopCarried(WithTypePattern(spec)),
+                11 => WithExternPropagates(spec),
+                18 => WithBoolLocal(spec),
+                19 => WithStringIsNullOrEmpty(WithBoolLocal(spec)),
+                20 => WithStringIsNullOrEmpty(WithBoolLocal(spec)),
+                21 => WithKillAwait(WithTryFinally(WithPropertySetter(WithKillInterlocked(WithKillLock(spec))))),
+                22 => WithExternPropagates(WithFloatIsPositiveInfinity(spec)),
+                23 => WithPropertySetter(WithInitForeignWrite(spec)),
+                24 => WithFloatIsPositiveInfinity(spec),
+                25 => WithExternPropagates(WithFloatIsPositiveInfinity(spec)),
+                27 or 32 or 34 or 35 or 36 => WithNullableValue(spec),
+                28 => WithIntMax(spec),
+                29 or 33 => WithKillAwait(WithKillInterlocked(WithKillLock(spec))),
+                30 => WithTryFinally(spec),
+                _ => spec,
+            };
+
+        private static ProgramSpec PrependItems(ProgramSpec spec, string addedMembers, HelperSpec? addedHelper, params ProgramItem[] prefix)
+        {
+            var items = new List<ProgramItem>(spec.Items.Count + prefix.Length);
+            items.AddRange(prefix);
+            items.AddRange(spec.Items);
+            IReadOnlyList<HelperSpec> helpers = addedHelper is null ? spec.Helpers : new List<HelperSpec>(spec.Helpers) { addedHelper };
+            return new ProgramSpec(spec.Name, spec.ElementType, items)
+            {
+                Shape = spec.Shape,
+                Members = addedMembers.Length == 0 ? spec.Members : spec.Members + addedMembers,
+                Helpers = helpers,
+                Attribute = spec.Attribute,
+                Packable = spec.Packable,
+                CustomBody = spec.CustomBody,
+            };
+        }
+
+        private static ProgramSpec WithBoolLocal(ProgramSpec spec) =>
+            PrependItems(spec, string.Empty, null, new RawItem("bool covFlag = k[i] > 0;"), new RawItem("_ = covFlag == false;"));
+
+        private static ProgramSpec WithTypePattern(ProgramSpec spec) =>
+            PrependItems(spec, string.Empty, null, new RawItem("object covObj = k[i] > 0 ? (object)k[i] : (object)a[i];"), new RawItem("_ = covObj is int;"));
+
+        private static ProgramSpec WithFloatIsPositiveInfinity(ProgramSpec spec) =>
+            PrependItems(spec, string.Empty, null, new RawItem("_ = " + spec.ElementType + ".IsPositiveInfinity(a[i]);"));
+
+        private static ProgramSpec WithStringIsNullOrEmpty(ProgramSpec spec) =>
+            PrependItems(spec, string.Empty, null, new RawItem("string covStr = k[i] > 0 ? \"a\" : string.Empty;"), new RawItem("_ = string.IsNullOrEmpty(covStr);"));
+
+        private static ProgramSpec WithNullableValue(ProgramSpec spec) =>
+            PrependItems(spec, string.Empty, null, new RawItem("int? covNv = k[i] > 0 ? k[i] : null;"), new RawItem("_ = covNv.HasValue ? covNv.Value : 0;"));
+
+        private static ProgramSpec WithIntMax(ProgramSpec spec) =>
+            PrependItems(spec, string.Empty, null, new RawItem("_ = Math.Max(k[i], op);"));
+
+        private static ProgramSpec WithDelegateEscape(ProgramSpec spec)
+        {
+            string fn = spec.Name + "_Esc";
+            string members = "    private static int " + fn + "(int x) => x + 1;\n\n";
+            return PrependItems(spec, members, null, new RawItem("Func<int, int> covEsc = " + fn + ";"), new RawItem("_ = covEsc(k[i]);"));
+        }
+
+        private static ProgramSpec WithInitForeignWrite(ProgramSpec spec)
+        {
+            string initBox = spec.Name + "_InitBox";
+            string members = "    public sealed class " + initBox + " { public int V { get; init; } }\n\n";
+            return PrependItems(spec, members, null, new RawItem("_ = new " + initBox + " { V = k[i] };"));
+        }
+
+        private static ProgramSpec WithKillLock(ProgramSpec spec) =>
+            PrependItems(
+                spec,
+                string.Empty,
+                null,
+                new RawItem("var covGate = new object();"),
+                new NestedItem("lock (covGate)", new List<ProgramItem> { new RawItem("_ = k[i];") }, string.Empty));
+
+        private static ProgramSpec WithKillInterlocked(ProgramSpec spec) =>
+            PrependItems(
+                spec,
+                string.Empty,
+                null,
+                new RawItem("int covAtom = k[i];"),
+                new RawItem("_ = System.Threading.Interlocked.Exchange(ref covAtom, op);"));
+
+        private static ProgramSpec WithPropertySetter(ProgramSpec spec)
+        {
+            string propBox = spec.Name + "_PropBox";
+            string members = "    public sealed class " + propBox + " { public int Value { get; set; } }\n\n";
+            return PrependItems(spec, members, null, new RawItem("var covProp = new " + propBox + "(); covProp.Value = k[i];"));
+        }
+
+        private static ProgramSpec WithTryFinally(ProgramSpec spec) =>
+            PrependItems(
+                spec,
+                string.Empty,
+                null,
+                new RawItem("int covTry = 0;"),
+                new NestedItem("try", new List<ProgramItem> { new RawItem("covTry = k[i];") }, string.Empty),
+                new NestedItem("finally", new List<ProgramItem> { new RawItem("_ = covTry;") }, string.Empty));
+
+        private static ProgramSpec WithLoopCarried(ProgramSpec spec) =>
+            PrependItems(
+                spec,
+                string.Empty,
+                null,
+                new RawItem("int covLoop = k[i] & 3;"),
+                new NestedItem(
+                    "for (int covJ = 0; covJ < 3; covJ++)",
+                    new List<ProgramItem> { new RawItem("covLoop = covLoop > 1 ? covLoop - 1 : covLoop + 1;") },
+                    string.Empty));
+
+        private static ProgramSpec WithExternPropagates(ProgramSpec spec)
+        {
+            string ext = spec.Name + "_Ext";
+            string through = spec.Name + "_ExtThrough";
+            string t = spec.ElementType;
+            string members = "    [System.Runtime.InteropServices.DllImport(\"native\")]\n"
+                + "    private static extern " + t + " " + ext + "([UnnecessaryGuardGuard.PropagatesNonFinite] " + t + " x);\n\n"
+                + "    private static " + t + " " + through + "([UnnecessaryGuardGuard.PropagatesNonFinite] " + t + " x) => " + ext + "(x);\n\n";
+            return PrependItems(spec, members, null);
+        }
+
+        private static ProgramSpec WithKillAwait(ProgramSpec spec)
+        {
+            string box = spec.Name + "_AwBox";
+            string flip = spec.Name + "_FlipAsync";
+            string awaitRun = spec.Name + "_AwaitAsync";
+            string members = "    public sealed class " + box + " { public int N; }\n\n"
+                + "    private static async System.Threading.Tasks.Task " + flip + "(" + box + " b, int v) { await System.Threading.Tasks.Task.Yield(); b.N = v > 0 ? -5 : 3; }\n\n";
+            var helper = new HelperSpec(
+                "private static async System.Threading.Tasks.Task<int> " + awaitRun + "(" + box + " b, int v)",
+                new List<ProgramItem>
+                {
+                    new RawItem("b.N = 3;"),
+                    new RawItem("System.Threading.Tasks.Task writer = " + flip + "(b, v);"),
+                    new RawItem("await writer.ConfigureAwait(false);"),
+                    new GuardItem(AwaitGuardParts, "return -1;"),
+                    new RawItem("return b.N;"),
+                });
+            return PrependItems(
+                spec,
+                members,
+                helper,
+                new RawItem("var awBx = new " + box + "();"),
+                new RawItem("int awV = k[i];"),
+                new RawItem("_ = System.Threading.Tasks.Task.Run<int>(() => " + awaitRun + "(awBx, awV)).GetAwaiter().GetResult();"));
+        }
 
         private ProgramSpec BatchTwo(string name, string type, int source) =>
             source switch
