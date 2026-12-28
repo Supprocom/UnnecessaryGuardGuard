@@ -198,41 +198,70 @@ namespace UnnecessaryGuardGuard.Limits
                 }
             }
 
-            bool changed;
-            do
+            if (typeParameters.Count > 0 && genericCalls.Count > 0)
             {
-                changed = false;
-                foreach (GenericCall call in genericCalls)
-                {
-                    changed |= PropagateGenericCall(call, typeParameters, result);
-                }
+                PropagateTypeParameters(typeParameters, genericCalls, result);
             }
-            while (changed);
 
             return result;
         }
 
-        private static bool PropagateGenericCall(
-            GenericCall call,
+        private static void PropagateTypeParameters(
             HashSet<(SerializerMask Family, IMethodSymbol Method, int Index)> typeParameters,
+            List<GenericCall> genericCalls,
             Dictionary<INamedTypeSymbol, SerializerMask> result)
         {
-            var changed = false;
-            var active = typeParameters.Where(entry => entry.Index < call.TypeArguments.Length && SymbolEqualityComparer.Default.Equals(entry.Method, call.Definition)).ToList();
-            foreach ((SerializerMask family, _, int index) in active)
+            Dictionary<IMethodSymbol, List<GenericCall>> callsByDefinition = IndexGenericCalls(genericCalls);
+            var pending = new Queue<(SerializerMask Family, IMethodSymbol Method, int Index)>(typeParameters);
+            while (pending.Count > 0)
             {
-                ITypeSymbol argument = call.TypeArguments[index];
-                if (argument is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol outer } passed)
+                (SerializerMask family, IMethodSymbol method, int index) = pending.Dequeue();
+                if (!callsByDefinition.TryGetValue(method, out List<GenericCall>? calls))
                 {
-                    changed |= typeParameters.Add((family, outer.OriginalDefinition, passed.Ordinal));
+                    continue;
                 }
-                else
+
+                for (int i = 0; i < calls.Count; i++)
                 {
-                    Visit(argument, family, result);
+                    GenericCall call = calls[i];
+                    if (index >= call.TypeArguments.Length)
+                    {
+                        continue;
+                    }
+
+                    ITypeSymbol argument = call.TypeArguments[index];
+                    if (argument is ITypeParameterSymbol { ContainingSymbol: IMethodSymbol outer } passed)
+                    {
+                        var next = (family, outer.OriginalDefinition, passed.Ordinal);
+                        if (typeParameters.Add(next))
+                        {
+                            pending.Enqueue(next);
+                        }
+                    }
+                    else
+                    {
+                        Visit(argument, family, result);
+                    }
                 }
             }
+        }
 
-            return changed;
+        private static Dictionary<IMethodSymbol, List<GenericCall>> IndexGenericCalls(List<GenericCall> genericCalls)
+        {
+            var callsByDefinition = new Dictionary<IMethodSymbol, List<GenericCall>>(SymbolEqualityComparer.Default);
+            for (int i = 0; i < genericCalls.Count; i++)
+            {
+                GenericCall call = genericCalls[i];
+                if (!callsByDefinition.TryGetValue(call.Definition, out List<GenericCall>? list))
+                {
+                    list = new List<GenericCall>();
+                    callsByDefinition[call.Definition] = list;
+                }
+
+                list.Add(call);
+            }
+
+            return callsByDefinition;
         }
 
         private static void Visit(ITypeSymbol type, SerializerMask family, Dictionary<INamedTypeSymbol, SerializerMask> result)

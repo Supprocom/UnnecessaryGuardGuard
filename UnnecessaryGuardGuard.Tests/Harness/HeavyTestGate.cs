@@ -10,8 +10,8 @@ namespace UnnecessaryGuardGuard.Tests.Harness
     /// </summary>
     internal static class HeavyTestGate
     {
-        /// <summary>Maximum number of heavy compilation tests allowed to execute concurrently (half the logical cores, at least 1).</summary>
-        public static int MaxConcurrentHeavyTests { get; } = Math.Max(1, Environment.ProcessorCount / 2);
+        /// <summary>Maximum number of heavy compilation tests allowed to execute concurrently (1 on hosts with 4 or fewer logical cores, otherwise half the logical cores).</summary>
+        public static int MaxConcurrentHeavyTests { get; } = Environment.ProcessorCount <= 4 ? 1 : Environment.ProcessorCount / 2;
 
         /// <summary>Recommended inner batch parallelism inside a gated heavy test so combined work stays near the logical core count.</summary>
         public static int InnerParallelism { get; } = Math.Max(1, Environment.ProcessorCount / 2);

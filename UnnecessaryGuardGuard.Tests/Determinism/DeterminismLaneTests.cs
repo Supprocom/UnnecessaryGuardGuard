@@ -136,8 +136,9 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         {
             using var heavyGate = await HeavyTestGate.AcquireAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
             var concurrent = await RunConcurrentOwnSourceAsync().ConfigureAwait(true);
-            GC.Collect();
+            ReclaimMemory();
             var (asItIs, budget, depth) = await RunCopiesAsync().ConfigureAwait(true);
+            ReclaimMemory();
 
             var runs = new List<(string Name, IReadOnlyList<string> Findings)>
             {
@@ -148,7 +149,6 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             AssertAllRunsIdentical(runs);
             VerifyForcedCut(runs[1].Findings, budget, "cut by cross-method budget", expectAddedContracts: false);
             VerifyForcedCut(runs[1].Findings, depth, "cut by refinement depth", expectAddedContracts: false);
-            GC.Collect();
         }
 
         /// <summary>
@@ -160,8 +160,9 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         {
             using var heavyGate = await HeavyTestGate.AcquireAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);
             var forward = await RunOwnSourceOrderAsync(backward: false).ConfigureAwait(true);
-            GC.Collect();
+            ReclaimMemory();
             var reversed = await RunOwnSourceOrderAsync(backward: true).ConfigureAwait(true);
+            ReclaimMemory();
 
             Assert.Contains(forward, line => line.StartsWith("UGG0001 ", StringComparison.Ordinal));
             Assert.Contains(forward, line => line.StartsWith("dial ", StringComparison.Ordinal));
@@ -169,9 +170,9 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
             string[] factStateChecks =
             [
-                "Facts/Engine/FactState.cs:800 ",
-                "Facts/Engine/FactState.cs:842 ",
                 "Facts/Engine/FactState.cs:951 ",
+                "Facts/Engine/FactState.cs:993 ",
+                "Facts/Engine/FactState.cs:1102 ",
             ];
             foreach (var check in factStateChecks)
             {
@@ -179,8 +180,6 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 bool inReversed = reversed.Any(line => line.StartsWith("UGG3105 ", StringComparison.Ordinal) && line.Contains(check, StringComparison.Ordinal));
                 Assert.Equal(inForward, inReversed);
             }
-
-            GC.Collect();
         }
 
         private static async Task<IReadOnlyList<string>> RunConcurrentOwnSourceAsync()
@@ -336,8 +335,11 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
             // Run variations one at a time so only one compilation and analyzer state is live at once.
             var first = await RunVariationAsync(0).ConfigureAwait(false);
+            ReclaimMemory();
             var second = await RunVariationAsync(1).ConfigureAwait(false);
+            ReclaimMemory();
             var third = await RunVariationAsync(2).ConfigureAwait(false);
+            ReclaimMemory();
 
             using var stop = new CancellationTokenSource();
             var busy = Enumerable.Range(0, Environment.ProcessorCount)
@@ -348,7 +350,9 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             try
             {
                 fourth = await RunVariationAsync(3).ConfigureAwait(false);
+                ReclaimMemory();
                 fifth = await RunVariationAsync(4).ConfigureAwait(false);
+                ReclaimMemory();
             }
             finally
             {
@@ -376,7 +380,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         private sealed class Copy : AssemblyLoadContext
         {
             public Copy()
-                : base("ugg-copy", isCollectible: false)
+                : base("ugg-copy", isCollectible: true)
             {
                 Assembly = LoadFromAssemblyPath(typeof(UggAnalyzer).Assembly.Location);
             }
@@ -412,20 +416,45 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             var compilation = OwnSource();
             var seen = new ConcurrentQueue<object>();
             var first = new Copy();
-            var site = first.Assembly.GetType(typeof(NarrowingSite).FullName!, throwOnError: true)!;
-            var observer = typeof(DeterminismLaneTests).GetMethod(nameof(Keep), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(site).Invoke(null, [seen])!;
-            var asItIs = first.Create([typeof(Action<>).MakeGenericType(site)], [observer]);
-            var cutByBudget = new Copy().Create([typeof(int?), typeof(int?)], [0, null]);
-            var cutByDepth = new Copy().Create([typeof(int?), typeof(int?)], [null, 1]);
+            var second = new Copy();
+            var third = new Copy();
+            try
+            {
+                var site = first.Assembly.GetType(typeof(NarrowingSite).FullName!, throwOnError: true)!;
+                var observer = typeof(DeterminismLaneTests).GetMethod(nameof(Keep), BindingFlags.Static | BindingFlags.NonPublic)!.MakeGenericMethod(site).Invoke(null, [seen])!;
+                var asItIs = first.Create([typeof(Action<>).MakeGenericType(site)], [observer]);
+                var cutByBudget = second.Create([typeof(int?), typeof(int?)], [0, null]);
+                var cutByDepth = third.Create([typeof(int?), typeof(int?)], [null, 1]);
 
-            var options = new CompilationWithAnalyzersOptions(AnalyzerHarness.AnalyzerOptionsFor(compilation, Options), null, concurrentAnalysis: false, logAnalyzerExecutionTime: false, reportSuppressedDiagnostics: false);
-            var result = await compilation.WithAnalyzers(ImmutableArray.Create(asItIs, cutByBudget, cutByDepth), options)
-                .GetAnalysisResultAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
-            AnalyzerHarness.FailOnAnalyzerCrash(result.GetAllDiagnostics());
+                var options = new CompilationWithAnalyzersOptions(AnalyzerHarness.AnalyzerOptionsFor(compilation, Options), null, concurrentAnalysis: false, logAnalyzerExecutionTime: false, reportSuppressedDiagnostics: false);
+                var result = await compilation.WithAnalyzers(ImmutableArray.Create(asItIs, cutByBudget, cutByDepth), options)
+                    .GetAnalysisResultAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+                AnalyzerHarness.FailOnAnalyzerCrash(result.GetAllDiagnostics());
 
-            var hits = seen.Select(kept => ValueOf(kept, nameof(NarrowingSite.Dial))).OfType<object>()
-                .Select(dial => ((string)ValueOf(dial, "DialName")!, (Location)ValueOf(dial, "Location")!));
-            return (Lines(result.GetAllDiagnostics(asItIs)).Concat(Places(hits)).ToList(), Lines(result.GetAllDiagnostics(cutByBudget)), Lines(result.GetAllDiagnostics(cutByDepth)));
+                var hits = seen.Select(kept => ValueOf(kept, nameof(NarrowingSite.Dial))).OfType<object>()
+                    .Select(dial => ((string)ValueOf(dial, "DialName")!, (Location)ValueOf(dial, "Location")!));
+                var asItIsLines = Lines(result.GetAllDiagnostics(asItIs)).Concat(Places(hits)).ToList();
+                var budgetLines = Lines(result.GetAllDiagnostics(cutByBudget));
+                var depthLines = Lines(result.GetAllDiagnostics(cutByDepth));
+                return (asItIsLines, budgetLines, depthLines);
+            }
+            finally
+            {
+                while (seen.TryDequeue(out _))
+                {
+                }
+
+                first.Unload();
+                second.Unload();
+                third.Unload();
+            }
+        }
+
+        private static void ReclaimMemory()
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
         }
 
         // The probe and the files of the cut test, the public examples, a canonical case for each rule that has one and a source

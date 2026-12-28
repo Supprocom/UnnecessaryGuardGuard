@@ -93,6 +93,10 @@ namespace UnnecessaryGuardGuard.ClassOne
         private const byte QuietNever = 1;
         private const byte QuietNeedsRanCheck = 2;
 
+        private static readonly StrongBox<byte> QuietAlwaysBox = new(QuietAlways);
+        private static readonly StrongBox<byte> QuietNeverBox = new(QuietNever);
+        private static readonly StrongBox<byte> QuietNeedsRanCheckBox = new(QuietNeedsRanCheck);
+
         // Whether a condition is quiet whatever ran before it, never quiet (impure or writes), or needs the ran-before check.
         private static readonly ConditionalWeakTable<Compilation, ConditionalWeakTable<IOperation, StrongBox<byte>>> ConditionQuietCache = new();
         private static readonly HashSet<ISymbol> EmptySymbols = new(SymbolEqualityComparer.Default);
@@ -104,16 +108,31 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             ConditionalWeakTable<IOperation, StrongBox<byte>> byCondition =
                 ConditionQuietCache.GetValue(compilation, static _ => new ConditionalWeakTable<IOperation, StrongBox<byte>>());
-            byte kind = byCondition.GetValue(condition, key => new StrongBox<byte>(ClassifyCondition(key, compilation))).Value;
+            byte kind = byCondition.TryGetValue(condition, out var cached)
+                ? cached.Value
+                : byCondition.GetValue(condition, key => BoxForQuietKind(ClassifyCondition(key, compilation))).Value;
             if (kind != QuietNeedsRanCheck)
             {
                 return kind == QuietAlways;
+            }
+
+            if (ran.Count == 0)
+            {
+                return false;
             }
 
             var state = new QuietCheckState(ran, written);
             OperationWalk.Visit(condition, ref state, VisitQuietCheckNode);
             return state.IsQuiet;
         }
+
+        private static StrongBox<byte> BoxForQuietKind(byte kind) =>
+            kind switch
+            {
+                QuietAlways => QuietAlwaysBox,
+                QuietNever => QuietNeverBox,
+                _ => QuietNeedsRanCheckBox,
+            };
 
         private static byte ClassifyCondition(IOperation condition, Compilation compilation)
         {
@@ -655,9 +674,13 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             bool equivalent = false;
-            foreach (IOperation other in ran)
+            SyntaxNode nodeSyntax = node.Syntax;
+            for (int i = 0; i < ran.Count; i++)
             {
-                if (SyntaxFactory.AreEquivalent(node.Syntax, other.Syntax, topLevel: false))
+                SyntaxNode otherSyntax = ran[i].Syntax;
+                if (ReferenceEquals(nodeSyntax, otherSyntax)
+                    || (nodeSyntax.RawKind == otherSyntax.RawKind
+                        && SyntaxFactory.AreEquivalent(nodeSyntax, otherSyntax, topLevel: false)))
                 {
                     equivalent = true;
                     break;
