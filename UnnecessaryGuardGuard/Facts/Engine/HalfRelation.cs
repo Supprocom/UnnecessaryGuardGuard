@@ -198,15 +198,20 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             if (context.SymbolFacts.ForwardedReturnOf(method.OriginalDefinition) is IInvocationOperation inner
                 && IsIntegerMathMin(inner.TargetMethod))
             {
-                var values = inner.Arguments
-                    .Select(forwarded => FactContext.Unwrap(forwarded.Value) is IParameterReferenceOperation read
-                            && SymbolEqualityComparer.Default.Equals(read.Parameter.ContainingSymbol, method.OriginalDefinition)
-                        ? invocation.Arguments.FirstOrDefault(argument => SymbolEqualityComparer.Default.Equals(argument.Parameter?.OriginalDefinition, read.Parameter))?.Value
-                        : null)
-                    .ToList();
-                return values.Any(static value => value is null)
-                    ? null
-                    : (inner.TargetMethod.OriginalDefinition, values.Select(static value => value!).ToImmutableArray(), ExactCeilingOf(inner.TargetMethod.ReturnType));
+                var values = ImmutableArray.CreateBuilder<IOperation>(inner.Arguments.Length);
+                foreach (IArgumentOperation forwarded in inner.Arguments)
+                {
+                    if (FactContext.Unwrap(forwarded.Value) is not IParameterReferenceOperation read
+                        || !SymbolEqualityComparer.Default.Equals(read.Parameter.ContainingSymbol, method.OriginalDefinition)
+                        || invocation.Arguments.FirstOrDefault(argument => SymbolEqualityComparer.Default.Equals(argument.Parameter?.OriginalDefinition, read.Parameter))?.Value is not { } value)
+                    {
+                        return null;
+                    }
+
+                    values.Add(value);
+                }
+
+                return (inner.TargetMethod.OriginalDefinition, values.ToImmutable(), ExactCeilingOf(inner.TargetMethod.ReturnType));
             }
 
             return null;

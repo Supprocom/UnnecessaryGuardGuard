@@ -30,7 +30,8 @@ namespace UnnecessaryGuardGuard.Cli
         private const string MarkerFileName = "__UggAnalyzedMarker.g.cs";
 
         // The package version the tool was built with: what the targets write as the marker's value and as their own version.
-        private static readonly string PackageVersion = typeof(WorkspaceReport).Assembly.GetName().Version!.ToString(3);
+        private static readonly string PackageVersion = typeof(WorkspaceReport).Assembly.GetName().Version?.ToString(3)
+            ?? throw new InvalidOperationException("The tool assembly has no version.");
         private static readonly string MarkerSource = "[assembly: System.Reflection.AssemblyMetadata(\"UnnecessaryGuardGuard.Analyzed\", \"" + PackageVersion + "\")]\n";
 
         private static readonly string[] PropertyArgs =

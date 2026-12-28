@@ -96,11 +96,14 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return null;
             }
 
-            var sources = body.Descendants()
-                .OfType<IReturnOperation>()
-                .Where(static found => found.ReturnedValue is not null && !InNestedFunction(found))
-                .Select(found => HighWordOf(FactContext.Unwrap(found.ReturnedValue!), compilation, inProgress))
-                .ToList();
+            var sources = new List<IOperation?>();
+            foreach (IReturnOperation found in body.Descendants().OfType<IReturnOperation>())
+            {
+                if (found.ReturnedValue is { } returned && !InNestedFunction(found))
+                {
+                    sources.Add(HighWordOf(FactContext.Unwrap(returned), compilation, inProgress));
+                }
+            }
             inProgress.Remove(method);
             var parameters = sources
                 .Select(static source => source is IParameterReferenceOperation reference && !IsWritten(reference) ? reference.Parameter : null)
