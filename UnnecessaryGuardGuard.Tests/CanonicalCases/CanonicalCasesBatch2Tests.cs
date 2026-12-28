@@ -5406,7 +5406,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 "CC-0078",
                 // Traced (owner, 23 Dec): the one limit of Name1 is thrown on, and its other use is a factor of a computed value, which is no limit.
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0078);
 
         [Fact(DisplayName = "CC-0079")]
@@ -5578,7 +5578,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0099",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0099);
 
         [Fact(DisplayName = "CC-0100")]

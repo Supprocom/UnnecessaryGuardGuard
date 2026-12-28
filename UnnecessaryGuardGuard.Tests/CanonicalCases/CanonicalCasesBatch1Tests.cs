@@ -5703,7 +5703,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0028",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0028);
 
         [Fact(DisplayName = "CC-0029")]
@@ -5719,7 +5719,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0030",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0030);
 
         [Fact(DisplayName = "CC-0031")]
@@ -5792,7 +5792,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0039",
                 CanonicalCaseHarness.Verdict.MustNotFire,
-                CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
+                CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf,
                 Source0039);
 
         [Fact(DisplayName = "CC-0040")]

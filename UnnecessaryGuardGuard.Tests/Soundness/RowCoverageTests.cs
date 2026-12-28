@@ -16,7 +16,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
     {
         // Multi-assembly contract rows cannot be generated inside the single-assembly soundness batch (HarnessOptions.Default references no UggMarkedLib/UggUnmarkedLib);
         // they are covered by the two-assembly compile-and-run tests in SecondAssemblyContractTests.
-        private static readonly Dictionary<string, string> StandaloneCoveredRows = new(StringComparer.Ordinal)
+        internal static readonly Dictionary<string, string> StandaloneCoveredRows = new(StringComparer.Ordinal)
         {
             ["contract.referenced-assembly-marked"] = nameof(SecondAssemblyContractTests.AContractFromAMarkedSecondAssemblyIsAFactTheCallersTestIsReportedAndRemovingItChangesNothingAsync),
             ["contract.referenced-assembly-unmarked"] = nameof(SecondAssemblyContractTests.AContractFromAnUnmarkedSecondAssemblyIsIgnoredTheCallersTestIsKeptAndRemovingItChangesTheOutputAsync),

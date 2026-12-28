@@ -221,7 +221,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 return "The lane made 0 paired executions: nothing was checked.";
             }
 
-            if (asked >= FullLanePrograms && tally.RowsBelow(MinimumProgramsPerRow) is { Count: > 0 } below)
+            if (asked >= FullLanePrograms
+                && tally.RowsBelow(MinimumProgramsPerRow).Where(row => !RowCoverageTests.StandaloneCoveredRows.ContainsKey(row)).ToList() is { Count: > 0 } below)
             {
                 return string.Create(CultureInfo.InvariantCulture, $"{below.Count} catalog row(s) have fewer than {MinimumProgramsPerRow} programs in {asked}: {string.Join(", ", below)}.");
             }
