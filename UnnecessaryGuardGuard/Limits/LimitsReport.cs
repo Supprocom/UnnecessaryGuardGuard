@@ -217,6 +217,13 @@ namespace UnnecessaryGuardGuard.Limits
         // replaced only while the limits error stands: an override of the limits error leaves the guard's own verdict to the guard.
         private void Emit(DiagnosticDescriptor descriptor, Location location, string message, Location? replaces = null, IOperation? origin = null)
         {
+            if (string.Equals(descriptor.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal)
+                && Literals.IsUnshownSizeAt(location, _state.Compilation, origin))
+            {
+                EmitInfo(DiagnosticIds.LiteralBound, location, message, replaces);
+                return;
+            }
+
             // A limit that throws, logs or prints when it is reached is no finding, and the guard keeps its own verdict.
             if (_traced.Of(location) == LimitReach.Traced)
             {
@@ -225,12 +232,6 @@ namespace UnnecessaryGuardGuard.Limits
                     _tracedLiteralLocations.Add(location);
                 }
 
-                return;
-            }
-
-            if (string.Equals(descriptor.Id, UggDescriptors.LiteralBound.Id, StringComparison.Ordinal) && Literals.IsUnshownSizeAt(location, _state.Compilation, origin))
-            {
-                EmitInfo(DiagnosticIds.LiteralBound, location, message, replaces);
                 return;
             }
 
