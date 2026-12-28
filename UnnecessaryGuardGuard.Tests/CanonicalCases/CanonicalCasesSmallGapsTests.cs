@@ -83,7 +83,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2325")]
         public Task CC2325Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2325", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity, Source2325);
+            CanonicalCaseHarness.VerifyAsync("CC-2325", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2325);
 
         // CC-2326: Twin of CC-2325 — IndexOf serving no .NET interface keeps UGG7001 on the -1 comparison.
         private const string Source2326 =
@@ -141,7 +141,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2327")]
         public Task CC2327Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2327", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity, Source2327);
+            CanonicalCaseHarness.VerifyAsync("CC-2327", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2327);
 
         // CC-2328: p3c — i.Wait(5000) through an internal interface implemented via D : B, I reaches Thread.Sleep.
         private const string Source2328 =
