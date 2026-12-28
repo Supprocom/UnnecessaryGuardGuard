@@ -24,6 +24,7 @@ namespace UnnecessaryGuardGuard.Tests.Cli
             var directory = Directory.CreateTempSubdirectory("ugg-missing-sarif-");
             try
             {
+                Harness.ChildDotnet.WriteSdkGlobalJson(directory.FullName);
                 Directory.CreateDirectory(Path.Combine(directory.FullName, "A"));
                 Directory.CreateDirectory(Path.Combine(directory.FullName, "B"));
                 const string Project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup>{0}</Project>";

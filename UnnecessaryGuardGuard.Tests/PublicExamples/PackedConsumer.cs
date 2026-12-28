@@ -49,6 +49,7 @@ namespace UnnecessaryGuardGuard.Tests.PublicExamples
         {
             var feed = Path.Combine(Root, "feed");
             Directory.CreateDirectory(feed);
+            Harness.ChildDotnet.WriteSdkGlobalJson(Root);
             var project = Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard", "UnnecessaryGuardGuard.csproj");
             // The analyzer the tests run on is built already, in the configuration of this assembly: it is packed as it is, not compiled again.
             using var log = new StringWriter(CultureInfo.InvariantCulture);

@@ -54,6 +54,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var root = Directory.CreateTempSubdirectory("ugg-report-unchecked-").FullName;
             try
             {
+                Harness.ChildDotnet.WriteSdkGlobalJson(root);
                 var targets = Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard", "build", "UnnecessaryGuardGuard.targets");
                 var solution = "<Solution>\n";
                 foreach (var (name, kind) in projects)

@@ -57,6 +57,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var root = Directory.CreateTempSubdirectory("ugg-inject-settings-").FullName;
             try
             {
+                Harness.ChildDotnet.WriteSdkGlobalJson(root);
                 var project = "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable>" + properties + "</PropertyGroup></Project>";
                 await File.WriteAllTextAsync(Path.Combine(root, "Lib.csproj"), project, cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "Directory.Build.props"), "<Project />", cancellation).ConfigureAwait(true);

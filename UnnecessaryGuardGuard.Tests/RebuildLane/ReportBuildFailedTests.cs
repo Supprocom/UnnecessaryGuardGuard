@@ -31,6 +31,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var root = Directory.CreateTempSubdirectory("ugg-report-build-failed-").FullName;
             try
             {
+                Harness.ChildDotnet.WriteSdkGlobalJson(root);
                 var project = Path.Combine(root, "F.csproj");
                 await File.WriteAllTextAsync(project, Project, cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "G.cs"), Source, cancellation).ConfigureAwait(true);

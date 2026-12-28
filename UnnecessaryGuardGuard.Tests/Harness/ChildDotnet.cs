@@ -3,11 +3,13 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Cli;
 using UnnecessaryGuardGuard.Tests.RebuildLane;
+using UnnecessaryGuardGuard.Tests.Targets;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Harness
@@ -28,6 +30,8 @@ namespace UnnecessaryGuardGuard.Tests.Harness
         private static readonly string[] ListSdksArguments = { "--list-sdks" };
 
         private static readonly string[] LocatorVariables = { "MSBUILD_EXE_PATH", "MSBuildExtensionsPath", "MSBuildSDKsPath" };
+
+        private static readonly JsonSerializerOptions GlobalJsonOptions = new() { WriteIndented = true };
 
         /// <summary>
         /// Every <c>dotnet</c> the test process starts, the ones the CLI under test starts among them, inherits these: no MSBuild
@@ -71,6 +75,24 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             var exit = await new DotnetProcess(diagnostic).RunAsync(workingDirectory, new[] { "restore", project, "-v:diag" }, cancellationToken).ConfigureAwait(false);
             var variables = string.Join("\n", LocatorVariables.Select(static name => name + "=" + Environment.GetEnvironmentVariable(name)));
             return sdks + variables + "\nRun again with -v:diag: exit " + exit.ToString(CultureInfo.InvariantCulture) + "\n" + FailureOf(diagnostic.ToString());
+        }
+
+        /// <summary>
+        /// Writes a <c>global.json</c> pinning the running SDK version into <paramref name="directory"/> unless one already exists,
+        /// so child <c>dotnet</c> commands run inside a temp workspace use the same SDK as the test runner's compiler server.
+        /// </summary>
+        internal static void WriteSdkGlobalJson(string directory)
+        {
+            var path = Path.Combine(directory, "global.json");
+            if (File.Exists(path))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(directory);
+            var version = TestCompilerServer.SdkVersionFromDirectory(MsBuildRegistration.SdkDirectory);
+            var json = JsonSerializer.Serialize(new { sdk = new { version, rollForward = "disable" } }, GlobalJsonOptions);
+            File.WriteAllText(path, json + Environment.NewLine);
         }
 
         /// <summary>Restores <paramref name="project"/> and fails the test with the exit code, all dotnet wrote and why.</summary>

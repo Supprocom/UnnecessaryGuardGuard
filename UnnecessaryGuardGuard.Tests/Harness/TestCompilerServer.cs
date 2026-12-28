@@ -31,10 +31,30 @@ namespace UnnecessaryGuardGuard.Tests.Harness
                 return;
             }
 
-            _own = "ugg-tests-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + "-" + Guid.NewGuid().ToString("N");
+            _own = BuildPipeName(MsBuildRegistration.SdkDirectory, Environment.ProcessId, Guid.NewGuid().ToString("N"));
             Environment.SetEnvironmentVariable(PipeName, _own);
             Environment.SetEnvironmentVariable("UseSharedCompilation", "true");
         }
+
+        internal static string SdkVersionFromDirectory(string sdkDirectory)
+        {
+            var trimmed = sdkDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var name = Path.GetFileName(trimmed);
+            var sanitized = new char[name.Length];
+            var length = 0;
+            foreach (var ch in name)
+            {
+                if (ch is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_' or '-')
+                {
+                    sanitized[length++] = ch;
+                }
+            }
+
+            return length == 0 ? "unknown" : new string(sanitized, 0, length);
+        }
+
+        internal static string BuildPipeName(string sdkDirectory, int processId, string nonce) =>
+            "ugg-tests-" + SdkVersionFromDirectory(sdkDirectory) + "-" + processId.ToString(CultureInfo.InvariantCulture) + "-" + nonce;
 
         public async ValueTask DisposeAsync()
         {

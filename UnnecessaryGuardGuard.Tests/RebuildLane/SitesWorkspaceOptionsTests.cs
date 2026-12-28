@@ -45,6 +45,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var root = Directory.CreateTempSubdirectory("ugg-sites-options-").FullName;
             try
             {
+                ChildDotnet.WriteSdkGlobalJson(root);
                 var project = Path.Combine(root, "T.csproj");
                 await File.WriteAllTextAsync(project, Project, cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "T.cs"), "public static class T { }\n", cancellation).ConfigureAwait(true);

@@ -130,6 +130,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             public ThreeProjectFixture(bool includeErrors)
             {
                 Root = Directory.CreateTempSubdirectory("ugg-report-e2e-").FullName;
+                Harness.ChildDotnet.WriteSdkGlobalJson(Root);
                 Write("Three.slnx", Slnx);
                 Write("LibA/LibA.csproj", ProjectXml(null));
                 Write("LibB/LibB.csproj", ProjectXml("../LibA/LibA.csproj"));

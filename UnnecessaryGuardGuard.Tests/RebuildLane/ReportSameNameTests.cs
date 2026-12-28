@@ -30,6 +30,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var root = Directory.CreateTempSubdirectory("ugg-same-name-").FullName;
             try
             {
+                Harness.ChildDotnet.WriteSdkGlobalJson(root);
                 var targets = Path.Combine(SelfCheck.SelfCheckLaneTests.RepositoryRoot(), "UnnecessaryGuardGuard", "build", "UnnecessaryGuardGuard.targets");
                 var ugg = inject
                     ? string.Empty
