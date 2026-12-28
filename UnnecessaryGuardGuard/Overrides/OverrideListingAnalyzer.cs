@@ -37,10 +37,11 @@ namespace UnnecessaryGuardGuard
             var provider = context.Options.AnalyzerConfigOptionsProvider;
             var build = BuildProperties.Read(provider);
             var policy = build.NarrowingLocked ? new SeverityPolicy(context.Compilation, provider, build) : null;
-            context.RegisterSyntaxTreeAction(treeContext => Analyze(treeContext, policy));
+            bool testProjectOnly = build.IsTestProject && !build.IsPackable;
+            context.RegisterSyntaxTreeAction(treeContext => Analyze(treeContext, policy, testProjectOnly));
         }
 
-        private static void Analyze(SyntaxTreeAnalysisContext context, SeverityPolicy? lockedPolicy)
+        private static void Analyze(SyntaxTreeAnalysisContext context, SeverityPolicy? lockedPolicy, bool testProjectOnly)
         {
             if (!BuildProperties.IsCompileItem(context.Options.AnalyzerConfigOptionsProvider, context.Tree))
             {
@@ -51,6 +52,11 @@ namespace UnnecessaryGuardGuard
             {
                 foreach (var id in block.Ids)
                 {
+                    if (testProjectOnly && !DiagnosticIds.IsTestProjectFinding(id))
+                    {
+                        continue;
+                    }
+
                     var descriptor = ListingDescriptors.ForOverriddenId(id);
                     if (descriptor is not null)
                     {

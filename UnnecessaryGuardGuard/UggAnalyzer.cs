@@ -73,9 +73,6 @@ namespace UnnecessaryGuardGuard
             context.RegisterCompilationStartAction(start => Start(start, _crossMethodSteps, _refinementDepth, _siteObserver, _proofMode, _testLimits, _proofObserver));
         }
 
-        /// <summary>The summary of a test project; <c>ugg report</c> reads it.</summary>
-        internal const string SkippedTestProject = "UnnecessaryGuardGuard: skipped as a test project.";
-
         /// <summary>Areas in registration order. Each spec area adds one entry; Finish runs after all of them.</summary>
         private static UggArea[] CreateAreas() => new UggArea[]
         {
@@ -111,23 +108,9 @@ namespace UnnecessaryGuardGuard
                 return;
             }
 
-            if (build.IsTestProject && !build.IsPackable)
-            {
-                // A test project (spec 2.6). UGG9004 and UGG9005 come from the targets file.
-                context.RegisterCompilationEndAction(end =>
-                {
-                    ReportIfAny(end, policy.Apply(Diagnostic.Create(UggDescriptors.Summary, Location.None, SkippedTestProject)));
-
-                    // Nothing is reported in this project, so no override in it covers anything.
-                    var unused = new OverrideIndex(end.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
-                    Finish.ReportUnused(end, policy, unused);
-                });
-                return;
-            }
-
             var overrides = new OverrideIndex(context.Compilation.SyntaxTrees.Where(tree => BuildProperties.IsCompileItem(provider, tree)));
             var state = new UggCompilationState(context.Compilation, context.Options, build, overrides, crossMethodSteps, refinementDepth, siteObserver, proofMode, testLimits, proofObserver);
-            var areas = CreateAreas();
+            var areas = build.IsTestProject && !build.IsPackable ? new UggArea[] { new GuardArea() } : CreateAreas();
             var scoped = new LimitScopedContext(context.Compilation, context.Options, state, context.CancellationToken) { Real = context };
 
             // Every tree's settings are read (and a setting that is not accepted found) even when no other action touches the tree.

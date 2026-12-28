@@ -74,6 +74,11 @@ namespace UnnecessaryGuardGuard
         public static bool IsGuardNarrowing(string id) =>
             id.Length == IdFormat.Length && id.StartsWith("UGG31", System.StringComparison.Ordinal) && id[5] == '0' && id[6] >= '1' && id[6] <= '6';
 
+        /// <summary>True for the findings reported in a test project: UGG3105 and UGG3106.</summary>
+        public static bool IsTestProjectFinding(string id) =>
+            string.Equals(id, SkipWithoutOverride, System.StringComparison.Ordinal)
+            || string.Equals(id, SwallowWithoutOverride, System.StringComparison.Ordinal);
+
         /// <summary>True for a narrowing diagnostic: UGG3101-UGG3106 and UGG3002 (spec 5).</summary>
         public static bool IsNarrowing(string id) => IsGuardNarrowing(id) || string.Equals(id, DropWithoutOverride, System.StringComparison.Ordinal);
 
