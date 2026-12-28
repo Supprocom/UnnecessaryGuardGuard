@@ -48,6 +48,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var root = Directory.CreateTempSubdirectory("ugg-generated-").FullName;
             try
             {
+                ChildDotnet.WriteSdkGlobalJson(root);
                 Directory.CreateDirectory(Path.Combine(root, "Gen"));
                 Directory.CreateDirectory(Path.Combine(root, "App"));
                 await File.WriteAllTextAsync(Path.Combine(root, "Two.slnx"), "<Solution>\n  <Project Path=\"Gen/Gen.csproj\" />\n  <Project Path=\"App/App.csproj\" />\n</Solution>\n", cancellation).ConfigureAwait(true);
@@ -118,6 +119,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var root = Directory.CreateTempSubdirectory("ugg-unrestored-").FullName;
             try
             {
+                ChildDotnet.WriteSdkGlobalJson(root);
                 await File.WriteAllTextAsync(Path.Combine(root, "One.slnx"), "<Solution>\n  <Project Path=\"A/A.csproj\" />\n</Solution>\n", cancellation).ConfigureAwait(true);
                 Directory.CreateDirectory(Path.Combine(root, "A"));
                 await File.WriteAllTextAsync(

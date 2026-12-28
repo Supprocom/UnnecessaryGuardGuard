@@ -63,6 +63,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             MsBuildRegistration.EnsureRegistered();
             var cancellation = TestContext.Current.CancellationToken;
             var folder = new Folder(Directory.CreateTempSubdirectory("ugg-workspace-failure-").FullName);
+            Harness.ChildDotnet.WriteSdkGlobalJson(folder.Root);
             await File.WriteAllTextAsync(folder.Project, Project, cancellation).ConfigureAwait(true);
             await File.WriteAllTextAsync(Path.Combine(folder.Root, "G.cs"), Source, cancellation).ConfigureAwait(true);
             return folder;

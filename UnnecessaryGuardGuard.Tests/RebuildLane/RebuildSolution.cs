@@ -59,6 +59,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
         public RebuildSolution(bool withUgg, string libExtra = "")
         {
             Root = Directory.CreateTempSubdirectory("ugg-rebuild-").FullName;
+            Harness.ChildDotnet.WriteSdkGlobalJson(Root);
             _runner = new DotnetProcess(_log);
             WithUgg = withUgg;
             Write("Rebuild.slnx", Slnx);

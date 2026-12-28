@@ -27,6 +27,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var root = Directory.CreateTempSubdirectory("ugg-sites-tests-").FullName;
             try
             {
+                Harness.ChildDotnet.WriteSdkGlobalJson(root);
                 Write(root, "Three.slnx", "<Solution>\n  <Project Path=\"Core/Core.csproj\" />\n  <Project Path=\"App/App.csproj\" />\n  <Project Path=\"Core.Tests/Core.Tests.csproj\" />\n</Solution>\n");
                 Write(root, "Core/Core.csproj", ProjectXml(reference: null, testProject: false));
                 Write(root, "App/App.csproj", ProjectXml("../Core/Core.csproj", testProject: false));

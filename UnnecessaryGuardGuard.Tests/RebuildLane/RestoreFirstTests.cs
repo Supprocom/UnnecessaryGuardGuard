@@ -29,6 +29,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
             var root = Directory.CreateTempSubdirectory("ugg-restore-fail-").FullName;
             try
             {
+                Harness.ChildDotnet.WriteSdkGlobalJson(root);
                 var project = LibProject.Replace("</Project>", "  <ItemGroup>\n    <PackageReference Include=\"Ugg.Does.Not.Exist.Anywhere\" Version=\"9.9.9\" />\n  </ItemGroup>\n</Project>", StringComparison.Ordinal);
                 await File.WriteAllTextAsync(Path.Combine(root, "F.csproj"), project, cancellation).ConfigureAwait(true);
                 await File.WriteAllTextAsync(Path.Combine(root, "G.cs"), Source, cancellation).ConfigureAwait(true);
