@@ -12,14 +12,15 @@ namespace UnnecessaryGuardGuard.Analysis
 {
     /// <summary>
     /// Runs work on the calling thread while the runtime reports sufficient execution stack, and hops onto a fresh background
-    /// worker thread when stack space runs low. A worker thread waits for the next hop so repeated hops reuse existing threads.
+    /// worker thread when stack space runs low. At most one idle worker thread is retained for reuse across hops; extra workers
+    /// exit when their work finishes.
     /// </summary>
     internal static class DeepStack
     {
         private static readonly Func<bool> StackCheck = ResolveStackCheck();
 
-        // The threads that wait for a hop; locked for every use.
-        private static readonly List<Worker> Idle = new();
+        // At most one idle worker is kept for reuse across hops; extra workers exit once their work finishes.
+        private static Worker? _idleWorker;
 
         [ThreadStatic]
         private static int _current;
@@ -98,7 +99,7 @@ namespace UnnecessaryGuardGuard.Analysis
         {
             TResult result = default!;
             RunOnSufficientStack(
-                () => result = func(),
+                () => { result = func(); },
                 checkStack);
             return result;
         }
@@ -161,34 +162,18 @@ namespace UnnecessaryGuardGuard.Analysis
             var current = _current;
             using ExecutionContext? executionContext = ExecutionContext.Capture();
             var work = new WorkItem(current, limits, dials, footprint, receipt, executionContext, action);
-            var worker = Take();
+            var worker = Interlocked.Exchange(ref _idleWorker, null) ?? new Worker();
             try
             {
                 worker.Run(work);
             }
             finally
             {
-                lock (Idle)
+                if (Interlocked.CompareExchange(ref _idleWorker, worker, null) is not null)
                 {
-                    Idle.Add(worker);
+                    worker.Stop();
                 }
             }
-        }
-
-        private static Worker Take()
-        {
-            lock (Idle)
-            {
-                if (Idle.Count > 0)
-                {
-                    var last = Idle.Count - 1;
-                    var worker = Idle[last];
-                    Idle.RemoveAt(last);
-                    return worker;
-                }
-            }
-
-            return new Worker();
         }
 
         private sealed class WorkItem
@@ -232,6 +217,7 @@ namespace UnnecessaryGuardGuard.Analysis
             private readonly object _gate = new();
             private WorkItem? _pending;
             private ExceptionDispatchInfo? _failure;
+            private bool _stopping;
 
             public Worker()
             {
@@ -259,19 +245,29 @@ namespace UnnecessaryGuardGuard.Analysis
                 failure?.Throw();
             }
 
+            /// <summary>Signals this worker thread to exit once any pending work has finished.</summary>
+            public void Stop()
+            {
+                lock (_gate)
+                {
+                    _stopping = true;
+                    Monitor.PulseAll(_gate);
+                }
+            }
+
             private void Work()
             {
                 lock (_gate)
                 {
-                    while (true)
+                    while (!_stopping || _pending is not null)
                     {
-                        if (_pending is not { } work)
+                        if (_pending is null)
                         {
                             _ = Monitor.Wait(_gate);
                             continue;
                         }
 
-                        Execute(work);
+                        Execute(_pending);
                         _pending = null;
                         Monitor.PulseAll(_gate);
                     }

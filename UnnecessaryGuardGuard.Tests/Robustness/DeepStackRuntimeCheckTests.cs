@@ -63,6 +63,41 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
             Assert.Equal("ok", value);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void RunOnSufficientStackFuncInvokesCheckAndFuncOnceWithoutRecursing(bool hasSufficientStack)
+        {
+            var checkCalls = 0;
+            var funcCalls = 0;
+            var callerThread = Environment.CurrentManagedThreadId;
+
+            var (observedThread, value) = DeepStack.RunOnSufficientStack(
+                () =>
+                {
+                    funcCalls++;
+                    return (Environment.CurrentManagedThreadId, "result");
+                },
+                () =>
+                {
+                    checkCalls++;
+                    return hasSufficientStack;
+                });
+
+            Assert.Equal(1, checkCalls);
+            Assert.Equal(1, funcCalls);
+            if (hasSufficientStack)
+            {
+                Assert.Equal(callerThread, observedThread);
+            }
+            else
+            {
+                Assert.NotEqual(callerThread, observedThread);
+            }
+
+            Assert.Equal("result", value);
+        }
+
         [Fact]
         public void HopPreservesThreadStateAndAsyncLocal()
         {
