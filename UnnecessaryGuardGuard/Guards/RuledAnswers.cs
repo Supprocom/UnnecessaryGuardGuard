@@ -426,9 +426,13 @@ namespace UnnecessaryGuardGuard.Guards
             private IReadOnlyList<SimpleNameSyntax> CandidateNames(IMethodSymbol method)
             {
                 var index = ProgramIndex.Of(_compilation);
-                if (method.MethodKind == MethodKind.LocalFunction && method.DeclarationsIn(_compilation) is [var declaration])
+                if (method.MethodKind == MethodKind.LocalFunction)
                 {
-                    return index.NamesInTree(declaration.SyntaxTree, method.Name);
+                    var declarations = method.DeclarationsIn(_compilation);
+                    if (!declarations.IsEmpty && ReferenceEquals(declarations[0], declarations[declarations.Length - 1]))
+                    {
+                        return index.NamesInTree(declarations[0].SyntaxTree, method.Name);
+                    }
                 }
 
                 return index.Names.TryGetValue(method.Name, out var found) ? found : Array.Empty<SimpleNameSyntax>();

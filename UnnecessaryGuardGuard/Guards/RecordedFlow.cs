@@ -836,7 +836,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             private bool AnyActiveIn(HashSet<ActiveKey>? entered, ActiveKey currentKey)
             {
-                if (entered is null || _active.Count <= 1)
+                if (entered is null)
                 {
                     return false;
                 }
