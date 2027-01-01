@@ -125,6 +125,12 @@ namespace UnnecessaryGuardGuard.Contracts
 
             public void Add(IOperation? condition, bool refusesWhenTrue, IParameterSymbol parameter)
             {
+                if (!DeepStack.HasSufficientExecutionStack())
+                {
+                    DeepStack.RunOnSufficientStack(() => Add(condition, refusesWhenTrue, parameter));
+                    return;
+                }
+
                 switch (ValidityTests.StripConversions(condition))
                 {
                     case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:

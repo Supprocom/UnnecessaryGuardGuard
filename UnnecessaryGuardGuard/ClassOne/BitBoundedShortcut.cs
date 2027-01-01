@@ -211,6 +211,11 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static Ends? Value(CompilationFacts compilation, IOperation operation, Dictionary<ISymbol, Ends> values, HashSet<IMethodSymbol> inProgress)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                return DeepStack.RunOnSufficientStack(() => Value(compilation, operation, values, inProgress));
+            }
+
             if (operation.Type?.SpecialType != SpecialType.System_Double)
             {
                 return null;

@@ -21,6 +21,11 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// </summary>
         public static IEnumerable<IOperation> OperandsOf(IOperation condition)
         {
+            if (!Analysis.DeepStack.HasSufficientExecutionStack())
+            {
+                return Analysis.DeepStack.RunOnSufficientStack(() => OperandsOf(condition));
+            }
+
             IOperation operation = Strip(condition);
             switch (operation)
             {
@@ -81,6 +86,11 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// <summary>True when the facts of the operands alone make <paramref name="condition"/> impossible to have the truth <paramref name="truth"/>.</summary>
         public static bool Excludes(MethodFacts facts, FactState state, IOperation condition, bool truth)
         {
+            if (!Analysis.DeepStack.HasSufficientExecutionStack())
+            {
+                return Analysis.DeepStack.RunOnSufficientStack(() => Excludes(facts, state, condition, truth));
+            }
+
             IOperation operation = Strip(condition);
             switch (operation)
             {
@@ -111,6 +121,11 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// </summary>
         public static IEnumerable<IOperation>? Deciding(MethodFacts facts, FactState state, IOperation condition, bool truth)
         {
+            if (!Analysis.DeepStack.HasSufficientExecutionStack())
+            {
+                return Analysis.DeepStack.RunOnSufficientStack(() => Deciding(facts, state, condition, truth));
+            }
+
             if (!Excludes(facts, state, condition, truth))
             {
                 return null;

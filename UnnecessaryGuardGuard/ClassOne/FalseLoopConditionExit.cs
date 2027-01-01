@@ -300,6 +300,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             // Which values the test can have, or null when it is not one that is read.
             private (bool MayBeTrue, bool MayBeFalse)? Truth(IOperation test)
             {
+                if (!Analysis.DeepStack.HasSufficientExecutionStack())
+                {
+                    return Analysis.DeepStack.RunOnSufficientStack(() => Truth(test));
+                }
+
                 IOperation value = FactContext.Unwrap(test);
                 if (value.ConstantValue is { HasValue: true, Value: bool constant })
                 {

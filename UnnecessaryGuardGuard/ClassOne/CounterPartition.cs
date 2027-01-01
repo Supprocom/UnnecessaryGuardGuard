@@ -335,6 +335,11 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// </summary>
         private static HashSet<(Growth Grown, bool Left)>? Paths(IOperation? operation, HashSet<ILocalSymbol> counters)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                return DeepStack.RunOnSufficientStack(() => Paths(operation, counters));
+            }
+
             var through = new HashSet<(Growth Grown, bool Left)> { (Growth.None, false) };
             switch (operation)
             {

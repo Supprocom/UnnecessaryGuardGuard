@@ -109,6 +109,12 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private static void Decompose(IOperation? operation, bool want, IOperation? shown, ImmutableArray<FirePart>.Builder parts)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                DeepStack.RunOnSufficientStack(() => Decompose(operation, want, shown, parts));
+                return;
+            }
+
             IOperation? stripped = ValidityTests.StripConversions(operation);
             switch (stripped)
             {

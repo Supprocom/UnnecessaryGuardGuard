@@ -203,6 +203,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
         // nonzero nonzero, a checked product of two such factors, or a local or parameter that only ever gets one.
         private bool IsNeverZero(IOperation root, IOperation factor, HashSet<IParameterSymbol> seen)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                return DeepStack.RunOnSufficientStack(() => IsNeverZero(root, factor, seen));
+            }
+
             if (factor.ConstantValue is { HasValue: true, Value: var constant })
             {
                 return IsNonZeroNumber(constant);

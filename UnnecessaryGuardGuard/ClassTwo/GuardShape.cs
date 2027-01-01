@@ -256,6 +256,11 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static bool Append(StringBuilder text, IOperation? operation, Func<ISymbol, string?> name)
         {
+            if (!Analysis.DeepStack.HasSufficientExecutionStack())
+            {
+                return Analysis.DeepStack.RunOnSufficientStack(() => Append(text, operation, name));
+            }
+
             if (operation is null)
             {
                 return false;

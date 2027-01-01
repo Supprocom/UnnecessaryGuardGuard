@@ -70,6 +70,11 @@ namespace UnnecessaryGuardGuard.ClassOne
             // counts only when it is written once.
             public bool IsZero(IOperation value, bool inInitializer = false)
             {
+                if (!DeepStack.HasSufficientExecutionStack())
+                {
+                    return DeepStack.RunOnSufficientStack(() => IsZero(value, inInitializer));
+                }
+
                 // UGG override: UGG7001
                 // Why: the 1 is the .NET signature of the calls IsCountOrSum accepts: PopCount and Sum take one argument, whose zero is asked for.
                 switch (value)
@@ -221,6 +226,11 @@ namespace UnnecessaryGuardGuard.ClassOne
                 && KeepsMask(returned, parameter.Ordinal);
 
             private static bool KeepsMask(IOperation value, int ordinal) =>
+                DeepStack.HasSufficientExecutionStack()
+                    ? KeepsMaskHere(value, ordinal)
+                    : DeepStack.RunOnSufficientStack(() => KeepsMaskHere(value, ordinal));
+
+            private static bool KeepsMaskHere(IOperation value, int ordinal) =>
                 value switch
                 {
                     IParenthesizedOperation parenthesized => KeepsMask(parenthesized.Operand, ordinal),

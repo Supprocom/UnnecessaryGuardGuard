@@ -251,6 +251,11 @@ namespace UnnecessaryGuardGuard.ClassOne
         // What is known of the value, or null when evaluating it may do more than read.
         private Known? Value(IOperation operation, Dictionary<ISymbol, Known> values)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                return DeepStack.RunOnSufficientStack(() => Value(operation, values));
+            }
+
             if (operation.ConstantValue.HasValue)
             {
                 return ConstantReads.IsNull(operation) ? Known.Null : ConstantReads.IsFalse(operation) ? Known.False : Known.NotNull;
@@ -379,6 +384,12 @@ namespace UnnecessaryGuardGuard.ClassOne
         // Past "x is not null &&" and the like, x is there.
         private static void Refine(IOperation condition, Dictionary<ISymbol, Known> values)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                DeepStack.RunOnSufficientStack(() => Refine(condition, values));
+                return;
+            }
+
             if (condition is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } both)
             {
                 Refine(both.LeftOperand, values);

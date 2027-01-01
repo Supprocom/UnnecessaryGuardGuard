@@ -129,6 +129,11 @@ namespace UnnecessaryGuardGuard.ClassOne
 
         private Bounds? Value(IOperation operation, Dictionary<ISymbol, Bounds> values)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                return DeepStack.RunOnSufficientStack(() => Value(operation, values));
+            }
+
             if (operation.ConstantValue is { HasValue: true, Value: var constant } && ConstantReads.IntegerOfConstant(constant) is { } number)
             {
                 return new Bounds(false, number, number);

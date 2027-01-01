@@ -73,6 +73,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         private static bool Picks(CompilationFacts compilation, IOperation value, HashSet<IMethodSymbol> inProgress)
         {
+            if (!Analysis.DeepStack.HasSufficientExecutionStack())
+            {
+                return Analysis.DeepStack.RunOnSufficientStack(() => Picks(compilation, value, inProgress));
+            }
+
             IOperation core = FactContext.Unwrap(value);
             if (core.ConstantValue is { HasValue: true, Value: float.NaN or double.NaN })
             {
