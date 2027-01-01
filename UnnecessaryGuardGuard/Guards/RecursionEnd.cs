@@ -75,15 +75,41 @@ namespace UnnecessaryGuardGuard.Guards
 
                         recursive = true;
                     }
-                    else if (!call.Arguments.All(argument => argument.Value.ConstantValue.HasValue || Reads(argument.Value, parameter)))
+                    else if (!WorksOnInputOnly(call, parameter))
                     {
-                        // Handed something that is there whether or not the recursion goes on.
+                        // Works on something that is there whether or not the recursion goes on.
                         return false;
                     }
                 }
 
                 return recursive;
             });
+        }
+
+        // What the call is made on or handed includes the input, and it is handed nothing else but constants. `report.Publish()` has no
+        // part of the input in it: what it does is lost where the recursion ends.
+        private static bool WorksOnInputOnly(IInvocationOperation call, IParameterSymbol parameter) =>
+            call.Arguments.All(argument => argument.Value.ConstantValue.HasValue || Reads(argument.Value, parameter))
+            && (call.Arguments.Any(argument => Reads(argument.Value, parameter))
+                || (ReceiverOf(call) is { } receiver && Reads(receiver, parameter)));
+
+        // The object the call is made on; behind `?.` it is what stands before the `?`.
+        private static IOperation? ReceiverOf(IInvocationOperation call)
+        {
+            if (call.Instance is not IConditionalAccessInstanceOperation)
+            {
+                return call.Instance;
+            }
+
+            for (var up = call.Parent; up is not null; up = up.Parent)
+            {
+                if (up is IConditionalAccessOperation access)
+                {
+                    return access.Operation;
+                }
+            }
+
+            return null;
         }
 
         // Every statement only calls something or names a local on the way; the calls are collected.

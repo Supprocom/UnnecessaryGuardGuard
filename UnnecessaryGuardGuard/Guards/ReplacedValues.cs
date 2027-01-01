@@ -139,11 +139,25 @@ namespace UnnecessaryGuardGuard.Guards
             private bool Unrecorded(IOperation side, ISymbol? target) =>
                 ExceptionPaths.SomePathIsUnrecorded(side, ImmutableArray.Create(side), part => _traces(part) || WritesWhatIsReported(part, target));
 
-            // A count or a reason set on this side that a log, a print or a throw takes, here or elsewhere.
+            // A count or a reason set on this side that a log, a print or a throw takes, here or elsewhere. Putting a field back to
+            // nothing says nothing of a value that was replaced.
             private bool WritesWhatIsReported(IOperation part, ISymbol? target) =>
                 part.DescendantsAndSelf().Any(node => Written(node) is { } symbol
+                    && !PutsNothing(node)
                     && !SymbolEqualityComparer.Default.Equals(symbol, target)
                     && SymbolReads.ReferencesTo(_compilation, symbol).Any(IsReportedRead));
+
+            // `n = 0`, `name = null`, `list = []`, `x = default`. A false is an answer, so it is not among them.
+            private static bool PutsNothing(IOperation node)
+            {
+                if (node is not ISimpleAssignmentOperation assignment)
+                {
+                    return false;
+                }
+
+                var value = Strip(assignment.Value);
+                return value is IDefaultValueOperation || IsEmpty(value) || ConstantReads.IsNull(value) || ConstantReads.IsZero(value);
+            }
 
             private static ISymbol? Written(IOperation node) => node switch
             {

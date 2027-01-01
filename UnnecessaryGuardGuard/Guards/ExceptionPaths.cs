@@ -115,6 +115,16 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool RunsOtherCode(IOperation node) =>
             node is IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation or IAwaitOperation;
 
+        // A question about text or about being equal: the call can keep, print and return nothing of what it is asked about, and its
+        // answer is a yes or no, as that of a comparison is.
+        private static bool AsksOnly(IInvocationOperation call) =>
+            call.TargetMethod is
+            {
+                ReturnType.SpecialType: SpecialType.System_Boolean,
+                ContainingType.SpecialType: SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Object,
+            }
+            && call.TargetMethod.Parameters.All(parameter => parameter.RefKind == RefKind.None);
+
         // Falls: a path without a record goes on past the statement. Returns: one returns from inside it.
         private sealed class Walk
         {
@@ -302,6 +312,9 @@ namespace UnnecessaryGuardGuard.Guards
                 {
                     switch (parent)
                     {
+                        case IArgumentOperation { Parent: IInvocationOperation question } when AsksOnly(question):
+                        case IInvocationOperation asked when AsksOnly(asked):
+                            return false;
                         case IArgumentOperation or IReturnOperation or IThrowOperation:
                             return true;
                         case ISimpleAssignmentOperation assignment:
