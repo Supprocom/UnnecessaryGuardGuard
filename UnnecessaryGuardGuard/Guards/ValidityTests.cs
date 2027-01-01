@@ -181,6 +181,18 @@ namespace UnnecessaryGuardGuard.Guards
             return sides is [var side] ? side : FailSide.Unknown;
         }
 
+        /// <summary>The operation itself, or the outermost conversion around it: its parent is what uses the value.</summary>
+        public static IOperation WithConversions(IOperation operation)
+        {
+            var outermost = operation;
+            while (outermost.Parent is { } parent and (IConversionOperation or IParenthesizedOperation))
+            {
+                outermost = parent;
+            }
+
+            return outermost;
+        }
+
         /// <summary>The operation without parentheses and conversions around it.</summary>
         public static IOperation? StripConversions(IOperation? operation)
         {
