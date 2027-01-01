@@ -151,7 +151,7 @@ namespace UnnecessaryGuardGuard.Limits
                     or IInterpolationOperation or IInterpolatedStringOperation:
                     return null;
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } when signal.Sign == Sign.Answer:
-                    signal = signal with { Past = !signal.Past, Kind = Negated(signal.Kind) };
+                    signal = signal with { Past = !signal.Past, Kind = FactRelations.Negate(signal.Kind) };
                     return null;
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical
                     when signal.Sign == Sign.Answer:
@@ -242,7 +242,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             // Only the comparisons that part an empty collection from every filled one.
-            return (countOnTheLeft ? comparison.OperatorKind : Turned(comparison.OperatorKind), number) switch
+            return (countOnTheLeft ? comparison.OperatorKind : FactRelations.Mirror(comparison.OperatorKind), number) switch
             {
                 (BinaryOperatorKind.NotEquals or BinaryOperatorKind.GreaterThan, 0) => true,
                 (BinaryOperatorKind.Equals or BinaryOperatorKind.LessThanOrEqual, 0) => false,

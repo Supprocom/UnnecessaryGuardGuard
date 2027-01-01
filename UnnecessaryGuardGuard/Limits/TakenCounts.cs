@@ -151,7 +151,7 @@ namespace UnnecessaryGuardGuard.Limits
             return TermOf(countIsLeft ? binary.RightOperand : binary.LeftOperand) is { } number
                 && SymbolEqualityComparer.Default.Equals(number.Of, taken.Of)
                 && !(stored && taken.Of is not null)
-                && AnswersAlike(countIsLeft ? binary.OperatorKind : Turned(binary.OperatorKind), number.Plus, taken.Plus);
+                && AnswersAlike(countIsLeft ? binary.OperatorKind : FactRelations.Mirror(binary.OperatorKind), number.Plus, taken.Plus);
         }
 
         private static bool AnswersAlike(IPatternOperation pattern, long taken) =>
@@ -174,17 +174,6 @@ namespace UnnecessaryGuardGuard.Limits
                 BinaryOperatorKind.GreaterThan or BinaryOperatorKind.LessThanOrEqual
                     or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals => number < taken,
                 _ => false,
-            };
-
-        // The kind with its sides changed over: "number < count" is "count > number".
-        private static BinaryOperatorKind Turned(BinaryOperatorKind kind) =>
-            kind switch
-            {
-                BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
-                BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
-                BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
-                BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
-                _ => kind,
             };
     }
 }
