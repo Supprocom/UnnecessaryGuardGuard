@@ -62,10 +62,10 @@ namespace UnnecessaryGuardGuard.Analysis
         /// <summary>How many characters of source a message shows.</summary>
         public int SnippetLength { get; init; } = 60;
 
-        /// <summary>How many levels deep an expression is searched for a hardcoded value (a compile-time known).</summary>
+        /// <summary>A setting a project may already have. The search for a hardcoded value reads the whole expression, so it cuts nothing.</summary>
         public int HardcodedValueDepth { get; init; } = 8;
 
-        /// <summary>How many calls deep a throw helper is followed to the exception it throws.</summary>
+        /// <summary>A setting a project may already have. Throw helpers are followed once each, however deep, so it cuts nothing.</summary>
         public int ThrowHelperDepth { get; init; } = 3;
 
         /// <summary>Solved results kept for one body and one way of solving it; a further one is solved again each time it is asked for.</summary>

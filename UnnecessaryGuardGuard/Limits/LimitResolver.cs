@@ -13,7 +13,9 @@ namespace UnnecessaryGuardGuard.Limits
     /// The cross-method part of the limits rules (spec 20.4), run at the end of the compilation. A value is from limit property P
     /// when it is read from P, or comes in through a parameter whose every analyzed caller passes a value from P, or is read from a
     /// property whose every write in the compilation is a value from P (an options object filled from the loaded settings). The
-    /// callers come from the cross-method call index, with its rules for unknown callers; chains stop at the depth of the facts.
+    /// callers come from the cross-method call index, with its rules for unknown callers. Each property and parameter is resolved
+    /// once for one question, so that walk ends by itself; the walk for literals passed by callers stops at the depth of the facts
+    /// and notes the hit.
     /// </summary>
     internal sealed class LimitResolver
     {
@@ -23,6 +25,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Dictionary<IOperation, ValueFlow> _flows = new();
         private readonly ValueFlow _noFlow;
         private readonly HashSet<ISymbol> _active = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ISymbol, ImmutableArray<IPropertySymbol>> _resolved = new(SymbolEqualityComparer.Default);
         private bool _cut;
 
         public LimitResolver(UggCompilationState state, LimitsStore store, ImmutableHashSet<INamedTypeSymbol> configurationTypes)
@@ -48,10 +51,10 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         /// <summary>The configuration properties a value is from, when every caller and every write it goes through is from one.</summary>
-        public ImmutableArray<IPropertySymbol> PropertiesOf(Provenance value) => Resolve(value, 0, requireEvery: true);
+        public ImmutableArray<IPropertySymbol> PropertiesOf(Provenance value) => Answer(value, requireEvery: true);
 
         /// <summary>The configuration properties a value reaching a bound may be from, through any caller or any write.</summary>
-        public ImmutableArray<IPropertySymbol> ReachedBy(Provenance value) => Resolve(value, 0, requireEvery: false);
+        public ImmutableArray<IPropertySymbol> ReachedBy(Provenance value) => Answer(value, requireEvery: false);
 
         /// <summary>The literals that the analyzed callers of the parameters a bound is pass to it (reported at the callers), and whether the chain of callers was cut at the depth of the facts.</summary>
         public (IReadOnlyList<CallerLiteral> Found, bool Cut) LiteralsPassedTo(Provenance bound)
@@ -132,104 +135,114 @@ namespace UnnecessaryGuardGuard.Limits
             return flow;
         }
 
-        private ImmutableArray<IPropertySymbol> Resolve(Provenance value, int depth, bool requireEvery)
+        private ImmutableArray<IPropertySymbol> Answer(Provenance value, bool requireEvery)
         {
-            if (depth > _state.Facts.MaxDepth)
-            {
-                return ImmutableArray<IPropertySymbol>.Empty;
-            }
+            _resolved.Clear();
+            return Resolve(value, requireEvery);
+        }
 
+        private ImmutableArray<IPropertySymbol> Resolve(Provenance value, bool requireEvery)
+        {
             var result = ImmutableArray<IPropertySymbol>.Empty;
             foreach (var property in value.Properties)
             {
-                result = Union(result, ConfigurationTypes.IsPropertyOf(property, _configurationTypes) ? ImmutableArray.Create(property) : Copies(property, depth, requireEvery));
+                result = Union(result, ConfigurationTypes.IsPropertyOf(property, _configurationTypes) ? ImmutableArray.Create(property) : Copies(property, requireEvery));
             }
 
             foreach (var parameter in value.Parameters)
             {
-                result = Union(result, FromCallers(parameter, depth, requireEvery));
+                result = Union(result, FromCallers(parameter, requireEvery));
             }
 
             return result;
         }
 
+        // Each symbol is resolved once for one question. One met again before it is answered comes round to itself and adds nothing.
+        private ImmutableArray<IPropertySymbol> Once(ISymbol symbol, System.Func<ImmutableArray<IPropertySymbol>> resolve)
+        {
+            if (_resolved.TryGetValue(symbol, out var known))
+            {
+                return known;
+            }
+
+            _resolved[symbol] = ImmutableArray<IPropertySymbol>.Empty;
+            var answer = DeepStack.RunOnSufficientStack(resolve);
+            _resolved[symbol] = answer;
+            return answer;
+        }
+
         // A property that is a copy: every write of it in the compilation (any write, for reach) is a value from a configuration property.
-        private ImmutableArray<IPropertySymbol> Copies(IPropertySymbol property, int depth, bool requireEvery)
+        private ImmutableArray<IPropertySymbol> Copies(IPropertySymbol property, bool requireEvery) =>
+            IsWritableFromOutside(property)
+                ? ImmutableArray<IPropertySymbol>.Empty
+                : Once(property, () => FromWrites(property, requireEvery));
+
+        private ImmutableArray<IPropertySymbol> FromWrites(IPropertySymbol property, bool requireEvery)
         {
             var none = ImmutableArray<IPropertySymbol>.Empty;
-            if (IsWritableFromOutside(property) || !_active.Add(property))
+            var result = none;
+            var any = false;
+            foreach (var write in _writes[property])
             {
-                return none;
-            }
-
-            try
-            {
-                var result = none;
-                var any = false;
-                foreach (var write in _writes[property])
+                any = true;
+                var from = write.Value is null ? none : Resolve(write.Flow.Classify(write.Value), requireEvery);
+                if (from.IsEmpty && requireEvery)
                 {
-                    any = true;
-                    var from = write.Value is null ? none : Resolve(write.Flow.Classify(write.Value), depth + 1, requireEvery);
-                    if (from.IsEmpty && requireEvery)
-                    {
-                        return none;
-                    }
-
-                    result = Union(result, from);
+                    return none;
                 }
 
-                return any ? result : none;
+                result = Union(result, from);
             }
-            finally
-            {
-                _active.Remove(property);
-            }
+
+            return any ? result : none;
         }
 
         private bool IsWritableFromOutside(IPropertySymbol property) =>
             property.SetMethod is { } setter
             && UnnecessaryGuardGuard.Facts.Engine.FactContext.IsReachableFromOutside(setter, _state.Facts.HasInternalsVisibleTo);
 
-        private ImmutableArray<IPropertySymbol> FromCallers(IParameterSymbol parameter, int depth, bool requireEvery)
+        private ImmutableArray<IPropertySymbol> FromCallers(IParameterSymbol parameter, bool requireEvery) =>
+            parameter.ContainingSymbol is IMethodSymbol method && _state.Facts.AnalyzedCallersOf(method) is { Count: > 0 } sites
+                ? Once(parameter, () => FromArguments(parameter, sites.Select(site => (site, ArgumentOf(site, parameter))), requireEvery))
+                : ImmutableArray<IPropertySymbol>.Empty;
+
+        private ImmutableArray<IPropertySymbol> FromArguments(IParameterSymbol parameter, IEnumerable<(CallSite Site, IArgumentOperation? Argument)> passed, bool requireEvery)
         {
             var none = ImmutableArray<IPropertySymbol>.Empty;
-            if (parameter.ContainingSymbol is not IMethodSymbol method
-                || _state.Facts.AnalyzedCallersOf(method) is not { Count: > 0 } sites
-                || !_active.Add(parameter))
+            var result = none;
+            foreach (var (site, argument) in passed)
             {
-                return none;
-            }
-
-            try
-            {
-                var result = none;
-                foreach (var site in sites)
+                var from = argument is null || argument.ArgumentKind == ArgumentKind.DefaultValue
+                    ? none
+                    : Resolve(FlowOf(site).Classify(argument.Value), requireEvery);
+                if (from.IsEmpty && requireEvery)
                 {
-                    var argument = ArgumentOf(site, parameter);
-                    var from = argument is null || argument.ArgumentKind == ArgumentKind.DefaultValue
-                        ? none
-                        : Resolve(FlowOf(site).Classify(argument.Value), depth + 1, requireEvery);
-                    if (from.IsEmpty && requireEvery)
-                    {
-                        return none;
-                    }
-
-                    result = Union(result, from);
+                    return none;
                 }
 
-                return result;
+                result = Union(result, from);
             }
-            finally
+
+            return result;
+        }
+
+        // A walk over callers that reached the depth of the facts: the chain counts as cut, and the hit is noted at the method.
+        private bool CutPastDepth(IParameterSymbol parameter, int levels)
+        {
+            if (levels <= _state.Facts.MaxDepth)
             {
-                _active.Remove(parameter);
+                return false;
             }
+
+            _cut = true;
+            DialHits.Note(DialKind.CrossMethodDepth, parameter.ContainingSymbol.DeclarationsIn(_state.Compilation).FirstOrDefault()?.GetSyntax());
+            return true;
         }
 
         // A caller whose parameter is only handed on to this call is no level: those are walked here, in a loop.
         private void CollectLiterals(IParameterSymbol parameter, int depth, List<CallerLiteral> found)
         {
-            _cut |= depth > _state.Facts.MaxDepth;
-            if (depth > _state.Facts.MaxDepth || !_active.Add(parameter))
+            if (CutPastDepth(parameter, depth) || !_active.Add(parameter))
             {
                 return;
             }
@@ -245,7 +258,7 @@ namespace UnnecessaryGuardGuard.Limits
                     if (current.ContainingSymbol is not IMethodSymbol method || CallersOfForLiterals(method) is not { } callers)
                     {
                         // The chain ends at a method with unknown callers, which is not the plain form: every level counts.
-                        _cut |= counted > _state.Facts.MaxDepth;
+                        _ = CutPastDepth(current, counted);
                         continue;
                     }
 

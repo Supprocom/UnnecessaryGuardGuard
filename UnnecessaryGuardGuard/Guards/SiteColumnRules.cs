@@ -48,18 +48,18 @@ namespace UnnecessaryGuardGuard.Guards
         {
             if (IsInsideLoudStatement(compilation, node, fallback))
             {
-                return new SiteColumns("known", "throws", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
+                return new SiteColumns("known", "throws", ClassifyCoalesceValue(compilation, whenNull), Phrase: ReplacementPhrase(whenNull));
             }
 
             // The default is recorded where it is taken: every path on which the variable may be null logs, or throws, before the value is used.
             if (RecordedNullPath.Holds(compilation, node, value))
             {
-                return new SiteColumns("known", "logs", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
+                return new SiteColumns("known", "logs", ClassifyCoalesceValue(compilation, whenNull), Phrase: ReplacementPhrase(whenNull));
             }
 
             if (DefiniteNarrowingRules.IsNullOnlyFromTypeTestReturn(compilation, value, isPackable))
             {
-                return new SiteColumns("known", "reason", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull), TraceVia: "null-only-from-type-test");
+                return new SiteColumns("known", "reason", ClassifyCoalesceValue(compilation, whenNull), Phrase: ReplacementPhrase(whenNull), TraceVia: "null-only-from-type-test");
             }
 
             var (trace, unproven) = EvaluateTrace(compilation, GuardKind.Replace, Branch(whenNull), returnType, branchIsValue: true, whenNull);
@@ -95,7 +95,7 @@ namespace UnnecessaryGuardGuard.Guards
                 unproven = new LoudSinkOutcome(LoudLevel.Unproven, UnprovenReason.ThrowsOnSomePaths, helper.Helper, UnprovenKind.Throw);
             }
 
-            return new SiteColumns("known", trace, ClassifyCoalesceValue(compilation, whenNull, depth: 0), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: ReplacementPhrase(whenNull), TraceVia: via);
+            return new SiteColumns("known", trace, ClassifyCoalesceValue(compilation, whenNull), UnprovenMaybe: unproven is not null, TraceUnproven: unproven, Phrase: ReplacementPhrase(whenNull), TraceVia: via);
         }
 
         // The call the value is passed to, when it is to a helper that throws on some paths only.
@@ -136,10 +136,14 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        private static string ClassifyCoalesceValue(Compilation compilation, IOperation value, int depth)
+        private static string ClassifyCoalesceValue(Compilation compilation, IOperation value) =>
+            ClassifyCoalesceValue(compilation, value, new HashSet<ISymbol>(SymbolEqualityComparer.Default));
+
+        // Each static default is followed once; one that comes round to itself is no constant.
+        private static string ClassifyCoalesceValue(Compilation compilation, IOperation value, HashSet<ISymbol> followed)
         {
             var basic = Classify(value);
-            if (!string.Equals(basic, "computed", StringComparison.Ordinal) || depth >= Analysis.AnalysisLimits.Current.InputDepth)
+            if (!string.Equals(basic, "computed", StringComparison.Ordinal))
             {
                 return basic;
             }
@@ -150,8 +154,14 @@ namespace UnnecessaryGuardGuard.Guards
                 return "constant";
             }
 
+            if (StaticDefaultSymbolOf(stripped) is { } symbol && !followed.Add(symbol))
+            {
+                return "computed";
+            }
+
             var staticInit = ResolveStaticDefaultInitializer(compilation, stripped);
-            return staticInit is not null && !string.Equals(ClassifyCoalesceValue(compilation, staticInit, depth + 1), "computed", StringComparison.Ordinal)
+            return staticInit is not null
+                && !string.Equals(Analysis.DeepStack.RunOnSufficientStack(() => ClassifyCoalesceValue(compilation, staticInit, followed)), "computed", StringComparison.Ordinal)
                 ? "constant"
                 : "computed";
         }

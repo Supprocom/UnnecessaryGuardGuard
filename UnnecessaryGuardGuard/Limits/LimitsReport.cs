@@ -87,7 +87,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             _limitProperties = new HashSet<IPropertySymbol>(_store.ReachedValues.SelectMany(value => _resolver.ReachedBy(value)), SymbolEqualityComparer.Default);
-            _dotNetParameters = DotNetMeaning.ResolveDotNetDefinedParameters(_store, _state.Facts.MaxDepth);
+            _dotNetParameters = DotNetMeaning.ResolveDotNetDefinedParameters(_store);
 
             var narrowings = new List<(IPropertySymbol Property, Location At, string Text, string How, Location? Guard, IOperation? Origin)>();
             RecursionDepthBounds();
