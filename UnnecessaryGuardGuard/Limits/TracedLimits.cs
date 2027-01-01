@@ -238,17 +238,40 @@ namespace UnnecessaryGuardGuard.Limits
             return current.Parent switch
             {
                 IIsPatternOperation test => Decided(test, kind, test.Value, anyPlace, PastOf(pattern, test)),
-                ISwitchExpressionArmOperation arm => Reached(ArmPatternTraces(arm)),
+                ISwitchExpressionArmOperation arm => Reached(ArmPatternTraces(arm, kind, PastOf(pattern, arm))),
                 IPatternCaseClauseOperation { Parent: ISwitchCaseOperation section } => Reached(Traces(section.Body)),
                 _ => LimitReach.Silent,
             };
         }
 
-        private bool ArmPatternTraces(ISwitchExpressionArmOperation arm) =>
+        private bool ArmPatternTraces(ISwitchExpressionArmOperation arm, BinaryOperatorKind kind, bool? past) =>
             Traces(ImmutableArray.Create(arm.Value))
             || (arm.Parent is ISwitchExpressionOperation choice
-                && choice.Arms.Any(other => other is { Guard: null, Pattern: IDiscardPatternOperation } && Traces(ImmutableArray.Create(other.Value))))
+                && choice.Arms.Any(other => other is { Guard: null, Pattern: IDiscardPatternOperation }
+                    && OtherIsPast(arm.Value, other.Value, kind, past)
+                    && Traces(ImmutableArray.Create(other.Value))))
             || Tells(arm, new Signal(Sign.Answer));
+
+        // Whether the arm for all else is the side past the limit of a bound's own arm. Where the pattern doesn't say, as for a
+        // condition: the side that refuses, by a throw or a fixed value, and else the side above the bound.
+        private static bool OtherIsPast(IOperation own, IOperation other, BinaryOperatorKind kind, bool? past)
+        {
+            if (past is { } ownIsPast)
+            {
+                return !ownIsPast;
+            }
+
+            if (kind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals)
+            {
+                return true;
+            }
+
+            return Refuses(own) != Refuses(other)
+                ? Refuses(other)
+                : kind is not (BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual);
+        }
+
+        private static bool Refuses(IOperation value) => value.ConstantValue.HasValue || EndsInThrow(value);
 
         // The condition a test is part of, and the branch the limit's side of it takes. `kind` reads "value kind limit" when the test is true.
         private LimitReach Decided(IOperation test, BinaryOperatorKind kind, IOperation compared, bool anyPlace, bool? past = null)
@@ -261,7 +284,7 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 IConditionalOperation conditional when ReferenceEquals(conditional.Condition, current) =>
                     Sided(conditional, asked, compared, sufficient, necessary)
-                        || Carries(conditional, ArmOf(conditional, past))
+                        || CarriesPast(conditional, past, asked, compared)
                         ? LimitReach.Traced : ChoosesAComputation(conditional) ? LimitReach.NoMoment : LimitReach.Silent,
                 IWhileLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached((anyPlace || ReferenceEquals(test, current)) && EndsTraced(loop)),
                 IForLoopOperation loop when ReferenceEquals(loop.Condition, current) => Reached((anyPlace || ReferenceEquals(test, current)) && EndsTraced(loop)),
@@ -269,6 +292,13 @@ namespace UnnecessaryGuardGuard.Limits
                 // The result travels first: handed on, returned or kept.
                 _ => Reached(Tells(current, new Signal(Sign.Answer, past, asked))),
             };
+        }
+
+        // What an arm hands on says that the limit was passed, unless it is the arm that runs while there is still room.
+        private bool CarriesPast(IConditionalOperation conditional, bool? past, BinaryOperatorKind kind, IOperation compared)
+        {
+            var arm = ArmOf(conditional, past);
+            return Carries(conditional, arm) && !(arm && IsBelow(kind) && UsesTheRoom(conditional.WhenTrue, compared));
         }
 
         // Climbs from a test to the condition it is part of. "Sufficient": the limit's side makes the condition true. "Necessary": a true
