@@ -4126,7 +4126,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || IsNegativeIndexGuardForBypassedRead(conditional, firesWhenConditionFalse, region)
                 || (skipExit == SkipExit.Continue && IsBitwiseOrZeroFastPathContinue(conditional, firesWhenConditionFalse, region))
                 || (skipExit == SkipExit.Continue && IsBooleanScanLoopFlagContinue(conditional, firesWhenConditionFalse))
-                || (skipExit == SkipExit.Continue && exitingBranch is not null && ExitingBranchWritesReturnedLocal(exitingBranch))
+                || (skipExit == SkipExit.Continue && exitingBranch is not null && ExitingBranchWritesReturnedLocal(exitingBranch, region))
                 || (skipExit == SkipExit.Return && exitingBranch is not null && IsPureBooleanWalkerPredicateVisit(exitingBranch, region))
                 || RegionIsPureValidator(region)
                 || IsInternalNonStubHelperOrSinkBypass(conditional.Condition, region))
@@ -4159,7 +4159,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
         }
 
-        private bool ExitingBranchWritesReturnedLocal(IOperation exitingBranch)
+        private bool ExitingBranchWritesReturnedLocal(IOperation exitingBranch, System.Collections.Generic.List<IOperation> region)
         {
             if (_body is not { } body || _containing is not IMethodSymbol { ReturnsVoid: false })
             {
@@ -4171,11 +4171,29 @@ namespace UnnecessaryGuardGuard.Guards
                 && preExit.Any(statement =>
                     statement is IExpressionStatementOperation { Operation: var expr }
                     && SiteColumnRules.CountedTarget(expr) is ILocalReferenceOperation { Local: var local }
+                    && !OnlyCountsThePassedOver(expr, local, region)
                     && body.DescendantsAndSelf().OfType<IReturnOperation>().Any(returned =>
                         returned.ReturnedValue is { } value
                         && value.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(read =>
                             SymbolEqualityComparer.Default.Equals(read.Local, local))));
         }
+
+        // A step by a constant into a local the bypassed code never writes counts how often something was passed over. It adds nothing of
+        // what was passed over to the result, and a count that is only returned is no record.
+        private bool OnlyCountsThePassedOver(IOperation count, ILocalSymbol local, System.Collections.Generic.List<IOperation> region) =>
+            IsStepByConstant(count)
+            && !region.Any(statement => statement.DescendantsAndSelf().Any(node =>
+                WriteTargetsOf(node).Any(target => target is ILocalReferenceOperation written && SymbolEqualityComparer.Default.Equals(written.Local, local))))
+            && !RecordedCounter.Holds(_model.Compilation, count, local);
+
+        private static bool IsStepByConstant(IOperation count) => count switch
+        {
+            IIncrementOrDecrementOperation => true,
+            ICompoundAssignmentOperation compound => compound.Value.ConstantValue.HasValue,
+            ISimpleAssignmentOperation assignment => ValidityTests.StripConversions(assignment.Value) is IBinaryOperation sum
+                && (sum.LeftOperand.ConstantValue.HasValue || sum.RightOperand.ConstantValue.HasValue),
+            _ => false,
+        };
 
         private static bool RegionReferencesAnyStateOrInput(System.Collections.Generic.List<IOperation> region) =>
             region.Any(static stmt => stmt.DescendantsAndSelf().Any(static n =>
