@@ -74,13 +74,14 @@ namespace UnnecessaryGuardGuard.Limits
 
         // Carried: the product has been kept in a variable, a parameter or a member, or returned. Visits holds one set for each Reach.
         // Flowed: the use looked at holds the constant after it was stored, passed or returned; it isn't the constant's own name.
-        private readonly record struct Walk(Reach Reach, bool Carried, Seen[] Visits, bool Flowed = false);
+        // Constructed: the value got here as a constructor's argument, so a member it lands in holds what the object was built from.
+        private readonly record struct Walk(Reach Reach, bool Carried, Seen[] Visits, bool Flowed = false, bool Constructed = false);
 
         private readonly Compilation _compilation;
         private readonly Func<SyntaxTree, SemanticModel> _modelOf;
         private readonly Func<Location, bool>? _isClassOneLocation;
         // Answers no cycle cut short, which hold wherever the symbol is reached from.
-        private readonly ConcurrentDictionary<(ISymbol Symbol, Reach Reach, bool Flowed), BoundAnswer> _memo = new(new ReachedComparer());
+        private readonly ConcurrentDictionary<(ISymbol Symbol, Reach Reach, bool Flowed, bool Constructed), BoundAnswer> _memo = new(new ReachedComparer());
 
         // Answers of a search that started at the symbol: a bounding answer past a cut depends on where the search started.
         private readonly ConcurrentDictionary<ISymbol, BoundAnswer> _asked = new(SymbolEqualityComparer.Default);
@@ -140,7 +141,7 @@ namespace UnnecessaryGuardGuard.Limits
             symbol = symbol.OriginalDefinition;
             walk = walk with { Carried = walk.Reach != Reach.Direct };
             var seen = walk.Visits[(int)walk.Reach];
-            if (_memo.TryGetValue((symbol, walk.Reach, walk.Flowed), out var known))
+            if (_memo.TryGetValue((symbol, walk.Reach, walk.Flowed, walk.Constructed), out var known))
             {
                 return known;
             }
@@ -161,7 +162,7 @@ namespace UnnecessaryGuardGuard.Limits
 
             if (cuts == cutsBefore)
             {
-                _memo[(symbol, walk.Reach, walk.Flowed)] = result;
+                _memo[(symbol, walk.Reach, walk.Flowed, walk.Constructed)] = result;
             }
 
             return result;
@@ -438,7 +439,12 @@ namespace UnnecessaryGuardGuard.Limits
 
                 // A member that is compared for equality with named constants holds a tag: a constant stored there is a default only
                 // where one of the member's uses bounds.
-                return HoldsATag(target) ? Evaluate(target, walk, ref cuts) : Bound("default");
+                if (HoldsATag(target))
+                {
+                    return Evaluate(target, walk, ref cuts);
+                }
+
+                return walk.Constructed ? OfConstructedMember(target, walk, ref cuts) : Bound("default");
             }
 
             if (!direct || walk.Carried)
@@ -460,6 +466,76 @@ namespace UnnecessaryGuardGuard.Limits
 
             return HasNonIdentityRead(target) ? Bound("default") : default;
         }
+
+        // A value handed to a constructor for a member is a limit where a use of the member bounds or decides something. It stays a
+        // default unless every read of the member is seen to calculate, hash or compare and nothing else.
+        private BoundAnswer OfConstructedMember(ISymbol member, Walk walk, ref int cuts)
+        {
+            if (ConfigurationTypes.IsMemberOf(member, ConfigurationTypes.Of(_compilation)))
+            {
+                return Bound("default");
+            }
+
+            var answer = Evaluate(member, walk, ref cuts);
+            if (answer.Kind == BoundKind.Bound)
+            {
+                return answer;
+            }
+
+            return OnlyCalculates(member, new HashSet<ISymbol>(SymbolEqualityComparer.Default)) ? default : Bound("default");
+        }
+
+        // A member without a read in the analysed code shows nothing about what it is for.
+        private bool OnlyCalculates(ISymbol symbol, HashSet<ISymbol> visited)
+        {
+            var definition = symbol.OriginalDefinition;
+            if (!visited.Add(definition))
+            {
+                return true;
+            }
+
+            var reads = UsesOf(definition).Where(use => !IsWrittenOnly(use.Node)).ToList();
+            return (reads.Count > 0 || definition is IParameterSymbol or ILocalSymbol)
+                && reads.All(use => IsCalculationRead(use.Node, use.Model, definition, visited));
+        }
+
+        private bool IsCalculationRead(SyntaxNode use, SemanticModel model, ISymbol symbol, HashSet<ISymbol> visited)
+        {
+            var node = Read(use);
+            switch (node.Parent)
+            {
+                case BinaryExpressionSyntax binary when IsArithmetic(binary) || IsBitwise(binary):
+                    return IsCalculationRead(binary, model, symbol, visited);
+                case PrefixUnaryExpressionSyntax prefix:
+                    return IsCalculationRead(prefix, model, symbol, visited);
+                case ArgumentSyntax argument when !IsHarmlessRead(node, model, symbol):
+                    return IsPassedToCalculation(argument, model, visited);
+                case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
+                    return IsHeldToCalculate(model.GetDeclaredSymbol(declarator), visited);
+                case AssignmentExpressionSyntax assignment:
+                    return IsHeldToCalculate(model.GetSymbolInfo(assignment.Left).Symbol, visited);
+                case BaseExpressionColonSyntax:
+                    return false;
+                case IsPatternExpressionSyntax or SwitchExpressionSyntax or SwitchStatementSyntax:
+                    return !node.Parent.DescendantNodes().OfType<RelationalPatternSyntax>().Any();
+                default:
+                    return IsHarmlessRead(node, model, symbol);
+            }
+        }
+
+        private bool IsHeldToCalculate(ISymbol? holder, HashSet<ISymbol> visited) =>
+            holder is not null && !holder.OriginalDefinition.DeclarationsIn(_compilation).IsEmpty && OnlyCalculates(holder, visited);
+
+        // Given to a parameter of the analysed code, and for a positional record to the property that it sets.
+        private bool IsPassedToCalculation(ArgumentSyntax argument, SemanticModel model, HashSet<ISymbol> visited) =>
+            model.GetOperation(argument) is IArgumentOperation { Parameter: { } parameter }
+            && !parameter.ContainingSymbol.OriginalDefinition.DeclarationsIn(_compilation).IsEmpty
+            && OnlyCalculates(parameter, visited)
+            && (RecordPropertyOf(parameter.OriginalDefinition) is not { } property || OnlyCalculates(property, visited));
+
+        private static bool IsBitwise(BinaryExpressionSyntax binary) =>
+            binary.IsKind(SyntaxKind.ExclusiveOrExpression) || binary.IsKind(SyntaxKind.BitwiseAndExpression)
+            || binary.IsKind(SyntaxKind.BitwiseOrExpression);
 
         // A constant that names something and is also computed with a value that varies (Family = Lifted, Index = Lifted + n) is
         // the start of a range and not only a name. A local it is stored into holds it too; a member holds other values as well. An
@@ -942,7 +1018,8 @@ namespace UnnecessaryGuardGuard.Limits
                 return default;
             }
 
-            return Evaluate(parameter, walk with { Flowed = true }, ref cuts);
+            var constructed = walk.Constructed || method.MethodKind == MethodKind.Constructor;
+            return Evaluate(parameter, walk with { Flowed = true, Constructed = constructed }, ref cuts);
         }
 
         // A product given to Math.Min, Math.Max or the value of Math.Clamp is what gets bounded. Only as the minimum or maximum
@@ -955,13 +1032,13 @@ namespace UnnecessaryGuardGuard.Limits
         // Written where it is used, or still the product itself where it was kept.
         private static bool StandsAsALimit(Walk walk) => !walk.Carried || walk.Reach == Reach.Product;
 
-        private sealed class ReachedComparer : IEqualityComparer<(ISymbol Symbol, Reach Reach, bool Flowed)>
+        private sealed class ReachedComparer : IEqualityComparer<(ISymbol Symbol, Reach Reach, bool Flowed, bool Constructed)>
         {
-            public bool Equals((ISymbol Symbol, Reach Reach, bool Flowed) x, (ISymbol Symbol, Reach Reach, bool Flowed) y) =>
-                x.Reach == y.Reach && x.Flowed == y.Flowed && SymbolEqualityComparer.Default.Equals(x.Symbol, y.Symbol);
+            public bool Equals((ISymbol Symbol, Reach Reach, bool Flowed, bool Constructed) x, (ISymbol Symbol, Reach Reach, bool Flowed, bool Constructed) y) =>
+                x.Reach == y.Reach && x.Flowed == y.Flowed && x.Constructed == y.Constructed && SymbolEqualityComparer.Default.Equals(x.Symbol, y.Symbol);
 
             // The same symbol under another Reach is told apart by Equals.
-            public int GetHashCode((ISymbol Symbol, Reach Reach, bool Flowed) key) => SymbolEqualityComparer.Default.GetHashCode(key.Symbol);
+            public int GetHashCode((ISymbol Symbol, Reach Reach, bool Flowed, bool Constructed) key) => SymbolEqualityComparer.Default.GetHashCode(key.Symbol);
         }
     }
 }
