@@ -19,10 +19,10 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             if (model is null
-                || masked is not BinaryExpressionSyntax and
-                || !and.IsKind(SyntaxKind.BitwiseAndExpression)
+                || masked is not BinaryExpressionSyntax binary
+                || !binary.IsKind(SyntaxKind.BitwiseAndExpression)
                 || BitsOf(compared, model) is not { } bits
-                || (BitsOf(and.Right, model) ?? BitsOf(and.Left, model)) is not { } mask)
+                || (BitsOf(binary.Right, model) ?? BitsOf(binary.Left, model)) is not { } mask)
             {
                 return false;
             }
