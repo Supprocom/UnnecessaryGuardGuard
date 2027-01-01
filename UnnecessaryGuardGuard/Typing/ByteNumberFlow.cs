@@ -15,8 +15,9 @@ namespace UnnecessaryGuardGuard.Typing
     /// <summary>
     /// UGG4002 for a read that .NET refuses when bytes are missing: every such number is valid, so the read is reported only where the
     /// number goes on, unchecked, into the size of an allocation or into an index, offset, count or loop bound. It is followed through
-    /// locals, arithmetic, return values and the methods of the source it is handed to. It is checked where a test of it has a side
-    /// that throws, logs or prints; a test that only returns is no check. Where it goes anywhere else, nothing is said.
+    /// locals, fields, arithmetic that does not bound it, return values and the methods of the source it is handed to. It is checked
+    /// where a test of it has a side that throws, logs or prints; a test that only returns is no check, and neither is one that only
+    /// asks for the sign and throws nothing. Logging the number is no use of it. Where it goes anywhere else, nothing is said.
     /// </summary>
     internal sealed class ByteNumberFlow
     {
@@ -27,6 +28,7 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly UggCompilationState _state;
         private readonly TypingSymbols _symbols;
         private readonly HashSet<ISymbol> _cuts = new(SymbolEqualityComparer.Default);
+        private readonly HashSet<ISymbol> _allocating = new(SymbolEqualityComparer.Default);
         private readonly HashSet<INamedTypeSymbol> _sized = new(SymbolEqualityComparer.Default);
         private readonly HashSet<INamedTypeSymbol> _spans = new(SymbolEqualityComparer.Default);
         private readonly HashSet<INamedTypeSymbol> _lists = new(SymbolEqualityComparer.Default);
@@ -36,13 +38,13 @@ namespace UnnecessaryGuardGuard.Typing
             _state = state;
             _symbols = symbols;
             Compilation compilation = state.Compilation;
-            AddMembers(compilation, "System.Span`1", "Slice");
-            AddMembers(compilation, "System.ReadOnlySpan`1", "Slice");
-            AddMembers(compilation, "System.Memory`1", "Slice");
-            AddMembers(compilation, "System.ReadOnlyMemory`1", "Slice");
-            AddMembers(compilation, "System.MemoryExtensions", "AsSpan");
-            AddMembers(compilation, "System.MemoryExtensions", "AsMemory");
-            AddMembers(compilation, "System.String", "Substring");
+            AddMembers(compilation, _cuts, "System.Span`1", "Slice");
+            AddMembers(compilation, _cuts, "System.ReadOnlySpan`1", "Slice");
+            AddMembers(compilation, _cuts, "System.Memory`1", "Slice");
+            AddMembers(compilation, _cuts, "System.ReadOnlyMemory`1", "Slice");
+            AddMembers(compilation, _cuts, "System.MemoryExtensions", "AsSpan");
+            AddMembers(compilation, _cuts, "System.MemoryExtensions", "AsMemory");
+            AddMembers(compilation, _cuts, "System.String", "Substring");
             AddType(compilation, _spans, "System.Span`1");
             AddType(compilation, _spans, "System.ReadOnlySpan`1");
             AddType(compilation, _spans, "System.Memory`1");
@@ -54,6 +56,16 @@ namespace UnnecessaryGuardGuard.Typing
             AddSized(compilation, "System.Collections.Generic.HashSet`1");
             AddSized(compilation, "System.Collections.Generic.Queue`1");
             AddSized(compilation, "System.Collections.Generic.Stack`1");
+            AddMembers(compilation, _allocating, "System.GC", "AllocateArray");
+            AddMembers(compilation, _allocating, "System.GC", "AllocateUninitializedArray");
+            AddMembers(compilation, _allocating, "System.Array", "CreateInstance");
+            AddMembers(compilation, _allocating, "System.Array", "Resize");
+            AddMembers(compilation, _allocating, "System.Buffers.ArrayPool`1", "Rent");
+            AddMembers(compilation, _allocating, "System.Buffers.MemoryPool`1", "Rent");
+            AddMembers(compilation, _allocating, "System.Text.StringBuilder", "EnsureCapacity");
+            AddCapacityConstructors(compilation, "System.IO.MemoryStream");
+            AddCapacityConstructors(compilation, "System.Text.StringBuilder");
+            AddCapacityConstructors(compilation, "System.String");
         }
 
         // What happens to the number at one place, and on from there.
@@ -102,13 +114,30 @@ namespace UnnecessaryGuardGuard.Typing
             }
         }
 
-        private void AddMembers(Compilation compilation, string type, string name)
+        private static void AddMembers(Compilation compilation, HashSet<ISymbol> into, string type, string name)
         {
             foreach (ISymbol member in compilation.GetTypeByMetadataName(type)?.GetMembers(name) ?? ImmutableArray<ISymbol>.Empty)
             {
-                _cuts.Add(member);
+                into.Add(member);
             }
         }
+
+        // The constructors that allocate by a number: a capacity alone or after what is put in first, or a character and how often.
+        // The others that take whole numbers, as MemoryStream(byte[], int, int) does, name a place in what is already there.
+        private void AddCapacityConstructors(Compilation compilation, string type)
+        {
+            foreach (IMethodSymbol constructor in compilation.GetTypeByMetadataName(type)?.InstanceConstructors ?? ImmutableArray<IMethodSymbol>.Empty)
+            {
+                if (constructor.Parameters is [{ Type.SpecialType: SpecialType.System_Int32 }]
+                    or [{ Type.SpecialType: SpecialType.System_Int32 or SpecialType.System_String or SpecialType.System_Char }, { Type.SpecialType: SpecialType.System_Int32 }])
+                {
+                    _allocating.Add(constructor);
+                }
+            }
+        }
+
+        private static bool IsSizeType(ITypeSymbol type) =>
+            type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr;
 
         private void AddSized(Compilation compilation, string name) => AddType(compilation, _sized, name);
 
@@ -140,9 +169,7 @@ namespace UnnecessaryGuardGuard.Typing
             {
                 switch (parent)
                 {
-                    case ParenthesizedExpressionSyntax or CastExpressionSyntax or CheckedExpressionSyntax or RangeExpressionSyntax:
-                    case PrefixUnaryExpressionSyntax unary when unary.IsKind(SyntaxKind.IndexExpression):
-                    case BinaryExpressionSyntax sum when sum.IsKind(SyntaxKind.AddExpression) || sum.IsKind(SyntaxKind.SubtractExpression) || sum.IsKind(SyntaxKind.MultiplyExpression):
+                    case ExpressionSyntax operation when GoesOn(operation, node, model):
                         node = parent;
                         continue;
                     case BinaryExpressionSyntax comparison when IsLoopBound(comparison, node):
@@ -161,7 +188,9 @@ namespace UnnecessaryGuardGuard.Typing
                         && model.GetSymbolInfo(element.Expression).Symbol is ILocalSymbol { Type: IArrayTypeSymbol } array:
                         return FollowArray(array, filled, filled.Span.End, model, entered);
                     case AssignmentExpressionSyntax assignment when assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && assignment.Right == node:
-                        return model.GetSymbolInfo(assignment.Left).Symbol is ILocalSymbol target ? FollowName(target, assignment, assignment.Span.End, model, entered) : Fate.Settled;
+                        return FollowStored(assignment, model, entered);
+                    case AssignmentExpressionSyntax update when update.Right == node && IsGrownBy(update):
+                        return FollowSum(update, model, entered);
                     case ReturnStatementSyntax or ArrowExpressionClauseSyntax:
                         return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol method ? FollowReturn(method, entered) : Fate.Settled;
                     default:
@@ -170,6 +199,75 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             return Fate.Passes;
+        }
+
+        // True where the operation gives another number that nothing has bounded, so what was not tested stays so. A remainder, a mask
+        // that is not negative, and a division or a right shift of something else by the number are bounded by the operation itself.
+        private static bool GoesOn(ExpressionSyntax operation, SyntaxNode node, SemanticModel model) => operation switch
+        {
+            ParenthesizedExpressionSyntax or CastExpressionSyntax or CheckedExpressionSyntax or RangeExpressionSyntax => true,
+            MemberAccessExpressionSyntax member => member.Name == node,
+            PrefixUnaryExpressionSyntax or PostfixUnaryExpressionSyntax => operation.Kind() is SyntaxKind.IndexExpression
+                or SyntaxKind.UnaryMinusExpression or SyntaxKind.UnaryPlusExpression or SyntaxKind.BitwiseNotExpression
+                or SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression
+                or SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression,
+            ConditionalExpressionSyntax choice => choice.Condition != node,
+            BinaryExpressionSyntax binary => binary.Kind() switch
+            {
+                SyntaxKind.AddExpression or SyntaxKind.SubtractExpression or SyntaxKind.MultiplyExpression
+                    or SyntaxKind.LeftShiftExpression or SyntaxKind.BitwiseOrExpression or SyntaxKind.ExclusiveOrExpression => true,
+                SyntaxKind.DivideExpression or SyntaxKind.RightShiftExpression or SyntaxKind.UnsignedRightShiftExpression => binary.Left == node,
+                SyntaxKind.BitwiseAndExpression => !IsMask(binary.Left == node ? binary.Right : binary.Left, model),
+                _ => false,
+            },
+            AssignmentExpressionSyntax update => update.Left == node && IsUnboundedUpdate(update, model),
+            _ => false,
+        };
+
+        private static bool IsMask(ExpressionSyntax other, SemanticModel model) =>
+            model.GetConstantValue(other) is { HasValue: true, Value: var mask } && mask is not (int and < 0) && mask is not (long and < 0);
+
+        // A compound assignment after which the name holds a number that is still not bounded.
+        private static bool IsUnboundedUpdate(AssignmentExpressionSyntax update, SemanticModel model) =>
+            IsGrownBy(update)
+            || update.Kind() is SyntaxKind.DivideAssignmentExpression or SyntaxKind.RightShiftAssignmentExpression or SyntaxKind.UnsignedRightShiftAssignmentExpression
+            || (update.IsKind(SyntaxKind.AndAssignmentExpression) && !IsMask(update.Right, model));
+
+        // A compound assignment whose right side, not bounded, leaves the target not bounded.
+        private static bool IsGrownBy(AssignmentExpressionSyntax update) =>
+            update.Kind() is SyntaxKind.AddAssignmentExpression or SyntaxKind.SubtractAssignmentExpression or SyntaxKind.MultiplyAssignmentExpression
+                or SyntaxKind.LeftShiftAssignmentExpression or SyntaxKind.OrAssignmentExpression or SyntaxKind.ExclusiveOrAssignmentExpression;
+
+        private Fate FollowStored(AssignmentExpressionSyntax assignment, SemanticModel model, HashSet<ISymbol> entered) =>
+            model.GetSymbolInfo(assignment.Left).Symbol switch
+            {
+                ILocalSymbol local => FollowName(local, assignment, assignment.Span.End, model, entered),
+                IFieldSymbol field => FollowField(field.OriginalDefinition, assignment, model, entered),
+                _ => Fate.Settled,
+            };
+
+        // The number goes into a sum as well as staying where it is: only a use of the sum is said here.
+        private Fate FollowSum(AssignmentExpressionSyntax update, SemanticModel model, HashSet<ISymbol> entered)
+        {
+            if (model.GetSymbolInfo(update.Left).Symbol is not ILocalSymbol sum)
+            {
+                return Fate.Passes;
+            }
+
+            Fate fate = FollowName(sum, update, update.Span.End, model, entered);
+            return fate > Fate.Settled ? fate : Fate.Passes;
+        }
+
+        // First what follows in the member that stores it; where nothing there decides, every other read of the field.
+        private Fate FollowField(IFieldSymbol field, AssignmentExpressionSyntax stored, SemanticModel model, HashSet<ISymbol> entered)
+        {
+            if (entered.Contains(field))
+            {
+                return Fate.Passes;
+            }
+
+            Fate here = FollowName(field, stored, stored.Span.End, model, entered);
+            return here != Fate.Passes ? here : FollowFieldReads(field, (name, other) => Follow(name, other, entered), entered);
         }
 
         private static bool IsLoopBound(BinaryExpressionSyntax comparison, SyntaxNode side) =>
@@ -181,6 +279,15 @@ namespace UnnecessaryGuardGuard.Typing
 
         private Fate FollowArgument(ArgumentSyntax argument, SemanticModel model, HashSet<ISymbol> entered)
         {
+            // Writing the number to a log or an output is no use of it: the next place that reads it decides.
+            if (argument.Parent?.Parent is InvocationExpressionSyntax written
+                && model.GetOperation(written) is IInvocationOperation call
+                && call.TargetMethod.DeclaringSyntaxReferences.Length == 0
+                && IsReport(model, call))
+            {
+                return Fate.Passes;
+            }
+
             if (model.GetOperation(argument) is not IArgumentOperation { Parameter: { } parameter })
             {
                 return Fate.Settled;
@@ -191,9 +298,15 @@ namespace UnnecessaryGuardGuard.Typing
                 return Fate.Settled;
             }
 
-            if (_cuts.Contains((method.ReducedFrom ?? method).OriginalDefinition))
+            IMethodSymbol declaredAs = (method.ReducedFrom ?? method).OriginalDefinition;
+            if (_cuts.Contains(declaredAs))
             {
                 return Fate.Indexes;
+            }
+
+            if (IsSizeType(parameter.Type) && (_allocating.Contains(declaredAs) || _symbols.IsAllocation(method)))
+            {
+                return Fate.Sizes;
             }
 
             if (method.MethodKind == MethodKind.Constructor && _sized.Contains(method.ContainingType.OriginalDefinition) && parameter.Type.SpecialType == SpecialType.System_Int32)
@@ -257,12 +370,13 @@ namespace UnnecessaryGuardGuard.Typing
             Fate fate = Fate.Passes;
             foreach (IdentifierNameSyntax name in member.DescendantNodes().OfType<IdentifierNameSyntax>())
             {
-                if (name.SpanStart < from || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, number))
+                if (name.SpanStart < from || !SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, number)
+                    || IsKeptInPlace(name, number, model))
                 {
                     continue;
                 }
 
-                fate = IsTested(name, member, number, model) || IsWritten(name) ? Fate.Settled : Follow(name, model, entered);
+                fate = IsTested(name, member, number, model) || IsReplaced(name, number, model) ? Fate.Settled : Follow(name, model, entered);
                 if (fate != Fate.Passes)
                 {
                     break;
@@ -350,36 +464,37 @@ namespace UnnecessaryGuardGuard.Typing
             model.GetSymbolInfo(assignment.Left).Symbol switch
             {
                 ILocalSymbol { Type: IArrayTypeSymbol } local => FollowArray(local, assignment, assignment.Span.End, model, entered),
-                IFieldSymbol { Type: IArrayTypeSymbol } field => FollowFieldArray(field, entered),
+                IFieldSymbol { Type: IArrayTypeSymbol } field => FollowFieldReads(field.OriginalDefinition, (name, other) => FollowUseOfArray(name, other, entered), entered),
                 _ => Fate.Settled,
             };
 
-        private Fate FollowFieldArray(IFieldSymbol field, HashSet<ISymbol> entered)
+        // The worst of the reads of a field that holds the number, or an array of them; a member that tests it is checked.
+        private Fate FollowFieldReads(IFieldSymbol field, Func<IdentifierNameSyntax, SemanticModel, Fate> follow, HashSet<ISymbol> entered)
         {
-            if (!entered.Add(field.OriginalDefinition))
+            if (!entered.Add(field))
             {
                 return Fate.Passes;
             }
 
             var settledMembers = new HashSet<MemberDeclarationSyntax>();
             Fate worst = Fate.Passes;
-            foreach (IdentifierNameSyntax name in SymbolReads.ReferencesTo(_state.Compilation, field.OriginalDefinition)
+            foreach (IdentifierNameSyntax name in SymbolReads.ReferencesTo(_state.Compilation, field)
                 .OfType<IdentifierNameSyntax>()
                 .OrderBy(static name => name.SyntaxTree.FilePath, StringComparer.Ordinal)
                 .ThenBy(static name => name.SpanStart))
             {
-                if (!_state.IsAnalyzed(name.SyntaxTree) || IsWritten(name) || IsWriteMember(name))
+                if (!_state.IsAnalyzed(name.SyntaxTree))
                 {
                     continue;
                 }
 
                 SemanticModel model = _state.GetSemanticModel(name.SyntaxTree);
-                if (IsOfTheArrayOnly(name, model) || name.FirstAncestorOrSelf<MemberDeclarationSyntax>() is not { } member || settledMembers.Contains(member))
+                if (IsReplaced(name, field, model) || IsKeptInPlace(name, field, model) || IsOfTheArrayOnly(name, model) || name.FirstAncestorOrSelf<MemberDeclarationSyntax>() is not { } member || settledMembers.Contains(member))
                 {
                     continue;
                 }
 
-                if (IsTested(name, member, field.OriginalDefinition, model))
+                if (IsTested(name, member, field, model))
                 {
                     settledMembers.Add(member);
                     if (Fate.Settled > worst)
@@ -390,20 +505,16 @@ namespace UnnecessaryGuardGuard.Typing
                     continue;
                 }
 
-                Fate fate = FollowUseOfArray(name, model, entered);
+                Fate fate = follow(name, model);
                 if (fate > worst)
                 {
                     worst = fate;
                 }
             }
 
-            entered.Remove(field.OriginalDefinition);
+            entered.Remove(field);
             return worst;
         }
-
-        private static bool IsWriteMember(IdentifierNameSyntax name) =>
-            name.Parent is MemberAccessExpressionSyntax access && access.Name == name
-            && access.Parent is AssignmentExpressionSyntax assignment && assignment.Left == access;
 
         private Fate FollowReturnedArray(IMethodSymbol method, HashSet<ISymbol> entered)
         {
@@ -452,15 +563,47 @@ namespace UnnecessaryGuardGuard.Typing
             return FollowArray(parameter.OriginalDefinition, member, member.SpanStart, _state.GetSemanticModel(member.SyntaxTree), entered);
         }
 
-        private static bool IsWritten(IdentifierNameSyntax name) =>
-            (name.Parent is AssignmentExpressionSyntax assignment && assignment.Left == name)
-            || name.Parent?.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression or SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression;
+        // The name gets a value that is not made from the number, or one that the operation bounds: nothing is said from here on.
+        private static bool IsReplaced(IdentifierNameSyntax name, ISymbol number, SemanticModel model)
+        {
+            ExpressionSyntax target = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
+            return target.Parent is AssignmentExpressionSyntax assignment
+                && assignment.Left == target
+                && !IsUnboundedUpdate(assignment, model)
+                && !(assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && IsMadeFrom(assignment.Right, number, model));
+        }
+
+        private static bool IsMadeFrom(ExpressionSyntax value, ISymbol number, SemanticModel model) =>
+            value.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name =>
+                SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, number) && Reached(name, model).Span.Contains(value.Span));
+
+        // The outermost expression that still holds the number, unbounded.
+        private static SyntaxNode Reached(SyntaxNode node, SemanticModel model)
+        {
+            while (node.Parent is ExpressionSyntax operation && GoesOn(operation, node, model))
+            {
+                node = operation;
+            }
+
+            return node;
+        }
+
+        // A read of the name that only goes back into it, as in `number = number + 1`.
+        private static bool IsKeptInPlace(IdentifierNameSyntax name, ISymbol number, SemanticModel model)
+        {
+            SyntaxNode held = Reached(name, model);
+            return held.Parent is AssignmentExpressionSyntax assignment
+                && assignment.Right == held
+                && (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) || IsGrownBy(assignment))
+                && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(assignment.Left).Symbol, number);
+        }
 
         // The name stands in the test of a branch one side of which throws, logs or prints.
         private static bool IsTested(IdentifierNameSyntax name, SyntaxNode member, ISymbol number, SemanticModel model) =>
             name.Ancestors().TakeWhile(ancestor => ancestor != member).Any(ancestor => ancestor switch
             {
-                IfStatementSyntax branch => branch.Condition.Span.Contains(name.Span) && HasFailingSide(branch, number, model),
+                IfStatementSyntax branch => branch.Condition.Span.Contains(name.Span) && HasFailingSide(branch, number, model)
+                    && (Throws(branch) || !AsksOnlyTheSign(branch.Condition, number, model)),
                 ConditionalExpressionSyntax choice => choice.Condition.Span.Contains(name.Span) && (Speaks(choice.WhenTrue, model) || Speaks(choice.WhenFalse, model)),
                 SwitchStatementSyntax choice => choice.Expression.Span.Contains(name.Span) && Speaks(choice, model),
                 SwitchExpressionSyntax choice => choice.GoverningExpression.Span.Contains(name.Span) && Speaks(choice, model),
@@ -481,10 +624,25 @@ namespace UnnecessaryGuardGuard.Typing
                 && block.Statements.Where(statement => statement.SpanStart >= branch.Span.End).Any(statement => Speaks(statement, model));
         }
 
+        // Every mention compares the number with zero or less: which side of zero it is on, and no range from above.
+        private static bool AsksOnlyTheSign(ExpressionSyntax condition, ISymbol number, SemanticModel model) =>
+            condition.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>()
+                .Where(name => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, number))
+                .All(name => name.Parent is BinaryExpressionSyntax comparison
+                    && comparison.Kind() is SyntaxKind.LessThanExpression or SyntaxKind.LessThanOrEqualExpression or SyntaxKind.GreaterThanExpression
+                        or SyntaxKind.GreaterThanOrEqualExpression or SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression
+                    && model.GetConstantValue(comparison.Left == name ? comparison.Right : comparison.Left) is { HasValue: true, Value: (int and <= 0) or (long and <= 0) });
+
+        private static bool Throws(SyntaxNode node) =>
+            node.DescendantNodesAndSelf().Any(part => part is ThrowStatementSyntax or ThrowExpressionSyntax);
+
         private static bool Speaks(SyntaxNode node, SemanticModel model) =>
-            node.DescendantNodesAndSelf().Any(part => part is ThrowStatementSyntax or ThrowExpressionSyntax
-                || (part is InvocationExpressionSyntax written
-                    && model.GetOperation(written) is IInvocationOperation call
-                    && (SiteColumnRules.IsLogging(model.Compilation, call) || SiteColumnRules.IsDiagnosticReport(model.Compilation, call))));
+            Throws(node)
+            || node.DescendantNodesAndSelf().Any(part => part is InvocationExpressionSyntax written
+                && model.GetOperation(written) is IInvocationOperation call
+                && IsReport(model, call));
+
+        private static bool IsReport(SemanticModel model, IInvocationOperation call) =>
+            SiteColumnRules.IsLogging(model.Compilation, call) || SiteColumnRules.IsDiagnosticReport(model.Compilation, call);
     }
 }
