@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
@@ -254,13 +255,14 @@ namespace UnnecessaryGuardGuard.Guards
             return null;
         }
 
-        // Zero is a DllImportResolver's answer for "not mine": the runtime then searches as it does without a resolver.
+        // Zero is a DllImportResolver's answer for "not mine": the runtime then searches as it does without a resolver. Only what the
+        // resolver returns is that answer.
         public static bool AnswersNotMine(Compilation compilation, ISymbol containing, IOperation site, IOperation value)
         {
             var answer = Stripped(value);
             var zero = ConstantReads.IsZero(answer)
                 || answer is IFieldReferenceOperation { Field: { Name: nameof(IntPtr.Zero), ContainingType.SpecialType: SpecialType.System_IntPtr } };
-            if (!zero)
+            if (!zero || !IsReturned(value))
             {
                 return false;
             }
@@ -281,6 +283,28 @@ namespace UnnecessaryGuardGuard.Guards
 
             return containing is IMethodSymbol method && AnswersResolversOnly(compilation, resolverType, method);
         }
+
+        // The value leaves the function as its result, as it is or as the side a choice takes: not stored, compared or passed on first.
+        private static bool IsReturned(IOperation value)
+        {
+            var current = value;
+            while (current.Parent is { } parent && HandsOn(parent, current))
+            {
+                current = parent;
+            }
+
+            return current.Parent is IReturnOperation { Kind: OperationKind.Return };
+        }
+
+        private static bool HandsOn(IOperation parent, IOperation part) =>
+            parent switch
+            {
+                IConversionOperation { OperatorMethod: null } or IParenthesizedOperation or ICoalesceOperation => true,
+                ISwitchExpressionArmOperation arm => ReferenceEquals(arm.Value, part),
+                ISwitchExpressionOperation => part is ISwitchExpressionArmOperation,
+                IConditionalOperation { Type: not null } choice => !ReferenceEquals(choice.Condition, part),
+                _ => false,
+            };
 
         private static bool IsResolver(INamedTypeSymbol? resolverType, IOperation? made) =>
             resolverType is not null
@@ -465,12 +489,14 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // `items.Where(x => filter?.Invoke(x) ?? true)`: without a filter every item stays. Where the answer goes decides which
-        // constant keeps: true in Enumerable.Where, false in List<T>.RemoveAll.
+        // constant keeps: true in Enumerable.Where, false in List<T>.RemoveAll. A filter that is assigned can be null for another reason
+        // than that none was given.
         public static bool KeepsEveryItem(Compilation compilation, ICoalesceOperation coalesce)
         {
             if (Stripped(coalesce.WhenNull).ConstantValue is not { HasValue: true, Value: bool constant }
-                || coalesce.Value is not IConditionalAccessOperation { Operation: IParameterReferenceOperation { Parameter: { HasExplicitDefaultValue: true, ExplicitDefaultValue: null, Type.TypeKind: TypeKind.Delegate } }, WhenNotNull: IInvocationOperation { TargetMethod: { MethodKind: MethodKind.DelegateInvoke, ReturnType.SpecialType: SpecialType.System_Boolean } } }
-                || coalesce.Parent is not IReturnOperation { Parent: IBlockOperation { Operations.Length: 1, Parent: IAnonymousFunctionOperation { Parent: IDelegateCreationOperation { Parent: IArgumentOperation { Parent: IInvocationOperation asks } } } } })
+                || coalesce.Value is not IConditionalAccessOperation { Operation: IParameterReferenceOperation { Parameter: { HasExplicitDefaultValue: true, ExplicitDefaultValue: null, Type.TypeKind: TypeKind.Delegate } filter }, WhenNotNull: IInvocationOperation { TargetMethod: { MethodKind: MethodKind.DelegateInvoke, ReturnType.SpecialType: SpecialType.System_Boolean } } }
+                || coalesce.Parent is not IReturnOperation { Parent: IBlockOperation { Operations.Length: 1, Parent: IAnonymousFunctionOperation { Parent: IDelegateCreationOperation { Parent: IArgumentOperation { Parent: IInvocationOperation asks } } } } }
+                || IsAssigned(compilation, filter))
             {
                 return false;
             }
@@ -479,6 +505,20 @@ namespace UnnecessaryGuardGuard.Guards
             return constant
                 ? string.Equals(method.Name, nameof(Enumerable.Where), StringComparison.Ordinal) && WellKnown.IsLibraryType(method.ContainingType, "System.Linq.Enumerable")
                 : string.Equals(method.Name, "RemoveAll", StringComparison.Ordinal) && WellKnown.IsSdkType(compilation, method.ContainingType.OriginalDefinition, "System.Collections.Generic.List`1");
+        }
+
+        // The declared default speaks for a parameter only as long as nothing assigns it. A primary constructor's parameter can be
+        // assigned anywhere in its type.
+        private static bool IsAssigned(Compilation compilation, IParameterSymbol parameter)
+        {
+            var owner = parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
+                ? constructor.ContainingType
+                : parameter.ContainingSymbol;
+            return owner.DeclarationsIn(compilation).Any(declaration => declaration.GetSyntax().DescendantNodes()
+                .OfType<IdentifierNameSyntax>()
+                .Any(name => string.Equals(name.Identifier.ValueText, parameter.Name, StringComparison.Ordinal)
+                    && CompilationFacts.IsWriteOrAlias(name)
+                    && SymbolEqualityComparer.Default.Equals(CompilationModels.Of(compilation, name.SyntaxTree).GetSymbolInfo(name).Symbol, parameter)));
         }
 
         private static IOperation Stripped(IOperation value)
