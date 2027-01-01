@@ -1302,11 +1302,53 @@ namespace UnnecessaryGuardGuard.Guards
                 .Select(arg => ValidityTests.StripConversions(arg.Value))
                 .FirstOrDefault(val => WellKnown.IsSdkType(compilation, val?.Type, "Microsoft.CodeAnalysis.DiagnosticDescriptor"));
 
-        private static bool IsHiddenDiagnosticReport(Compilation compilation, IInvocationOperation reportCall, OuterDescriptorState outerKind)
+        private static bool IsHiddenDiagnosticReport(Compilation compilation, IInvocationOperation reportCall, OuterDescriptorState outerKind) =>
+            reportCall.Arguments.IsEmpty
+                ? IsHiddenDiagnostic(compilation, diagnostic: null, outerKind)
+                : ValuesOf(reportCall.Arguments[0].Value).All(diagnostic => IsHiddenDiagnostic(compilation, diagnostic, outerKind));
+
+        // What a local can hold when it is reported: its initializer and every assignment. The expression itself when it is no local, or
+        // when the local also gets a value that can't be looked at.
+        private static IReadOnlyList<IOperation> ValuesOf(IOperation reported)
+        {
+            if (ValidityTests.StripConversions(reported) is not ILocalReferenceOperation local)
+            {
+                return new[] { reported };
+            }
+
+            var root = reported;
+            while (root.Parent is { } parent)
+            {
+                root = parent;
+            }
+
+            var values = new List<IOperation>();
+            foreach (var node in root.DescendantsAndSelf())
+            {
+                if (node is IVariableDeclaratorOperation { Initializer: { } initializer } declarator
+                    && SymbolEqualityComparer.Default.Equals(declarator.Symbol, local.Local))
+                {
+                    values.Add(initializer.Value);
+                }
+                else if (Facts.Engine.WriteTargets.TargetsOf(node).Any(target => target is ILocalReferenceOperation written
+                    && SymbolEqualityComparer.Default.Equals(written.Local, local.Local)))
+                {
+                    if (node is not ISimpleAssignmentOperation assignment)
+                    {
+                        return new[] { reported };
+                    }
+
+                    values.Add(assignment.Value);
+                }
+            }
+
+            return values.Count > 0 ? values : new[] { reported };
+        }
+
+        private static bool IsHiddenDiagnostic(Compilation compilation, IOperation? diagnostic, OuterDescriptorState outerKind)
         {
             IOperation? descriptorOp = null;
-            if (!reportCall.Arguments.IsEmpty
-                && ValidityTests.StripConversions(reportCall.Arguments[0].Value) is IInvocationOperation createCall
+            if (ValidityTests.StripConversions(diagnostic) is IInvocationOperation createCall
                 && WellKnown.IsSdkType(compilation, createCall.TargetMethod.ContainingType, "Microsoft.CodeAnalysis.Diagnostic")
                 && string.Equals(createCall.TargetMethod.Name, "Create", StringComparison.Ordinal)
                 && !createCall.Arguments.IsEmpty)

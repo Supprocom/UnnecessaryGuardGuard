@@ -40,20 +40,37 @@ namespace UnnecessaryGuardGuard.Guards
                 && WorksThroughOnly(method, body, guard, member);
         }
 
-        // After the test the rest works through the tested member, and through no other collection of the object: another one's elements
-        // would be passed over.
+        // After the test the rest works through the tested member, and through no other collection that is held, by this object or by
+        // one it holds: another one's elements would be passed over.
         private static bool WorksThroughOnly(IMethodSymbol method, IBlockOperation body, IOperation guard, ISymbol member)
         {
             var worked = body.Operations
                 .SkipWhile(statement => !ReferenceEquals(statement, guard))
                 .Where(statement => !ReferenceEquals(statement, guard))
                 .SelectMany(statement => statement.DescendantsAndSelf())
-                .Where(IsWorkedThrough)
+                .Where(node => IsHeldCollection(node) && IsWorkedThrough(node))
                 .Select(node => OwnCollection(method, node))
-                .OfType<ISymbol>()
                 .ToArray();
             return worked.Length > 0 && worked.All(other => SymbolEqualityComparer.Default.Equals(other, member));
         }
+
+        // A collection that is there before the method runs. One reached through a local or a lambda's parameter comes out of the work.
+        private static bool IsHeldCollection(IOperation read) =>
+            read is IFieldReferenceOperation or IPropertyReferenceOperation { Property.IsIndexer: false } or IParameterReferenceOperation
+            && read.Type is { } type
+            && IsCollection(type)
+            && IsHeld(read);
+
+        private static bool IsHeld(IOperation? read) =>
+            read switch
+            {
+                null => true,
+                IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } => true,
+                IParameterReferenceOperation captured => captured.Parameter.ContainingSymbol is IMethodSymbol { MethodKind: MethodKind.Constructor },
+                IFieldReferenceOperation field => IsHeld(field.Instance),
+                IPropertyReferenceOperation { Property.IsIndexer: false } property => IsHeld(property.Instance),
+                _ => false,
+            };
 
         private static bool AnswersNothing(IMethodSymbol method) =>
             method.ReturnsVoid

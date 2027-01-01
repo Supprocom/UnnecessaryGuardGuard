@@ -1229,8 +1229,9 @@ namespace UnnecessaryGuardGuard.Guards
 
                     sawWrite = true;
                 }
-                else if (node.Parent is ArgumentSyntax arg && (arg.RefKindKeyword.IsKind(SyntaxKind.OutKeyword) || arg.RefKindKeyword.IsKind(SyntaxKind.RefKeyword)))
+                else if (Facts.CrossMethod.CompilationFacts.IsWriteOrAlias(reference))
                 {
+                    // Every other way the property gets a value (a deconstruction, say) gives one that is not followed.
                     return ProducerOrigin.Unknown;
                 }
             }
@@ -1439,6 +1440,12 @@ namespace UnnecessaryGuardGuard.Guards
                         return true;
                     }
 
+                    return false;
+                }
+
+                // A statement that can return, a search say, decides too: what follows it answers for what it did not find.
+                if (NodesWithoutNestedFunctions(statements[i]).Any(node => node is IReturnOperation))
+                {
                     return false;
                 }
             }
