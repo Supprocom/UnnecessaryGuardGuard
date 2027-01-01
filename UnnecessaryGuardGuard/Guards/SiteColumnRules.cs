@@ -1359,10 +1359,14 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsOfDiagnostic(Compilation compilation, IInvocationOperation call) =>
             WellKnown.IsType(call.TargetMethod.ContainingType, compilation, "Microsoft.CodeAnalysis.Diagnostic");
 
+        /// <summary>True for a Roslyn report that is provably of a Hidden diagnostic: it reaches nobody, so it is no log and no record.</summary>
+        internal static bool ReportsHidden(Compilation compilation, IInvocationOperation call) =>
+            IsRoslynReport(compilation, call.TargetMethod)
+            && IsHiddenDiagnosticReport(compilation, call, OuterDescriptorState.None);
+
         /// <summary>True for a Roslyn report of a Hidden diagnostic, which nobody sees, where making it does nothing else.</summary>
         internal static bool ReportsOnlyHidden(Compilation compilation, IInvocationOperation call) =>
-            IsRoslynReport(compilation, call.TargetMethod)
-            && IsHiddenDiagnosticReport(compilation, call, OuterDescriptorState.None)
+            ReportsHidden(compilation, call)
             && call.Arguments.All(argument => OnlyMakesADiagnostic(compilation, argument.Value));
 
         /// <summary>True when nothing in <paramref name="value"/> calls, creates or writes, apart from making a Roslyn diagnostic.</summary>
@@ -1376,10 +1380,14 @@ namespace UnnecessaryGuardGuard.Guards
             IOperation? descriptorOp = null;
             if (ValidityTests.StripConversions(diagnostic) is IInvocationOperation createCall
                 && IsOfDiagnostic(compilation, createCall)
-                && string.Equals(createCall.TargetMethod.Name, "Create", StringComparison.Ordinal)
-                && !createCall.Arguments.IsEmpty)
+                && string.Equals(createCall.TargetMethod.Name, "Create", StringComparison.Ordinal))
             {
-                descriptorOp = ValidityTests.StripConversions(createCall.Arguments[0].Value);
+                if (BoundSeverity(compilation, createCall) is { } severity)
+                {
+                    return IsHiddenSeverity(severity);
+                }
+
+                descriptorOp = FindDescriptorArgument(compilation, createCall);
             }
 
             if (descriptorOp is null or IParameterReferenceOperation)
@@ -1434,12 +1442,20 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool IsHiddenDescriptorCreation(Compilation compilation, IObjectCreationOperation creation)
         {
             var arg = creation.Arguments.FirstOrDefault(a => WellKnown.IsType(a.Parameter?.Type, compilation, "Microsoft.CodeAnalysis.DiagnosticSeverity"));
-            if (arg is null)
-            {
-                return false;
-            }
+            return arg is not null && IsHiddenSeverity(arg.Value);
+        }
 
-            var value = ValidityTests.StripConversions(arg.Value);
+        // The severity a Create call binds itself, which the diagnostic is shown with: the first parameter of that type (the overload
+        // without a descriptor has the default severity after it). Null where the descriptor gives it.
+        private static IOperation? BoundSeverity(Compilation compilation, IInvocationOperation create) =>
+            create.Arguments
+                .Where(argument => WellKnown.IsType(argument.Parameter?.Type, compilation, "Microsoft.CodeAnalysis.DiagnosticSeverity"))
+                .OrderBy(static argument => argument.Parameter?.Ordinal)
+                .FirstOrDefault()?.Value;
+
+        private static bool IsHiddenSeverity(IOperation severity)
+        {
+            var value = ValidityTests.StripConversions(severity);
             return value is { ConstantValue.HasValue: true } && IsZeroSeverity(value.ConstantValue.Value);
         }
 
@@ -1453,26 +1469,10 @@ namespace UnnecessaryGuardGuard.Guards
         private static LoudSinkOutcome WriteOutcome(Compilation compilation, IOperation node) =>
             node is IAssignmentOperation assignment
             && assignment.Parent is not IObjectOrCollectionInitializerOperation
-            && !IsNullDefaultOrEmptyStoreReset(compilation, assignment.Value)
+            && !NothingWritten.IsNothing(assignment.Value)
             && SymbolOfTarget(assignment.Target) is { } symbol
                 ? SymbolReads.EvaluateLoudSink(compilation, symbol, WritingStatement(node))
                 : LoudSinkOutcome.ProvenSilent;
-
-        private static bool IsNullDefaultOrEmptyStoreReset(Compilation compilation, IOperation value)
-        {
-            var stripped = ValidityTests.StripConversions(value);
-            if (stripped is null || stripped is IDefaultValueOperation || ValidityTests.IsNullConstant(stripped))
-            {
-                return true;
-            }
-
-            return (stripped is IFieldReferenceOperation { Field: { IsStatic: true, Name: "Empty" } emptyField }
-                    && (DotNetAssemblies.ShipsWithSdk(compilation, emptyField)
-                        || WellKnown.IsLibraryType(emptyField.ContainingType, "System.Collections.Immutable.ImmutableHashSet`1", "System.Collections.Immutable.ImmutableArray`1", "System.Collections.Immutable.ImmutableList`1", "System.Collections.Immutable.ImmutableDictionary`2")))
-                || (stripped is IPropertyReferenceOperation { Property: { IsStatic: true, Name: "Empty" } emptyProp }
-                    && (DotNetAssemblies.ShipsWithSdk(compilation, emptyProp)
-                        || WellKnown.IsLibraryType(emptyProp.ContainingType, "System.Collections.Immutable.ImmutableHashSet`1", "System.Collections.Immutable.ImmutableArray`1", "System.Collections.Immutable.ImmutableList`1", "System.Collections.Immutable.ImmutableDictionary`2")));
-        }
 
         // A call that stores its argument into a collection held by a local, parameter, field or property, followed the same way.
         private static LoudSinkOutcome StoreOutcome(Compilation compilation, IInvocationOperation call) =>
@@ -1682,6 +1682,7 @@ namespace UnnecessaryGuardGuard.Guards
                 || IsKnownLoggingApi(compilation, call)
                 || IsCompiledOut(compilation, call)
                 || IsOfDiagnostic(compilation, call)
+                || ReportsHidden(compilation, call)
                 || IsSdkOperationWalkerDispatch(compilation, method)
                 || HasInspectableBody(compilation, method))
             {
