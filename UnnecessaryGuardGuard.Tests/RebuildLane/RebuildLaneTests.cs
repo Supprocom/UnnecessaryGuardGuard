@@ -66,7 +66,7 @@ namespace UnnecessaryGuardGuard.Tests.RebuildLane
                 foreach (var project in RebuildSolution.ProjectNames)
                 {
                     var editorConfig = await File.ReadAllTextAsync(Path.Combine(solution.Root, project, "obj", "Release", "net10.0", project + ".GeneratedMSBuildEditorConfig.editorconfig"), cancellation).ConfigureAwait(true);
-                    Assert.Contains("build_property.UnnecessaryGuardGuardTargets = 0.1.2", editorConfig, StringComparison.Ordinal);
+                    Assert.Contains("build_property.UnnecessaryGuardGuardTargets = " + typeof(UggAnalyzer).Assembly.GetName().Version!.ToString(3), editorConfig, StringComparison.Ordinal);
                 }
             }
 

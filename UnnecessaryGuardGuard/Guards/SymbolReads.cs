@@ -1068,7 +1068,7 @@ namespace UnnecessaryGuardGuard.Guards
         // mutation) or feeds it (the receiver of Add, Enqueue or Push) is not a read.
         private static bool IsOnlyWritten(Compilation compilation, SimpleNameSyntax name)
         {
-            SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
+            SyntaxNode node = WriteTargets.Naming(name);
             return node.Parent switch
             {
                 AssignmentExpressionSyntax assignment => assignment.Left == node,

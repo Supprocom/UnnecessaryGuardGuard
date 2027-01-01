@@ -627,7 +627,7 @@ namespace UnnecessaryGuardGuard.Limits
                 var model = _modelOf(name.SyntaxTree);
                 if (SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol.OriginalDefinition))
                 {
-                    yield return (name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name, model);
+                    yield return (UnnecessaryGuardGuard.Facts.Engine.WriteTargets.Naming(name), model);
                 }
             }
         }

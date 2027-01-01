@@ -439,7 +439,7 @@ namespace UnnecessaryGuardGuard.Guards
             private Flow Stopped(IMethodSymbol method, SyntaxNode at)
             {
                 var line = at.GetLocation().GetLineSpan();
-                var why = method.DeclarationsIn(_compilation).IsEmpty && !method.IsImplicitlyDeclared ? "no source"
+                var why = !method.Locations.Any(static location => location.IsInSource) && !method.IsImplicitlyDeclared ? "no source"
                     : !SymbolEqualityComparer.Default.Equals(method.OriginalDefinition.ContainingAssembly, _compilation.Assembly) ? "no source: declared in another assembly (" + method.ContainingAssembly?.Name + "), which this compilation sees as metadata"
                     : method.IsAbstract || method.IsVirtual || method.ContainingType?.TypeKind == TypeKind.Interface ? "interface or virtual, implementations are not followed"
                     : "its body can't be inspected: " + (SiteColumnRules.WhyNotInspectable(_compilation, method) ?? "unknown");

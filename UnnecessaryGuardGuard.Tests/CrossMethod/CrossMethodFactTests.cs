@@ -260,17 +260,37 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
         // Recursion, depth and the time cap.
 
         [Fact]
-        public void RecursionGivesNoKnowledge()
+        public void RecursionThatEndsWithinTheDepthIsRead()
         {
             var probe = CrossProbe.Create("static int R(int n) { if (n <= 0) return 1; return R(n - 1); } static void M() { Probe(R(3)); }");
-            Assert.Equal(FullInt, probe.At("M", 0).Range);
+            Assert.Equal(Interval.Point(1), probe.At("M", 0).Range);
         }
 
         [Fact]
-        public void MutualRecursionGivesNoKnowledge()
+        public void MutualRecursionThatEndsWithinTheDepthIsRead()
         {
             var probe = CrossProbe.Create("static int A(int n) => n > 0 ? B(n) : 1; static int B(int n) => A(n - 1); static void M() { Probe(A(3)); }");
+            Assert.Equal(Interval.Point(1), probe.At("M", 0).Range);
+        }
+
+        [Fact]
+        public void RecursionDeeperThanTheSettingGivesNoKnowledge()
+        {
+            var probe = CrossProbe.Create("static int R(int n) { if (n <= 0) return 1; return R(n - 1); } static void M() { Probe(R(100)); }");
             Assert.Equal(FullInt, probe.At("M", 0).Range);
+        }
+
+        // What the recursive call returns is changed on the way out: the answer is unknown or holds the value the program gets.
+        [Theory]
+        [InlineData("static int R(int n) { if (n <= 0) return 1; return R(n - 1) + 1; }", 4)]
+        [InlineData("static int R(int n) { if (n <= 0) return 1; return -R(n - 1); }", -1)]
+        [InlineData("static int R(int n) => n > 0 ? B(n) : 1; static int B(int n) => R(n - 1) + 1;", 4)]
+        [InlineData("static int R(int n) { if (n <= 0) return 1; int result = R(n - 1); result++; return result; }", 4)]
+        public void AChangedRecursiveResultIsNeverReadAsTheBaseValue(string members, int value)
+        {
+            var probe = CrossProbe.Create(members + " static void M() { Probe(R(3)); }");
+            var range = probe.At("M", 0).Range;
+            Assert.True(range.Equals(FullInt) || range.Equals(Interval.Point(value)), range.ToString());
         }
 
         [Fact]

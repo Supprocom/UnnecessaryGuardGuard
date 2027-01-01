@@ -58,6 +58,17 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             Assert.DoesNotContain(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
         }
 
+        // `this` is never null, so the `?.` is reported; the write behind it still breaks the pair.
+        [Fact]
+        public async Task AConditionalWriteThroughACopyOfThisReportsOnlyTheNullConditional()
+        {
+            var source = Template.Replace("CLEAR", "P other = this; other?._slots = null;", StringComparison.Ordinal);
+            var diagnostics = await AnalyzerHarness.RunAsync(source).ConfigureAwait(true);
+            var reported = Assert.Single(diagnostics, d => ErrorIds.Contains(d.Id, StringComparer.Ordinal));
+            var line = reported.Location.GetLineSpan().StartLinePosition.Line;
+            Assert.Contains("other?._slots", source.Split('\n')[line], StringComparison.Ordinal);
+        }
+
         [Theory]
         [InlineData("_slots = null; _capacity = 0;", true)]
         [InlineData("_slots = null;", false)]
@@ -67,7 +78,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
         [InlineData("P other = this; other._slots = null; other._capacity = 0;", true)]
         [InlineData("P other = this; other._slots = null;", false)]
         [InlineData("P other = this; other._slots = null; _capacity = 0;", false)]
-        [InlineData("P other = this; other?._slots = null;", false)]
+        [InlineData("P? other = Sum > 0 ? this : null; other?._slots = null;", false)]
         [InlineData("fixed (int** p = &_slots) { *p = null; }", false)]
         [InlineData("_ = System.Text.Json.JsonSerializer.Deserialize<P>(\"{}\");", false)]
         [InlineData("_slots = null; _capacity = 0; _ = System.Runtime.InteropServices.GCHandle.Alloc(this);", false)]

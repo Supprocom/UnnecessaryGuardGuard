@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace UnnecessaryGuardGuard.Facts.Engine
@@ -25,6 +26,18 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary><see cref="AssignedBy"/>, and what a <c>ref</c> or <c>out</c> argument hands to the callee to write.</summary>
         public static IEnumerable<IOperation> TargetsOf(IOperation node) =>
             node is IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument ? new[] { argument.Value } : AssignedBy(node);
+
+        /// <summary>
+        /// The whole expression that names <paramref name="name"/>, which an assignment has as its target: <c>x.f</c>, the <c>.f</c> of
+        /// <c>x?.f</c>, or the name alone.
+        /// </summary>
+        public static ExpressionSyntax Naming(SimpleNameSyntax name) =>
+            name.Parent switch
+            {
+                MemberAccessExpressionSyntax access when access.Name == name => access,
+                MemberBindingExpressionSyntax binding when binding.Name == name => binding,
+                _ => name,
+            };
 
         /// <summary>The values or targets a tuple holds, one by one; anything else is one.</summary>
         public static IEnumerable<IOperation> Parts(IOperation operation) =>

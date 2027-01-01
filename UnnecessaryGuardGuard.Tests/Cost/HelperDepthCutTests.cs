@@ -63,6 +63,20 @@ namespace UnnecessaryGuardGuard.Tests.Cost
         public async Task ACalleeThatCallsItselfEndsTheWalkWithoutADepthCutAsync()
         {
             var members = """
+                public void M(int n) { if (n == 0) return; Loop(5); }
+                private static void Loop(int d) { if (d > 100) return; Loop(d + 1); }
+                """;
+            var (reported, rows) = await RunAsync(members, AnalysisLimits.Defaults).ConfigureAwait(true);
+
+            Assert.False(reported);
+            Assert.Empty(rows);
+        }
+
+        // What the recursion returns for 5 is read call by call, and the setting ends that before the recursion does.
+        [Fact]
+        public async Task AReturnedValueOfARecursionDeeperThanTheSettingIsListedAsADepthCutAsync()
+        {
+            var members = """
                 public void M(int n) { if (n == 0) return; Use(Loop(5)); }
                 private static void Use(int v) { }
                 private static int Loop(int d) { return d > 100 ? 0 : Loop(d + 1) + 100 / d; }
@@ -70,7 +84,7 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             var (reported, rows) = await RunAsync(members, AnalysisLimits.Defaults).ConfigureAwait(true);
 
             Assert.False(reported);
-            Assert.Empty(rows);
+            Assert.NotEmpty(rows);
         }
     }
 }

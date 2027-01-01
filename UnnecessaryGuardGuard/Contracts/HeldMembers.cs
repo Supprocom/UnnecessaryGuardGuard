@@ -99,7 +99,7 @@ namespace UnnecessaryGuardGuard.Contracts
             IFieldSymbol field,
             Contract contract)
         {
-            ExpressionSyntax use = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
+            ExpressionSyntax use = WriteTargets.Naming(name);
             if (use.Parent is RefExpressionSyntax
                 || use.Parent.IsKind(SyntaxKind.AddressOfExpression)
                 || use.Parent.IsKind(SyntaxKind.PreIncrementExpression)

@@ -409,7 +409,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             if (SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, member.OriginalDefinition))
             {
-                ExpressionSyntax use = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
+                ExpressionSyntax use = UnnecessaryGuardGuard.Facts.Engine.WriteTargets.Naming(name);
                 return !(use.Parent is AssignmentExpressionSyntax assigned && assigned.Left == use && assigned.IsKind(SyntaxKind.SimpleAssignmentExpression));
             }
 
