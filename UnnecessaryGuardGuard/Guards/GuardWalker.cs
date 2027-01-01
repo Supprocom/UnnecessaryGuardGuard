@@ -37,8 +37,11 @@ namespace UnnecessaryGuardGuard.Guards
         private System.Collections.Generic.Dictionary<ILocalSymbol, System.Collections.Generic.List<(IOperation Operation, IOperation Value)>>? _writes;
         private ILocalSymbol? _resultLocal;
 
-        public GuardWalker(SemanticModel model, ISymbol containing, bool insideBoundary, ISymbolFacts? symbolFacts = null)
+        private readonly bool _isPackable;
+
+        public GuardWalker(SemanticModel model, ISymbol containing, bool insideBoundary, bool isPackable, ISymbolFacts? symbolFacts = null)
         {
+            _isPackable = isPackable;
             _symbolFacts = symbolFacts;
             _model = model;
             _containing = containing;
@@ -594,7 +597,7 @@ namespace UnnecessaryGuardGuard.Guards
             capReached = maybeInput && _capReached;
             if (capReached && _body is not null)
             {
-                testsInput = DefiniteNarrowingRules.ReadsInputPastCap(_body, operation, region, _loops);
+                testsInput = DefiniteNarrowingRules.ReadsInputPastCap(_body, operation, region, _loops, _model.Compilation, _symbolFacts);
                 capReached = false;
             }
 
@@ -2941,7 +2944,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (whenNull is not null)
             {
-                var columns = SiteColumnRules.OfCoalesce(_model.Compilation, coalesce, whenNull, _returnType);
+                var columns = SiteColumnRules.OfCoalesce(_model.Compilation, coalesce, whenNull, _returnType, _isPackable);
                 if (!string.Equals(columns.Value, "computed", StringComparison.Ordinal))
                 {
                     AddGuard(

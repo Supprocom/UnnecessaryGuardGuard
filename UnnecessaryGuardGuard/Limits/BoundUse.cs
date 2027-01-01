@@ -88,6 +88,8 @@ namespace UnnecessaryGuardGuard.Limits
 
         private readonly ConcurrentDictionary<ISymbol, bool> _bound = new(SymbolEqualityComparer.Default);
 
+        private Deconstructions? _deconstructions;
+
         // The word the finding names for this bound ("comparison", "size", "default", or the .NET API it bounds), as the approved UGG7001 text does.
         private static BoundAnswer Bound(string position) => new(BoundKind.Bound, position);
 
@@ -496,8 +498,15 @@ namespace UnnecessaryGuardGuard.Limits
 
             var reads = UsesOf(definition).Where(use => !IsWrittenOnly(use.Node)).ToList();
             return (reads.Count > 0 || definition is IParameterSymbol or ILocalSymbol)
-                && reads.All(use => IsCalculationRead(use.Node, use.Model, definition, visited));
+                && reads.All(use => IsCalculationRead(use.Node, use.Model, definition, visited))
+                && DeconstructedInto(definition).All(holder => IsHeldToCalculate(holder, visited));
         }
+
+        // What a deconstruction of a positional record does with a member is a read of the member.
+        private IEnumerable<ISymbol?> DeconstructedInto(ISymbol member) =>
+            member is IPropertySymbol { ContainingType: { IsRecord: true } owner } property
+                ? (_deconstructions ??= Deconstructions.Of(_compilation, _modelOf)).HoldersOf(owner, property)
+                : Enumerable.Empty<ISymbol?>();
 
         private bool IsCalculationRead(SyntaxNode use, SemanticModel model, ISymbol symbol, HashSet<ISymbol> visited)
         {
@@ -517,7 +526,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case BaseExpressionColonSyntax:
                     return false;
                 case IsPatternExpressionSyntax or SwitchExpressionSyntax or SwitchStatementSyntax:
-                    return !node.Parent.DescendantNodes().OfType<RelationalPatternSyntax>().Any();
+                    return !TestsARange(node.Parent);
                 default:
                     return IsHarmlessRead(node, model, symbol);
             }
@@ -716,7 +725,9 @@ namespace UnnecessaryGuardGuard.Limits
                 BinaryExpressionSyntax binary when binary.IsKind(SyntaxKind.LessThanExpression) || binary.IsKind(SyntaxKind.LessThanOrEqualExpression)
                     || binary.IsKind(SyntaxKind.GreaterThanExpression) || binary.IsKind(SyntaxKind.GreaterThanOrEqualExpression) =>
                     IsMeasuredAgainst(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left, model, target),
-                IsPatternExpressionSyntax or SwitchExpressionSyntax or SwitchStatementSyntax or BaseExpressionColonSyntax or InterpolationSyntax => true,
+                IsPatternExpressionSyntax or SwitchExpressionSyntax or SwitchStatementSyntax => !TestsARange(node.Parent),
+                BaseExpressionColonSyntax { Parent: SubpatternSyntax subpattern } => !TestsARange(subpattern.Pattern),
+                BaseExpressionColonSyntax or InterpolationSyntax => true,
                 // a.CompareTo(b) of the same member: as the receiver, and as the argument.
                 MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax { ArgumentList.Arguments: var arguments } } access when ReferenceEquals(access.Expression, node) =>
                     arguments.Any(argument => Names(argument.Expression, model, target)),
@@ -725,6 +736,9 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => false,
             };
         }
+
+        // `is > 5`, `{ Size: > 5 }`, `switch { > 5 => .. }`: the read is ordered against a number, which bounds.
+        private static bool TestsARange(SyntaxNode test) => test.DescendantNodesAndSelf().OfType<RelationalPatternSyntax>().Any();
 
         // Given to HashCode.Combine or HashCode.Add, or asked for its own GetHashCode().
         private static bool IsHashed(SyntaxNode node, SemanticModel model) => node.Parent switch

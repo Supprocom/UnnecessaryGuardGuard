@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Guards
             ISymbolFacts? symbolFacts = null)
         {
             var insideBoundary = Boundaries.IsInsideBoundary(containingSymbol);
-            var walker = new GuardWalker(model, containingSymbol, insideBoundary, symbolFacts);
+            var walker = new GuardWalker(model, containingSymbol, insideBoundary, isPackable, symbolFacts);
             walker.Walk(body);
             var found = walker.Guards;
             var statements = TopLevelStatements(body);
