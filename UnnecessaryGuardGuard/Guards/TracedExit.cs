@@ -172,14 +172,7 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                var reads = node switch
-                {
-                    IConditionalOperation other when ThrowsOrTraces(compilation, other.WhenTrue) || (other.WhenFalse is not null && ThrowsOrTraces(compilation, other.WhenFalse)) => StateWrites.Referenced(other.Condition),
-                    IInvocationOperation call when SiteColumnRules.IsLogging(compilation, call) || SiteColumnRules.IsDiagnosticReport(compilation, call) || SiteColumnRules.IsThrowing(compilation, call) => call.Arguments.SelectMany(argument => StateWrites.Referenced(argument.Value)),
-                    IThrowOperation thrown => StateWrites.Referenced(thrown),
-                    _ => Enumerable.Empty<ISymbol>(),
-                };
-                if (reads.Any(symbol => moved.Contains(symbol, SymbolEqualityComparer.Default)))
+                if (ReadByTrace(compilation, node).Any(symbol => moved.Contains(symbol, SymbolEqualityComparer.Default)))
                 {
                     return true;
                 }
@@ -187,6 +180,16 @@ namespace UnnecessaryGuardGuard.Guards
 
             return false;
         }
+
+        /// <summary>What a throw, a log or a report at <paramref name="node"/> is guarded by or takes.</summary>
+        internal static IEnumerable<ISymbol> ReadByTrace(Compilation compilation, IOperation node) =>
+            node switch
+            {
+                IConditionalOperation other when ThrowsOrTraces(compilation, other.WhenTrue) || (other.WhenFalse is not null && ThrowsOrTraces(compilation, other.WhenFalse)) => StateWrites.Referenced(other.Condition),
+                IInvocationOperation call when SiteColumnRules.IsLogging(compilation, call) || SiteColumnRules.IsDiagnosticReport(compilation, call) || SiteColumnRules.IsThrowing(compilation, call) => call.Arguments.SelectMany(argument => StateWrites.Referenced(argument.Value)),
+                IThrowOperation thrown => StateWrites.Referenced(thrown),
+                _ => Enumerable.Empty<ISymbol>(),
+            };
 
         private static bool ThrowsOrTraces(Compilation compilation, IOperation branch) =>
             ThrowExits.EndsInThrow(branch)
