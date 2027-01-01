@@ -305,7 +305,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2481Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2481", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2481);
 
-        // CC-2482: every place that creates the type is in a project that is not packed, and it checks.
+        // CC-2482: every place that creates the type is in a project that is not packed, and it checks. The constructor is private and its
+        // one caller refuses more than 100, so the later test is never true; it is not a value that can be made from outside.
         private const string Source2482 =
             """"
             #nullable enable
@@ -329,7 +330,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public static void Check(Widget widget)
                     {
-                        if (widget.Limit > 100) throw new InvalidOperationException();   // <- MUST-NOT-FIRE here
+                        if (widget.Limit > 100) throw new InvalidOperationException();   // <- MUST-FIRE here
                     }
                 }
                 // END_CITED
@@ -338,7 +339,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2482")]
         public Task CC2482Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2482", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass1Or2, Source2482);
+            CanonicalCaseHarness.VerifyAsync("CC-2482", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.Class1NeverTrue, Source2482);
 
         // CC-2483: twin of CC-2482: the place that creates the type does not check.
         private const string Source2483 =
@@ -579,5 +580,69 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-2489")]
         public Task CC2489Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2489", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoFindingAtAnySeverity, Source2489);
+
+        // CC-2573: twin of CC-2481: the skipped work reads the array too, so the zero may leave it nothing to do.
+        private const string Source2573 =
+            """"
+            #nullable enable
+            using System;
+            namespace CanonicalCase_2573
+            {
+                // BEGIN_CITED
+                public sealed class Worker
+                {
+                    private int _state;
+                    public void Run(int[] items)
+                    {
+                        var a = items[0];
+                        var b = a;
+                        var c = b;
+                        var d = c;
+                        var e = d;
+                        var f = e;
+                        if (f == 0) return;   // <- MUST-FIRE here
+                        _state = items.Length;
+                    }
+                    public int State => _state;
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2573")]
+        public Task CC2573Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2573", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2573);
+
+        // CC-2574: twin of CC-2486: the field is the position another method reads on from, so moving it on is the branch's own work.
+        private const string Source2574 =
+            """"
+            #nullable enable
+            using System;
+            namespace CanonicalCase_2574
+            {
+                // BEGIN_CITED
+                public sealed class Reader
+                {
+                    private int _skipped;
+                    private int _state;
+                    public void Run(int[] items)
+                    {
+                        foreach (var item in items)
+                        {
+                            if (item < 0) { _skipped++; continue; }   // <- MUST-FIRE here
+                            Console.WriteLine(item);
+                        }
+
+                        _state = items[_skipped];
+                    }
+                    public int State => _state;
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2574")]
+        public Task CC2574Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2574", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2574);
     }
 }

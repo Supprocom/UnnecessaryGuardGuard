@@ -301,7 +301,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2424Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2424", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2424);
 
-        // CC-2425: twin of CC-2420: the method answers with a number.
+        // CC-2425: twin of CC-2420: the method answers with a number, so each early return is an Information: it may be the method's own answer.
         private const string Source2425 =
             """"
             #nullable enable
@@ -355,7 +355,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2425")]
         public Task CC2425Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2425", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentReplace, Source2425);
+            CanonicalCaseHarness.VerifyAsync("CC-2425", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2425);
 
         // CC-2426: a documented line format; the bypassed code reads the line, refuses a bad one and adds it to the result.
         private const string Source2426 =

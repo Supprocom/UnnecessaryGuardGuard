@@ -53,7 +53,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                     "This is 0, where indexes start, a value .NET gives a meaning here; consider whether that meaning is the one you intend.",
                     "This is " + Infinite + ", a value .NET gives a meaning here; consider whether that meaning is the one you intend.",
                 },
-                found);
+                found,
+                StringComparer.Ordinal);
         }
 
         [Theory]
