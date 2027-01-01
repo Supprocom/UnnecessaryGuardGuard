@@ -9,6 +9,7 @@ using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.ClassTwo;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Limits;
+using UnnecessaryGuardGuard.Typing;
 
 namespace UnnecessaryGuardGuard.ClassOne
 {
@@ -21,7 +22,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// </summary>
         public static string Callers(MethodFacts facts, IOperation operand, string brief)
         {
-            if (Unconverted(operand) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter }
+            if (Wrappers.Bare(operand) is not IParameterReferenceOperation { Parameter: { RefKind: RefKind.None } parameter }
                 || !parameter.GetAttributes().IsEmpty
                 || parameter.ContainingSymbol is not IMethodSymbol method
                 || facts.Context.SymbolFacts.UnderlyingCompilationFacts?.AnalyzedCallersOf(method) is not { Count: > 0 } sites
@@ -45,7 +46,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             foreach (var operand in operands)
             {
-                var value = Unconverted(operand);
+                var value = Wrappers.Bare(operand);
                 ISymbol? constant = null;
                 if (value is IFieldReferenceOperation fieldRef
                     && fieldRef.Field.IsConst
@@ -65,16 +66,6 @@ namespace UnnecessaryGuardGuard.ClassOne
                         + " (declared at " + PlacementArea.Where(declaration.GetSyntax()) + ")";
                 }
             }
-        }
-
-        private static IOperation Unconverted(IOperation operation)
-        {
-            while (operation is IConversionOperation { IsImplicit: true } conversion)
-            {
-                operation = conversion.Operand;
-            }
-
-            return operation;
         }
 
         // A parameter that the method writes may hold something no caller passed.
