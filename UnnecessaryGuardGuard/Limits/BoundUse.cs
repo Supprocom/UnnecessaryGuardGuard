@@ -210,14 +210,9 @@ namespace UnnecessaryGuardGuard.Limits
                 .OrderBy(name => name.SyntaxTree.FilePath, StringComparer.Ordinal)
                 .ThenBy(name => name.SpanStart);
 
-        private BoundAnswer ClassifyUses(ISymbol symbol, Walk walk, ref int cuts)
+        // A record's parameter is read as the property it sets, and its property also as what a deconstruction puts it in.
+        private BoundAnswer BoundThroughARecord(ISymbol symbol, Walk walk, ref int cuts)
         {
-            var result = RecordPropertyOf(symbol) is { } recordProperty ? FollowTarget(recordProperty, walk, ref cuts, direct: true) : default;
-            if (result.Kind == BoundKind.Bound)
-            {
-                return result;
-            }
-
             foreach (var holder in DeconstructedInto(symbol).OfType<ISymbol>())
             {
                 var held = Evaluate(holder, walk, ref cuts);
@@ -225,6 +220,17 @@ namespace UnnecessaryGuardGuard.Limits
                 {
                     return held;
                 }
+            }
+
+            return RecordPropertyOf(symbol) is { } recordProperty ? FollowTarget(recordProperty, walk, ref cuts, direct: true) : default;
+        }
+
+        private BoundAnswer ClassifyUses(ISymbol symbol, Walk walk, ref int cuts)
+        {
+            var result = BoundThroughARecord(symbol, walk, ref cuts);
+            if (result.Kind == BoundKind.Bound)
+            {
+                return result;
             }
 
             BoundAnswer first = default;
