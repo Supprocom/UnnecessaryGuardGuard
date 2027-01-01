@@ -734,7 +734,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                             yield return (field.OriginalDefinition, owner.OriginalDefinition);
                             break;
                         case IPropertyReferenceOperation { Property: { SetMethod: null or { IsInitOnly: true }, IsIndexer: false } property, Instance: { Type: { } owner } }
-                            when IsImmutableProperty(property, compilation):
+                            when property.HasBackingFieldIn(compilation):
                             yield return (property.OriginalDefinition, owner.OriginalDefinition);
                             break;
                         default:
@@ -743,11 +743,5 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 }
             }
         }
-
-        // A dll shows no private backing field, so a property declared elsewhere is not known to be one, whatever the reference.
-        private static bool IsImmutableProperty(IPropertySymbol property, Compilation compilation) =>
-            property.OriginalDefinition is { ContainingType: { } owner } definition
-            && definition.IsDeclaredIn(compilation)
-            && owner.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, definition));
     }
 }

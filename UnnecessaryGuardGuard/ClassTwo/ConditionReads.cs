@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
 
@@ -102,7 +103,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     break;
                 case IPropertyReferenceOperation property:
                     _symbols.Add(Normalize(property.Property));
-                    ReadsFieldOrProperty |= !IsGetOnlyAutoProperty(property.Property);
+                    // The backing field of a get-only auto-property is readonly: only a constructor can write it.
+                    ReadsFieldOrProperty |= property.Property.SetMethod is not null || !property.Property.HasBackingFieldIn(property.SemanticModel?.Compilation);
                     break;
                 case IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol array }:
                     _arrayElementTypes.Add(array.ElementType);
@@ -143,12 +145,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
             _symbols.Add(Normalize(field.Field));
             ReadsFieldOrProperty |= !field.Field.IsReadOnly;
         }
-
-        // The backing field of a get-only auto-property is readonly: only a constructor can write it.
-        private static bool IsGetOnlyAutoProperty(IPropertySymbol property) =>
-            property.SetMethod is null
-            && property.ContainingType is { } owner
-            && owner.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
 
         private static bool CallsAMethod(IOperation operation)
         {
