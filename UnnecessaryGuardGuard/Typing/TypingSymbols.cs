@@ -24,6 +24,7 @@ namespace UnnecessaryGuardGuard.Typing
         private readonly INamedTypeSymbol? _marshal;
         private readonly INamedTypeSymbol? _span;
         private readonly INamedTypeSymbol? _readOnlySpan;
+        private readonly INamedTypeSymbol? _half;
 
         public TypingSymbols(Compilation compilation)
         {
@@ -60,6 +61,7 @@ namespace UnnecessaryGuardGuard.Typing
             _marshal = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Runtime.InteropServices.Marshal");
             _span = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Span`1");
             _readOnlySpan = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.ReadOnlySpan`1");
+            _half = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Half");
 
             AddReflection(compilation, "System.Reflection.MethodBase", "Invoke", null);
             AddReflection(compilation, "System.Reflection.ConstructorInfo", "Invoke", null);
@@ -224,7 +226,8 @@ namespace UnnecessaryGuardGuard.Typing
 
         /// <summary>
         /// True for a read of a number from bytes that .NET itself refuses, by throwing, when the bytes are not all there. Every
-        /// pattern of that many bytes is such a number, so nothing wrong can go on unnoticed.
+        /// pattern of that many bytes is a value of the number's type, NaN and the infinities of a float, a double or a Half included,
+        /// so the read hides nothing. Whether a value is usable is a question about the value, not about the read.
         /// </summary>
         public bool ThrowsWhenBytesAreMissing(IMethodSymbol method)
         {
@@ -234,20 +237,53 @@ namespace UnnecessaryGuardGuard.Typing
                 return false;
             }
 
+            var value = method.ReturnType;
             if (Same(owner, _memoryMarshal))
             {
-                return IsWholeNumber(method.ReturnType) && string.Equals(method.Name, "Read", StringComparison.Ordinal);
+                return (IsWholeNumber(value) || IsFloatingPoint(value)) && string.Equals(method.Name, "Read", StringComparison.Ordinal);
             }
 
-            return (Same(owner, _binaryPrimitives) || Same(owner, _bitConverter)) && IsWholeNumber(method.ReturnType);
+            if (Same(owner, _binaryPrimitives))
+            {
+                return IsWholeNumber(value) || IsFloatingPoint(value);
+            }
+
+            // BitConverter's floating-point reads count on a span only.
+            return Same(owner, _bitConverter)
+                && (IsWholeNumber(value)
+                    || (IsFloatingPoint(value) && method.Parameters.FirstOrDefault()?.Type is INamedTypeSymbol source && Same(source.OriginalDefinition, _readOnlySpan)));
         }
 
-        // Every bit pattern is one of these. A float, a double, a Half or a decimal can be read from bytes that aren't a usable value.
+        /// <summary>
+        /// The least and the most bytes one value of a plain number type takes (they differ for nint and nuint only, by platform);
+        /// null for any other type. Every bit pattern of that many bytes is a value of the type.
+        /// </summary>
+        public (int Least, int Most)? SizeOfNumber(ITypeSymbol type) =>
+            type.SpecialType switch
+            {
+                SpecialType.System_SByte or SpecialType.System_Byte => (sizeof(byte), sizeof(byte)),
+                SpecialType.System_Int16 or SpecialType.System_UInt16 => (sizeof(short), sizeof(short)),
+                SpecialType.System_Int32 or SpecialType.System_UInt32 => (sizeof(int), sizeof(int)),
+                SpecialType.System_Int64 or SpecialType.System_UInt64 => (sizeof(long), sizeof(long)),
+                SpecialType.System_IntPtr or SpecialType.System_UIntPtr => (sizeof(int), sizeof(long)),
+                SpecialType.System_Single => (sizeof(float), sizeof(float)),
+                SpecialType.System_Double => (sizeof(double), sizeof(double)),
+                // A Half is held in the bits of a ushort; Int128 and UInt128 in those of two longs.
+                _ when SymbolEqualityComparer.Default.Equals(type, _half) => (sizeof(ushort), sizeof(ushort)),
+                _ when _wideIntegers.Contains(type) => (sizeof(long) + sizeof(long), sizeof(long) + sizeof(long)),
+                _ => null,
+            };
+
+        // The whole-number types; a floating-point number is none, where the question is a size or an index.
         private bool IsWholeNumber(ITypeSymbol type) =>
             type.SpecialType is SpecialType.System_SByte or SpecialType.System_Byte or SpecialType.System_Int16 or SpecialType.System_UInt16
                 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64
                 or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
             || _wideIntegers.Contains(type);
+
+        private bool IsFloatingPoint(ITypeSymbol type) =>
+            type.SpecialType is SpecialType.System_Single or SpecialType.System_Double
+            || SymbolEqualityComparer.Default.Equals(type, _half);
 
         /// <summary>True for a .NET method that allocates memory and hands back where it is.</summary>
         public bool IsAllocation(IMethodSymbol method) => _allocations.Contains(method.OriginalDefinition);

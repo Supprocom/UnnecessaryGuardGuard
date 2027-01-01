@@ -262,6 +262,13 @@ namespace UnnecessaryGuardGuard.Typing
                 return (false, null);
             }
 
+            var passing = side == FailSide.WhenTrue ? conditional.WhenFalse : conditional.WhenTrue;
+            return (IsTracedSide(conditional, failing, passing, directOnly, compilation, containing), failing);
+        }
+
+        // Whether the failing side of a check leaves a trace: it throws, logs or reports.
+        private static bool IsTracedSide(IConditionalOperation conditional, IOperation failing, IOperation? passing, bool directOnly, Compilation compilation, ISymbol containing)
+        {
             var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
             var returnedValue = ValidityTests.StripConversions(SiteColumnRules.ReturnedValueOf(failing));
             var failingKind = returnedValue is not null
@@ -270,8 +277,7 @@ namespace UnnecessaryGuardGuard.Typing
                 ? GuardKind.Reject
                 : GuardKind.Skip;
             var trace = SiteColumnRules.TraceOf(compilation, failingKind, SiteColumnRules.Branch(failing), returnType, branchIsValue: conditional.Syntax is not StatementSyntax);
-            var passing = side == FailSide.WhenTrue ? conditional.WhenFalse : conditional.WhenTrue;
-            return (IsTracedFailure(compilation, trace, directOnly, failing, passing), failing);
+            return IsTracedFailure(compilation, trace, directOnly, failing, passing);
         }
 
         private static bool IsTracedFailure(Compilation compilation, string trace, bool directOnly, IOperation failing, IOperation? passing)
@@ -627,7 +633,7 @@ namespace UnnecessaryGuardGuard.Typing
 
                 if (_symbols.IsSpanCast(method))
                 {
-                    return IsOfWholeElements(invocation);
+                    return IsOfWholeElements(invocation, compilation, containing);
                 }
             }
 
@@ -872,19 +878,48 @@ namespace UnnecessaryGuardGuard.Typing
             return true;
         }
 
-        // source.Length % size == 0 on every path to MemoryMarshal.Cast(source).
-        private bool IsOfWholeElements(IInvocationOperation cast) =>
-            KindFacts.Subject(cast.Arguments.FirstOrDefault()?.Value) is { } source
-            && PathConditions.Of(cast).Any(passed =>
+        // MemoryMarshal.Cast drops the bytes that don't fill a last element, and that is all it can lose between plain number types. It
+        // is answered where every path has found the span's length to hold whole elements of the target, and the other side is noticed.
+        private bool IsOfWholeElements(IInvocationOperation cast, Compilation compilation, ISymbol containing)
+        {
+            var from = cast.TargetMethod.TypeArguments.First();
+            var to = cast.TargetMethod.TypeArguments.Last();
+            if (_symbols.SizeOfNumber(from) is not { } element
+                || _symbols.SizeOfNumber(to) is not { } target
+                || Unwrap(cast.Arguments.FirstOrDefault()?.Value) is not { } span
+                || KindFacts.Subject(span) is not { } source
+                || NamedBy(span) is not { } named)
+            {
+                return false;
+            }
+
+            return PathConditions.Of(cast).Any(passed =>
                 passed.Condition is IBinaryOperation
                 {
                     OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals,
-                    LeftOperand: IBinaryOperation { OperatorKind: BinaryOperatorKind.Remainder, LeftOperand: IPropertyReferenceOperation length },
+                    LeftOperand: IBinaryOperation { OperatorKind: BinaryOperatorKind.Remainder, LeftOperand: IPropertyReferenceOperation { Instance: { } measured } length } remainder,
                 } compare
                 && (compare.OperatorKind == BinaryOperatorKind.Equals) == passed.Truth
                 && ConstantReads.IsZero(compare.RightOperand)
-                && SymbolEqualityComparer.Default.Equals(KindFacts.Subject(length.Instance), source)
-                && PathConditions.StillHolds(passed.Condition, cast, source, _kinds));
+                && string.Equals(length.Property.Name, nameof(Array.Length), StringComparison.Ordinal)
+                && IsSame(NamedBy(measured), named)
+                && IsWholeOf(remainder.RightOperand, to, element.Least, target.Most)
+                && PathConditions.StillHolds(passed.Condition, cast, source, _kinds)
+                && IsNoticedFailure(compare, passed.Truth, compilation, containing));
+        }
+
+        // A length that is a multiple of the divisor holds whole targets: the divisor is the target's own size, or so many elements
+        // that their bytes are a multiple of it.
+        private static bool IsWholeOf(IOperation divisor, ITypeSymbol target, int elementSize, int targetSize) =>
+            (divisor is ISizeOfOperation size && SymbolEqualityComparer.Default.Equals(size.TypeOperand, target))
+            || (divisor.ConstantValue is { HasValue: true, Value: int count } && (count * elementSize) % targetSize == 0);
+
+        // The check is the whole condition of an if or a ?:, and the side it doesn't pass on throws, logs or reports.
+        private static bool IsNoticedFailure(IOperation check, bool truth, Compilation compilation, ISymbol containing) =>
+            check.Parent is IConditionalOperation conditional
+            && ReferenceEquals(conditional.Condition, check)
+            && FailingBranchOf(truth ? FailSide.WhenFalse : FailSide.WhenTrue, conditional) is { } failing
+            && IsTracedSide(conditional, failing, truth ? conditional.WhenTrue : conditional.WhenFalse, directOnly: false, compilation, containing);
 
         // The read is compared with a constant, and the unequal side leaves the method with nothing said: a wrong value goes unnoticed.
         private bool IsSilentlyRejected(IOperation read, Compilation compilation, ISymbol containing)
