@@ -229,7 +229,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             var block = Assert.IsAssignableFrom<IBlockOperation>(conditional.Parent);
             var bypassed = block.Operations.Skip(block.Operations.IndexOf(conditional) + 1).ToList();
 
-            var actual = DefiniteNarrowingRules.ReadsInputPastCap(body, conditional, bypassed, ImmutableArray<LoopContext>.Empty);
+            var actual = DefiniteNarrowingRules.ReadsInputPastCap(body, conditional, bypassed, ImmutableArray<LoopContext>.Empty, compilation, null);
             Assert.Equal(expected, actual);
         }
 

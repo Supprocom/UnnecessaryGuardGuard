@@ -92,7 +92,7 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // The reference is the target of an assignment, an increment, a ref or out argument, a deconstruction, or has its address taken.
-        private static bool IsWritten(Compilation compilation, SimpleNameSyntax name)
+        internal static bool IsWritten(Compilation compilation, SimpleNameSyntax name)
         {
             return IsWriteTarget(OperationOf(compilation, name));
         }

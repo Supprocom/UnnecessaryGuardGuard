@@ -37,14 +37,14 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         /// <summary>The columns of a null-coalescing expression whose fallback is <paramref name="whenNull"/>.</summary>
-        public static SiteColumns OfCoalesce(Compilation compilation, ICoalesceOperation coalesce, IOperation whenNull, ITypeSymbol? returnType) =>
-            OfNullableFallback(compilation, coalesce, coalesce.Value, whenNull, ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue), returnType);
+        public static SiteColumns OfCoalesce(Compilation compilation, ICoalesceOperation coalesce, IOperation whenNull, ITypeSymbol? returnType, bool isPackable) =>
+            OfNullableFallback(compilation, coalesce, coalesce.Value, whenNull, ConstantFold.Folded.OfConstant(coalesce.WhenNull.Type, coalesce.WhenNull.ConstantValue), returnType, isPackable);
 
         /// <summary>
         /// The columns of a fallback for a missing value: <c>x ?? d</c> (<paramref name="node"/> is the coalesce, <paramref name="value"/> is x), or
         /// <c>x.GetValueOrDefault()</c> (<paramref name="node"/> is the call and <paramref name="whenNull"/> too: it is <c>x ?? 0</c>).
         /// </summary>
-        public static SiteColumns OfNullableFallback(Compilation compilation, IOperation node, IOperation value, IOperation whenNull, ConstantFold.Folded fallback, ITypeSymbol? returnType)
+        public static SiteColumns OfNullableFallback(Compilation compilation, IOperation node, IOperation value, IOperation whenNull, ConstantFold.Folded fallback, ITypeSymbol? returnType, bool isPackable)
         {
             if (IsInsideLoudStatement(compilation, node, fallback))
             {
@@ -57,7 +57,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return new SiteColumns("known", "logs", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull));
             }
 
-            if (DefiniteNarrowingRules.IsNullOnlyFromTypeTestReturn(compilation, value))
+            if (DefiniteNarrowingRules.IsNullOnlyFromTypeTestReturn(compilation, value, isPackable))
             {
                 return new SiteColumns("known", "reason", ClassifyCoalesceValue(compilation, whenNull, depth: 0), Phrase: ReplacementPhrase(whenNull), TraceVia: "null-only-from-type-test");
             }
@@ -1427,12 +1427,9 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        // A call is logging by what it does. A known logging API: Microsoft.Extensions.Logging, System.Console (also through Console.Out
-        // and Console.Error), a [LoggerMessage] method. A callee whose source UGG has counts only when it reaches such a call on every
-        // and Console.Error, and a TextWriter that is always one of them), a [LoggerMessage] method, and the errors and warnings of an
-        // MSBuild task's TaskLoggingHelper. A callee whose source UGG has counts only when it reaches such a call on every path from its
-        // entry (its control flow graph); on some paths only, the call is an unproven trace. Followed to the end of every chain (LogReach).
-        // A call at LogLevel.None, or one [Conditional] leaves out of the build, is not.
+        // A call is logging by what it does: it is a known logging API (IsKnownLoggingApi), or a method whose source UGG has that
+        // reaches one on every path from its entry, followed to the end of every chain (LogReach). On some paths only, it is an unproven
+        // trace, not logging. A call at LogLevel.None, or one [Conditional] leaves out of the build, is not logging.
         internal static bool IsLogging(Compilation compilation, IInvocationOperation call) =>
             FollowCall(compilation, call).Level == CallSink.Every;
 

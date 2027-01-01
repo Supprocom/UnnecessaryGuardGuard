@@ -456,9 +456,20 @@ namespace UnnecessaryGuardGuard.Limits
             || (past != true && arm.Parent is ISwitchExpressionOperation choice
                 && choice.Arms.Any(other => other is { Guard: null, Pattern: IDiscardPatternOperation } && Traces(ImmutableArray.Create(other.Value))));
 
-        // The side past the limit; where the comparison doesn't say, the one that leaves, or the only one there is.
+        // The side past the limit; where the comparison doesn't say, the one that leaves, or the only one there is. With one arm that
+        // only leaves and a throw after it, the throw is that side.
         private static bool ArmOf(IConditionalOperation conditional, bool? past) =>
-            past ?? (conditional.WhenFalse is null || Diverts(conditional.WhenTrue) || !Diverts(conditional.WhenFalse));
+            past ?? (conditional.WhenFalse is null ? !LeavesForAThrow(conditional) : Diverts(conditional.WhenTrue) || !Diverts(conditional.WhenFalse));
+
+        // `if (ok) return; throw ..;`
+        private static bool LeavesForAThrow(IConditionalOperation conditional)
+        {
+            var arm = BlockShapes.LoneStatementOf(conditional.WhenTrue) ?? conditional.WhenTrue;
+            var statement = conditional.Parent is IExpressionStatementOperation expression ? expression : (IOperation)conditional;
+            return arm is IBranchOperation or IReturnOperation { ReturnedValue: null }
+                && statement.Parent is IBlockOperation block
+                && EndsInThrow(block.Operations[^1]);
+        }
 
         private bool Carries(IConditionalOperation conditional, bool arm)
         {

@@ -2117,12 +2117,12 @@ namespace UnnecessaryGuardGuard.Limits
                 return (true, false);
             }
 
-            if (node.SemanticModel is { } model && new GuardWalker(model, owner, false).WithBody(root).OperandRootIsParameter(valueOperand))
+            if (node.SemanticModel is { } model && new GuardWalker(model, owner, false, _state.Build.IsPackable).WithBody(root).OperandRootIsParameter(valueOperand))
             {
                 // Unless Class 3 finds this fallback recorded (a trace that throws, logs, counts or gives a reason): then it is no silent default.
                 var columns = coalesce is not null
-                    ? SiteColumnRules.OfCoalesce(model.Compilation, coalesce, ValidityTests.StripConversions(coalesce.WhenNull) ?? coalesce.WhenNull, (owner as IMethodSymbol)?.ReturnType)
-                    : SiteColumnRules.OfNullableFallback(model.Compilation, node, valueOperand, node, ConstantFold.Folded.OfConstant(node.Type, new Optional<object?>(0)), (owner as IMethodSymbol)?.ReturnType);
+                    ? SiteColumnRules.OfCoalesce(model.Compilation, coalesce, ValidityTests.StripConversions(coalesce.WhenNull) ?? coalesce.WhenNull, (owner as IMethodSymbol)?.ReturnType, _state.Build.IsPackable)
+                    : SiteColumnRules.OfNullableFallback(model.Compilation, node, valueOperand, node, ConstantFold.Folded.OfConstant(node.Type, new Optional<object?>(0)), (owner as IMethodSymbol)?.ReturnType, _state.Build.IsPackable);
                 return TraceRule.IsTrace(columns.Trace) ? (true, false) : (false, false);
             }
 

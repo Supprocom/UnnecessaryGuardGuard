@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -56,6 +57,8 @@ namespace UnnecessaryGuardGuard.Guards
         private static readonly ConditionalWeakTable<Compilation, Lazy<Dictionary<INamedTypeSymbol, List<ImplicitObjectCreationExpressionSyntax>>>> ImplicitCreations = new();
 
         private static readonly ConditionalWeakTable<IOperation, ImmutableDictionary<ILocalSymbol, ImmutableArray<IOperation>>> LocalWritesByBody = new();
+
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, bool>> FieldsWrittenLater = new();
 
         private static readonly ImmutableDictionary<ILocalSymbol, ImmutableArray<IOperation>> EmptyLocalWrites =
             ImmutableDictionary.Create<ILocalSymbol, ImmutableArray<IOperation>>(SymbolEqualityComparer.Default);
@@ -191,7 +194,7 @@ namespace UnnecessaryGuardGuard.Guards
         /// from an explicit <c>return null</c> behind a type test, with every write of the property known inside <paramref name="compilation"/>.
         /// When <paramref name="isPackable"/> is <c>true</c>, members whose setters or constructors are exposed outside the assembly stay unproven.
         /// </summary>
-        internal static bool IsNullOnlyFromTypeTestReturn(Compilation compilation, IOperation value, bool isPackable = true)
+        internal static bool IsNullOnlyFromTypeTestReturn(Compilation compilation, IOperation value, bool isPackable)
         {
             var state = new ProducerState();
             var unwrapped = ValidityTests.StripConversions(value);
@@ -209,13 +212,16 @@ namespace UnnecessaryGuardGuard.Guards
 
         /// <summary>
         /// Reads whether a skip's tested value or bypassed region reaches an input (a parameter or an enclosing loop element) through
-        /// any chain of locals inside <paramref name="body"/>, using iterative linear graph traversal without a depth cap.
+        /// any chain of locals inside <paramref name="body"/>, using iterative linear graph traversal without a depth cap. For the
+        /// tested value, a field written outside constructors and the result of a call that isn't pure are inputs too.
         /// </summary>
         internal static bool ReadsInputPastCap(
             IOperation body,
             IOperation operation,
             IReadOnlyList<IOperation>? bypassedRegion,
-            ImmutableArray<LoopContext> loops)
+            ImmutableArray<LoopContext> loops,
+            Compilation compilation,
+            ISymbolFacts? symbolFacts)
         {
             var writes = LocalWritesByBody.GetValue(body, static key => CollectAllLocalWrites(key));
             var queue = new Queue<ILocalSymbol>();
@@ -228,7 +234,8 @@ namespace UnnecessaryGuardGuard.Guards
                 ISwitchExpressionArmOperation { Parent: ISwitchExpressionOperation switchExpr } => switchExpr.Value,
                 _ => null,
             };
-            if (tested is not null && ScanForInput(tested, loops, queue, visited))
+            Func<IOperation, bool> changes = node => CanChangeBetweenCalls(node, compilation, symbolFacts);
+            if (tested is not null && (ScanForInput(tested, loops, queue, visited, changes) || DrainForInput(writes, loops, queue, visited, changes)))
             {
                 return true;
             }
@@ -237,13 +244,23 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 for (var i = 0; i < bypassedRegion.Count; i++)
                 {
-                    if (ScanForInput(bypassedRegion[i], loops, queue, visited))
+                    if (ScanForInput(bypassedRegion[i], loops, queue, visited, static _ => false))
                     {
                         return true;
                     }
                 }
             }
 
+            return DrainForInput(writes, loops, queue, visited, static _ => false);
+        }
+
+        private static bool DrainForInput(
+            ImmutableDictionary<ILocalSymbol, ImmutableArray<IOperation>> writes,
+            ImmutableArray<LoopContext> loops,
+            Queue<ILocalSymbol> queue,
+            HashSet<ILocalSymbol> visited,
+            Func<IOperation, bool> alsoInput)
+        {
             while (queue.Count > 0)
             {
                 var local = queue.Dequeue();
@@ -254,7 +271,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 for (var i = 0; i < values.Length; i++)
                 {
-                    if (ScanForInput(values[i], loops, queue, visited))
+                    if (ScanForInput(values[i], loops, queue, visited, alsoInput))
                     {
                         return true;
                     }
@@ -263,6 +280,26 @@ namespace UnnecessaryGuardGuard.Guards
 
             return false;
         }
+
+        // A field some code outside a constructor writes, or what a call that isn't pure answers.
+        private static bool CanChangeBetweenCalls(IOperation node, Compilation compilation, ISymbolFacts? symbolFacts) => node switch
+        {
+            IFieldReferenceOperation field => IsWrittenLater(compilation, field.Field),
+            IInvocationOperation { TargetMethod: { ReturnsVoid: false } target } =>
+                !FactCalls.IsOperationTable(target.OriginalDefinition) && symbolFacts?.IsPure(target.OriginalDefinition) != true,
+            _ => false,
+        };
+
+        // A write in a constructor of the field's own type sets up the object; any other write changes it later.
+        private static bool IsWrittenLater(Compilation compilation, IFieldSymbol field) =>
+            FieldsWrittenLater.GetValue(compilation, static _ => new ConcurrentDictionary<ISymbol, bool>(SymbolEqualityComparer.Default))
+                .GetOrAdd(field.OriginalDefinition, key => SymbolReads.ReferencesTo(compilation, key)
+                    .Any(name => FixedMembers.IsWritten(compilation, name) && !IsInOwnConstructor(compilation, name, key.ContainingType)));
+
+        private static bool IsInOwnConstructor(Compilation compilation, SimpleNameSyntax name, INamedTypeSymbol owner) =>
+            name.Ancestors().OfType<ConstructorDeclarationSyntax>().FirstOrDefault() is { } constructor
+            && CompilationModels.Of(compilation, constructor.SyntaxTree).GetDeclaredSymbol(constructor) is { } declared
+            && SymbolEqualityComparer.Default.Equals(declared.ContainingType.OriginalDefinition, owner.OriginalDefinition);
 
         private static IOperation? BareReturnedValue(IOperation branch) =>
             branch switch
@@ -1588,11 +1625,12 @@ namespace UnnecessaryGuardGuard.Guards
             IOperation root,
             ImmutableArray<LoopContext> loops,
             Queue<ILocalSymbol> queue,
-            HashSet<ILocalSymbol> visited)
+            HashSet<ILocalSymbol> visited,
+            Func<IOperation, bool> alsoInput)
         {
             foreach (var node in root.DescendantsAndSelf())
             {
-                if (node is IParameterReferenceOperation)
+                if (node is IParameterReferenceOperation || alsoInput(node))
                 {
                     return true;
                 }
