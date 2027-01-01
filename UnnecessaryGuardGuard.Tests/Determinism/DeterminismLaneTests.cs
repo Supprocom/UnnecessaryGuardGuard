@@ -466,7 +466,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
             var sources = PublicExamples.PublicExamplesTests.Examples
                 .SelectMany(example => example.Make().Files.Values)
                 .Where(source => !source.Contains("namespace ", StringComparison.Ordinal))
-                .Concat(CanonicalNumbers.Select(CanonicalSource))
+                .Concat(CanonicalNumbers.SelectMany(CanonicalCases.CanonicalCaseFolder.Output.SourcesOf))
                 .Concat(WrittenSources)
                 .Append(LimitsTestSupport.Wrap(ConfiguredLimits));
             var trees = CutTrees.Value.ToList();
@@ -479,9 +479,6 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         // which writes '!') and 7001 (1501).
         private static readonly string[] CanonicalNumbers =
             ["0344", "0357", "1282", "1480", "0353", "0365", "0762", "1335", "0252", "0324", "0254", "1247", "0352", "1501"];
-
-        // The source of a canonical case, read from its file by the case's number.
-        private static string CanonicalSource(string number) => CanonicalCases.CanonicalCaseFolder.Output.Read(number).Source;
 
         // For the rules with no canonical case known by number.
         private static readonly string[] WrittenSources =

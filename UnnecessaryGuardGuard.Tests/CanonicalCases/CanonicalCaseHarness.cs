@@ -126,6 +126,28 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         private const string ReferencedProjectName = "ReferencedProject";
 
+        /// <summary>What one analysis needs: a case's main source, the files beside it and how its project is built.</summary>
+        internal sealed record Input
+        {
+            public required string Source { get; init; }
+
+            public IReadOnlyList<string> FurtherSources { get; init; } = Array.Empty<string>();
+
+            public string? ReferencingProject { get; init; }
+
+            public string? ReferencedProject { get; init; }
+
+            public IReadOnlyList<string> Libraries { get; init; } = Array.Empty<string>();
+
+            public bool ExternAlias { get; init; }
+
+            public bool IsPackable { get; init; }
+
+            public bool RoslynReferences { get; init; }
+
+            public bool IsExecutable { get; init; }
+        }
+
         public static async Task VerifyAsync(
             string caseId,
             Verdict verdict,
@@ -141,59 +163,79 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             string? referencedProjectSource = null)
         {
             CheckNeededGuard(caseId, verdict, expectation);
+            var input = new Input
+            {
+                Source = source,
+                ReferencingProject = referencingProjectSource,
+                ReferencedProject = referencedProjectSource,
+                Libraries = libraries ?? Array.Empty<string>(),
+                ExternAlias = externAlias,
+                IsPackable = isPackable,
+                RoslynReferences = roslynReferences,
+                IsExecutable = isExecutable,
+            };
+            var diagnostics = await AnalyzeAsync(string.Create(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation})"), input).ConfigureAwait(false);
+            Conclude(caseId, verdict, expectation, diagnostics, source, RecordedMissIds.Value, eitherMarkedLine);
+        }
+
+        /// <summary>
+        /// One compilation and one run of the analyzer. Gives the findings in the main source and those without a place;
+        /// a source that doesn't compile fails under <paramref name="label"/>.
+        /// </summary>
+        internal static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string label, Input input)
+        {
             var extraRefs = new List<MetadataReference>();
-            if (externAlias)
+            if (input.ExternAlias)
             {
                 extraRefs.Add(AliasHelperReference.Value);
             }
 
-            if (roslynReferences)
+            if (input.RoslynReferences)
             {
                 extraRefs.AddRange(RoslynReferences.Value);
             }
 
             // Referenced assemblies of the case's own, one for each source; "CanonicalCaseAssembly" is the name they may share internals with.
-            foreach (var (library, index) in (libraries ?? Array.Empty<string>()).Select((library, index) => (library, index)))
+            foreach (var (library, index) in input.Libraries.Select((library, index) => (library, index)))
             {
                 extraRefs.Add(InMemoryLibrary.Build(string.Create(CultureInfo.InvariantCulture, $"Library{index}"), library));
             }
 
             var projectReferences = new List<string>();
-            if (referencedProjectSource is not null)
+            if (input.ReferencedProject is not null)
             {
                 // Another project of the solution, which the case's project references.
-                extraRefs.Add(InMemoryLibrary.Build(ReferencedProjectName, referencedProjectSource));
+                extraRefs.Add(InMemoryLibrary.Build(ReferencedProjectName, input.ReferencedProject));
                 projectReferences.Add(ReferencedProjectName);
             }
 
             var options = HarnessOptions.Default with
             {
                 ProjectReferences = projectReferences,
-                AssemblyName = referencingProjectSource is null ? "CanonicalCaseAssembly" : "ProjectA",
-                IsPackable = isPackable,
-                OutputKind = isExecutable ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary,
+                AssemblyName = input.ReferencingProject is null ? "CanonicalCaseAssembly" : "ProjectA",
+                IsPackable = input.IsPackable,
+                OutputKind = input.IsExecutable ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary,
                 ExtraReferences = extraRefs,
             };
 
-            var compilation = AnalyzerHarness.Compile(options, source);
+            var compilation = AnalyzerHarness.Compile(options, input.FurtherSources.Prepend(input.Source).ToArray());
             var (compilerErrors, allDiagnostics) = await AnalyzerHarness
                 .CompileAndAnalyzeAsync(compilation, options, ImmutableArray.Create<DiagnosticAnalyzer>(new UggAnalyzer()))
                 .ConfigureAwait(false);
-            CheckCompiles(caseId, verdict, expectation, compilerErrors);
+            CheckCompiles(label, compilerErrors);
             AnalyzerHarness.FailOnAnalyzerCrash(allDiagnostics);
-            if (referencingProjectSource is not null)
+            if (input.ReferencingProject is not null)
             {
-                CompileReferencingProject(caseId, verdict, expectation, compilation, referencingProjectSource);
+                CompileReferencingProject(label, compilation, input.ReferencingProject);
             }
 
-            var diagnostics = allDiagnostics
-                .Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
+            var main = compilation.SyntaxTrees[0];
+            return allDiagnostics
+                .Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal) && (d.Location.SourceTree is null || d.Location.SourceTree == main))
                 .ToImmutableArray();
-
-            Conclude(caseId, verdict, expectation, diagnostics, source, RecordedMissIds.Value, eitherMarkedLine);
         }
 
-        private static void CheckNeededGuard(string caseId, Verdict verdict, Expectation expectation) =>
+        internal static void CheckNeededGuard(string caseId, Verdict verdict, Expectation expectation) =>
             Assert.True(
                 verdict != Verdict.MustNotFireNeededGuard
                     || expectation is Expectation.NoClass1Or2 or Expectation.NoErrorOrWarning or Expectation.NoFindingAtAnySeverity or Expectation.NoClass123,
@@ -254,23 +296,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             FailExpectation(caseId, verdict, expectation, failureReason, diagnostics, citedLines, mustFireLines, mustNotFireLines);
         }
 
-        private static void CheckCompiles(string caseId, Verdict verdict, Expectation expectation, ImmutableArray<Diagnostic> compilerErrors)
+        private static void CheckCompiles(string label, ImmutableArray<Diagnostic> compilerErrors)
         {
             if (!compilerErrors.IsEmpty)
             {
                 var errorText = string.Join("\n", compilerErrors.Select(FormatCompilerError));
-                Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation}) COMPILE_ERROR:\n{errorText}"));
+                Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"{label} COMPILE_ERROR:\n{errorText}"));
             }
         }
 
-        private static void CompileReferencingProject(string caseId, Verdict verdict, Expectation expectation, CSharpCompilation compilationA, string sourceB)
+        private static void CompileReferencingProject(string label, CSharpCompilation compilationA, string sourceB)
         {
             using var peStream = new MemoryStream();
             var emitResult = compilationA.Emit(peStream);
             if (!emitResult.Success)
             {
                 var emitErrors = string.Join("\n", emitResult.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(FormatCompilerError));
-                Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation}) COMPILE_ERROR (ProjectA emit):\n{emitErrors}"));
+                Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"{label} COMPILE_ERROR (ProjectA emit):\n{emitErrors}"));
             }
 
             peStream.Position = 0;
@@ -288,7 +330,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             if (!errorsB.IsEmpty)
             {
                 var errorTextB = string.Join("\n", errorsB.Select(FormatCompilerError));
-                Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation}) COMPILE_ERROR (ProjectB):\n{errorTextB}"));
+                Assert.Fail(string.Create(CultureInfo.InvariantCulture, $"{label} COMPILE_ERROR (ProjectB):\n{errorTextB}"));
             }
         }
 

@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.CanonicalCases;
@@ -8,7 +7,7 @@ using UnnecessaryGuardGuard.Tests.CanonicalCases;
 namespace UnnecessaryGuardGuard.Tests
 {
     /// <summary>
-    /// The entry point of the test assembly: <c>case &lt;n&gt;</c> prints the source of a canonical case; everything else runs the
+    /// The entry point of the test assembly: <c>case &lt;n&gt;</c> prints the path of a canonical case's file; everything else runs the
     /// tests as xUnit's generated entry point does.
     /// </summary>
     internal static class TestEntryPoint
@@ -34,36 +33,8 @@ namespace UnnecessaryGuardGuard.Tests
                 return 1;
             }
 
-            try
-            {
-                await Console.Out.WriteLineAsync(TextOf(folder.Read(number))).ConfigureAwait(false);
-                return 0;
-            }
-            catch (Exception exception) when (exception is FormatException or IOException)
-            {
-                await Console.Error.WriteLineAsync(exception.Message).ConfigureAwait(false);
-                return 1;
-            }
-        }
-
-        /// <summary>The case as a full case file, a twin put together.</summary>
-        private static string TextOf(CanonicalCaseFile file)
-        {
-            var parts = new[] { file.HeaderLine }
-                .Concat(file.Description.Select(static line => "// " + line))
-                .Append("//!")
-                .Append(file.Source);
-            if (file.ReferencingProject is not null)
-            {
-                parts = parts.Append("//! referencingProject").Append(file.ReferencingProject);
-            }
-
-            if (file.ReferencedProject is not null)
-            {
-                parts = parts.Append("//! referencedProject").Append(file.ReferencedProject);
-            }
-
-            return string.Join('\n', parts.Concat(file.Libraries.SelectMany(static library => new[] { "//! library", library })));
+            await Console.Out.WriteLineAsync(folder.PathOf(number)).ConfigureAwait(false);
+            return 0;
         }
     }
 }

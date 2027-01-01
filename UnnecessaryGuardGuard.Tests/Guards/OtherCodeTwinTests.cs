@@ -130,8 +130,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             System.IO.File.WriteAllLines(path, lines);
         }
 
-        private static string SourceOf(string id) =>
-            CanonicalCaseFolder.Output.Read(id.Replace("CC-", string.Empty, StringComparison.Ordinal)).Source;
+        private static string[] SourcesOf(string id) =>
+            CanonicalCaseFolder.Output.SourcesOf(id.Replace("CC-", string.Empty, StringComparison.Ordinal)).ToArray();
 
         private static (string, string, string) Run(string id)
         {
@@ -140,7 +140,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 MetadataReference.CreateFromFile(typeof(Compilation).Assembly.Location),
                 MetadataReference.CreateFromFile(typeof(CSharpCompilation).Assembly.Location),
             };
-            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default with { ExtraReferences = references }, SourceOf(id));
+            var compilation = AnalyzerHarness.Compile(HarnessOptions.Default with { ExtraReferences = references }, SourcesOf(id));
             var tree = compilation.SyntaxTrees.First();
             var text = tree.GetText();
             var marked = text.Lines.First(line => line.ToString().Contains("// <- MUST-", StringComparison.Ordinal));

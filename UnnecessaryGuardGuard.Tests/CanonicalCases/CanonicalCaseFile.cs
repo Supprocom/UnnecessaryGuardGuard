@@ -2,28 +2,30 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 {
     /// <summary>
-    /// One canonical case read from its file: <c>CC-n.cs</c> holds the whole case, <c>CC-n.twin</c> names a full case and the lines that
-    /// differ. Every fault is a <see cref="FormatException"/> that names the file and the line.
+    /// A case file, <c>CC-n.cs</c>: a header block for each of its cases, then the source they share. Every fault is a
+    /// <see cref="FormatException"/> that names the file and the line.
     /// </summary>
-    internal sealed record CanonicalCaseFile
+    internal sealed partial record CanonicalCaseFile
     {
         private const string HeaderEnd = "//!";
         private const string HeaderStart = "//! ";
         private const string AreaOption = "Area=";
 
+        /// <summary>One header block of the file.</summary>
+        internal sealed record Case(string Number, int Line, CanonicalCaseHarness.Verdict Verdict, CanonicalCaseHarness.Expectation Expectation)
+        {
+            public string Id => "CC-" + Number;
+        }
+
+        /// <summary>The number in the file's name.</summary>
         public required string Number { get; init; }
 
-        public string Id => "CC-" + Number;
-
-        public required string HeaderLine { get; init; }
-
-        public required CanonicalCaseHarness.Verdict Verdict { get; init; }
-
-        public required CanonicalCaseHarness.Expectation Expectation { get; init; }
+        public required IReadOnlyList<Case> Cases { get; init; }
 
         public bool ExternAlias { get; init; }
 
@@ -35,12 +37,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         public bool IsExecutable { get; init; }
 
+        public bool Scaffold { get; init; }
+
+        public bool OwnUsings { get; init; }
+
         public string? Area { get; init; }
-
-        /// <summary>The number of the full case a twin is made from.</summary>
-        public string? BaseNumber { get; init; }
-
-        public IReadOnlyList<string> Description { get; init; } = Array.Empty<string>();
 
         public string Source { get; init; } = string.Empty;
 
@@ -50,75 +51,125 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         public IReadOnlyList<string> Libraries { get; init; } = Array.Empty<string>();
 
-        /// <summary>Reads the text of a case file. <paramref name="textOf"/> gives the text of another file by name, or null.</summary>
-        public static CanonicalCaseFile Parse(string fileName, string text, Func<string, string?> textOf)
+        // "<- CC-1 CC-2 MUST-FIRE here"; a file with one case names none.
+        [GeneratedRegex("<- (?<cases>(?:CC-[0-9]+ )*)(?<mark>MUST-(?:NOT-)?FIRE here)", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, 2000)]
+        private static partial Regex FireMark();
+
+        // Whatever stands between the arrow and the words.
+        [GeneratedRegex("<- [^<]*MUST-(?:NOT-)?FIRE here", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, 2000)]
+        private static partial Regex AnyFireMark();
+
+        [GeneratedRegex("^(?<mark>\\s*// (?:BEGIN|END)_CITED)(?<cases>(?: CC-[0-9]+)*)\\s*$", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, 2000)]
+        private static partial Regex CitedMark();
+
+        public static CanonicalCaseFile Parse(string fileName, string text)
         {
-            var isTwin = fileName.EndsWith(".twin", StringComparison.Ordinal);
             var number = fileName["CC-".Length..fileName.LastIndexOf('.')];
             var lines = (text.EndsWith('\n') ? text[..^1] : text).Split('\n');
-            var header = ParseHeader(fileName, number, lines[0]);
-            if (isTwin != (header.BaseNumber is not null))
-            {
-                throw Fault(fileName, 1, isTwin ? "a twin names its case: 'of CC-<n>'" : "only a .twin file may have 'of CC-<n>'");
-            }
-
-            var end = Array.IndexOf(lines, HeaderEnd, 1);
+            var end = Array.IndexOf(lines, HeaderEnd);
             if (end < 0)
             {
                 // A line that is no comment stands where the header should have ended.
-                var stray = Array.FindIndex(lines, 1, static line => !line.StartsWith("//", StringComparison.Ordinal));
+                var stray = Array.FindIndex(lines, static line => !line.StartsWith("//", StringComparison.Ordinal));
                 throw Fault(fileName, stray < 0 ? lines.Length : stray + 1, "the header does not end with a line '//!'");
             }
 
-            header = header with { Description = DescriptionOf(fileName, lines, end) };
-            return isTwin
-                ? PutTogether(header, fileName, lines, end + 1, textOf)
-                : ReadSources(header, fileName, lines, end + 1);
+            var file = ReadSources(ReadHeader(fileName, number, lines, end), fileName, lines, end + 1);
+            file.CheckMarks(fileName, end + 1);
+            return file;
         }
+
+        /// <summary>The source as one case is judged on it: its own marks without names, the other cases' marks gone. Null keeps every mark.</summary>
+        public string SourceFor(string? number) =>
+            string.Join('\n', Source.Split('\n').Select(line => LineFor(line, number)));
+
+        private static string LineFor(string line, string? number)
+        {
+            bool Names(Match match) =>
+                number is null || match.Groups["cases"].Length == 0 || NumbersIn(match).Contains(number, StringComparer.Ordinal);
+
+            var cited = CitedMark().Match(line);
+            if (cited.Success)
+            {
+                return Names(cited) ? cited.Groups["mark"].Value : "//";
+            }
+
+            return FireMark().Replace(line, match => Names(match) ? "<- " + match.Groups["mark"].Value : "<- here");
+        }
+
+        private static IEnumerable<string> NumbersIn(Match match) =>
+            match.Groups["cases"].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(static word => word["CC-".Length..]);
 
         private static FormatException Fault(string fileName, int line, string reason) =>
             new(string.Create(CultureInfo.InvariantCulture, $"{fileName}:{line}: {reason}"));
 
-        private static CanonicalCaseFile ParseHeader(string fileName, string number, string line)
+        private static CanonicalCaseFile ReadHeader(string fileName, string number, string[] lines, int end)
         {
-            var words = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (!line.StartsWith(HeaderStart, StringComparison.Ordinal) || words.Length < 3)
+            var cases = new List<Case>();
+            var options = new List<string>();
+            for (var index = 0; index < end; index++)
             {
-                throw Fault(fileName, 1, "the first line is '//! <Verdict> <Expectation> [option ...]'");
+                var line = lines[index];
+                if (cases.Count > 0 && !line.StartsWith(HeaderStart, StringComparison.Ordinal))
+                {
+                    // A description line.
+                    if (!line.StartsWith("//", StringComparison.Ordinal))
+                    {
+                        throw Fault(fileName, index + 1, "a header line starts with '//'; the header ends with a line '//!'");
+                    }
+
+                    continue;
+                }
+
+                var (read, own) = ReadCase(fileName, index + 1, line);
+                if (cases.Exists(other => string.Equals(other.Number, read.Number, StringComparison.Ordinal)))
+                {
+                    throw Fault(fileName, index + 1, read.Id + " stands twice");
+                }
+
+                if (cases.Count > 0 && !string.Equals(own, string.Join(' ', options), StringComparison.Ordinal))
+                {
+                    throw Fault(fileName, index + 1, "the cases of one file have the same options");
+                }
+
+                if (cases.Count == 0)
+                {
+                    options.AddRange(own.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+                }
+
+                cases.Add(read);
             }
 
-            var file = new CanonicalCaseFile
+            if (cases.Count == 0 || !string.Equals(cases[0].Number, number, StringComparison.Ordinal))
             {
-                Number = number,
-                HeaderLine = line,
-                Verdict = NamedValue<CanonicalCaseHarness.Verdict>(fileName, words[1], "verdict"),
-                Expectation = NamedValue<CanonicalCaseHarness.Expectation>(fileName, words[2], "expectation"),
-            };
-            var index = 3;
-            while (index < words.Length && !string.Equals(words[index], "of", StringComparison.Ordinal))
-            {
-                file = WithOption(file, fileName, words[index]);
-                index++;
+                throw Fault(fileName, 1, "the first line is the header of CC-" + number);
             }
 
-            if (index == words.Length)
-            {
-                return file;
-            }
-
-            if (index + 2 != words.Length || !words[index + 1].StartsWith("CC-", StringComparison.Ordinal))
-            {
-                throw Fault(fileName, 1, "'of' is followed by one case, 'of CC-<n>', at the end of the line");
-            }
-
-            return file with { BaseNumber = words[index + 1]["CC-".Length..] };
+            return options.Aggregate(new CanonicalCaseFile { Number = number, Cases = cases }, (file, option) => WithOption(file, fileName, option));
         }
 
-        private static T NamedValue<T>(string fileName, string word, string kind)
+        // The case of a header line and its options, in one order.
+        private static (Case Read, string Options) ReadCase(string fileName, int line, string text)
+        {
+            var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words is not ["//!", var id, var verdict, var expectation, .. var options] || !id.StartsWith("CC-", StringComparison.Ordinal))
+            {
+                throw Fault(fileName, line, "a header line is '//! CC-<n> <Verdict> <Expectation> [option ...]'");
+            }
+
+            var read = new Case(
+                id["CC-".Length..],
+                line,
+                NamedValue<CanonicalCaseHarness.Verdict>(fileName, line, verdict, "verdict"),
+                NamedValue<CanonicalCaseHarness.Expectation>(fileName, line, expectation, "expectation"));
+            return (read, string.Join(' ', options.Order(StringComparer.Ordinal)));
+        }
+
+        private static T NamedValue<T>(string fileName, int line, string word, string kind)
             where T : struct, Enum =>
             Enum.GetNames<T>().Contains(word, StringComparer.Ordinal)
                 ? Enum.Parse<T>(word)
-                : throw Fault(fileName, 1, "unknown " + kind + " '" + word + "'");
+                : throw Fault(fileName, line, "unknown " + kind + " '" + word + "'");
 
         private static CanonicalCaseFile WithOption(CanonicalCaseFile file, string fileName, string option)
         {
@@ -134,25 +185,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 "roslynReferences" => file with { RoslynReferences = true },
                 "eitherMarkedLine" => file with { EitherMarkedLine = true },
                 "isExecutable" => file with { IsExecutable = true },
+                "scaffold" => file with { Scaffold = true },
+                "ownUsings" => file with { OwnUsings = true },
                 _ => throw Fault(fileName, 1, "unknown option '" + option + "'"),
             };
-        }
-
-        private static List<string> DescriptionOf(string fileName, string[] lines, int end)
-        {
-            var description = new List<string>();
-            for (var index = 1; index < end; index++)
-            {
-                var line = lines[index];
-                if (!line.StartsWith("//", StringComparison.Ordinal))
-                {
-                    throw Fault(fileName, index + 1, "a header line starts with '//'; the header ends with a line '//!'");
-                }
-
-                description.Add(line.StartsWith("// ", StringComparison.Ordinal) ? line["// ".Length..] : line["//".Length..]);
-            }
-
-            return description;
         }
 
         private static CanonicalCaseFile ReadSources(CanonicalCaseFile header, string fileName, string[] lines, int start)
@@ -194,77 +230,37 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             return file with { Libraries = libraries };
         }
 
-        private static CanonicalCaseFile PutTogether(CanonicalCaseFile twin, string fileName, string[] lines, int start, Func<string, string?> textOf)
+        // A mark names only cases of the header; in a shared file every mark names its cases and every case has one.
+        private void CheckMarks(string fileName, int start)
         {
-            var baseName = "CC-" + twin.BaseNumber + ".cs";
-            var baseText = textOf(baseName);
-            if (baseText is null)
+            var shared = Cases.Count > 1;
+            var marked = new HashSet<string>(StringComparer.Ordinal);
+            var lines = Source.Split('\n');
+            for (var index = 0; index < lines.Length; index++)
             {
-                var isTwin = textOf("CC-" + twin.BaseNumber + ".twin") is not null;
-                throw Fault(fileName, 1, isTwin ? "the base CC-" + twin.BaseNumber + " is a twin" : "the base " + baseName + " is missing");
-            }
-
-            var full = Parse(baseName, baseText, textOf);
-            if (full.ReferencingProject is not null || full.ReferencedProject is not null || full.Libraries.Count > 0)
-            {
-                throw Fault(fileName, 1, "the base " + baseName + " has further sources: write this case in full");
-            }
-
-            var baseLines = full.Source
-                .Replace("CanonicalCase_" + full.Number, "CanonicalCase_" + twin.Number, StringComparison.Ordinal)
-                .Split('\n');
-            return twin with { Source = string.Join('\n', Changed(baseLines, fileName, lines, start)) };
-        }
-
-        private static List<string> Changed(string[] baseLines, string fileName, string[] lines, int start)
-        {
-            var result = new List<string>();
-            var taken = 0;
-            var previous = 0;
-            var index = start;
-            while (index < lines.Length)
-            {
-                var at = ChangeLine(fileName, lines[index], index + 1);
-                if (at <= previous || at <= taken || at > baseLines.Length + 1)
+                var cited = CitedMark().Match(lines[index]);
+                var marks = cited.Success ? new[] { cited } : FireMark().Matches(lines[index]).ToArray();
+                if (shared && (marks.Any(static mark => mark.Groups["cases"].Length == 0)
+                    || (!cited.Success && AnyFireMark().Count(lines[index]) != marks.Length)))
                 {
-                    throw Fault(fileName, index + 1, "changes are in ascending order and within the base's lines");
+                    throw Fault(fileName, start + index + 1, "a mark of a shared file names its cases, 'CC-<n>', and nothing else");
                 }
 
-                previous = at;
-                result.AddRange(baseLines[taken..(at - 1)]);
-                taken = at - 1;
-                var first = ++index;
-                while (index < lines.Length && lines[index].StartsWith('-'))
+                foreach (var number in marks.SelectMany(NumbersIn))
                 {
-                    if (taken >= baseLines.Length || !string.Equals(lines[index][1..], baseLines[taken], StringComparison.Ordinal))
+                    if (!Cases.Any(one => string.Equals(one.Number, number, StringComparison.Ordinal)))
                     {
-                        throw Fault(fileName, index + 1, string.Create(CultureInfo.InvariantCulture, $"the '-' line differs from line {taken + 1} of the base"));
+                        throw Fault(fileName, start + index + 1, "a mark names CC-" + number + ", which the header doesn't have");
                     }
 
-                    taken++;
-                    index++;
-                }
-
-                while (index < lines.Length && lines[index].StartsWith('+'))
-                {
-                    result.Add(lines[index][1..]);
-                    index++;
-                }
-
-                if (index == first)
-                {
-                    throw Fault(fileName, first, "a change has no '-' or '+' line");
+                    marked.Add(number);
                 }
             }
 
-            result.AddRange(baseLines[taken..]);
-            return result;
+            if (shared && Cases.FirstOrDefault(one => !marked.Contains(one.Number)) is { } unmarked)
+            {
+                throw Fault(fileName, unmarked.Line, unmarked.Id + " shares its source and has no mark");
+            }
         }
-
-        private static int ChangeLine(string fileName, string line, int fileLine) =>
-            line.StartsWith("@ ", StringComparison.Ordinal)
-                && int.TryParse(line.AsSpan("@ ".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var at)
-                    ? at
-                    : throw Fault(fileName, fileLine, "expected '@ <line>', '-<line of the base>' or '+<line>'");
     }
 }
