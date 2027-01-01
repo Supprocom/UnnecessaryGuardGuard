@@ -82,6 +82,7 @@ namespace UnnecessaryGuardGuard.Guards
             _resultLocal = TerminalResultLocal();
             Visit(body, ImmutableArray<LoopContext>.Empty);
             AddReplacedValues(body);
+            AddSiblingAnswers(body);
         }
 
         // The local the method hands back on its terminal return (a single local reference), or null if the method does not end
@@ -180,6 +181,60 @@ namespace UnnecessaryGuardGuard.Guards
                     columns with { Rule = TraceRule.TracelessPrefix + "replaced-value", Reported = true }));
             }
         }
+
+        // One method, one verdict: where every answer is a constant and one early return of a constant may be the method's own answer,
+        // so may each other early return of a constant that passes over nothing with an effect.
+        private void AddSiblingAnswers(IOperation body)
+        {
+            if (_containing is not IMethodSymbol method
+                || method.ReturnType.SpecialType == SpecialType.System_Boolean
+                || !_guards.Concat(_narrowingOnly).Any(IsMaybeOwnConstantAnswer)
+                || !body.DescendantsAndSelf().OfType<IReturnOperation>().All(exit => exit.ReturnedValue is { } value && IsConstantAnswer(value)))
+            {
+                return;
+            }
+
+            var siblings = body.DescendantsAndSelf().OfType<IConditionalOperation>()
+                .Where(test => ReturnsAConstantEarly(test) && !_guards.Concat(_narrowingOnly).Any(site => site.Node == test.Syntax))
+                .ToList();
+            foreach (var test in siblings)
+            {
+                var region = RegionOf(test);
+                if (test.Syntax is not IfStatementSyntax statement
+                    || region.Count == 0
+                    || !region.All(other => YesNoAnswer.HasNoEffect(_model.Compilation, other)))
+                {
+                    continue;
+                }
+
+                var columns = TraceRule.Apply(ColumnsOfIf(test, GuardKind.Replace, firesWhenConditionFalse: false, statementAfter: null), GuardKind.Replace, SiteShape.Condition, testsInput: true);
+                var span = TextSpan.FromBounds(statement.IfKeyword.SpanStart, statement.CloseParenToken.Span.End);
+                _narrowingOnly.Add(new GuardSite(
+                    statement, test, Location.Create(statement.SyntaxTree, span), statement.Condition.ToString(), GuardKind.Replace, Flatten(test.Condition),
+                    firesWhenConditionFalse: false, exceptionType: null, _containing, _insideBoundary, exempt: false,
+                    columns with { UnprovenMaybe = columns.Reported }));
+            }
+        }
+
+        private static bool IsMaybeOwnConstantAnswer(GuardSite site) =>
+            site is { Kind: GuardKind.Replace, Columns: { Reported: true, UnprovenMaybe: true }, Operation: IConditionalOperation test }
+            && ReturnsAConstantEarly(test);
+
+        // `if (c) return K;` standing directly in the method's body.
+        private static bool ReturnsAConstantEarly(IConditionalOperation test) =>
+            test is { Syntax: IfStatementSyntax, WhenFalse: null, Parent: IBlockOperation { Parent: null or IMethodBodyBaseOperation } }
+            && (test.WhenTrue is IBlockOperation block ? BlockShapes.LoneStatementOf(block) : test.WhenTrue) is IReturnOperation { ReturnedValue: { } value }
+            && ValidityTests.StripConversions(value) is { ConstantValue.HasValue: true };
+
+        private static bool IsConstantAnswer(IOperation value) =>
+            ValidityTests.StripConversions(value) switch
+            {
+                { ConstantValue.HasValue: true } => true,
+                IThrowOperation => true,
+                ISwitchExpressionOperation choice => choice.Arms.All(arm => IsConstantAnswer(arm.Value)),
+                IConditionalOperation { WhenTrue: var first, WhenFalse: { } second } => IsConstantAnswer(first) && IsConstantAnswer(second),
+                _ => false,
+            };
 
         internal static bool IsDoesNotReturn(IInvocationOperation call) =>
             call.SemanticModel?.Compilation is { } compilation && IsDoesNotReturn(compilation, call);
@@ -4086,7 +4141,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (skipExit == SkipExit.Return)
             {
-                return (!RegionCallsContainingMethod(region) && IsUnprovenReturnBoundaryCondition(conditional.Condition))
+                return (!RegionCallsContainingMethod(region) && IsUnprovenBoundaryOfTheSkippedWork(conditional.Condition, region))
                     || ConditionIsCallerBoolParameterSwitch(conditional.Condition)
                     || IsEmptyOrZeroGuardForLoopOnlyRegion(conditional, firesWhenConditionFalse, region)
                     || (!firesWhenConditionFalse
@@ -5322,6 +5377,39 @@ namespace UnnecessaryGuardGuard.Guards
             _containing is IMethodSymbol self
             && region.Any(statement => statement.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
                 SymbolEqualityComparer.Default.Equals((call.TargetMethod.ReducedFrom ?? call.TargetMethod).OriginalDefinition, self.OriginalDefinition)));
+
+        private bool IsUnprovenBoundaryOfTheSkippedWork(IOperation condition, System.Collections.Generic.List<IOperation> region) =>
+            IsUnprovenReturnBoundaryCondition(condition) && !TestsAnElementTheSkippedWorkNeverReads(condition, region);
+
+        // `var x = items[0]; if (x == 0) return;` before work that reads neither: the zero is a value the input holds, not a size that
+        // leaves the work nothing to do. The copies are followed to where the value comes from, however many there are.
+        private bool TestsAnElementTheSkippedWorkNeverReads(IOperation condition, System.Collections.Generic.List<IOperation> region)
+        {
+            if (ValidityTests.StripConversions(condition) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } equals)
+            {
+                return false;
+            }
+
+            var tested = ValidityTests.StripConversions(equals.RightOperand.ConstantValue.HasValue ? equals.LeftOperand : equals.RightOperand);
+            var followed = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            while (tested is ILocalReferenceOperation local && followed.Add(local.Local) && WritesOf(local.Local) is [var only])
+            {
+                tested = ValidityTests.StripConversions(only.Value);
+            }
+
+            if (tested is not IArrayElementReferenceOperation { ArrayReference: IParameterReferenceOperation array })
+            {
+                return false;
+            }
+
+            followed.Add(array.Parameter);
+            return !region.Any(root => root.DescendantsAndSelf().Any(node => node switch
+            {
+                ILocalReferenceOperation read => followed.Contains(read.Local),
+                IParameterReferenceOperation read => followed.Contains(read.Parameter),
+                _ => false,
+            }));
+        }
 
         private bool IsUnprovenReturnBoundaryCondition(IOperation condition)
         {

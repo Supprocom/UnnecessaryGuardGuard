@@ -1066,7 +1066,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // A use that only writes the symbol (the assigned target, a counted operand, an out argument, a discarded Interlocked
         // mutation) or feeds it (the receiver of Add, Enqueue or Push) is not a read.
-        private static bool IsOnlyWritten(Compilation compilation, SimpleNameSyntax name)
+        internal static bool IsOnlyWritten(Compilation compilation, SimpleNameSyntax name)
         {
             SyntaxNode node = WriteTargets.Naming(name);
             return node.Parent switch

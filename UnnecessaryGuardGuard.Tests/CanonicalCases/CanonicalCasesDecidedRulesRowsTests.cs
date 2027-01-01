@@ -68,7 +68,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2441Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2441", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2441);
 
-        // CC-2442: int.MaxValue as the fallback of ?? is an Information that names it.
+        // CC-2442: int.MaxValue as the fallback of ?? is an Information that names it; that a missing value silently becomes it is a finding of its own.
         private const string Source2442 =
             """"
             #nullable enable
@@ -87,7 +87,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2442")]
         public Task CC2442Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2442", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass7, Source2442);
+            CanonicalCaseHarness.VerifyAsync("CC-2442", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoLimitBesideNarrowing, Source2442);
 
         // CC-2443: A test below zero is an Information that says indexes start there.
         private const string Source2443 =

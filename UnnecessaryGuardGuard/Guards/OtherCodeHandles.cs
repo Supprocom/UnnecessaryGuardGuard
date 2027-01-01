@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 
@@ -908,11 +909,26 @@ namespace UnnecessaryGuardGuard.Guards
             return symbols.Count > 0 && !BypassedCodeUses(compilation, conditional, symbols);
         }
 
-        // `_n++` on a field that nothing prints, logs or throws on, and that the bypassed code doesn't use either.
+        // `_n++` on a private field that nothing prints, logs or throws on and that is a count, not a position the code works with: it is
+        // only tested by an `if` or handed to a method that only stores it, and the bypassed code doesn't use it.
         private static bool IsUnrecordedStep(Compilation compilation, IConditionalOperation conditional, IOperation operation) =>
-            operation is IIncrementOrDecrementOperation { Target: IFieldReferenceOperation counter }
+            operation is IIncrementOrDecrementOperation { Target: IFieldReferenceOperation { Field: { DeclaredAccessibility: Accessibility.Private } counter } }
             && SiteColumnRules.CountNodeOutcome(compilation, operation).Level == LoudLevel.ProvenSilent
-            && !BypassedCodeUses(compilation, conditional, new List<ISymbol> { counter.Field });
+            && !BypassedCodeUses(compilation, conditional, new List<ISymbol> { counter })
+            && SymbolReads.ReferencesTo(compilation, counter)
+                .Where(name => !SymbolReads.IsOnlyWritten(compilation, name))
+                .All(name => IsInAnIfCondition(name) || IsOnlyStoredByACallee(compilation, name));
+
+        private static bool IsInAnIfCondition(SyntaxNode name) =>
+            name.AncestorsAndSelf().Any(static node => node.Parent is IfStatementSyntax branch && branch.Condition == node);
+
+        private static bool IsOnlyStoredByACallee(Compilation compilation, SyntaxNode name) =>
+            name.Parent is ArgumentSyntax argument
+            && CompilationModels.Of(compilation, name.SyntaxTree).GetOperation(argument) is IArgumentOperation { Parameter: { } parameter, Parent: IInvocationOperation call }
+            && SiteColumnRules.CanInspectHelperBody(compilation, call.TargetMethod, out var body)
+            && body!.DescendantsAndSelf().OfType<IParameterReferenceOperation>()
+                .Where(read => SymbolEqualityComparer.Default.Equals(read.Parameter.OriginalDefinition, parameter.OriginalDefinition))
+                .All(static read => read.Parent is ISimpleAssignmentOperation stored && stored.Value == read);
 
         // In the bypassed statements, or in the body of a method they call.
         private static bool BypassedCodeUses(Compilation compilation, IConditionalOperation conditional, List<ISymbol> symbols)
