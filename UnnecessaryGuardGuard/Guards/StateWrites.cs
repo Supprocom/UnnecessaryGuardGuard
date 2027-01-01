@@ -263,23 +263,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        public static IOperation? Strip(IOperation? operation)
-        {
-            while (true)
-            {
-                switch (operation)
-                {
-                    case IConversionOperation conversion:
-                        operation = conversion.Operand;
-                        break;
-                    case IParenthesizedOperation parenthesized:
-                        operation = parenthesized.Operand;
-                        break;
-                    default:
-                        return operation;
-                }
-            }
-        }
+        public static IOperation? Strip(IOperation? operation) => ValidityTests.StripConversions(operation);
 
         private static void AddTarget(List<StateWrite> result, IOperation target, IOperation node, bool content)
         {

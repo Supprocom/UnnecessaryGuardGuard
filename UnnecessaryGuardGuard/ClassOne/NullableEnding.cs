@@ -188,15 +188,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     && SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, symbol));
         }
 
-        private static IOperation Unconverted(IOperation operation)
-        {
-            while (operation is IConversionOperation conversion)
-            {
-                operation = conversion.Operand;
-            }
-
-            return operation;
-        }
+        private static IOperation Unconverted(IOperation operation) => ValidityTests.StripConversions(operation) ?? operation;
 
         // The expressions the check compares with null, matches against null, or hands to a parameter that says so.
         private static IEnumerable<ExpressionSyntax> TestedForNull(IOperation check, bool onlyNotNullTests)
@@ -219,12 +211,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                     IArgumentOperation { Parameter: { } parameter } argument when SaysNullness(parameter) => argument.Value,
                     _ => null,
                 };
-                while (tested is IConversionOperation conversion)
-                {
-                    tested = conversion.Operand;
-                }
-
-                if (tested?.Syntax is ExpressionSyntax expression)
+                if (ValidityTests.StripConversions(tested)?.Syntax is ExpressionSyntax expression)
                 {
                     yield return expression;
                 }

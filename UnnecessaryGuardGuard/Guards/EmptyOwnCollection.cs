@@ -175,15 +175,6 @@ namespace UnnecessaryGuardGuard.Guards
             || (called.Name is nameof(System.Collections.Generic.List<object>.Sort) or nameof(System.Collections.Generic.List<object>.ForEach) or nameof(System.Collections.Generic.List<object>.CopyTo)
                 && WellKnown.IsLibraryType(called.ContainingType, "System.Collections.Generic.List`1"));
 
-        private static IOperation Stripped(IOperation value)
-        {
-            var current = ValidityTests.StripConversions(value) ?? value;
-            while (current is IParenthesizedOperation parenthesized)
-            {
-                current = ValidityTests.StripConversions(parenthesized.Operand) ?? parenthesized.Operand;
-            }
-
-            return current;
-        }
+        private static IOperation Stripped(IOperation value) => ValidityTests.StripConversions(value) ?? value;
     }
 }

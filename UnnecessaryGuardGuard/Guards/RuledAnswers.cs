@@ -516,15 +516,6 @@ namespace UnnecessaryGuardGuard.Guards
                     && SymbolEqualityComparer.Default.Equals(CompilationModels.Of(compilation, name.SyntaxTree).GetSymbolInfo(name).Symbol, parameter)));
         }
 
-        private static IOperation Stripped(IOperation value)
-        {
-            var current = ValidityTests.StripConversions(value) ?? value;
-            while (current is IParenthesizedOperation parenthesized)
-            {
-                current = ValidityTests.StripConversions(parenthesized.Operand) ?? parenthesized.Operand;
-            }
-
-            return current;
-        }
+        private static IOperation Stripped(IOperation value) => ValidityTests.StripConversions(value) ?? value;
     }
 }

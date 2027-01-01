@@ -624,8 +624,6 @@ namespace UnnecessaryGuardGuard.Guards
         {
             switch (ValidityTests.StripConversions(operation))
             {
-                case IParenthesizedOperation parenthesized:
-                    return IsMemberRead(parenthesized.Operand);
                 case IPropertyReferenceOperation { Property.IsIndexer: false }:
                 case IFieldReferenceOperation { Field: { IsConst: false } field } fieldRef when fieldRef.Instance is not null || !field.IsReadOnly:
                     return true;

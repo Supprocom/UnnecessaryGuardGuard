@@ -137,9 +137,6 @@ namespace UnnecessaryGuardGuard.Guards
                     case IConditionalAccessOperation access:
                         root = ValidityTests.StripConversions(access.Operation);
                         continue;
-                    case IParenthesizedOperation parenthesized:
-                        root = ValidityTests.StripConversions(parenthesized.Operand);
-                        continue;
                     case IParameterReferenceOperation { Parameter.RefKind: RefKind.None } parameter:
                         return parameter.Parameter;
                     case ILocalReferenceOperation { Local.IsRef: false } local:
