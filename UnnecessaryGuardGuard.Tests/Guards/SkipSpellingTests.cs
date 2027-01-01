@@ -40,6 +40,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 Loop("if (!(" + Keep + ")) { " + before + (throws ? "" : "continue; ") + "} " + body, doc: doc),
                 Single("if (" + Keep + ") { " + body + " }" + otherwise, doc: doc),
                 Single("if (!(" + Keep + ")) { " + before + (throws ? "" : "return kept; ") + "} " + body, doc: doc),
+                Loop("if (!(" + Keep + ")) { " + record + " } else { " + body + " }", doc: doc),
+                Single("if (!(" + Keep + ")) { " + record + " } else { " + body + " }", doc: doc),
                 Loop(body, "Enumerable.Where(pages, page => { if (!(" + Keep + ")) { " + before + "return false; } return true; })", doc: doc),
             };
             if (throws)

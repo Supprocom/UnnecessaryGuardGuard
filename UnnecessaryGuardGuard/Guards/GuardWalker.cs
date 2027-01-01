@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Guards
         private readonly ImmutableArray<DropSite>.Builder _drops = ImmutableArray.CreateBuilder<DropSite>();
         private readonly ImmutableArray<ListedSite>.Builder _listed = ImmutableArray.CreateBuilder<ListedSite>();
         private readonly ImmutableArray<GuardSite>.Builder _narrowingOnly = ImmutableArray.CreateBuilder<GuardSite>();
-        private readonly System.Collections.Generic.HashSet<IConditionalOperation> _bareSkips = new System.Collections.Generic.HashSet<IConditionalOperation>();
+        private readonly System.Collections.Generic.Dictionary<IConditionalOperation, IOperation> _bareSkips = new System.Collections.Generic.Dictionary<IConditionalOperation, IOperation>();
         private readonly System.Collections.Generic.HashSet<ILocalSymbol> _following = new(SymbolEqualityComparer.Default);
         private ImmutableArray<LoopContext> _loops = ImmutableArray<LoopContext>.Empty;
         private IOperation? _body;
@@ -666,7 +666,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            if (_bareSkips.Contains(continuing))
+            if (_bareSkips.ContainsKey(continuing))
             {
                 return BypassedOnlyFeedsResult(region);
             }
@@ -1344,13 +1344,13 @@ namespace UnnecessaryGuardGuard.Guards
         private System.Collections.Generic.List<IOperation> BypassedRegionOf(IConditionalOperation conditional)
         {
             _exitStart = conditional.Syntax.SpanStart;
-            return _bareSkips.Contains(conditional) ? BlockOperationsOf(conditional.WhenTrue) : RegionOf(conditional);
+            return _bareSkips.TryGetValue(conditional, out var bare) ? BlockOperationsOf(bare) : RegionOf(conditional);
         }
 
         // How the failing side of a skip leaves, and the branch that does: a bare if has no such branch, and leaves as its twin would.
         private SkipExit? LeavesBy(IConditionalOperation conditional, bool firesWhenConditionFalse, out IOperation? exitingBranch)
         {
-            if (_bareSkips.Contains(conditional))
+            if (_bareSkips.ContainsKey(conditional))
             {
                 exitingBranch = null;
                 return InnermostLoopOf(conditional) is null ? SkipExit.Return : SkipExit.Continue;
@@ -1580,17 +1580,17 @@ namespace UnnecessaryGuardGuard.Guards
 
         // PR-M1, M2 (owner, 23 Dec): `if (C) { R }` with nothing on the other side is the same skip as `if (!C) continue; R`, and gets the
         // same verdict. It is a skip only where R does something with the input that goes anywhere but into the method's own result or the
-        // object's own fields.
+        // object's own fields. `if (!C) { } else { R }` is the same skip, with the empty side first.
         private void VisitBareSkip(IConditionalOperation conditional, IfStatementSyntax ifStatement)
         {
-            if (!IsBare(conditional)
+            if (BareBranchOf(conditional) is not { } branch
                 || ifStatement.Parent is ElseClauseSyntax
                 || ContainsMemoLookup(conditional))
             {
                 return;
             }
 
-            var region = BlockOperationsOf(conditional.WhenTrue);
+            var region = BlockOperationsOf(branch);
             var handsAny = region.Any(statement => HandsInputOn(statement, conditional.Condition));
             var testsAmount = TestsTheAmountHandedOn(conditional.Condition, region);
             if (testsAmount || (!handsAny && (FilterDocumentation.Has(_containing, _model.Compilation) || !BypassedOnlyFeedsResult(region))))
@@ -1598,7 +1598,8 @@ namespace UnnecessaryGuardGuard.Guards
                 return;
             }
 
-            _bareSkips.Add(conditional);
+            _bareSkips[conditional] = branch;
+            var firesWhenConditionFalse = ReferenceEquals(branch, conditional.WhenTrue);
             var span = TextSpan.FromBounds(ifStatement.IfKeyword.SpanStart, ifStatement.CloseParenToken.Span.End);
             AddGuard(
                 ifStatement,
@@ -1607,15 +1608,27 @@ namespace UnnecessaryGuardGuard.Guards
                 ifStatement.Condition.ToString(),
                 GuardKind.Skip,
                 Flatten(conditional.Condition),
-                firesWhenConditionFalse: true,
+                firesWhenConditionFalse,
                 exceptionType: null,
-                ColumnsOfIf(conditional, GuardKind.Skip, firesWhenConditionFalse: true, statementAfter: null),
+                ColumnsOfIf(conditional, GuardKind.Skip, firesWhenConditionFalse, statementAfter: null),
                 narrowingOnly: true);
         }
 
-        private bool IsBare(IConditionalOperation conditional) =>
-            IsEmptyOrUnrecordedCountBranch(conditional.WhenFalse)
-            && SkipExitOf(conditional.WhenTrue) is null;
+        // The one side of an if that does something, where the other side does nothing and neither one leaves.
+        private IOperation? BareBranchOf(IConditionalOperation conditional)
+        {
+            if (IsEmptyOrUnrecordedCountBranch(conditional.WhenFalse))
+            {
+                return SkipExitOf(conditional.WhenTrue) is null ? conditional.WhenTrue : null;
+            }
+
+            return conditional.WhenFalse is { } other and not IConditionalOperation
+                && SkipExitOf(other) is null
+                && ExitOf(other) is null
+                && IsEmptyOrUnrecordedCountBranch(conditional.WhenTrue)
+                    ? other
+                    : null;
+        }
 
         private bool IsEmptyOrUnrecordedCountBranch(IOperation? branch)
         {
