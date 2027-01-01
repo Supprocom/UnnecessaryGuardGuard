@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -57,7 +58,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly ConditionalWeakTable<IOperation, ImmutableDictionary<ILocalSymbol, ImmutableArray<IOperation>>> LocalWritesByBody = new();
 
-        private static readonly ConditionalWeakTable<Compilation, Lazy<HashSet<ISymbol>>> FieldsWrittenLater = new();
+        private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, bool>> FieldsWrittenLater = new();
 
         private static readonly ImmutableDictionary<ILocalSymbol, ImmutableArray<IOperation>> EmptyLocalWrites =
             ImmutableDictionary.Create<ILocalSymbol, ImmutableArray<IOperation>>(SymbolEqualityComparer.Default);
@@ -283,34 +284,22 @@ namespace UnnecessaryGuardGuard.Guards
         // A field some code outside a constructor writes, or what a call that isn't pure answers.
         private static bool CanChangeBetweenCalls(IOperation node, Compilation compilation, ISymbolFacts? symbolFacts) => node switch
         {
-            IFieldReferenceOperation field => FieldsWrittenLater.GetValue(compilation, static key => new Lazy<HashSet<ISymbol>>(() => CollectFieldsWrittenLater(key)))
-                .Value.Contains(field.Field.OriginalDefinition),
+            IFieldReferenceOperation field => IsWrittenLater(compilation, field.Field),
             IInvocationOperation { TargetMethod: { ReturnsVoid: false } target } =>
                 !FactCalls.IsOperationTable(target.OriginalDefinition) && symbolFacts?.IsPure(target.OriginalDefinition) != true,
             _ => false,
         };
 
-        private static HashSet<ISymbol> CollectFieldsWrittenLater(Compilation compilation)
-        {
-            var fields = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            foreach (var tree in compilation.SyntaxTrees)
-            {
-                if (CompilationModels.Of(compilation, tree).GetOperation(tree.GetRoot()) is not { } root)
-                {
-                    continue;
-                }
+        // A write in a constructor of the field's own type sets up the object; any other write changes it later.
+        private static bool IsWrittenLater(Compilation compilation, IFieldSymbol field) =>
+            FieldsWrittenLater.GetValue(compilation, static _ => new ConcurrentDictionary<ISymbol, bool>(SymbolEqualityComparer.Default))
+                .GetOrAdd(field.OriginalDefinition, key => SymbolReads.ReferencesTo(compilation, key)
+                    .Any(name => FixedMembers.IsWritten(compilation, name) && !IsInOwnConstructor(compilation, name, key.ContainingType)));
 
-                foreach (var write in StateWrites.Of(root, null))
-                {
-                    if (write.Symbol is IFieldSymbol && !write.Node.Syntax.Ancestors().OfType<ConstructorDeclarationSyntax>().Any())
-                    {
-                        fields.Add(write.Symbol.OriginalDefinition);
-                    }
-                }
-            }
-
-            return fields;
-        }
+        private static bool IsInOwnConstructor(Compilation compilation, SimpleNameSyntax name, INamedTypeSymbol owner) =>
+            name.Ancestors().OfType<ConstructorDeclarationSyntax>().FirstOrDefault() is { } constructor
+            && CompilationModels.Of(compilation, constructor.SyntaxTree).GetDeclaredSymbol(constructor) is { } declared
+            && SymbolEqualityComparer.Default.Equals(declared.ContainingType.OriginalDefinition, owner.OriginalDefinition);
 
         private static IOperation? BareReturnedValue(IOperation branch) =>
             branch switch
