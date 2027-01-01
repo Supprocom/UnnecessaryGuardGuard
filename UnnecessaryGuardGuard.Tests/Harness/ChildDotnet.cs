@@ -31,11 +31,19 @@ namespace UnnecessaryGuardGuard.Tests.Harness
 
         private static readonly string[] LocatorVariables = { "MSBUILD_EXE_PATH", "MSBuildExtensionsPath", "MSBuildSDKsPath" };
 
+        // What sends a child dotnet, or its SDK resolver, to another installation than the one this run uses.
+        private static readonly string[] OtherInstallationVariables =
+        {
+            "DOTNET_ROOT_X64", "DOTNET_ROOT_X86", "DOTNET_ROOT_ARM64", "DOTNET_ROOT(x86)",
+            "DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR", "DOTNET_MSBUILD_SDK_RESOLVER_SDKS_DIR", "DOTNET_MSBUILD_SDK_RESOLVER_SDKS_VER",
+        };
+
         private static readonly JsonSerializerOptions GlobalJsonOptions = new() { WriteIndented = true };
 
         /// <summary>
         /// Every <c>dotnet</c> the test process starts, the ones the CLI under test starts among them, inherits these: no MSBuild
-        /// server, no MSBuild node that outlives its build, and the compiler server of this test run (<see cref="TestCompilerServer"/>).
+        /// server, no MSBuild node that outlives its build, the compiler server of this test run (<see cref="TestCompilerServer"/>) and
+        /// the SDK and host of the run (<see cref="UseTheRunningSdk"/>).
         /// Set before any test runs, so no build sees them change.
         /// </summary>
         [ModuleInitializer]
@@ -44,12 +52,33 @@ namespace UnnecessaryGuardGuard.Tests.Harness
             Environment.SetEnvironmentVariable("DOTNET_CLI_USE_MSBUILD_SERVER", "0");
             Environment.SetEnvironmentVariable("MSBUILDDISABLENODEREUSE", "1");
             TestCompilerServer.Claim();
+            UseTheRunningSdk();
 
             // What every dotnet start and restore would do over the network or on the side, and no test is about.
             Environment.SetEnvironmentVariable("DOTNET_CLI_TELEMETRY_OPTOUT", "1");
             Environment.SetEnvironmentVariable("DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE", "1");
             Environment.SetEnvironmentVariable("DOTNET_NOLOGO", "1");
             Environment.SetEnvironmentVariable("NuGetAudit", "false");
+        }
+
+        // A dotnet command takes its SDK from the global.json of its working directory or above, not of the project it is given. This
+        // process therefore works in a folder that pins the running SDK, which every child without a working directory of its own
+        // inherits, and finds the running host first on PATH.
+        private static void UseTheRunningSdk()
+        {
+            var sdk = MsBuildRegistration.SdkDirectory;
+            var pinned = Path.Combine(AppContext.BaseDirectory, "sdk-" + TestCompilerServer.SdkVersionFromDirectory(sdk));
+            WriteSdkGlobalJson(pinned);
+            Environment.CurrentDirectory = pinned;
+
+            var root = Path.GetFullPath(Path.Combine(sdk, "..", ".."));
+            Environment.SetEnvironmentVariable("PATH", root + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
+            Environment.SetEnvironmentVariable("DOTNET_ROOT", root);
+            Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Path.Combine(root, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
+            foreach (var name in OtherInstallationVariables)
+            {
+                Environment.SetEnvironmentVariable(name, null);
+            }
         }
 
         /// <summary>
