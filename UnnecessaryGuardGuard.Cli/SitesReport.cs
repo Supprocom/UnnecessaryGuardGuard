@@ -199,7 +199,7 @@ namespace UnnecessaryGuardGuard.Cli
         {
             var root = Path.GetDirectoryName(path) ?? string.Empty;
             var prepared = reusedPrepared
-                ?? await WorkspaceReport.PrepareProjectsAsync(solution, ordered, properties, forceTargets: true, needTfmByProject: null, cancellationToken).ConfigureAwait(false);
+                ?? await WorkspaceReport.PrepareProjectsAsync(solution, ordered, properties, forceTargets: true, needTfmByProject: null, ProcessRunner.FolderOf(path), cancellationToken).ConfigureAwait(false);
             var visitedFiles = new HashSet<string>(StringComparer.Ordinal);
             var failures = new List<string>();
             var targets = new List<(string ProjectName, PreparedWorkspaceProject Ready)>();

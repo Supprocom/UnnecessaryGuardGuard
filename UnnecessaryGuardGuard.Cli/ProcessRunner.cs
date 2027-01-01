@@ -17,10 +17,11 @@ namespace UnnecessaryGuardGuard.Cli
         /// <summary>
         /// Runs the process to the end and returns its exit code. Output and error lines go to <paramref name="output"/> in arrival order.
         /// <paramref name="environment"/> is set for the child alone; the environment of this process is never changed (a build running beside it would inherit the change).
+        /// The child starts in <paramref name="workingDirectory"/>, where a child dotnet looks for its global.json.
         /// </summary>
-        public static async Task<int> RunAsync(string fileName, IEnumerable<string> arguments, TextWriter output, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? environment = null)
+        public static async Task<int> RunAsync(string fileName, IEnumerable<string> arguments, TextWriter output, CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? environment = null, string? workingDirectory = null)
         {
-            var info = StartInfo(fileName, arguments, environment);
+            var info = StartInfo(fileName, arguments, environment, workingDirectory);
             var synchronized = TextWriter.Synchronized(output);
             using var process = new Process { StartInfo = info };
             process.OutputDataReceived += (_, e) => WriteLine(synchronized, e.Data);
@@ -34,8 +35,11 @@ namespace UnnecessaryGuardGuard.Cli
             return process.ExitCode;
         }
 
+        /// <summary>The folder of a solution or project: the path itself when it is a folder, otherwise the one that holds the file.</summary>
+        internal static string FolderOf(string path) => Directory.Exists(path) ? path : Path.GetDirectoryName(path) ?? path;
+
         /// <summary>How a child is started: its output redirected, this process's MSBuildLocator variables left out.</summary>
-        internal static ProcessStartInfo StartInfo(string fileName, IEnumerable<string> arguments, IReadOnlyDictionary<string, string>? environment)
+        internal static ProcessStartInfo StartInfo(string fileName, IEnumerable<string> arguments, IReadOnlyDictionary<string, string>? environment, string? workingDirectory = null)
         {
             var info = new ProcessStartInfo(fileName)
             {
@@ -43,6 +47,11 @@ namespace UnnecessaryGuardGuard.Cli
                 RedirectStandardError = true,
                 UseShellExecute = false,
             };
+            if (workingDirectory is not null)
+            {
+                info.WorkingDirectory = workingDirectory;
+            }
+
             foreach (var argument in arguments)
             {
                 info.ArgumentList.Add(argument);
