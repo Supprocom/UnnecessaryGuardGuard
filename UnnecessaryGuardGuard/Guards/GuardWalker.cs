@@ -997,7 +997,7 @@ namespace UnnecessaryGuardGuard.Guards
                 && OutermostLoopOf(conditional) is { } topLoop
                 && !LoopWritesExternalState(topLoop)
                 && StatementsAfter(topLoop).FirstOrDefault() is { } afterLoop
-                && (IsBareBoolReturn(afterLoop, expected: true) || AlwaysThrows(afterLoop, out_));
+                && (IsBareBoolReturn(afterLoop, expected: true) || AlwaysThrows(afterLoop, out _));
         }
 
         private static bool IsBareBoolReturn(IOperation operation, bool expected) =>
@@ -2890,7 +2890,7 @@ namespace UnnecessaryGuardGuard.Guards
                     && helperBody is not null
                     && helperBody.DescendantsAndSelf().OfType<IConditionalOperation>().Any(guard =>
                         guard.Condition.DescendantsAndSelf().OfType<INegatedPatternOperation>().Any()
-                        && AlwaysThrows(guard.WhenTrue, out_)))
+                        && AlwaysThrows(guard.WhenTrue, out _)))
                 {
                     return true;
                 }
@@ -3427,7 +3427,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (stmt is IReturnOperation { Kind: OperationKind.Return }
                     || stmt is IBranchOperation { BranchKind: BranchKind.Break }
-                    || AlwaysThrows(stmt, out_))
+                    || AlwaysThrows(stmt, out _))
                 {
                     return true;
                 }
@@ -6530,7 +6530,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             foreach (var statement in statementsAfter)
             {
-                if (AlwaysThrows(statement, outvar exceptionType))
+                if (AlwaysThrows(statement, out var exceptionType))
                 {
                     return (statement, new ExitInfo(GuardKind.Refuse, exceptionType));
                 }
