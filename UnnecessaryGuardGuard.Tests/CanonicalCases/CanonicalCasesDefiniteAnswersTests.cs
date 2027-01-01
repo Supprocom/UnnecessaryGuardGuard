@@ -205,6 +205,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public static Saved? Read(string json) => System.Text.Json.JsonSerializer.Deserialize<Saved>(json);
                     public static string Write(Saved saved) => System.Text.Json.JsonSerializer.Serialize(saved);
+                    public static void Wait(Saved saved) => System.Threading.Thread.Sleep(saved.Step);
                 }
                 // END_CITED
             }
@@ -230,6 +231,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 public static class Store
                 {
                     public static Saved? Read(string json) => System.Text.Json.JsonSerializer.Deserialize<Saved>(json);
+                    public static void Wait(Saved saved) => System.Threading.Thread.Sleep(saved.Step);
                 }
                 // END_CITED
             }
