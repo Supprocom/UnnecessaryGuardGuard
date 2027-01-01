@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
 using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Typing
@@ -32,8 +33,13 @@ namespace UnnecessaryGuardGuard.Typing
             _kinds = kinds;
         }
 
-        /// <summary>True when every use of the member is a call this compilation shows.</summary>
-        public bool IsCalledHere(ISymbol member) => _seen.GetOrAdd(member.OriginalDefinition, IsSeen);
+        /// <summary>
+        /// True when every use of the member is a call this compilation shows. Code outside can call what it can reach, so the calls
+        /// here are not all the calls of such a member.
+        /// </summary>
+        public bool IsCalledHere(ISymbol member) =>
+            !FactContext.IsReachableFromOutside(member, _state.Facts.HasInternalsVisibleTo)
+            && _seen.GetOrAdd(member.OriginalDefinition, IsSeen);
 
         /// <summary>What a call or a property read passes on and the value it passes it of; null when it isn't a wrapper.</summary>
         public (PassedRead Read, IOperation? Instance)? Passed(IOperation operation)
