@@ -153,7 +153,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2554")]
         public Task CC2554Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2554", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity, Source2554);
+            CanonicalCaseHarness.VerifyAsync("CC-2554", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimitExceptMissingHalf, Source2554);
 
         // CC-2555: Twin of CC-2554 — the helper only keeps the message.
         private const string Source2555 =
@@ -254,7 +254,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2557")]
         public Task CC2557Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2557", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentReplace, Source2557, isPackable: true);
+            CanonicalCaseHarness.VerifyAsync("CC-2557", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2557, isPackable: true);
 
         // CC-2558: past the input depth, a field that a method writes is still an input.
         private const string Source2558 =

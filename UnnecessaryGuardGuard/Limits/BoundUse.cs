@@ -218,6 +218,15 @@ namespace UnnecessaryGuardGuard.Limits
                 return result;
             }
 
+            foreach (var holder in DeconstructedInto(symbol).OfType<ISymbol>())
+            {
+                var held = Evaluate(holder, walk, ref cuts);
+                if (held.Kind == BoundKind.Bound)
+                {
+                    return held;
+                }
+            }
+
             BoundAnswer first = default;
             SyntaxTree? lastTree = null;
             SemanticModel? model = null;

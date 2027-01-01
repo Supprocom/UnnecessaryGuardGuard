@@ -726,7 +726,7 @@ namespace UnnecessaryGuardGuard.Guards
             return truths;
         }
 
-        private static IEnumerable<IOperation> PartsOf(IOperation node) =>
+        private static IOperation[] PartsOf(IOperation node) =>
             ValidityTests.StripConversions(node) switch
             {
                 IParenthesizedOperation parenthesized => new[] { parenthesized.Operand },
