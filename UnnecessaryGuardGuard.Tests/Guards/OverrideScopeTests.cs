@@ -17,6 +17,10 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             "        // UGG override: UGG7001\n"
             + "        // Why: the field count of the format\n";
 
+        private const string LiteralLimitOverride =
+            "        // UGG override: UGG7006\n"
+            + "        // Why: the field count of the format\n";
+
         private const string BothOverrides =
             "        // UGG override: UGG7001, UGG3105\n"
             + "        // Why: the field count of the format; skips a line with the wrong field count\n";
@@ -78,9 +82,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Fact]
         public async Task OverridingTheLimitsErrorOfATracedGuardLeavesItTracedAsync()
         {
-            var outcome = await RunAsync(Source(LimitsOverride, "_counted++;")).ConfigureAwait(true);
-            // The skip is counted, so the limit is traced and there is no UGG7001: the override that names it is stale.
-            Assert.True(outcome.Diagnostics is ["UGG3004 Warning"], "(c) " + outcome.Text);
+            var outcome = await RunAsync(Source(LiteralLimitOverride, "_counted++;")).ConfigureAwait(true);
+            // The skip is counted, so the limit is traced: what is left is its number in the code (UGG7006), which the override covers.
+            Assert.True(outcome.Diagnostics.Length == 0, "(c) " + outcome.Text);
             Assert.True(outcome.StatusOf("UGG3105").StartsWith("traced", StringComparison.Ordinal), "(c) " + outcome.Text);
         }
 
