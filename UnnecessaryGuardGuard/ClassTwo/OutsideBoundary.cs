@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.ClassOne;
+using UnnecessaryGuardGuard.Contracts;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
@@ -521,7 +522,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static MemberTest? TryExtractMemberTest(GuardSite guard, ITypeSymbol type, ISymbol member)
         {
-            if (guard.FiresWhenConditionFalse || guard.FireConditionParts.Length != 1 || TypeOfMember(member) is not { } memberType)
+            if (guard.FiresWhenConditionFalse || guard.FireConditionParts.Length != 1 || ContractChecker.TypeOf(member) is not { } memberType)
             {
                 return null;
             }
@@ -625,14 +626,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
                 BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
                 _ => kind,
-            };
-
-        private static ITypeSymbol? TypeOfMember(ISymbol member) =>
-            member switch
-            {
-                IFieldSymbol field => field.Type,
-                IPropertySymbol property => property.Type,
-                _ => null,
             };
 
         private static IOperation RootOf(IOperation operation)

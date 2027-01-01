@@ -344,7 +344,7 @@ namespace UnnecessaryGuardGuard.Contracts
             (facts is { Cuts: not DialCuts.None } ? " (" + DialCutNames.Describe(facts.Cuts) + ")" : string.Empty)
             + (value is not null && _state.Facts.HelperChainPassesDepth(value, functionRoot) ? "; " + NonFiniteProof.HelperDepthReason(_state.Facts) : string.Empty);
 
-        private static ITypeSymbol? TypeOf(ISymbol member) =>
+        internal static ITypeSymbol? TypeOf(ISymbol member) =>
             member switch
             {
                 IFieldSymbol field => field.Type,

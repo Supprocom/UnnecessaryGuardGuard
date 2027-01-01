@@ -153,14 +153,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return null;
         }
 
-        private static IMethodSymbol? FunctionSymbolOf(IOperation function, ISymbol owner) =>
-            function switch
-            {
-                IAnonymousFunctionOperation lambda => lambda.Symbol,
-                ILocalFunctionOperation local => local.Symbol,
-                _ => owner as IMethodSymbol,
-            };
-
         private static void AddLoopAsked(Dictionary<IOperation, List<IOperation>> askedByFunction, IOperation function, GuardSite guard, ILoopOperation loop)
         {
             if (!askedByFunction.TryGetValue(function, out List<IOperation>? list))
@@ -190,7 +182,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static MethodFacts? CreateCurrentFacts(IOperation function, ISymbol owner, UggCompilationState state, IReadOnlyList<IOperation>? asked)
         {
-            if (FunctionSymbolOf(function, owner) is not { } symbol)
+            if (ClassOneArea.FunctionSymbolOf(function, owner) is not { } symbol)
             {
                 return null;
             }

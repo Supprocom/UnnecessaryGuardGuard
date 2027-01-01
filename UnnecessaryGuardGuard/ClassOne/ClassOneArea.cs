@@ -1226,7 +1226,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             public bool ReportsAs(bool onSharedFacts) => !NamesRoutes || OnSharedFacts == onSharedFacts;
         }
 
-        private static IMethodSymbol? FunctionSymbolOf(IOperation function, ISymbol owner) =>
+        internal static IMethodSymbol? FunctionSymbolOf(IOperation function, ISymbol owner) =>
             function switch
             {
                 IAnonymousFunctionOperation lambda => lambda.Symbol,
