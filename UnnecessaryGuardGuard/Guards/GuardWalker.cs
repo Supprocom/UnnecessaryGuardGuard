@@ -2995,6 +2995,11 @@ namespace UnnecessaryGuardGuard.Guards
             if (whenNull is not null)
             {
                 var columns = SiteColumnRules.OfCoalesce(_model.Compilation, coalesce, whenNull, _returnType, _isPackable);
+                if (IsCallOnKnowns(whenNull))
+                {
+                    columns = columns with { Value = "constant" };
+                }
+
                 if (!string.Equals(columns.Value, "computed", StringComparison.Ordinal))
                 {
                     AddGuard(
@@ -5639,6 +5644,12 @@ namespace UnnecessaryGuardGuard.Guards
                     return true;
             }
         }
+
+        // A call on compile-time knowns, through methods that read nothing else, answers the same every time: as a default it is a constant.
+        private bool IsCallOnKnowns(IOperation value) =>
+            value is IInvocationOperation
+            && IsHardcodedValue(value)
+            && value.DescendantsAndSelf().OfType<IInvocationOperation>().All(call => _symbolFacts?.IsPure(call.TargetMethod) == true);
 
         // "x ?? 0": the right side is a hardcoded default, so the replace is a loss by rule.
         private bool IsHardcodedDefaultCoalesce(IOperation operation) =>
