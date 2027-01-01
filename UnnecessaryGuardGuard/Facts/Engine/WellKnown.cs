@@ -232,6 +232,14 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 || (ResolveAssemblyType(assembly, secondName) is { } second && SymbolEqualityComparer.Default.Equals(definition, second)));
 
         /// <summary>
+        /// True when the type is the named type of a package that isn't part of .NET: what the assembly that declares it resolves the name to.
+        /// </summary>
+        public static bool IsPackageType(ITypeSymbol type, string metadataName) =>
+            type.OriginalDefinition is { ContainingAssembly: { } assembly } definition
+            && ResolveAssemblyType(assembly, metadataName) is { } known
+            && SymbolEqualityComparer.Default.Equals(definition, known);
+
+        /// <summary>
         /// True when the type is one of the named types of the assembly that declares it (a referenced assembly, never the analysed code):
         /// the type equals what that assembly resolves the metadata name to (a generic one by its definition). For when no compilation is at hand.
         /// </summary>

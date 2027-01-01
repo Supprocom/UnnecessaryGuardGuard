@@ -479,7 +479,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
             return paths
                 .Distinct(StringComparer.Ordinal)
-                .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+                .Select(SharedImages.ReferenceOf)
                 .ToImmutableArray();
         }
 

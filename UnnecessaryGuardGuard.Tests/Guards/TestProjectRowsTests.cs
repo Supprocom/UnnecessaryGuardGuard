@@ -161,7 +161,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 ExtraReferences = new[] { typeof(FactAttribute), typeof(Assert), typeof(Xunit.Sdk.IMessageSink) }
                     .Select(type => type.Assembly.Location)
                     .Distinct(StringComparer.Ordinal)
-                    .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+                    .Select(SharedImages.ReferenceOf)
                     .ToImmutableArray(),
             };
 

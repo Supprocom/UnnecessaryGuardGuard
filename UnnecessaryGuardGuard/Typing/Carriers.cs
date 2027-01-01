@@ -36,8 +36,9 @@ namespace UnnecessaryGuardGuard.Typing
             "System.Text.Json.Nodes.JsonNode",
             "System.Xml.XmlNode",
             "System.Xml.Linq.XNode",
-            "YamlDotNet.RepresentationModel.YamlNode",
         };
+
+        private const string YamlNode = "YamlDotNet.RepresentationModel.YamlNode";
 
         private readonly ConcurrentDictionary<ITypeSymbol, CarrierKind> _cache = new(SymbolEqualityComparer.Default);
 
@@ -84,7 +85,8 @@ namespace UnnecessaryGuardGuard.Typing
 
             for (var current = named; current is not null; current = current.BaseType)
             {
-                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(current, DocumentBaseNames))
+                if (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(current, DocumentBaseNames)
+                    || UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsPackageType(current, YamlNode))
                 {
                     return CarrierKind.Document;
                 }

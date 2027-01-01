@@ -844,7 +844,7 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
 
         private static ImmutableArray<MetadataReference> OwnReferences()
             => OwnReferencePaths.Value
-                .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+                .Select(SharedImages.ReferenceOf)
                 .ToImmutableArray();
 
         private static CSharpCompilation Compile(IEnumerable<SyntaxTree> trees)

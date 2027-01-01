@@ -309,7 +309,7 @@ namespace UnnecessaryGuardGuard.Tests.Harness
 
         private static ImmutableArray<MetadataReference> LoadFrameworkReferences() =>
             FrameworkReferencePaths.Value
-                .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+                .Select(SharedImages.ReferenceOf)
                 .ToImmutableArray();
     }
 }

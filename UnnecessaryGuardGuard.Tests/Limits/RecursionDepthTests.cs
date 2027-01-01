@@ -227,7 +227,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             members.Append("private static readonly List<int> Sink = new List<int>();\npublic void Run(Settings s) { M1(s.Max); }\n");
             for (int i = 1; i < methods; i++)
             {
-                members.Append(System.Globalization.CultureInfo.InvariantCulture, $"private void M{i}(int x) {{ M{i + 1}(x + 1); }}\n");
+                members.Append(System.Globalization.CultureInfo.InvariantCulture, $"private void M{i}(int x) {{ Sink.Add(x); M{i + 1}(x); }}\n");
             }
 
             members.Append(System.Globalization.CultureInfo.InvariantCulture, $"private void M{methods}(int x) {{ for (int i = 0; i < x; i++) {{ Sink.Add(i); }} }}\n");

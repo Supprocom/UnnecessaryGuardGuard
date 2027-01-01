@@ -54,7 +54,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         {
             var cancellation = TestContext.Current.CancellationToken;
             const string Source = "using System.Diagnostics; public class C { public void M() { Trace.WriteLine(\"t\"); Debug.WriteLine(\"d\"); } }";
-            var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path)).ToList();
+            var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(SharedImages.ReferenceOf).ToList();
             var tree = CSharpSyntaxTree.ParseText(Source, new CSharpParseOptions(LanguageVersion.Latest).WithPreprocessorSymbols("TRACE"), cancellationToken: cancellation);
             var compilation = CSharpCompilation.Create("t", new[] { tree }, references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             var model = compilation.GetSemanticModel(tree);

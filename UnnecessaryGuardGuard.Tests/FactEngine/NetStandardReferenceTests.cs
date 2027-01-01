@@ -344,7 +344,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
             var packages = Environment.GetEnvironmentVariable("NUGET_PACKAGES")
                 ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
             var folder = Path.Combine(packages, "netstandard.library", "2.0.3", "build", "netstandard2.0", "ref");
-            return Directory.GetFiles(folder, "*.dll").Select(path => (MetadataReference)MetadataReference.CreateFromFile(path)).ToArray();
+            return Directory.GetFiles(folder, "*.dll").Select(SharedImages.ReferenceOf).ToArray();
         }
     }
 }

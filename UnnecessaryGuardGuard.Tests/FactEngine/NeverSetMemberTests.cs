@@ -399,7 +399,7 @@ namespace UnnecessaryGuardGuard.Tests.FactEngine
                 .Where(System.IO.Directory.Exists)
                 .Take(1)
                 .SelectMany(static folder => System.IO.Directory.GetFiles(folder, "Microsoft.*.dll"))
-                .Select(static file => (Microsoft.CodeAnalysis.MetadataReference)Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(file))
+                .Select(SharedImages.ReferenceOf)
                 .ToArray();
             Assert.NotEmpty(references);
             var options = new HarnessOptions { ExtraReferences = references };

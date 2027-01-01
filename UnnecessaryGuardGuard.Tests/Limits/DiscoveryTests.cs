@@ -34,13 +34,22 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("services.Configure<Probe>(x => { });")]
         [InlineData("b.Bind(c);")]
         [InlineData("b.BindConfiguration(\"k\");")]
+        public Task EachLoaderMakesItsTypeAConfigurationTypeAsync(string statement) => VerifyAsync(Probe + $$"""
+            public void Load({{LoaderParameters}})
+            {
+                {{statement}}
+            }
+            """);
+
+        // What a deserializer loads may be a setting or data, so nothing asks for a trace where the value is used.
+        [Theory]
         [InlineData("var x = d.Deserialize<Probe>(\"\");")]
         [InlineData("var x = d.Deserialize(\"\", typeof(Probe));")]
         [InlineData("var x = JsonSerializer.Deserialize<Probe>(\"{}\") ?? throw new System.InvalidOperationException();")]
         [InlineData("var x = JsonSerializer.Deserialize(\"{}\", typeof(Probe));")]
         [InlineData("var x = JsonSerializer.Deserialize(\"{}\", info) ?? throw new System.InvalidOperationException();")]
         [InlineData("var x = JsonConvert.DeserializeObject<Probe>(\"\");")]
-        public Task EachLoaderMakesItsTypeAConfigurationTypeAsync(string statement) => VerifyAsync(Probe + $$"""
+        public Task EachDeserializerMakesItsTypeAConfigurationTypeAsync(string statement) => VerifyAsync(Probe.Replace("{|UGG7006:p.V|}", "p.V", System.StringComparison.Ordinal) + $$"""
             public void Load({{LoaderParameters}})
             {
                 {{statement}}

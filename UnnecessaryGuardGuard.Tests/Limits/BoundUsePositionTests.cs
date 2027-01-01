@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using UnnecessaryGuardGuard.Limits;
+using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Limits
@@ -56,7 +57,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         private static (CSharpCompilation Compilation, IFieldSymbol[] Constants) Compile()
         {
             var trees = Sources.Select(source => CSharpSyntaxTree.ParseText(source.Text, path: source.Path)).ToArray();
-            var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path));
+            var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(SharedImages.ReferenceOf);
             var compilation = CSharpCompilation.Create("positions", trees, references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             var constants = compilation.GetTypeByMetadataName("C")!.GetMembers().OfType<IFieldSymbol>().ToArray();
             return (compilation, constants);
