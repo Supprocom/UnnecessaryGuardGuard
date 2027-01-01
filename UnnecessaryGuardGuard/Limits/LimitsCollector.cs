@@ -438,7 +438,7 @@ namespace UnnecessaryGuardGuard.Limits
                 var (zeroExempt, zeroUnproven) = ZeroBound(value, origin, isEquality, left.Parent ?? left);
                 if (!allowedKind
                     || zeroExempt
-                    || MatchesDeclaredInRangeContract(value, origin)
+                    || MatchesDeclaredInRangeContract(value, origin) || BitFieldPattern.Is(value.Syntax, boundOperand.Syntax, value.SemanticModel)
                     || DefinedByDotNet(DotNetMeaning.IsDefinedComparison(value, origin, flow, memberBlocks, _state.Compilation, out var comparedParameter, out var comparedLiteral), origin))
                 {
                     return;
