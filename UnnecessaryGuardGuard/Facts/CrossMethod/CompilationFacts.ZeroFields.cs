@@ -201,11 +201,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
         // Native integers have no ranges in the engine, so this is read off the code: a constant that isn't 0, a conversion that keeps a
         // nonzero nonzero, a checked product of two such factors, or a local or parameter that only ever gets one.
+        // Apart from IsNeverZero, so the closure is only allocated when the stack is low.
+        private bool IsNeverZeroOnFreshStack(IOperation root, IOperation factor, HashSet<IParameterSymbol> seen) =>
+            DeepStack.RunOnSufficientStack(() => IsNeverZero(root, factor, seen));
+
         private bool IsNeverZero(IOperation root, IOperation factor, HashSet<IParameterSymbol> seen)
         {
             if (!DeepStack.HasSufficientExecutionStack())
             {
-                return DeepStack.RunOnSufficientStack(() => IsNeverZero(root, factor, seen));
+                return IsNeverZeroOnFreshStack(root, factor, seen);
             }
 
             if (factor.ConstantValue is { HasValue: true, Value: var constant })

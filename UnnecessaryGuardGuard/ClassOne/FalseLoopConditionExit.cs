@@ -297,12 +297,16 @@ namespace UnnecessaryGuardGuard.ClassOne
                 }
             }
 
+            // Apart from Truth, so the closure is only allocated when the stack is low.
+            private (bool MayBeTrue, bool MayBeFalse)? TruthOnFreshStack(IOperation test) =>
+                Analysis.DeepStack.RunOnSufficientStack(() => Truth(test));
+
             // Which values the test can have, or null when it is not one that is read.
             private (bool MayBeTrue, bool MayBeFalse)? Truth(IOperation test)
             {
                 if (!Analysis.DeepStack.HasSufficientExecutionStack())
                 {
-                    return Analysis.DeepStack.RunOnSufficientStack(() => Truth(test));
+                    return TruthOnFreshStack(test);
                 }
 
                 IOperation value = FactContext.Unwrap(test);

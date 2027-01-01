@@ -333,11 +333,15 @@ namespace UnnecessaryGuardGuard.ClassOne
         /// How each way through the statement ends: how often it grew a counter, and whether it left the iteration by
         /// <c>continue</c>. Null when a way through cannot be followed. A way that leaves the method is not listed.
         /// </summary>
+        // Apart from Paths, so the closure is only allocated when the stack is low.
+        private static HashSet<(Growth Grown, bool Left)>? PathsOnFreshStack(IOperation? operation, HashSet<ILocalSymbol> counters) =>
+            DeepStack.RunOnSufficientStack(() => Paths(operation, counters));
+
         private static HashSet<(Growth Grown, bool Left)>? Paths(IOperation? operation, HashSet<ILocalSymbol> counters)
         {
             if (!DeepStack.HasSufficientExecutionStack())
             {
-                return DeepStack.RunOnSufficientStack(() => Paths(operation, counters));
+                return PathsOnFreshStack(operation, counters);
             }
 
             var through = new HashSet<(Growth Grown, bool Left)> { (Growth.None, false) };

@@ -96,11 +96,13 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             // True when the compiler knows the value is not null once the condition has given `result`.
+            bool TellsOnFreshStack(IOperation condition, bool result) => DeepStack.RunOnSufficientStack(() => Tells(condition, result));
+
             bool Tells(IOperation condition, bool result)
             {
                 if (!DeepStack.HasSufficientExecutionStack())
                 {
-                    return DeepStack.RunOnSufficientStack(() => Tells(condition, result));
+                    return TellsOnFreshStack(condition, result);
                 }
 
                 var operation = Unconverted(condition);

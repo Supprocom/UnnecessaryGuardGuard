@@ -127,11 +127,15 @@ namespace UnnecessaryGuardGuard.ClassOne
         private static HashSet<int> Rising(Bounds[] arguments) =>
             new(Enumerable.Range(0, arguments.Length).Where(index => arguments[index].Rises));
 
+        // Apart from Value, so the closure is only allocated when the stack is low.
+        private Bounds? ValueOnFreshStack(IOperation operation, Dictionary<ISymbol, Bounds> values) =>
+            DeepStack.RunOnSufficientStack(() => Value(operation, values));
+
         private Bounds? Value(IOperation operation, Dictionary<ISymbol, Bounds> values)
         {
             if (!DeepStack.HasSufficientExecutionStack())
             {
-                return DeepStack.RunOnSufficientStack(() => Value(operation, values));
+                return ValueOnFreshStack(operation, values);
             }
 
             if (operation.ConstantValue is { HasValue: true, Value: var constant } && ConstantReads.IntegerOfConstant(constant) is { } number)

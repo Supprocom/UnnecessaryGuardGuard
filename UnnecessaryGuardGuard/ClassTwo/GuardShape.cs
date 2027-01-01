@@ -254,11 +254,15 @@ namespace UnnecessaryGuardGuard.ClassTwo
             return true;
         }
 
+        // Apart from Append, so the closure is only allocated when the stack is low.
+        private static bool AppendOnFreshStack(StringBuilder text, IOperation? operation, Func<ISymbol, string?> name) =>
+            Analysis.DeepStack.RunOnSufficientStack(() => Append(text, operation, name));
+
         private static bool Append(StringBuilder text, IOperation? operation, Func<ISymbol, string?> name)
         {
             if (!Analysis.DeepStack.HasSufficientExecutionStack())
             {
-                return Analysis.DeepStack.RunOnSufficientStack(() => Append(text, operation, name));
+                return AppendOnFreshStack(text, operation, name);
             }
 
             if (operation is null)

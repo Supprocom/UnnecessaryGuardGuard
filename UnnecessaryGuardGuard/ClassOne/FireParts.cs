@@ -107,11 +107,15 @@ namespace UnnecessaryGuardGuard.ClassOne
                 new[] { sw.Value }));
         }
 
+        // Apart from Decompose, so the closure is only allocated when the stack is low.
+        private static void DecomposeOnFreshStack(IOperation? operation, bool want, IOperation? shown, ImmutableArray<FirePart>.Builder parts) =>
+            DeepStack.RunOnSufficientStack(() => Decompose(operation, want, shown, parts));
+
         private static void Decompose(IOperation? operation, bool want, IOperation? shown, ImmutableArray<FirePart>.Builder parts)
         {
             if (!DeepStack.HasSufficientExecutionStack())
             {
-                DeepStack.RunOnSufficientStack(() => Decompose(operation, want, shown, parts));
+                DecomposeOnFreshStack(operation, want, shown, parts);
                 return;
             }
 

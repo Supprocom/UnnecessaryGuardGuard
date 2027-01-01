@@ -71,11 +71,15 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return returns > 0;
         }
 
+        // Apart from Picks, so the closure is only allocated when the stack is low.
+        private static bool PicksOnFreshStack(CompilationFacts compilation, IOperation value, HashSet<IMethodSymbol> inProgress) =>
+            Analysis.DeepStack.RunOnSufficientStack(() => Picks(compilation, value, inProgress));
+
         private static bool Picks(CompilationFacts compilation, IOperation value, HashSet<IMethodSymbol> inProgress)
         {
             if (!Analysis.DeepStack.HasSufficientExecutionStack())
             {
-                return Analysis.DeepStack.RunOnSufficientStack(() => Picks(compilation, value, inProgress));
+                return PicksOnFreshStack(compilation, value, inProgress);
             }
 
             IOperation core = FactContext.Unwrap(value);

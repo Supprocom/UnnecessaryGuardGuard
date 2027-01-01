@@ -23,7 +23,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             if (!Analysis.DeepStack.HasSufficientExecutionStack())
             {
-                return Analysis.DeepStack.RunOnSufficientStack(() => OperandsOf(condition));
+                return OperandsOfOnFreshStack(condition);
             }
 
             IOperation operation = Strip(condition);
@@ -88,7 +88,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             if (!Analysis.DeepStack.HasSufficientExecutionStack())
             {
-                return Analysis.DeepStack.RunOnSufficientStack(() => Excludes(facts, state, condition, truth));
+                return ExcludesOnFreshStack(facts, state, condition, truth);
             }
 
             IOperation operation = Strip(condition);
@@ -123,7 +123,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         {
             if (!Analysis.DeepStack.HasSufficientExecutionStack())
             {
-                return Analysis.DeepStack.RunOnSufficientStack(() => Deciding(facts, state, condition, truth));
+                return DecidingOnFreshStack(facts, state, condition, truth);
             }
 
             if (!Excludes(facts, state, condition, truth))
@@ -148,6 +148,16 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return OperandsOf(operation);
             }
         }
+
+        // Apart from the walkers, so their closures are only allocated when the stack is low.
+        private static IEnumerable<IOperation> OperandsOfOnFreshStack(IOperation condition) =>
+            Analysis.DeepStack.RunOnSufficientStack(() => OperandsOf(condition));
+
+        private static bool ExcludesOnFreshStack(MethodFacts facts, FactState state, IOperation condition, bool truth) =>
+            Analysis.DeepStack.RunOnSufficientStack(() => Excludes(facts, state, condition, truth));
+
+        private static IEnumerable<IOperation>? DecidingOnFreshStack(MethodFacts facts, FactState state, IOperation condition, bool truth) =>
+            Analysis.DeepStack.RunOnSufficientStack(() => Deciding(facts, state, condition, truth));
 
         private static IEnumerable<IOperation> Both(MethodFacts facts, FactState state, IBinaryOperation logical, bool truth) =>
             (Deciding(facts, state, logical.LeftOperand, truth) ?? OperandsOf(logical.LeftOperand))

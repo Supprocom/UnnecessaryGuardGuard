@@ -72,7 +72,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             {
                 if (!DeepStack.HasSufficientExecutionStack())
                 {
-                    return DeepStack.RunOnSufficientStack(() => IsZero(value, inInitializer));
+                    return IsZeroOnFreshStack(value, inInitializer);
                 }
 
                 // UGG override: UGG7001
@@ -97,6 +97,10 @@ namespace UnnecessaryGuardGuard.ClassOne
                         return false;
                 }
             }
+
+            // Apart from IsZero, so the closure is only allocated when the stack is low.
+            private bool IsZeroOnFreshStack(IOperation value, bool inInitializer) =>
+                DeepStack.RunOnSufficientStack(() => IsZero(value, inInitializer));
 
             private bool IsZeroResult(IBinaryOperation binary, bool inInitializer) =>
                 binary.OperatorKind switch
@@ -228,7 +232,10 @@ namespace UnnecessaryGuardGuard.ClassOne
             private static bool KeepsMask(IOperation value, int ordinal) =>
                 DeepStack.HasSufficientExecutionStack()
                     ? KeepsMaskHere(value, ordinal)
-                    : DeepStack.RunOnSufficientStack(() => KeepsMaskHere(value, ordinal));
+                    : KeepsMaskOnFreshStack(value, ordinal);
+
+            private static bool KeepsMaskOnFreshStack(IOperation value, int ordinal) =>
+                DeepStack.RunOnSufficientStack(() => KeepsMaskHere(value, ordinal));
 
             private static bool KeepsMaskHere(IOperation value, int ordinal) =>
                 value switch
