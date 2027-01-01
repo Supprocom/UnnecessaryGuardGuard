@@ -20,13 +20,15 @@ namespace UnnecessaryGuardGuard.Tests.Cli
         private const string MaskKept = "public static class C { public static int M(int word, int count) { var low = word & 0xffff; return low + count; } }";
 
         [Fact]
-        public async Task AComparedMaskAgainstANamedConstantIsNoLimitAsync()
+        public async Task OfAMaskedComparisonTheNamedConstantIsReportedAndTheMaskIsNotAsync()
         {
             const string Source = "public static class C { private const ulong ExponentMask = 0x7ff0000000000000ul; public static bool M(ulong bits) => (bits & 0x7ffffffffffffffful) > ExponentMask; }";
 
             var diagnostics = await AnalyzerHarness.RunAsync(Source).ConfigureAwait(true);
 
-            Assert.DoesNotContain(diagnostics, d => d.Id.StartsWith("UGG7", StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
+            var finding = Assert.Single(diagnostics, d => d.Id.StartsWith("UGG7", StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning);
+            var mask = new TextSpan(Source.IndexOf("0x7fff", StringComparison.Ordinal), "0x7ffffffffffffffful".Length);
+            Assert.False(finding.Location.SourceSpan.IntersectsWith(mask));
         }
 
         [Fact]

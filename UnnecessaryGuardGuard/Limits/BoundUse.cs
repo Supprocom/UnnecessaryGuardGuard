@@ -939,16 +939,10 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            if (BitFieldPattern.Is(other, node, model))
-            {
-                return false;
-            }
-
             if (walk.Reach == Reach.Direct)
             {
                 return true;
             }
-
 
             return !IsFixed(other, model) && (StandsAsALimit(walk) || position is "loop" or "refusal");
         }

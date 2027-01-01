@@ -35,16 +35,15 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.Equal(expectedBound, await TextOfAsync(finding).ConfigureAwait(true));
         }
 
-        // `> field` asks whether all of the mask's upper bits are set; `> 0x10` cuts off in the middle of what the mask lets through.
+        // The number the masked value is ordered against is a bound like any other (MB-4), a field of a format too.
         [Theory]
-        [InlineData("static bool M(ulong bits) => (bits & 0x7ffffffffffffffful) > 0x7ff0000000000000ul;", false)]
-        [InlineData("static bool M(int word) => (word & 0xff) > 0xf0;", false)]
-        [InlineData("static bool M(int word) => (word & 0xff) > 0x10;", true)]
-        [InlineData("static bool M(int word) => (word & 0xff) > 0x70;", true)]
-        public async Task OnlyAllOfTheMasksUpperBitsAreNoBoundAsync(string method, bool fires)
+        [InlineData("static bool M(ulong bits) => (bits & 0x7ffffffffffffffful) > 0x7ff0000000000000ul;", "0x7ff0000000000000ul")]
+        [InlineData("static bool M(int word) => (word & 0xff) > 0xf0;", "0xf0")]
+        [InlineData("static bool M(int word) => (word & 0xff) > 0x10;", "0x10")]
+        public async Task TheNumberAMaskedValueIsOrderedAgainstIsABoundAsync(string method, string bound)
         {
             var (_, limits) = await LimitWarningsAsync(method).ConfigureAwait(true);
-            Assert.Equal(fires, limits.Length != 0);
+            Assert.Equal(bound, await TextOfAsync(Assert.Single(limits)).ConfigureAwait(true));
         }
 
         [Fact]
