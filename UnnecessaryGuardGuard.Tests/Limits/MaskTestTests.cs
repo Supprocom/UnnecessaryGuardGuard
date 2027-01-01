@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("(flags & Mask) is not 0", "")]
         [InlineData("(Mask & flags) == Mask", "")]
         [InlineData("((flags & Mask)) == Mask", "")]
-        [InlineData("(flags & Mask) > 0", "Info: This is 0, where indexes start, a value .NET gives a meaning here; consider whether that meaning is the one you intend.")]
+        [InlineData("(flags & Mask) > 0", "")]
         [InlineData("(flags & Mask) == (Mask & 0x10)", "")]
         public async Task MaskTestIsNoLimitAsync(string condition, string expected)
         {

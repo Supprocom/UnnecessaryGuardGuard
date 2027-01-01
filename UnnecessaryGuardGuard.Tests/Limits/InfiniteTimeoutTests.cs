@@ -22,7 +22,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public static bool M(int t) { return t < System.Threading.Timeout.Infinite; }", Infinite)]
         [InlineData("public static int M(int t) { return System.Math.Min(t, System.Threading.Timeout.Infinite); }", Infinite)]
         [InlineData("public static int M(int t, int limit) { return System.Math.Clamp(t, System.Threading.Timeout.Infinite, limit); }", Infinite)]
-        [InlineData("public static int M(int t) { return t < 0 ? System.Threading.Timeout.Infinite : t; }", "0, where indexes start")]
+        [InlineData("public static int M(int t, int limit) { if (t > limit) { t = System.Threading.Timeout.Infinite; } return t; }", Infinite)]
         public async Task AnInfiniteTimeoutIsNoWarningAndTheDotNetValueIsNamedAsync(string member, string named)
         {
             var source = "public static class C\n{\n    " + member + "\n}\n";
@@ -37,7 +37,26 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         }
 
         [Theory]
-        [InlineData("public static int M(int t, int limit) { if (t > limit) { t = System.Threading.Timeout.Infinite; } return t; }")]
+        [InlineData("public static int M(int t) { return t < 0 ? System.Threading.Timeout.Infinite : t; }")]
+        [InlineData("public static int M(int t) { if (t < 0) t = System.Threading.Timeout.Infinite; return t; }")]
+        public async Task AnInfiniteTimeoutHandedOutAfterACheckIsNamedBesideTheZeroAsync(string member)
+        {
+            var source = "public static class C\n{\n    " + member + "\n}\n";
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(), source).ConfigureAwait(true);
+            var found = all.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal))
+                .Select(d => d.GetMessage(CultureInfo.InvariantCulture))
+                .OrderBy(message => message, StringComparer.Ordinal);
+
+            Assert.Equal(
+                new[]
+                {
+                    "This is 0, where indexes start, a value .NET gives a meaning here; consider whether that meaning is the one you intend.",
+                    "This is " + Infinite + ", a value .NET gives a meaning here; consider whether that meaning is the one you intend.",
+                },
+                found);
+        }
+
+        [Theory]
         [InlineData("public sealed class Cfg { public int T { get; init; } = System.Threading.Timeout.Infinite; }")]
         public async Task AnInfiniteTimeoutThatIsOnlyStoredIsNotAFindingAsync(string member)
         {

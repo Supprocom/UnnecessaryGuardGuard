@@ -643,6 +643,11 @@ namespace UnnecessaryGuardGuard.Limits
                 return LimitReach.Traced;
             }
 
+            if (argument.Parent is IObjectCreationOperation window && BoundPositions.CutOfArray(window) is { } cut && ReferenceEquals(argument.Value, cut.Length))
+            {
+                return Reached(Capped(window, cut.Array, cut.Length, above: true));
+            }
+
             // A TimeSpan made from the limit hands it on to whatever takes the TimeSpan.
             if (WellKnown.IsLibraryType(method.ContainingType, "System.TimeSpan") && argument.Parent is { } made)
             {
@@ -736,16 +741,28 @@ namespace UnnecessaryGuardGuard.Limits
             var takes = IsLinq(method) && method.Name is "Take" or "TakeLast" && !ReferenceEquals(argument.Value, source);
             var cuts = argument.Parameter is { Name: "length" }
                 && (method.ContainingType.SpecialType == SpecialType.System_String
-                    || WellKnown.IsLibraryType(method.ContainingType, "System.MemoryExtensions", "System.Span`1", "System.ReadOnlySpan`1", "System.Memory`1", "System.ReadOnlyMemory`1"));
-            return takes || cuts ? source : null;
+                    || WellKnown.IsLibraryType(method.ContainingType, "System.MemoryExtensions", "System.Span`1", "System.ReadOnlySpan`1", "System.Memory`1", "System.ReadOnlyMemory`1")
+                    || (method.Name is "Copy" && WellKnown.IsLibraryType(method.ContainingType, "System.Array")));
+            var ranges = argument.Parameter is { Name: "count" } && method.Name is "GetRange"
+                && WellKnown.IsLibraryType(method.ContainingType, "System.Collections.Generic.List`1");
+            return takes || cuts || ranges ? source : null;
         }
 
-        private LimitReach Cut(IRangeOperation range) =>
-            range.RightOperand is { } end
-            && range.Parent is IArgumentOperation { Parent: IOperation access }
-            && access.ChildOperations.FirstOrDefault() is { } source
-                ? Reached(Capped(access, source, end, above: true))
+        private LimitReach Cut(IRangeOperation range)
+        {
+            (IOperation Access, IOperation? Source) cut = range.Parent switch
+            {
+                IArrayElementReferenceOperation element => (element, element.ArrayReference),
+                IImplicitIndexerReferenceOperation indexer => (indexer, indexer.Instance),
+                IArgumentOperation { Parent: { } access } => (access, access.ChildOperations.FirstOrDefault()),
+                _ => (range, null),
+            };
+
+            // The end is converted to Index; the number under the conversion is what a check names.
+            return ValidityTests.StripConversions(range.RightOperand) is { } end && cut.Source is { } source
+                ? Reached(Capped(cut.Access, source, end, above: true))
                 : LimitReach.NoMoment;
+        }
 
         private static bool IsLinq(IMethodSymbol method) =>
             WellKnown.IsLibraryType(method.ContainingType, "System.Linq.Enumerable", "System.Linq.Queryable", "System.Linq.AsyncEnumerable");
