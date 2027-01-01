@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -109,7 +110,7 @@ namespace UnnecessaryGuardGuard.Guards
         // An auto property of this source, not overridable: reading or writing it is reading or writing a field.
         private static bool IsStorage(IOperation node) =>
             node is IPropertyReferenceOperation { Property: { IsVirtual: false, IsOverride: false, IsAbstract: false } property }
-            && property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
+            && property.HasBackingFieldIn(node.SemanticModel?.Compilation);
 
         private static bool RunsOtherCode(IOperation node) =>
             node is IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation or IAwaitOperation;

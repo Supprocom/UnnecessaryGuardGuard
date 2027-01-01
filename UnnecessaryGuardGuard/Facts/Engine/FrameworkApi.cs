@@ -6,7 +6,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 {
     /// <summary>
     /// Identity of one framework API by its full symbol (namespace, type, member and parameter types), never by a name or a pattern in one
-    /// (owner rule, 20 Dec: no name decides anything). A symbol declared in source is never the framework's.
+    /// (owner rule, 20 Dec: no name decides anything). Only an assembly signed as .NET's are declares the framework's.
     /// </summary>
     internal static class FrameworkApi
     {
@@ -30,12 +30,12 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         /// <summary>True when the symbol is the framework API with exactly this full symbol.</summary>
         public static bool Is(ISymbol symbol, string fullSymbol) =>
-            !WellKnown.IsWrittenInSource(symbol)
+            DotNetAssemblies.IsSignedAsDotNet(symbol)
             && string.Equals(FullSymbol(symbol), fullSymbol, System.StringComparison.Ordinal);
 
         /// <summary>True when the symbol is one of the framework APIs with exactly these full symbols.</summary>
         public static bool IsAny(ISymbol symbol, params string[] fullSymbols) =>
-            !WellKnown.IsWrittenInSource(symbol)
+            DotNetAssemblies.IsSignedAsDotNet(symbol)
             && fullSymbols.Contains(FullSymbol(symbol), System.StringComparer.Ordinal);
 
         public const string Dictionary = "System.Collections.Generic.Dictionary<TKey, TValue>";

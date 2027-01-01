@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
 
@@ -26,6 +28,26 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         // The answer depends on the reference's path alone, and the question is asked at every member access of a proof.
         private static readonly ConditionalWeakTable<PortableExecutableReference, StrongBox<bool>> ByReference = new();
+
+        // The public key tokens .NET, ASP.NET, the Extensions packages and Roslyn are signed with.
+        private static readonly string[] DotNetKeys = { "7cec85d7bea7798e", "b03f5f7f11d50a3a", "b77a5c561934e089", "cc7b13ffcd2ddd51", "adb9793829ddae60", "31bf3856ad364e35" };
+
+        private static readonly ConditionalWeakTable<IAssemblySymbol, StrongBox<bool>> ByKey = new();
+
+        /// <summary>
+        /// True when the symbol's assembly is signed as .NET's own are: asked where no compilation is at hand to say where the
+        /// reference came from. The key is the assembly's identity, the same for a project reference and for its dll, and a library
+        /// of another maker that declares a type under one of .NET's names doesn't have it.
+        /// </summary>
+        public static bool IsSignedAsDotNet(ISymbol symbol) =>
+            symbol.ContainingAssembly is { } assembly
+            && ByKey.GetValue(assembly, static key => new StrongBox<bool>(HasDotNetKey(key))).Value;
+
+        private static bool HasDotNetKey(IAssemblySymbol assembly)
+        {
+            var token = string.Concat(assembly.Identity.PublicKeyToken.Select(static part => part.ToString("x2", CultureInfo.InvariantCulture)));
+            return DotNetKeys.Contains(token, StringComparer.Ordinal);
+        }
 
         /// <summary>True when the assembly was resolved from a shared framework, a reference pack of one, or the SDK's Roslyn or MSBuild directories.</summary>
         public static bool ShipsWithSdk(Compilation compilation, IAssemblySymbol? assembly)

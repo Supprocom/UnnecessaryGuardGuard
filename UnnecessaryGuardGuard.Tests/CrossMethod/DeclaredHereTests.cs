@@ -151,6 +151,156 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
             Assert.Single(findings, line => line.StartsWith("UGG3105", StringComparison.Ordinal));
         }
 
+        [Fact]
+        public async Task AReferencedGetOnlyPropertyInACheckReadsTheSameForBothReferencesAsync()
+        {
+            var findings = await FindingsOfBothAsync(
+                "namespace Lib { public sealed class Settings { public int Limit { get; } = 3; } }",
+                """
+                using System;
+                using Lib;
+
+                namespace App
+                {
+                    public sealed class Own { public int Limit { get; } = 3; }
+
+                    public static class C
+                    {
+                        public static void Referenced(Settings s, Action step)
+                        {
+                            for (var i = 0; i < 3; i++) { if (s.Limit > 10) throw new InvalidOperationException(); step(); }
+                        }
+
+                        public static void Declared(Own o, Action step)
+                        {
+                            for (var i = 0; i < 3; i++) { if (o.Limit > 10) throw new InvalidOperationException(); step(); }
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Single(findings, line => line.StartsWith("UGG2001", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AReferencedGetOnlyPropertyInAThrowReadsTheSameForBothReferencesAsync()
+        {
+            var findings = await FindingsOfBothAsync(
+                "namespace Lib { public sealed class Settings { public string Text { get; } = \"t\"; } }",
+                """
+                using System;
+                using Lib;
+
+                namespace App
+                {
+                    public sealed class Own { public string Text { get; } = "t"; }
+
+                    public static class C
+                    {
+                        public static void Referenced(Settings s, int n, Action step)
+                        {
+                            for (var i = 0; i < 3; i++) { if (n > 10) throw new InvalidOperationException(s.Text); step(); }
+                        }
+
+                        public static void Declared(Own o, int n, Action step)
+                        {
+                            for (var i = 0; i < 3; i++) { if (n > 10) throw new InvalidOperationException(o.Text); step(); }
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Single(findings, line => line.StartsWith("UGG2001", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task ACatchThatWritesAReferencedPropertyIsJudgedTheSameForBothReferencesAsync()
+        {
+            var findings = await FindingsOfBothAsync(
+                "namespace Lib { public sealed class Tally { public int Count { get; set; } } }",
+                """
+                using System;
+                using Lib;
+
+                namespace App
+                {
+                    public static class C
+                    {
+                        public static string? Run(Tally t, Action step)
+                        {
+                            try { step(); return "ok"; }
+                            catch (Exception) { t.Count = 0; }
+                            return null;
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(findings);
+        }
+
+        [Fact]
+        public async Task AReferencedCollectionsCountIsNeverNegativeForBothReferencesAsync()
+        {
+            var findings = await FindingsOfBothAsync(
+                """
+                using System.Collections;
+                using System.Collections.Generic;
+
+                namespace Lib
+                {
+                    public sealed class Bag : IReadOnlyCollection<int>
+                    {
+                        public int Count => 0;
+                        public IEnumerator<int> GetEnumerator() { yield break; }
+                        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+                    }
+                }
+                """,
+                """
+                using System;
+                using Lib;
+
+                namespace App
+                {
+                    public static class C
+                    {
+                        public static void M(Bag b)
+                        {
+                            if (b.Count < 0) throw new InvalidOperationException();
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.Contains(findings, line => line.StartsWith("UGG1", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task AReferencedTypeUnderADotNetNameIsNotDotNetsForEitherReferenceAsync()
+        {
+            var findings = await FindingsOfBothAsync(
+                "namespace Microsoft.CodeAnalysis { public sealed class SyntaxNode { private int _n; public string? Parent => _n++ > 0 ? null : \"p\"; } }",
+                """
+                using System;
+                using Microsoft.CodeAnalysis;
+
+                namespace App
+                {
+                    public static class C
+                    {
+                        public static void M(SyntaxNode node)
+                        {
+                            if (node.Parent == null) return;
+                            if (node.Parent == null) throw new InvalidOperationException();
+                        }
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.DoesNotContain(findings, line => line.StartsWith("UGG1", StringComparison.Ordinal));
+        }
+
         // The findings of the application with the library as a project reference, which are those with it as a dll.
         private static async Task<string[]> FindingsOfBothAsync(string librarySource, string application)
         {

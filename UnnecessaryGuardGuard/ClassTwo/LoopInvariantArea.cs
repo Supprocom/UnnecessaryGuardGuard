@@ -393,7 +393,8 @@ namespace UnnecessaryGuardGuard.ClassTwo
                         when writes.Writes(field.Field.OriginalDefinition) || (!field.Field.IsReadOnly && writes.HasUnknownCall):
                         return false;
                     case IPropertyReferenceOperation property
-                        when writes.Writes(property.Property) || (!IsGetOnlyAutoProperty(property.Property) && writes.HasUnknownCall):
+                        when writes.Writes(property.Property)
+                            || (writes.HasUnknownCall && (property.Property.SetMethod is not null || !property.Property.HasBackingFieldIn(property.SemanticModel?.Compilation))):
                         return false;
                     case IArrayElementReferenceOperation { ArrayReference.Type: IArrayTypeSymbol array }
                         when writes.WritesArrayElementOf(array.ElementType):
@@ -431,11 +432,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 IPropertyReferenceOperation property => property.Property.OriginalDefinition,
                 _ => null,
             };
-
-        private static bool IsGetOnlyAutoProperty(IPropertySymbol property) =>
-            property.SetMethod is null
-            && property.ContainingType is { } owner
-            && owner.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property.OriginalDefinition));
 
         private static bool ClampCannotThrow(IOperation clampOperation, ILoopOperation loop, Func<MethodFacts?> factsProvider)
         {
