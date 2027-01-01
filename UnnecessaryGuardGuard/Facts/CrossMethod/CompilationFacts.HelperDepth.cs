@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
@@ -87,9 +88,16 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             foreach (var call in CallsInto(values, sources))
             {
                 var helper = call.TargetMethod.OriginalDefinition;
-                if (!seen.Add(helper) || !IsFollowedHelper(helper) || _bodies.BodyOf(helper) is not { } next)
+                if (!seen.Add(helper) || !IsFollowedHelper(helper) || _bodies.BodyOf(helper) is null)
                 {
                     continue;
+                }
+
+                IMethodSymbol end = helper;
+                ImmutableArray<ValueFact> unknown = helper.Parameters.Select(static _ => ValueFact.Top).ToImmutableArray();
+                if (!FollowPassThrough(ref end, ref unknown) || _bodies.BodyOf(end) is not { } next)
+                {
+                    return true;
                 }
 
                 if (depth >= _limits.CrossMethodDepth)
@@ -97,7 +105,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return true;
                 }
 
-                callees.Add((helper, next.Root));
+                callees.Add((end, next.Root));
             }
 
             if (owner is not null)
@@ -107,6 +115,58 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             frames.Push(new ChainFrame(owner, depth, callees));
             return false;
+        }
+
+        // Goes from a helper to the end of the helpers that only pass the call on, in a loop, and gives the arguments that
+        // arrive there. False when they come back to a helper already passed.
+        private bool FollowPassThrough(ref IMethodSymbol helper, ref ImmutableArray<ValueFact> arguments)
+        {
+            var passed = new HashSet<ISymbol>(SymbolEqualityComparer.Default) { helper };
+            while (PassedOnBy(helper) is { } step)
+            {
+                if (!passed.Add(step.Next))
+                {
+                    return false;
+                }
+
+                ImmutableArray<ValueFact> arriving = arguments;
+                arguments = step.From.Select(ordinal => arriving[ordinal]).ToImmutableArray();
+                helper = step.Next;
+            }
+
+            return true;
+        }
+
+        // The helper whose whole body returns one call that hands its own parameters on unchanged, with the ordinal of the
+        // parameter behind each argument of that call.
+        private (IMethodSymbol Next, ImmutableArray<int> From)? PassedOnBy(IMethodSymbol helper)
+        {
+            if (ForwardedReturnOf(helper) is not IInvocationOperation { Instance: null or IInstanceReferenceOperation } call
+                || call.Arguments.IsEmpty)
+            {
+                return null;
+            }
+
+            IMethodSymbol next = call.TargetMethod.OriginalDefinition;
+            if (!IsFollowedHelper(next) || next.ReturnsVoid || next.Parameters.Length != call.Arguments.Length
+                || _bodies.BodyOf(next) is null)
+            {
+                return null;
+            }
+
+            var from = new int[call.Arguments.Length];
+            foreach (IArgumentOperation argument in call.Arguments)
+            {
+                if (argument is not { Parameter: { RefKind: RefKind.None } target, Value: IParameterReferenceOperation { Parameter: var source } }
+                    || !SymbolEqualityComparer.Default.Equals(source.ContainingSymbol, helper))
+                {
+                    return null;
+                }
+
+                from[target.Ordinal] = source.Ordinal;
+            }
+
+            return (next, from.ToImmutableArray());
         }
 
         private static IEnumerable<IOperation> HandedOut(IMethodSymbol helper, IOperation root, Dictionary<ISymbol, IOperation[]> sources) =>

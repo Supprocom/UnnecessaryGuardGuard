@@ -161,14 +161,21 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 return null;
             }
 
-            if (!IsFollowedHelper(definition) || definition.ReturnsVoid
-                || _bodies.BodyOf(definition) is not { } body)
+            if (!IsFollowedHelper(definition) || definition.ReturnsVoid)
+            {
+                return null;
+            }
+
+            // Helpers that only pass the call on are no level. A chain of them that comes back on itself is unfinished.
+            IMethodSymbol end = definition;
+            System.Collections.Immutable.ImmutableArray<ValueFact> passed = arguments;
+            if (!FollowPassThrough(ref end, ref passed) || _bodies.BodyOf(end) is not { } body)
             {
                 return null;
             }
 
             // A helper deeper than the setting isn't followed. A proof that needed it is unfinished: see HelperChainPassesDepth.
-            if (DepthReached(definition))
+            if (DepthReached(end))
             {
                 return null;
             }
@@ -181,7 +188,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             SolveReceipt.Builder? outerSolveReceipt = ReferenceEquals(backingFacts, this) ? SolveReceipt.Current : null;
             using SolveReceipt.Scope suspendedSolve = SolveReceipt.Suspend();
-            ValueFact? result = EvaluateEligibleCall(definition, body, arguments, backingFacts, returnInfo);
+            ValueFact? result = EvaluateEligibleCall(end, body, passed, backingFacts, returnInfo);
             outerSolveReceipt?.RecordCall(definition, arguments, result);
             return result;
         }
