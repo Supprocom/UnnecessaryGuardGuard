@@ -34,6 +34,9 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Dictionary<IOperation, bool> _tracedBranches = new();
         private readonly Dictionary<IOperation, ImmutableArray<IOperation>> _steppers = new();
 
+        // In the order written, with where each starts.
+        private readonly Dictionary<IOperation, (ImmutableArray<IOperation> Nodes, ImmutableArray<int> Starts)> _changers = new();
+
         // A test sets this to count what is read for the limits of a condition.
         internal static Action<IOperation>? Reading;
 
@@ -832,10 +835,14 @@ namespace UnnecessaryGuardGuard.Limits
             var crossed = false;
             for (var current = cap; current.Parent is { } parent; current = parent)
             {
-                crossed |= current is IAnonymousFunctionOperation or ILocalFunctionOperation;
-                if (crossed && !NeverChanged(sources, cap))
+                // The answer is the same at every place further out, so it is asked once, where the first of them is passed.
+                if (!crossed && current is IAnonymousFunctionOperation or ILocalFunctionOperation)
                 {
-                    return false;
+                    crossed = true;
+                    if (!NeverChanged(sources, cap))
+                    {
+                        return false;
+                    }
                 }
 
                 if (parent is IBlockOperation block)
@@ -858,7 +865,64 @@ namespace UnnecessaryGuardGuard.Limits
 
         private bool NeverChanged(List<IOperation> sources, IOperation cap) =>
             sources.TrueForAll(source => ValidityTests.StripConversions(source) is not IMemberReferenceOperation)
-            && !RootOf(cap).DescendantsAndSelf().Any(node => sources.Any(source => Changes(node, source)));
+            && !ChangersIn(RootOf(cap)).Nodes.Any(node => sources.Exists(source => Changes(node, source)));
+
+        // Everything under the root that may change a value, read once for all the caps there.
+        private (ImmutableArray<IOperation> Nodes, ImmutableArray<int> Starts) ChangersIn(IOperation root)
+        {
+            if (!_changers.TryGetValue(root, out var found))
+            {
+                var nodes = root.DescendantsAndSelf()
+                    .Where(node =>
+                    {
+                        Reading?.Invoke(node);
+                        return MayChange(node);
+                    })
+                    .OrderBy(node => node.Syntax.SpanStart)
+                    .ToImmutableArray();
+                found = (nodes, nodes.Select(node => node.Syntax.SpanStart).ToImmutableArray());
+                _changers[root] = found;
+            }
+
+            return found;
+        }
+
+        private bool MayChange(IOperation node) =>
+            node switch
+            {
+                IAssignmentOperation or IIncrementOrDecrementOperation or IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } => true,
+                IInvocationOperation call => !IsLinq(call.TargetMethod) && call.TargetMethod.ContainingType.SpecialType != SpecialType.System_String
+                    && !SiteColumnRules.IsLogging(Compilation, call) && !_state.Facts.NeverChangesALength(call.TargetMethod),
+                _ => false,
+            };
+
+        // Whether a node written from `from` up to `to`, and not inside the cap, changes a source.
+        private bool ChangedBetween(List<IOperation> sources, IOperation cap, int from, int to)
+        {
+            var (nodes, starts) = ChangersIn(RootOf(cap));
+            var first = starts.BinarySearch(from);
+            if (first < 0)
+            {
+                first = ~first;
+            }
+
+            // The search may land on any of several that start at the same place.
+            while (first > 0 && starts[first - 1] == from)
+            {
+                first--;
+            }
+
+            for (var index = first; index < nodes.Length && starts[index] < to; index++)
+            {
+                var node = nodes[index];
+                if (!cap.Syntax.Span.Contains(node.Syntax.Span) && sources.Exists(source => Changes(node, source)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         // An earlier statement that records the size past the limit: a condition that does, or a throw helper for it.
         private bool Checks(IOperation statement, List<IOperation> sources, IOperation limit, bool above) =>
@@ -1055,12 +1119,11 @@ namespace UnnecessaryGuardGuard.Limits
                 root = up;
             }
 
-            return !root.DescendantsAndSelf()
-                .Where(node => node.Syntax.SpanStart >= from && node.Syntax.SpanStart < to && !cap.Syntax.Span.Contains(node.Syntax.Span))
-                .Any(node => sources.Any(source => Changes(node, source)));
+            return !ChangedBetween(sources, cap, from, to);
         }
 
-        private bool Changes(IOperation node, IOperation source)
+        // Asked only of what MayChange keeps.
+        private static bool Changes(IOperation node, IOperation source)
         {
             switch (node)
             {
@@ -1071,13 +1134,6 @@ namespace UnnecessaryGuardGuard.Limits
                 case IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } passed:
                     return Reaches(source, passed.Value);
                 case IInvocationOperation call:
-                    var method = call.TargetMethod;
-                    if (IsLinq(method) || method.ContainingType.SpecialType == SpecialType.System_String
-                        || SiteColumnRules.IsLogging(Compilation, call) || _state.Facts.NeverChangesALength(method))
-                    {
-                        return false;
-                    }
-
                     // A member may be reached by any code; a local or a parameter only by a call that is given it.
                     return source is IMemberReferenceOperation
                         || (call.Instance is { } instance && Reaches(source, instance))
