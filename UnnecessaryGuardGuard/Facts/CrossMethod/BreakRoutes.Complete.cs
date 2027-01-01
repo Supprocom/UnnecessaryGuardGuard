@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -612,7 +613,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             private static bool IsExternallyVisibleField(IFieldSymbol field) =>
                 field.DeclaredAccessibility is Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal
-                && IsExternallyVisible(field.ContainingType);
+                && GuardFinder.IsExternallyVisible(field.ContainingType);
 
             private void AddStartsAndEntries()
             {

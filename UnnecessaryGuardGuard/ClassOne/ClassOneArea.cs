@@ -799,12 +799,12 @@ namespace UnnecessaryGuardGuard.ClassOne
             bool canDifferWhenMissed = facts.SolveReads is not { DiffersWhenMissed: false } || proofReads.DiffersWhenMissed;
             bool reportedInfo = canDifferWhenMissed
                 && context.FactsView.Routes.HasUnresolved
-                && ReportPotentiallyNecessary(context.Owner, context.State, context.FactsView, guard, parts, facts, proofReads, key, removedSpans, asked, context.AssumedEngines, context.StatementGuards, context.Effects);
+                && ReportPotentiallyNecessary(RouteMode.AssumeUnresolvedMiss, guard, parts, facts, proofReads, key, removedSpans, asked, context);
             bool canDifferWhenClosed = facts.SolveReads is not { DiffersWhenClosed: false } || proofReads.DiffersWhenClosed;
             bool closedInfo = !reportedInfo
                 && canDifferWhenClosed
                 && context.FactsView.HasClosedEntryCandidate(facts.Queried)
-                && ReportEntriesClosedInfo(context.Owner, context.State, context.FactsView, guard, parts, facts, proofReads, key, removedSpans, asked, context.ClosedEngines, context.StatementGuards, context.Effects);
+                && ReportPotentiallyNecessary(RouteMode.AssumeEntriesClosed, guard, parts, facts, proofReads, key, removedSpans, asked, context);
             context.NamesRoutes |= reportedInfo || closedInfo;
             return reportedInfo || closedInfo;
         }
@@ -978,13 +978,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                 _ => null,
             };
 
-        // Prove(guard, AssumeUnresolvedMiss): a guard that no fact proves unnecessary because a route whose target cannot be resolved may reach
-        // what the proof needs, but that the same proof finds unnecessary when those routes are taken to miss, is considered potentially
-        // necessary: an Info names the routes the proof rested on. A guard no fact proves stays silent.
+        // Prove(guard, mode): a guard that no fact proves unnecessary because a route whose target cannot be resolved may reach what the
+        // proof needs (AssumeUnresolvedMiss), or an entry stands open (AssumeEntriesClosed), but that the same proof finds unnecessary
+        // when those routes are taken to miss or those entries to be closed, is considered potentially necessary: an Info names the
+        // routes the proof rested on. A guard no fact proves stays silent.
         private static bool ReportPotentiallyNecessary(
-            IMethodSymbol owner,
-            UggCompilationState state,
-            CompilationFacts factsView,
+            RouteMode mode,
             GuardSite guard,
             ImmutableArray<FirePart> parts,
             MethodFacts strictFacts,
@@ -992,37 +991,42 @@ namespace UnnecessaryGuardGuard.ClassOne
             EngineKey key,
             IReadOnlyList<TextSpan>? removedSpans,
             IReadOnlyList<IOperation>? asked,
-            Dictionary<EngineKey, MethodFacts?> assumedEngines,
-            IReadOnlyDictionary<IOperation, GuardSite> statementGuards,
-            List<System.Action<System.Action<Diagnostic>>> effects)
+            BlockEvalContext context)
         {
-            CompilationFacts assumedSymbolFacts = ModeFacts(state, factsView, RouteMode.AssumeUnresolvedMiss);
-            if (!assumedEngines.TryGetValue(key, out MethodFacts? assumedFacts))
+            bool missed = mode == RouteMode.AssumeUnresolvedMiss;
+            UggCompilationState state = context.State;
+            CompilationFacts factsView = context.FactsView;
+            CompilationFacts assumedSymbolFacts = ModeFacts(state, factsView, mode);
+            Dictionary<EngineKey, MethodFacts?> engines = missed ? context.AssumedEngines : context.ClosedEngines;
+            if (!engines.TryGetValue(key, out MethodFacts? assumedFacts))
             {
                 assumedFacts = strictFacts.ForOtherMode(assumedSymbolFacts)
-                    ?? CreateFacts(key.Function, owner, state, factsView, RouteMode.AssumeUnresolvedMiss, removedSpans, asked);
-                assumedEngines[key] = assumedFacts;
+                    ?? CreateFacts(key.Function, context.Owner, state, factsView, mode, removedSpans, asked);
+                engines[key] = assumedFacts;
             }
 
             if (assumedFacts is null
-                || (assumedFacts.SharesSolvedStatesWith(strictFacts) && !proofReads.DiffersWhenMissed && state.Facts.ProofObserver is null))
+                || (assumedFacts.SharesSolvedStatesWith(strictFacts)
+                    && !(missed ? proofReads.DiffersWhenMissed : proofReads.DiffersWhenClosed)
+                    && state.Facts.ProofObserver is null))
             {
                 return false;
             }
 
-            ImmutableArray<ClassOneFinding> assumed = AnalyzeParts(assumedFacts, guard, parts, statementGuards);
+            ImmutableArray<ClassOneFinding> assumed = AnalyzeParts(assumedFacts, guard, parts, context.StatementGuards);
             if (assumed.IsEmpty)
             {
                 return false;
             }
 
-            RouteDefiniteness.RouteOutcome outcome = RouteDefiniteness.ClassifyUnresolved(
-                factsView, assumedSymbolFacts, strictFacts.Queried, assumedFacts.Queried, ImmutableArray<ClassOneFinding>.Empty, assumed);
+            RouteDefiniteness.RouteOutcome outcome = RouteDefiniteness.Classify(
+                mode, factsView, assumedSymbolFacts, strictFacts.Queried, assumedFacts.Queried, ImmutableArray<ClassOneFinding>.Empty, assumed);
             if (outcome.Verdict == RouteDefiniteness.RouteVerdict.ResolvedWrite)
             {
                 return false;
             }
 
+            List<System.Action<System.Action<Diagnostic>>> effects = context.Effects;
             if (outcome.Verdict == RouteDefiniteness.RouteVerdict.AllResolvedNoneWrites)
             {
                 _ = ReportFindings(outcome.Findings, guard, assumedFacts, state, effects);
@@ -1033,64 +1037,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             foreach (ClassOneFinding finding in outcome.Findings)
             {
                 Diagnostic diagnostic = Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), PotentiallyText(finding, routes));
-                effects.Add(report => _ = state.Sink.Report(diagnostic, report));
-            }
-
-            return true;
-        }
-
-        private static bool ReportEntriesClosedInfo(
-            IMethodSymbol owner,
-            UggCompilationState state,
-            CompilationFacts factsView,
-            GuardSite guard,
-            ImmutableArray<FirePart> parts,
-            MethodFacts strictFacts,
-            Footprint proofReads,
-            EngineKey key,
-            IReadOnlyList<TextSpan>? removedSpans,
-            IReadOnlyList<IOperation>? asked,
-            Dictionary<EngineKey, MethodFacts?> closedEngines,
-            IReadOnlyDictionary<IOperation, GuardSite> statementGuards,
-            List<System.Action<System.Action<Diagnostic>>> effects)
-        {
-            CompilationFacts closedSymbolFacts = ModeFacts(state, factsView, RouteMode.AssumeEntriesClosed);
-            if (!closedEngines.TryGetValue(key, out MethodFacts? closedFacts))
-            {
-                closedFacts = strictFacts.ForOtherMode(closedSymbolFacts)
-                    ?? CreateFacts(key.Function, owner, state, factsView, RouteMode.AssumeEntriesClosed, removedSpans, asked);
-                closedEngines[key] = closedFacts;
-            }
-
-            if (closedFacts is null
-                || (closedFacts.SharesSolvedStatesWith(strictFacts) && !proofReads.DiffersWhenClosed && state.Facts.ProofObserver is null))
-            {
-                return false;
-            }
-
-            ImmutableArray<ClassOneFinding> closed = AnalyzeParts(closedFacts, guard, parts, statementGuards);
-            if (closed.IsEmpty)
-            {
-                return false;
-            }
-
-            RouteDefiniteness.RouteOutcome outcome = RouteDefiniteness.ClassifyEntries(
-                factsView, closedSymbolFacts, strictFacts.Queried, closedFacts.Queried, ImmutableArray<ClassOneFinding>.Empty, closed);
-            if (outcome.Verdict == RouteDefiniteness.RouteVerdict.ResolvedWrite)
-            {
-                return false;
-            }
-
-            if (outcome.Verdict == RouteDefiniteness.RouteVerdict.AllResolvedNoneWrites)
-            {
-                _ = ReportFindings(outcome.Findings, guard, closedFacts, state, effects);
-                return true;
-            }
-
-            string entries = string.Join(", and ", outcome.UnresolvedRoutes.Select(site => site.DescribeUnresolved()).Concat(outcome.OpenEntries).Distinct(System.StringComparer.Ordinal));
-            foreach (ClassOneFinding finding in outcome.Findings)
-            {
-                Diagnostic diagnostic = Diagnostic.Create(UggDescriptors.PotentiallyNecessary, finding.Syntax.GetLocation(), PotentiallyText(finding, entries));
                 effects.Add(report => _ = state.Sink.Report(diagnostic, report));
             }
 
@@ -1280,7 +1226,7 @@ namespace UnnecessaryGuardGuard.ClassOne
             public bool ReportsAs(bool onSharedFacts) => !NamesRoutes || OnSharedFacts == onSharedFacts;
         }
 
-        private static IMethodSymbol? FunctionSymbolOf(IOperation function, ISymbol owner) =>
+        internal static IMethodSymbol? FunctionSymbolOf(IOperation function, ISymbol owner) =>
             function switch
             {
                 IAnonymousFunctionOperation lambda => lambda.Symbol,

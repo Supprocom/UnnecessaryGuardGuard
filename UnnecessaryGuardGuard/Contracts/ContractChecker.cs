@@ -85,14 +85,14 @@ namespace UnnecessaryGuardGuard.Contracts
                 switch (operation)
                 {
                     case IAnonymousFunctionOperation lambda:
-                        PushChildrenReversed(pending, lambda, lambda.Symbol, lambda);
+                        CallIndex.PushChildrenReversed(pending, lambda, lambda.Symbol, lambda);
                         break;
                     case ILocalFunctionOperation local:
-                        PushChildrenReversed(pending, local, local.Symbol, local);
+                        CallIndex.PushChildrenReversed(pending, local, local.Symbol, local);
                         break;
                     default:
                         VisitOperation(operation, function, functionRoot);
-                        PushChildrenReversed(pending, operation, function, functionRoot);
+                        CallIndex.PushChildrenReversed(pending, operation, function, functionRoot);
                         break;
                 }
             }
@@ -146,31 +146,6 @@ namespace UnnecessaryGuardGuard.Contracts
                     break;
                 default:
                     break;
-            }
-        }
-
-        private static void PushChildrenReversed(
-            List<(IOperation Operation, IMethodSymbol? Function, IOperation FunctionRoot)> pending,
-            IOperation node,
-            IMethodSymbol? function,
-            IOperation functionRoot)
-        {
-            if (node.ChildOperations.Count == 0)
-            {
-                return;
-            }
-
-            int start = pending.Count;
-            foreach (var child in node.ChildOperations)
-            {
-                pending.Add((child, function, functionRoot));
-            }
-
-            for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
-            {
-                var temp = pending[lo];
-                pending[lo] = pending[hi];
-                pending[hi] = temp;
             }
         }
 
@@ -369,7 +344,7 @@ namespace UnnecessaryGuardGuard.Contracts
             (facts is { Cuts: not DialCuts.None } ? " (" + DialCutNames.Describe(facts.Cuts) + ")" : string.Empty)
             + (value is not null && _state.Facts.HelperChainPassesDepth(value, functionRoot) ? "; " + NonFiniteProof.HelperDepthReason(_state.Facts) : string.Empty);
 
-        private static ITypeSymbol? TypeOf(ISymbol member) =>
+        internal static ITypeSymbol? TypeOf(ISymbol member) =>
             member switch
             {
                 IFieldSymbol field => field.Type,

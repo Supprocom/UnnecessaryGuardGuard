@@ -191,7 +191,7 @@ namespace UnnecessaryGuardGuard.ClassOne
         private IOperation? RootOf(IMethodSymbol method) =>
             _compilation.BodyRootOf(method) is { } root && _compilation.RemovedConditionsIn(root) is null ? root : null;
 
-        private static IBlockOperation? BlockOf(IOperation? root) =>
+        internal static IBlockOperation? BlockOf(IOperation? root) =>
             root switch
             {
                 IMethodBodyOperation method => method.BlockBody ?? method.ExpressionBody,

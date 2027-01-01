@@ -73,7 +73,7 @@ namespace UnnecessaryGuardGuard.Guards
                 && IsAtStart(site, all, statements);
         }
 
-        private static bool IsExternallyVisible(ISymbol member)
+        internal static bool IsExternallyVisible(ISymbol member)
         {
             for (var current = member; current is not null; current = current.ContainingType)
             {

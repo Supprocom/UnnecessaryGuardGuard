@@ -42,6 +42,27 @@ namespace UnnecessaryGuardGuard.ClassOne
             QueriedSymbols strictQueried,
             QueriedSymbols assumedQueried,
             ImmutableArray<ClassOneFinding> strictFindings,
+            ImmutableArray<ClassOneFinding> assumedFindings) =>
+            Classify(RouteMode.AssumeUnresolvedMiss, strictFacts, assumedFacts, strictQueried, assumedQueried, strictFindings, assumedFindings);
+
+        /// <summary>Classifies a candidate evaluated under <see cref="RouteMode.AssumeEntriesClosed"/>.</summary>
+        public static RouteOutcome ClassifyEntries(
+            CompilationFacts strictFacts,
+            CompilationFacts closedFacts,
+            QueriedSymbols strictQueried,
+            QueriedSymbols closedQueried,
+            ImmutableArray<ClassOneFinding> strictFindings,
+            ImmutableArray<ClassOneFinding> closedFindings) =>
+            Classify(RouteMode.AssumeEntriesClosed, strictFacts, closedFacts, strictQueried, closedQueried, strictFindings, closedFindings);
+
+        /// <summary>Classifies a candidate evaluated under <paramref name="assumed"/>, on that mode's facts.</summary>
+        public static RouteOutcome Classify(
+            RouteMode assumed,
+            CompilationFacts strictFacts,
+            CompilationFacts assumedFacts,
+            QueriedSymbols strictQueried,
+            QueriedSymbols assumedQueried,
+            ImmutableArray<ClassOneFinding> strictFindings,
             ImmutableArray<ClassOneFinding> assumedFindings)
         {
             if (!strictFindings.IsEmpty)
@@ -54,9 +75,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                 return new RouteOutcome(RouteVerdict.ResolvedWrite, ImmutableArray<ClassOneFinding>.Empty, Array.Empty<RouteSite>(), Array.Empty<string>());
             }
 
-            List<RouteSite> unresolved = MergeUnresolved(strictFacts, assumedFacts, strictQueried, assumedQueried);
-            CompilationFacts closedFacts = strictFacts.ForMode(RouteMode.AssumeEntriesClosed);
+            // The order in which the facts are asked differs by mode: open entries come first when the entries are assumed closed.
+            bool entriesClosed = assumed == RouteMode.AssumeEntriesClosed;
+            List<RouteSite>? unresolved = entriesClosed ? null : MergeUnresolved(strictFacts, assumedFacts, strictQueried, assumedQueried);
+            CompilationFacts closedFacts = entriesClosed ? assumedFacts : strictFacts.ForMode(RouteMode.AssumeEntriesClosed);
             List<string> openEntries = MergeOpenEntries(strictFacts, closedFacts, strictQueried, assumedQueried);
+            unresolved ??= MergeUnresolved(strictFacts, assumedFacts, strictQueried, assumedQueried);
             if (unresolved.Count == 0 && openEntries.Count == 0)
             {
                 return HasResolvedWriteForAny(strictFacts, strictQueried) || HasResolvedWriteForAny(strictFacts, assumedQueried)
@@ -65,37 +89,6 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
 
             return new RouteOutcome(RouteVerdict.UnresolvedOrOpen, assumedFindings, unresolved, openEntries);
-        }
-
-        /// <summary>Classifies a candidate evaluated under <see cref="RouteMode.AssumeEntriesClosed"/>.</summary>
-        public static RouteOutcome ClassifyEntries(
-            CompilationFacts strictFacts,
-            CompilationFacts closedFacts,
-            QueriedSymbols strictQueried,
-            QueriedSymbols closedQueried,
-            ImmutableArray<ClassOneFinding> strictFindings,
-            ImmutableArray<ClassOneFinding> closedFindings)
-        {
-            if (!strictFindings.IsEmpty)
-            {
-                return new RouteOutcome(RouteVerdict.AllResolvedNoneWrites, strictFindings, Array.Empty<RouteSite>(), Array.Empty<string>());
-            }
-
-            if (closedFindings.IsEmpty)
-            {
-                return new RouteOutcome(RouteVerdict.ResolvedWrite, ImmutableArray<ClassOneFinding>.Empty, Array.Empty<RouteSite>(), Array.Empty<string>());
-            }
-
-            List<string> openEntries = MergeOpenEntries(strictFacts, closedFacts, strictQueried, closedQueried);
-            List<RouteSite> unresolved = MergeUnresolved(strictFacts, closedFacts, strictQueried, closedQueried);
-            if (openEntries.Count == 0 && unresolved.Count == 0)
-            {
-                return HasResolvedWriteForAny(strictFacts, strictQueried) || HasResolvedWriteForAny(strictFacts, closedQueried)
-                    ? new RouteOutcome(RouteVerdict.ResolvedWrite, ImmutableArray<ClassOneFinding>.Empty, Array.Empty<RouteSite>(), Array.Empty<string>())
-                    : new RouteOutcome(RouteVerdict.AllResolvedNoneWrites, closedFindings, Array.Empty<RouteSite>(), Array.Empty<string>());
-            }
-
-            return new RouteOutcome(RouteVerdict.UnresolvedOrOpen, closedFindings, unresolved, openEntries);
         }
 
         /// <summary>True when a resolved route, an uninvited type route, or a resolved thread share reaches <paramref name="symbol"/>.</summary>
