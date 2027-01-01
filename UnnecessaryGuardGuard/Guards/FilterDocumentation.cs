@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using UnnecessaryGuardGuard.Analysis;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -21,9 +22,10 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly char[] Exterior = { '/', '*', ' ', '\t', '\r' };
 
-        public static bool Has(ISymbol member) => Has(member, new HashSet<ISymbol>(SymbolEqualityComparer.Default));
+        public static bool Has(ISymbol member, Compilation compilation) =>
+            Has(member, compilation, new HashSet<ISymbol>(SymbolEqualityComparer.Default));
 
-        private static bool Has(ISymbol member, HashSet<ISymbol> seen)
+        private static bool Has(ISymbol member, Compilation compilation, HashSet<ISymbol> seen)
         {
             var documented = member is IMethodSymbol { AssociatedSymbol: { } owner } ? owner : member;
             if (!seen.Add(documented))
@@ -31,10 +33,11 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            return documented.DeclaringSyntaxReferences.Any(reference => Says(CommentsOf(reference.GetSyntax()), documented, seen));
+            return documented.DeclarationsIn(compilation)
+                .Any(reference => Says(CommentsOf(reference.GetSyntax()), documented, compilation, seen));
         }
 
-        private static bool Says(string comments, ISymbol member, HashSet<ISymbol> seen)
+        private static bool Says(string comments, ISymbol member, Compilation compilation, HashSet<ISymbol> seen)
         {
             var start = comments.IndexOf(SummaryStart, StringComparison.Ordinal);
             var end = comments.IndexOf(SummaryEnd, StringComparison.Ordinal);
@@ -51,7 +54,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             // A cref names its source, and the compiler reports one that leads nowhere. Documentation of a referenced assembly is taken as there.
             return comments.IndexOf("cref=", inherits, StringComparison.Ordinal) >= 0
-                || BasesOf(member).Any(inherited => inherited.DeclaringSyntaxReferences.IsEmpty || Has(inherited, seen));
+                || BasesOf(member).Any(inherited => inherited.DeclarationsIn(compilation).IsEmpty || Has(inherited, compilation, seen));
         }
 
         private static string CommentsOf(SyntaxNode declaration)

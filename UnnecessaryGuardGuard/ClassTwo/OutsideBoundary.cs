@@ -33,7 +33,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
             var tests = new List<(GuardSite Guard, ISymbol Member, ITypeSymbol Type)>();
             foreach (var guard in blocks.SelectMany(block => block.Guards))
             {
-                foreach (var (member, type) in ImmutableMembersRead(guard))
+                foreach (var (member, type) in ImmutableMembersRead(guard, state.Compilation))
                 {
                     tests.Add((guard, member, type));
                 }
@@ -390,7 +390,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
         private static IParameterSymbol? ConstructorParameterForMember(IMethodSymbol constructor, ISymbol member, UggCompilationState state)
         {
-            if (constructor.ContainingType is { IsRecord: true } && RecordPrimaryParameter(constructor, member) is { } recordParam)
+            if (constructor.ContainingType is { IsRecord: true } && RecordPrimaryParameter(constructor, member, state.Compilation) is { } recordParam)
             {
                 return recordParam;
             }
@@ -442,14 +442,14 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 : null;
         }
 
-        private static IParameterSymbol? RecordPrimaryParameter(IMethodSymbol constructor, ISymbol member)
+        private static IParameterSymbol? RecordPrimaryParameter(IMethodSymbol constructor, ISymbol member, Compilation compilation)
         {
-            if (constructor.ContainingType is not { IsRecord: true } || member.DeclaringSyntaxReferences.IsEmpty)
+            if (constructor.ContainingType is not { IsRecord: true } || member.DeclarationsIn(compilation) is not [var declared, ..])
             {
                 return null;
             }
 
-            SyntaxNode memberSyntax = member.DeclaringSyntaxReferences[0].GetSyntax();
+            SyntaxNode memberSyntax = declared.GetSyntax();
             if (memberSyntax is not ParameterSyntax)
             {
                 return null;
@@ -457,9 +457,9 @@ namespace UnnecessaryGuardGuard.ClassTwo
 
             foreach (var parameter in constructor.Parameters)
             {
-                if (!parameter.DeclaringSyntaxReferences.IsEmpty)
+                if (parameter.DeclarationsIn(compilation) is [var reference, ..])
                 {
-                    SyntaxNode paramSyntax = parameter.DeclaringSyntaxReferences[0].GetSyntax();
+                    SyntaxNode paramSyntax = reference.GetSyntax();
                     if (ReferenceEquals(paramSyntax.SyntaxTree, memberSyntax.SyntaxTree) && paramSyntax.Span == memberSyntax.Span)
                     {
                         return parameter;
@@ -722,7 +722,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
         }
 
         // The readonly fields and get-only or init-only properties the guard's condition reads from a value, with its type.
-        private static IEnumerable<(ISymbol Member, ITypeSymbol Type)> ImmutableMembersRead(GuardSite guard)
+        private static IEnumerable<(ISymbol Member, ITypeSymbol Type)> ImmutableMembersRead(GuardSite guard, Compilation compilation)
         {
             foreach (var part in guard.FireConditionParts)
             {
@@ -734,7 +734,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                             yield return (field.OriginalDefinition, owner.OriginalDefinition);
                             break;
                         case IPropertyReferenceOperation { Property: { SetMethod: null or { IsInitOnly: true }, IsIndexer: false } property, Instance: { Type: { } owner } }
-                            when IsImmutableProperty(property):
+                            when IsImmutableProperty(property, compilation):
                             yield return (property.OriginalDefinition, owner.OriginalDefinition);
                             break;
                         default:
@@ -744,8 +744,10 @@ namespace UnnecessaryGuardGuard.ClassTwo
             }
         }
 
-        private static bool IsImmutableProperty(IPropertySymbol property) =>
+        // A dll shows no private backing field, so a property declared elsewhere is not known to be one, whatever the reference.
+        private static bool IsImmutableProperty(IPropertySymbol property, Compilation compilation) =>
             property.OriginalDefinition is { ContainingType: { } owner } definition
+            && definition.IsDeclaredIn(compilation)
             && owner.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, definition));
     }
 }

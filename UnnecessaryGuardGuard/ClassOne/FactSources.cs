@@ -57,7 +57,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                 {
                     constant = localRef.Local;
                 }
-                if (constant?.DeclaringSyntaxReferences.FirstOrDefault() is { } declaration && Literals.IntegerValue(value) is { } number)
+                if (value.SemanticModel is { } model
+                    && constant?.DeclarationsIn(model.Compilation).FirstOrDefault() is { } declaration
+                    && Literals.IntegerValue(value) is { } number)
                 {
                     yield return value.Syntax + " is " + number.ToString(CultureInfo.InvariantCulture)
                         + " (declared at " + PlacementArea.Where(declaration.GetSyntax()) + ")";
