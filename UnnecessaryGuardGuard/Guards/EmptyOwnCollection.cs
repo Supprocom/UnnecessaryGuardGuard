@@ -155,12 +155,7 @@ namespace UnnecessaryGuardGuard.Guards
         // Enumerated, indexed, handed to a call, or asked by a call that answers with something or goes through the elements.
         private static bool IsWorkedThrough(IOperation read)
         {
-            var use = read;
-            while (use.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                use = use.Parent;
-            }
-
+            var use = ValidityTests.WithConversions(read);
             return use.Parent switch
             {
                 IArgumentOperation => true,
@@ -180,15 +175,6 @@ namespace UnnecessaryGuardGuard.Guards
             || (called.Name is nameof(System.Collections.Generic.List<object>.Sort) or nameof(System.Collections.Generic.List<object>.ForEach) or nameof(System.Collections.Generic.List<object>.CopyTo)
                 && WellKnown.IsLibraryType(called.ContainingType, "System.Collections.Generic.List`1"));
 
-        private static IOperation Stripped(IOperation value)
-        {
-            var current = ValidityTests.StripConversions(value) ?? value;
-            while (current is IParenthesizedOperation parenthesized)
-            {
-                current = ValidityTests.StripConversions(parenthesized.Operand) ?? parenthesized.Operand;
-            }
-
-            return current;
-        }
+        private static IOperation Stripped(IOperation value) => ValidityTests.StripConversions(value) ?? value;
     }
 }

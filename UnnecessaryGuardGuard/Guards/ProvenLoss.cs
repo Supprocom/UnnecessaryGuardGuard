@@ -551,14 +551,7 @@ namespace UnnecessaryGuardGuard.Guards
                     if (r is IParameterReferenceOperation && l is not null && l.ConstantValue.HasValue)
                     {
                         (l, r) = (r, l);
-                        kind = kind switch
-                        {
-                            BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
-                            BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
-                            BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
-                            BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
-                            _ => kind,
-                        };
+                        kind = FactRelations.Mirror(kind);
                     }
 
                     if (l is not IParameterReferenceOperation { Parameter: var tested }
@@ -624,8 +617,6 @@ namespace UnnecessaryGuardGuard.Guards
         {
             switch (ValidityTests.StripConversions(operation))
             {
-                case IParenthesizedOperation parenthesized:
-                    return IsMemberRead(parenthesized.Operand);
                 case IPropertyReferenceOperation { Property.IsIndexer: false }:
                 case IFieldReferenceOperation { Field: { IsConst: false } field } fieldRef when fieldRef.Instance is not null || !field.IsReadOnly:
                     return true;
@@ -690,13 +681,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsConditionalSwitchedParameterClamp(IInvocationOperation invocation, IParameterSymbol parameter)
         {
-            IOperation? current = invocation;
-            while (current?.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
-            if (current?.Parent is not IConditionalOperation ternary)
+            var current = ValidityTests.WithConversions(invocation);
+            if (current.Parent is not IConditionalOperation ternary)
             {
                 return false;
             }
@@ -778,13 +764,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsSdkConstructorCapacityArgument(IInvocationOperation invocation)
         {
-            IOperation? current = invocation;
-            while (current?.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
-            return current?.Parent is IArgumentOperation { Parent: IObjectCreationOperation { Constructor: { } ctor } }
+            return ValidityTests.WithConversions(invocation).Parent is IArgumentOperation { Parent: IObjectCreationOperation { Constructor: { } ctor } }
                 && invocation.SemanticModel?.Compilation is { } compilation
                 && UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(compilation, ctor.ContainingAssembly);
         }
