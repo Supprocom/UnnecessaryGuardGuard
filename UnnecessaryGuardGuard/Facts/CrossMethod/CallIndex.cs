@@ -687,11 +687,11 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             return (function, root);
         }
 
-        private static void PushChildrenReversed(
-            List<(IOperation Operation, IMethodSymbol? Function, IOperation? Root)> pending,
+        internal static void PushChildrenReversed<TRoot>(
+            List<(IOperation Operation, IMethodSymbol? Function, TRoot Root)> pending,
             IOperation node,
             IMethodSymbol? function,
-            IOperation? root)
+            TRoot root)
         {
             if (node.ChildOperations.Count == 0)
             {
