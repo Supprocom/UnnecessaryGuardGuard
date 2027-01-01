@@ -768,7 +768,7 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var taken = FailingBranchOf(side ? FailSide.WhenTrue : FailSide.WhenFalse, conditional);
-            return taken is not null && IsNoticed(taken, subject: null, compilation, containing, conditional.Syntax is not StatementSyntax);
+            return taken is not null && IsNoticedSide(taken, conditional, subject: null, compilation, containing);
         }
 
         // null matches "null"; it matches "not x" where it doesn't match x, and no other pattern that names a type or a property.
@@ -812,12 +812,31 @@ namespace UnnecessaryGuardGuard.Typing
         // whenever that statement runs; any other use lets null go on.
         private bool IsTestedFirst((ISymbol Given, ISymbol? Owner) given, IOperation from, Compilation compilation, ISymbol containing)
         {
+            if (FirstUseAfter(given, from) is not { Use: var use, Statement: var later })
+            {
+                return false;
+            }
+
+            var child = use;
+            while (child.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                child = child.Parent;
+            }
+
+            return child.Parent is IIsPatternOperation or IBinaryOperation or ICoalesceOperation or IArgumentOperation
+                && AlwaysRuns(child.Parent, later)
+                && IsTestedForNull(use, compilation, containing);
+        }
+
+        // The first use of what was given a value, in a later statement of its block or of one around it.
+        private static (IOperation Use, IOperation Statement)? FirstUseAfter((ISymbol Given, ISymbol? Owner) given, IOperation from)
+        {
             for (var statement = from; statement.Parent is not null; statement = statement.Parent)
             {
                 // A lambda or a local function may run later or never: what stands after it says nothing about what it did.
                 if (statement.Parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
                 {
-                    return false;
+                    return null;
                 }
 
                 if (statement.Parent is not IBlockOperation block)
@@ -825,31 +844,31 @@ namespace UnnecessaryGuardGuard.Typing
                     continue;
                 }
 
-                foreach (var later in block.Operations.SkipWhile(other => !ReferenceEquals(other, statement)).Skip(1))
+                foreach (var later in After(block, statement))
                 {
                     var use = SiteColumnRules.Nodes(later)
                         .Where(node => IsSame(NamedBy(node), given))
                         .OrderBy(static node => node.Syntax.SpanStart)
                         .FirstOrDefault();
-                    if (use is null)
+                    if (use is not null)
                     {
-                        continue;
+                        return (use, later);
                     }
-
-                    var child = use;
-                    while (child.Parent is IConversionOperation or IParenthesizedOperation)
-                    {
-                        child = child.Parent;
-                    }
-
-                    return child.Parent is IIsPatternOperation or IBinaryOperation or ICoalesceOperation or IArgumentOperation
-                        && AlwaysRuns(child.Parent, later)
-                        && IsTestedForNull(use, compilation, containing);
                 }
             }
 
-            return false;
+            return null;
         }
+
+        private static IEnumerable<IOperation> After(IBlockOperation block, IOperation statement) =>
+            block.Operations.SkipWhile(other => !ReferenceEquals(other, statement)).Skip(1);
+
+        // Where the value is kept in a new local: the local and its first use.
+        private static (ILocalSymbol Local, IOperation Use, IOperation Statement)? KeptIn(IOperation value) =>
+            value.Parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }
+            && FirstUseAfter((declarator.Symbol, null), declarator) is { } first
+                ? (declarator.Symbol, first.Use, first.Statement)
+                : null;
 
         // A comparison with null beside && or || is judged with the side null takes; anything else mustn't sit behind one.
         private static bool AlwaysRuns(IOperation test, IOperation statement)
@@ -893,20 +912,56 @@ namespace UnnecessaryGuardGuard.Typing
                 return false;
             }
 
+            bool IsWhole(IOperation measured, IOperation other) => IsWholeLength(measured, other, named, to, element.Least, target.Most);
+
             return PathConditions.Of(cast).Any(passed =>
-                passed.Condition is IBinaryOperation
-                {
-                    OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals,
-                    LeftOperand: IBinaryOperation { OperatorKind: BinaryOperatorKind.Remainder, LeftOperand: IPropertyReferenceOperation { Instance: { } measured } length } remainder,
-                } compare
+                passed.Condition is IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } compare
                 && (compare.OperatorKind == BinaryOperatorKind.Equals) == passed.Truth
-                && ConstantReads.IsZero(compare.RightOperand)
-                && string.Equals(length.Property.Name, nameof(Array.Length), StringComparison.Ordinal)
-                && IsSame(NamedBy(measured), named)
-                && IsWholeOf(remainder.RightOperand, to, element.Least, target.Most)
+                && (IsWhole(compare.LeftOperand, compare.RightOperand) || IsWhole(compare.RightOperand, compare.LeftOperand))
                 && PathConditions.StillHolds(passed.Condition, cast, source, _kinds)
                 && IsNoticedFailure(compare, passed.Truth, compilation, containing));
         }
+
+        // What an equality says about the span's length: it is a whole number of targets, its remainder by one is zero, or the low
+        // bits that a remainder by one would keep are zero.
+        private static bool IsWholeLength(IOperation measured, IOperation other, (ISymbol Given, ISymbol? Owner) named, ITypeSymbol target, int elementSize, int targetSize) =>
+            measured switch
+            {
+                IPropertyReferenceOperation length => IsLengthOf(length, named) && IsMultiple(other, target, elementSize, targetSize),
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.Remainder, LeftOperand: IPropertyReferenceOperation length } remainder =>
+                    ConstantReads.IsZero(other) && IsLengthOf(length, named) && IsWholeOf(remainder.RightOperand, target, elementSize, targetSize),
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.And } masked =>
+                    ConstantReads.IsZero(other)
+                    && (IsLowBits(masked.LeftOperand, masked.RightOperand, named, elementSize, targetSize)
+                        || IsLowBits(masked.RightOperand, masked.LeftOperand, named, elementSize, targetSize)),
+                _ => false,
+            };
+
+        private static bool IsLengthOf(IPropertyReferenceOperation length, (ISymbol Given, ISymbol? Owner) named) =>
+            length.Instance is { } measured
+            && string.Equals(length.Property.Name, nameof(Array.Length), StringComparison.Ordinal)
+            && IsSame(NamedBy(measured), named);
+
+        // A mask of the lowest bits keeps the remainder by the number after it, which has none of the mask's bits.
+        private static bool IsLowBits(IOperation length, IOperation mask, (ISymbol Given, ISymbol? Owner) named, int elementSize, int targetSize)
+        {
+            if (length is not IPropertyReferenceOperation property
+                || !IsLengthOf(property, named)
+                || mask.ConstantValue is not { HasValue: true, Value: int bits })
+            {
+                return false;
+            }
+
+            var divisor = bits;
+            divisor++;
+            return (divisor & bits) == 0 && (divisor * elementSize) % targetSize == 0;
+        }
+
+        // A number of elements that holds whole targets: one that is whole itself, or a product with such a factor.
+        private static bool IsMultiple(IOperation count, ITypeSymbol target, int elementSize, int targetSize) =>
+            IsWholeOf(count, target, elementSize, targetSize)
+            || (count is IBinaryOperation { OperatorKind: BinaryOperatorKind.Multiply } product
+                && (IsMultiple(product.LeftOperand, target, elementSize, targetSize) || IsMultiple(product.RightOperand, target, elementSize, targetSize)));
 
         // A length that is a multiple of the divisor holds whole targets: the divisor is the target's own size, or so many elements
         // that their bytes are a multiple of it.
@@ -921,13 +976,15 @@ namespace UnnecessaryGuardGuard.Typing
             && FailingBranchOf(truth ? FailSide.WhenFalse : FailSide.WhenTrue, conditional) is { } failing
             && IsTracedSide(conditional, failing, truth ? conditional.WhenTrue : conditional.WhenFalse, directOnly: false, compilation, containing);
 
-        // The read is compared with a constant, and the unequal side leaves the method with nothing said: a wrong value goes unnoticed.
+        // The read, or the local it is kept in, is compared with a constant, and the unequal side leaves the method with nothing
+        // said: a wrong value goes unnoticed.
         private bool IsSilentlyRejected(IOperation read, Compilation compilation, ISymbol containing)
         {
-            var child = read;
-            while (child.Parent is IConversionOperation or IParenthesizedOperation)
+            var child = Converted(read);
+            var kept = KeptIn(child);
+            if (kept is { } local)
             {
-                child = child.Parent;
+                child = Converted(local.Use);
             }
 
             if (child.Parent is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } compare
@@ -952,10 +1009,24 @@ namespace UnnecessaryGuardGuard.Typing
             var unequal = unequalWhenTrue ? conditional.WhenTrue : conditional.WhenFalse;
             return unequal is not null
                 && SiteColumnRules.Nodes(unequal).Any(node => node is IReturnOperation)
+                && !(kept is { } held && SiteColumnRules.Nodes(unequal).Any(node => IsSame(NamedBy(node), (held.Local, null))))
                 && !IsNoticed(unequal, subject: null, compilation, containing, conditional.Syntax is not StatementSyntax);
         }
 
-        // A kind test whose other side is noticed, one that only steers a loop, or a kind written into a thrown message.
+        // The outermost conversion or parentheses around a value.
+        private static IOperation Converted(IOperation value)
+        {
+            var child = value;
+            while (child.Parent is IConversionOperation or IParenthesizedOperation)
+            {
+                child = child.Parent;
+            }
+
+            return child;
+        }
+
+        // A kind test whose other side is noticed, one that only steers a loop, or a kind written into a thrown message. A kind kept
+        // in a local is judged where the local is first used.
         private bool IsNoticedTest(IOperation read, ISymbol subject, Compilation compilation, ISymbol containing)
         {
             if (IsInThrow(read))
@@ -964,6 +1035,15 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var child = Condition(read);
+            if (KeptIn(child) is { } kept)
+            {
+                child = Condition(kept.Use);
+                if (!AlwaysRuns(child, kept.Statement))
+                {
+                    return false;
+                }
+            }
+
             return child.Parent switch
             {
                 ILoopOperation loop => IsConditionOf(loop, child),
@@ -972,7 +1052,7 @@ namespace UnnecessaryGuardGuard.Typing
                     expression.Arms.Any(arm => arm.Pattern is IDiscardPatternOperation && IsNoticed(arm.Value, subject, compilation, containing, isValue: true)),
                 ISwitchOperation statement when ReferenceEquals(statement.Value, child) =>
                     statement.Cases.Any(section => section.Clauses.Any(clause => clause.CaseKind == CaseKind.Default)
-                        && section.Body.Any(body => IsNoticed(body, subject, compilation, containing, isValue: false))),
+                        && IsNoticed(section.Body, subject, compilation, containing, isValue: false)),
                 _ => false,
             };
         }
@@ -1045,7 +1125,6 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var side = whenTrue > whenFalse ? FailSide.WhenTrue : FailSide.WhenFalse;
-            var isValue = conditional.Syntax is not StatementSyntax;
             // A stored reason is noticed where the code that stops on it says so, not by being stored.
             if (side == FailSide.WhenTrue && PathConditions.LaterStop(conditional) is { } later)
             {
@@ -1054,16 +1133,14 @@ namespace UnnecessaryGuardGuard.Typing
 
             if (FailingBranchOf(side, conditional) is { } failing)
             {
-                return IsNoticed(failing, subject, compilation, containing, isValue);
+                return IsNoticedSide(failing, conditional, subject, compilation, containing);
             }
 
             // No else: where the branch leaves, the other kinds go on with the statements after it.
             return conditional.WhenFalse is null
                 && conditional.Parent is IBlockOperation block
                 && SiteColumnRules.Nodes(conditional.WhenTrue).Any(node => node is IReturnOperation or IBranchOperation)
-                && block.Operations.SkipWhile(statement => !ReferenceEquals(statement, conditional)).Skip(1)
-                    .SelectMany(SiteColumnRules.Nodes)
-                    .Any(node => node is IThrowOperation || ReadsAgain(node, subject));
+                && IsNoticed(After(block, conditional), subject, compilation, containing, isValue: false);
         }
 
         // The side that stops throws, logs or prints, or hands the reasons themselves on.
@@ -1095,12 +1172,23 @@ namespace UnnecessaryGuardGuard.Typing
             return count;
         }
 
-        // The side throws, logs, stores a reason, or goes on to look at the value again.
-        private bool IsNoticed(IOperation side, ISymbol? subject, Compilation compilation, ISymbol containing, bool isValue)
+        // Where the failing side is what follows the if, it runs on to the end of the block.
+        private bool IsNoticedSide(IOperation taken, IConditionalOperation conditional, ISymbol? subject, Compilation compilation, ISymbol containing)
+        {
+            var isArm = ReferenceEquals(taken, conditional.WhenTrue) || ReferenceEquals(taken, conditional.WhenFalse);
+            return !isArm && conditional.Parent is IBlockOperation block
+                ? IsNoticed(After(block, conditional), subject, compilation, containing, isValue: false)
+                : IsNoticed(taken, subject, compilation, containing, conditional.Syntax is not StatementSyntax);
+        }
+
+        private bool IsNoticed(IOperation side, ISymbol? subject, Compilation compilation, ISymbol containing, bool isValue) =>
+            IsNoticed(ImmutableArray.Create(side), subject, compilation, containing, isValue);
+
+        // Every way through the side throws, logs, stores a reason, or goes on to look at the value again.
+        private bool IsNoticed(IEnumerable<IOperation> side, ISymbol? subject, Compilation compilation, ISymbol containing, bool isValue)
         {
             var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
-            return TraceRule.IsTrace(SiteColumnRules.TraceOf(compilation, GuardKind.Skip, SiteColumnRules.Branch(side), returnType, isValue))
-                || SiteColumnRules.Nodes(side).Any(node => node is IThrowOperation || (subject is not null && ReadsAgain(node, subject)));
+            return new NoticedPaths(compilation, returnType, isValue, node => subject is not null && ReadsAgain(node, subject)).Holds(side);
         }
 
         // Asking the kind again, a read that needs one, or one that takes any kind looks at the value again: skipping it doesn't.
