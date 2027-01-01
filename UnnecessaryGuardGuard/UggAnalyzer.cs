@@ -122,9 +122,13 @@ namespace UnnecessaryGuardGuard
 
             scoped.RegisterCompilationEndAction(end =>
             {
-                foreach (var area in areas)
+                // A limit of UGG's own that is reached here is listed like one reached while a method was analyzed.
+                using (state.Dials.Enter())
                 {
-                    area.CompilationEnd(end, state);
+                    foreach (var area in areas)
+                    {
+                        area.CompilationEnd(end, state);
+                    }
                 }
 
                 foreach (var problem in state.LimitProblems())
