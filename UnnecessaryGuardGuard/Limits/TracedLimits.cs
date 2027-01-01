@@ -311,7 +311,19 @@ namespace UnnecessaryGuardGuard.Limits
                 || (call.TargetMethod.Name is "Exists" or "TrueForAll"
                     && WellKnown.IsLibraryType(call.TargetMethod.ContainingType, "System.Array", "System.Collections.Generic.List`1")))
                 ? call
+                : AskedOfKept(test);
+
+        // `source.Where(x => ..).Any()`: Where keeps the items that pass and Any asks whether one was kept.
+        private static IInvocationOperation? AskedOfKept(IOperation test) =>
+            test.Parent is IReturnOperation { Parent: IBlockOperation { Parent: IAnonymousFunctionOperation { Parent: IDelegateCreationOperation { Parent: IArgumentOperation { Parent: IInvocationOperation filter } } } } }
+            && IsEnumerable(filter.TargetMethod, "Where")
+            && filter.Parent is IArgumentOperation { Parent: IInvocationOperation { Arguments.Length: 1 } any }
+            && IsEnumerable(any.TargetMethod, "Any")
+                ? any
                 : null;
+
+        private static bool IsEnumerable(IMethodSymbol method, string name) =>
+            string.Equals(method.Name, name, StringComparison.Ordinal) && WellKnown.IsLibraryType(method.ContainingType, "System.Linq.Enumerable");
 
         // The statement after the loop says that the bound was reached only when the loop can also leave before it and not come past that
         // statement: a return in the body, and no jump that lands on it. It then has to throw, log or print.
