@@ -374,6 +374,7 @@ namespace UnnecessaryGuardGuard.Analysis
 
         private readonly ConcurrentDictionary<(SyntaxTree Tree, Microsoft.CodeAnalysis.Text.TextSpan Span), byte> _classOneGuards = new();
         private readonly ConcurrentDictionary<SyntaxTree, ConcurrentBag<Microsoft.CodeAnalysis.Text.TextSpan>> _classOneSpansByTree = new();
+        private readonly ConcurrentDictionary<SyntaxTree, (int[] Starts, int[] Reaches)> _sortedClassOneSpans = new();
 
         /// <summary>
         /// Marks a guard that Class 1 reported: its narrowing diagnostic and the limits error at its bound are dropped
@@ -417,11 +418,45 @@ namespace UnnecessaryGuardGuard.Analysis
         public bool IsClassOneGuard(Location location) =>
             location.SourceTree is { } tree && _classOneGuards.ContainsKey((tree, location.SourceSpan));
 
-        /// <summary>True when <paramref name="location"/> lies inside a non-clamp condition part that Class 1 already reported.</summary>
-        public bool IsInsideClassOnePart(Location location) =>
-            location.SourceTree is { } tree
-            && _classOneSpansByTree.TryGetValue(tree, out ConcurrentBag<Microsoft.CodeAnalysis.Text.TextSpan>? spans)
-            && spans.Any(span => span.Contains(location.SourceSpan));
+        /// <summary>
+        /// True when <paramref name="location"/> lies inside a non-clamp condition part that Class 1 already reported. Class 1 marks
+        /// every part at compilation end before the limits area, which alone asks, so the parts of a tree are sorted once.
+        /// </summary>
+        public bool IsInsideClassOnePart(Location location)
+        {
+            if (location.SourceTree is not { } tree || !_classOneSpansByTree.ContainsKey(tree))
+            {
+                return false;
+            }
+
+            var (starts, reaches) = _sortedClassOneSpans.GetOrAdd(tree, SortedClassOneSpans);
+            var found = System.Array.BinarySearch(starts, location.SourceSpan.Start);
+            var last = found < 0 ? ~found - 1 : found;
+
+            // The search may land on any of several parts that start at the same place.
+            while (last >= 0 && last + 1 < starts.Length && starts[last + 1] == location.SourceSpan.Start)
+            {
+                last++;
+            }
+
+            // Of the parts that start no later, one holds the location when the furthest of their ends does.
+            return last >= 0 && reaches[last] >= location.SourceSpan.End;
+        }
+
+        // Where each part of the tree starts, in order, and how far any part up to there reaches.
+        private (int[] Starts, int[] Reaches) SortedClassOneSpans(SyntaxTree tree)
+        {
+            var spans = _classOneSpansByTree[tree].OrderBy(span => span.Start).ToArray();
+            var reaches = new int[spans.Length];
+            var furthest = 0;
+            for (var index = 0; index < spans.Length; index++)
+            {
+                furthest = System.Math.Max(furthest, spans[index].End);
+                reaches[index] = furthest;
+            }
+
+            return (spans.Select(span => span.Start).ToArray(), reaches);
+        }
 
         /// <summary>True when the diagnostic sits at a guard whose UGG3101-UGG3106 a limits error covers.</summary>
         public bool IsSubsumedGuard(Diagnostic diagnostic) =>
