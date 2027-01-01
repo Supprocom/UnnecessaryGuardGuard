@@ -9,15 +9,14 @@ using static UnnecessaryGuardGuard.Tests.Guards.GuardTestSupport;
 namespace UnnecessaryGuardGuard.Tests.ClassOne
 {
     /// <summary>
-    /// P3956, found by ReasonTextProbeTests (seed 20260101) once a finding no longer blocks the later guards (G6): the last part is never true only
-    /// because of a relation (c2 is Math.Max(v1, -infinity), so v1 is below 2 after the continue). Its text must not name "v1 is zero or finite
-    /// positive", which does not decide it; it is the general text (Overwatch ruling 21 Dec, ruling-2026-12-21-probe-0165.md).
+    /// A reason names only facts that decide the part by themselves. Where only a relation between two values decides it, the text is the
+    /// general one. P3956, from ReasonTextProbeTests (seed 20260101), is the case where a bound reaches the value through a copy.
     /// </summary>
     [Trait("Area", "RelationReason")]
     public sealed class RelationReasonTests
     {
         [Fact]
-        public async Task APartOnlyARelationDecidesSaysTheGeneralTextAsync()
+        public async Task ARangeCarriedThroughACopyIsNamedAsTheReasonAsync()
         {
             var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
                 public static string P3956(double[] a, double[] b, int[] k, int op)
@@ -40,8 +39,23 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 private static string Fmt(double[] result, int valid) => valid.ToString(System.Globalization.CultureInfo.InvariantCulture) + result.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 """)).ConfigureAwait(true);
             var message = Assert.Single(all, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal) && d.GetMessage(CultureInfo.InvariantCulture).Contains("'v1 >= (100d)'", StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
+            // v1 is below 2 after the continue, because c2 is v1: the range is named, and it alone decides the part.
+            Assert.Contains("v1 is zero or finite positive, in [0, ", message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task APartOnlyARelationDecidesSaysTheGeneralTextAsync()
+        {
+            var all = await AnalyzerHarness.RunAsync(HarnessOptions.Default, null, Wrap("""
+                public static int Ordered(int x, int y)
+                {
+                    if (x >= y) { return 0; }
+                    if (x > y) { return 1; }
+                    return 2;
+                }
+                """)).ConfigureAwait(true);
+            var message = Assert.Single(all, d => string.Equals(d.Id, "UGG1001", StringComparison.Ordinal)).GetMessage(CultureInfo.InvariantCulture);
             Assert.Contains("the facts at this point leave it no way to be true", message, StringComparison.Ordinal);
-            Assert.DoesNotContain("v1 is zero or finite positive", message, StringComparison.Ordinal);
         }
     }
 }

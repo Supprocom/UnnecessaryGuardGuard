@@ -523,6 +523,29 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             var found = await LimitErrorsAsync("""
                 public static class Fill
                 {
+                    public static bool[] Marks(int length)
+                    {
+                        var marks = new bool[length];
+                        for (var i = 0; i < marks.Length; i++)
+                        {
+                            marks[i] = i % 13 == 5;
+                        }
+
+                        return marks;
+                    }
+                }
+                """).ConfigureAwait(true);
+
+            Assert.NotEmpty(found);
+        }
+
+        // The twin: where the comparison is counted and the count handed out, the number is recorded when it is reached.
+        [Fact]
+        public async Task LoopModulusWhoseMatchesAreCountedIsOnlyAskedForConfigurationAsync()
+        {
+            const string Source = """
+                public static class Fill
+                {
                     public static int Count(int length)
                     {
                         var hits = 0;
@@ -537,9 +560,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                         return hits;
                     }
                 }
-                """).ConfigureAwait(true);
+                """;
 
-            Assert.NotEmpty(found);
+            Assert.Empty(await LimitErrorsAsync(Source).ConfigureAwait(true));
+            Assert.NotEmpty(await FindingsAsync(Source, "UGG7006").ConfigureAwait(true));
         }
 
         [Fact]

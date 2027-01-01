@@ -36,9 +36,9 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("b.BindConfiguration(\"k\");")]
         [InlineData("var x = d.Deserialize<Probe>(\"\");")]
         [InlineData("var x = d.Deserialize(\"\", typeof(Probe));")]
-        [InlineData("var x = JsonSerializer.Deserialize<Probe>(\"{}\");")]
+        [InlineData("var x = JsonSerializer.Deserialize<Probe>(\"{}\") ?? throw new System.InvalidOperationException();")]
         [InlineData("var x = JsonSerializer.Deserialize(\"{}\", typeof(Probe));")]
-        [InlineData("var x = JsonSerializer.Deserialize(\"{}\", info);")]
+        [InlineData("var x = JsonSerializer.Deserialize(\"{}\", info) ?? throw new System.InvalidOperationException();")]
         [InlineData("var x = JsonConvert.DeserializeObject<Probe>(\"\");")]
         public Task EachLoaderMakesItsTypeAConfigurationTypeAsync(string statement) => VerifyAsync(Probe + $$"""
             public void Load({{LoaderParameters}})

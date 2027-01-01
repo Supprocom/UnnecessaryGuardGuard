@@ -354,10 +354,11 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public async Task TheCrossMethodDepthTakesEffectForAChainWhoseTopIsAConfigurationRead(int methods, bool expectedInfoAtDefault)
         {
             var members = new System.Text.StringBuilder();
+            // Each method does something with the value: one that only hands it on is no level.
             members.Append("private static readonly List<int> Sink = new List<int>();\npublic void Run(Settings s) { M1(s.Max); }\n");
             for (var i = 1; i < methods; i++)
             {
-                members.Append(CultureInfo.InvariantCulture, $"private void M{i}(int x) {{ M{i + 1}(x); }}\n");
+                members.Append(CultureInfo.InvariantCulture, $"private void M{i}(int x) {{ M{i + 1}(x + 1); }}\n");
             }
 
             members.Append(CultureInfo.InvariantCulture, $"private void M{methods}(int x) {{ for (int i = 0; i < x; i++) {{ Sink.Add(i); }} }}\n");
