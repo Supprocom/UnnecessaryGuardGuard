@@ -293,6 +293,64 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // A size that is kept or returned is used where what keeps it is read. A size about bytes or bits is the source of the value.
+        private void KeptSize(IOperation operation, ISymbol owner)
+        {
+            (ISymbol? holder, IOperation? value) = operation switch
+            {
+                ISimpleAssignmentOperation assignment => (KeptIn(assignment.Target), assignment.Value),
+                IFieldInitializerOperation { InitializedFields: { Length: 1 } fields } field when !fields[0].IsStatic => (fields[0], field.Value),
+                IPropertyInitializerOperation { InitializedProperties: { Length: 1 } properties } property
+                    when !properties[0].IsStatic && properties[0].SetMethod is null => (properties[0], property.Value),
+                IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } returned } => (ReturnedBy(operation, owner), returned),
+                _ => (default(ISymbol), default(IOperation)),
+            };
+            if (holder is null
+                || value is null
+                || !IsNumberLike(value)
+                || !SizeofBound.IsFixed(value)
+                || !SizeofBound.FixedSizes(value).Any()
+                || Literals.ContainsNamedSource(value, _state.Compilation))
+            {
+                return;
+            }
+
+            var text = ConstantReads.DisplayOfOperationConstant(value) ?? value.Syntax.ToString();
+            _store.KeptSizes.Add((holder.OriginalDefinition, value.Syntax.GetLocation(), text, value));
+        }
+
+        // A field, or a property only its constructor sets.
+        private static ISymbol? KeptIn(IOperation target) =>
+            target switch
+            {
+                IFieldReferenceOperation field => field.Field,
+                IPropertyReferenceOperation { Property: { IsIndexer: false, SetMethod: null } property } => property,
+                _ => null,
+            };
+
+        // The method, local function or property whose value a return gives; a lambda's is not followed.
+        private static ISymbol? ReturnedBy(IOperation returned, ISymbol owner)
+        {
+            for (var parent = returned.Parent; parent is not null; parent = parent.Parent)
+            {
+                switch (parent)
+                {
+                    case IAnonymousFunctionOperation:
+                        return null;
+                    case ILocalFunctionOperation local:
+                        return local.Symbol;
+                }
+            }
+
+            return owner switch
+            {
+                IMethodSymbol { MethodKind: MethodKind.PropertyGet, AssociatedSymbol: { } property } => property,
+                IMethodSymbol { MethodKind: MethodKind.Ordinary } method => method,
+                IPropertySymbol property => property,
+                _ => null,
+            };
+        }
+
         private void VisitBinary(
             IBinaryOperation binary,
             ImmutableArray<IOperation> memberBlocks,
@@ -310,6 +368,7 @@ namespace UnnecessaryGuardGuard.Limits
         private void VisitMutation(IOperation operation, ValueFlow flow, ISymbol owner)
         {
             RecordLaterWrite(operation, owner);
+            KeptSize(operation, owner);
             switch (operation)
             {
                 case IConditionalOperation { Syntax: IfStatementSyntax } stored:

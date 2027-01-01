@@ -458,7 +458,14 @@ namespace UnnecessaryGuardGuard.Limits
             signal.Past is null && IsBelow(signal.Kind) && conditional.WhenFalse is null && !Diverts(conditional.WhenTrue)
             && !(conditional.WhenTrue is IBlockOperation block ? block.Operations : ImmutableArray.Create(conditional.WhenTrue))
                 .All(statement => statement is IExpressionStatementOperation { Operation: IAssignmentOperation }
-                    || Traces(ImmutableArray.Create(statement)));
+                    || (!IsLibraryWork(statement) && Traces(ImmutableArray.Create(statement))));
+
+        // A library call that neither logs nor throws does the work the room is for, whatever it keeps of what it was given.
+        private bool IsLibraryWork(IOperation statement) =>
+            statement is IExpressionStatementOperation { Operation: IInvocationOperation call }
+            && call.TargetMethod.DeclarationsIn(Compilation).IsEmpty
+            && !SiteColumnRules.IsLogging(Compilation, call)
+            && !SiteColumnRules.IsThrowing(Compilation, call);
 
         // The arm adds to the collection that was counted, counts the compared value on, or reads at the compared place.
         private bool UsesTheRoom(IOperation arm, IOperation compared)

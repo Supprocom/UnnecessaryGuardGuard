@@ -763,6 +763,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             ReportPropertyInitializers();
             ReportMethodReturnLiterals();
+            ReportKeptSizes();
         }
 
         private void ReportPropertyInitializers()
@@ -830,6 +831,22 @@ namespace UnnecessaryGuardGuard.Limits
                     UggDescriptors.LiteralBound,
                     at,
                     string.Format(CultureInfo.InvariantCulture, "This switch bound is {0}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase));
+            }
+        }
+
+        private void ReportKeptSizes()
+        {
+            foreach (var (holder, at, text, origin) in _store.KeptSizes.OrderBy(entry => Order(entry.At)))
+            {
+                if (ConfigurationTypes.IsMemberOf(holder, _state.ConfigurationTypes)
+                    || _boundUse.Of(holder) != BoundKind.Bound
+                    || IsReportedAtDeclaration(origin))
+                {
+                    continue;
+                }
+
+                var phrase = Literals.NounPhrase(origin, text, _store.LiteralFields);
+                Emit(UggDescriptors.LiteralBound, at, BoundMessage(at, _boundUse.PositionOf(holder), phrase), origin: origin);
             }
         }
 
