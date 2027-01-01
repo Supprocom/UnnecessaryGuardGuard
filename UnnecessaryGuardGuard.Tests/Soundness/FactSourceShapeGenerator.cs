@@ -21,6 +21,8 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         private static readonly string[] SecondMembers = { "B", "C" };
         private static readonly string[] FiniteArguments = { "2.0", "double.IsFinite(a[i]) ? a[i] : 0.0", "0.5 * k[i]" };
         private static readonly string[] NonEmptyArguments = { "new int[2 + (k[i] & 1)]", "new int[] { k[i] }", "k" };
+        private static readonly string[] LibraryArguments = { "a[i]", "b[i]", "a[i] + b[i]", "a[i] / b[i]", "a[i] * k[i]" };
+        private static readonly string[] LibraryCounts = { "k[i]", "k[i] + 5", "k[i] * 3", "k[i] & 15" };
 
         private readonly SoundnessRandom _random;
 
@@ -161,6 +163,21 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 Guard("rv < 0", "rv > 5", "cell.F < 0", "cell.F > 9", "!double.IsFinite(fin)", "ne < 1", "ne > 3"),
             };
             return new ProgramSpec(name, type, items) { Shape = "contract-kinds", Members = members, Helpers = helpers };
+        }
+
+        public ProgramSpec ReferencedContract(string name, string type)
+        {
+            var items = new List<ProgramItem>
+            {
+                new RawItem("double mf = UggMarkedLib.Finite(" + _random.Pick(LibraryArguments) + ");"),
+                new RawItem("double uf = UggUnmarkedLib.Finite(" + _random.Pick(LibraryArguments) + ");"),
+                new RawItem("int mr = UggMarkedLib.Ranged(" + _random.Pick(LibraryCounts) + ");"),
+                new RawItem("int ur = UggUnmarkedLib.Ranged(" + _random.Pick(LibraryCounts) + ");"),
+                Guard("!double.IsFinite(mf)", "double.IsNaN(mf)", "double.IsInfinity(mf)", "!double.IsFinite(uf)", "double.IsNaN(uf)", "mr < 0", "mr > 10", "mr == 11", "ur < 0", "ur > 10", "mf > 1000", "uf < 0"),
+                Store(type, "mf + uf + mr + ur"),
+                Guard("!double.IsFinite(mf)", "mr < 0", "mr > 10", "!double.IsFinite(uf)", "ur < 0", "ur > 10"),
+            };
+            return new ProgramSpec(name, type, items) { Shape = "referenced-contract" };
         }
 
         public ProgramSpec ConstructorChainStatic(string name, string type)
