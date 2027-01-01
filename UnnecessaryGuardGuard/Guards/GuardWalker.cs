@@ -861,6 +861,12 @@ namespace UnnecessaryGuardGuard.Guards
                 return applied;
             }
 
+            if (operation is IConditionalOperation { Syntax: IfStatementSyntax } draining
+                && EmptyOwnCollection.Is(_model.Compilation, _containing, draining, firesWhenConditionFalse))
+            {
+                return applied with { Rule = TraceRule.OwnMeaningPrefix + "empty-own-collection", Reported = false };
+            }
+
             if (operation is IConditionalOperation passing && RuledAnswers.SkipsOnlyWhatWasRecorded(_model.Compilation, passing, firesWhenConditionFalse, IsRecording))
             {
                 return applied with { Rule = TraceRule.OwnMeaningPrefix + "recorded-at-source", Reported = false };
