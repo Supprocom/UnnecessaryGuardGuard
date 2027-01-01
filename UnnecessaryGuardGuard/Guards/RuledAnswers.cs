@@ -465,12 +465,7 @@ namespace UnnecessaryGuardGuard.Guards
             // The answer is returned unchanged by a resolver, or by a method that is one in the same sense.
             private bool HandedToResolver(SemanticModel model, IOperation call, ref bool hitCycle)
             {
-                var current = call;
-                while (current.Parent is IConversionOperation or IParenthesizedOperation)
-                {
-                    current = current.Parent;
-                }
-
+                var current = ValidityTests.WithConversions(call);
                 if (current.Parent is not IReturnOperation returned)
                 {
                     return false;
@@ -521,15 +516,6 @@ namespace UnnecessaryGuardGuard.Guards
                     && SymbolEqualityComparer.Default.Equals(CompilationModels.Of(compilation, name.SyntaxTree).GetSymbolInfo(name).Symbol, parameter)));
         }
 
-        private static IOperation Stripped(IOperation value)
-        {
-            var current = ValidityTests.StripConversions(value) ?? value;
-            while (current is IParenthesizedOperation parenthesized)
-            {
-                current = ValidityTests.StripConversions(parenthesized.Operand) ?? parenthesized.Operand;
-            }
-
-            return current;
-        }
+        private static IOperation Stripped(IOperation value) => ValidityTests.StripConversions(value) ?? value;
     }
 }

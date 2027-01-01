@@ -220,7 +220,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 if (right is not null && IsMeasureOrParameter(right, parameter) && left?.ConstantValue is { HasValue: true })
                 {
                     (left, right) = (right, left);
-                    kind = Mirror(kind);
+                    kind = FactRelations.Mirror(kind);
                 }
 
                 if (left is null || right?.ConstantValue is not { HasValue: true } constant || ConstantReads.DoubleOfValue(constant.Value) is not { } limit)
@@ -236,7 +236,7 @@ namespace UnnecessaryGuardGuard.Contracts
 
                 if (!refusesWhenTrue)
                 {
-                    kind = Negate(kind);
+                    kind = FactRelations.Negate(kind);
                 }
 
                 if (isParameter)
@@ -285,26 +285,6 @@ namespace UnnecessaryGuardGuard.Contracts
                 operation is IPropertyReferenceOperation property
                 && IsParameter(property.Instance, parameter)
                 && WellKnown.IsMeasure(property.Property, property.Instance?.Type, WellKnown.CompilationOf(operation));
-
-            private static BinaryOperatorKind Mirror(BinaryOperatorKind kind) => kind switch
-            {
-                BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
-                BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
-                BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
-                BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
-                _ => kind,
-            };
-
-            private static BinaryOperatorKind Negate(BinaryOperatorKind kind) => kind switch
-            {
-                BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThanOrEqual,
-                BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThan,
-                BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThanOrEqual,
-                BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThan,
-                BinaryOperatorKind.Equals => BinaryOperatorKind.NotEquals,
-                BinaryOperatorKind.NotEquals => BinaryOperatorKind.Equals,
-                _ => kind,
-            };
         }
     }
 }

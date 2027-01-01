@@ -232,12 +232,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static void CollectStoresOf(Compilation compilation, IOperation use, HashSet<IParameterSymbol> visited, HashSet<ILocalSymbol> locals, IOperation? returnedTo, Stores into)
         {
-            var current = use;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
+            var current = ValidityTests.WithConversions(use);
             switch (current.Parent)
             {
                 case ISimpleAssignmentOperation assignment:
