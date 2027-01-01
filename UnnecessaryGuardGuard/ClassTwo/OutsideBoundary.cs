@@ -557,7 +557,7 @@ namespace UnnecessaryGuardGuard.ClassTwo
                 && SymbolEqualityComparer.Default.Equals(binary.RightOperand.Type, memberType)
                 && binary.LeftOperand.ConstantValue.HasValue)
             {
-                op = FlipComparison(binary.OperatorKind);
+                op = FactRelations.Mirror(binary.OperatorKind);
                 constantOperand = binary.LeftOperand;
             }
             else
@@ -616,16 +616,6 @@ namespace UnnecessaryGuardGuard.ClassTwo
                     SymbolEqualityComparer.Default.Equals(property.OriginalDefinition, member)
                     && SymbolEqualityComparer.Default.Equals(owner.OriginalDefinition, type.OriginalDefinition),
                 _ => false,
-            };
-
-        private static BinaryOperatorKind FlipComparison(BinaryOperatorKind kind) =>
-            kind switch
-            {
-                BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
-                BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
-                BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
-                BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
-                _ => kind,
             };
 
         private static IOperation RootOf(IOperation operation)
