@@ -13,7 +13,7 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
     {
         private static readonly Dictionary<string, string> StaysPerThread = new(StringComparer.Ordinal)
         {
-            ["FactMap._spare"] = "only a pool of lists",
+            ["FactMap`1._spare"] = "only a pool of lists",
             ["DeepStack._justHopped"] = "says that this thread is the new one",
         };
 
