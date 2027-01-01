@@ -31,6 +31,7 @@ namespace UnnecessaryGuardGuard.Limits
         private readonly Dictionary<(IConditionalOperation Conditional, bool Side), bool> _tracedSides = new();
         private readonly Dictionary<(IConditionalOperation Conditional, bool Side), bool> _carriedSides = new();
         private readonly Dictionary<ILoopOperation, bool> _tracedEnds = new();
+        private readonly Dictionary<IOperation, bool> _tracedBranches = new();
         private readonly Dictionary<IOperation, ImmutableArray<IOperation>> _steppers = new();
 
         // A test sets this to count what is read for the limits of a condition.
@@ -626,6 +627,10 @@ namespace UnnecessaryGuardGuard.Limits
                 && arm.DescendantsAndSelf().Any(node => node is IReturnOperation { Kind: OperationKind.Return } or IBranchOperation)
                 && !HasTrace(ImmutableArray.Create(arm)));
 
+        // One read for all the limits of a branch.
+        private bool TracesWithin(IOperation branch, ImmutableArray<IOperation> statements) =>
+            _tracedBranches.TryGetValue(branch, out var known) ? known : _tracedBranches[branch] = Traces(statements);
+
         // A default handed out inside a branch or a catch: whether that same branch traces, or null outside any branch.
         private bool? InTracedBranch(IOperation value)
         {
@@ -634,11 +639,11 @@ namespace UnnecessaryGuardGuard.Limits
                 switch (parent)
                 {
                     case IConditionalOperation conditional when !ReferenceEquals(conditional.Condition, current):
-                        return Traces(ImmutableArray.Create(current));
+                        return TracesWithin(current, ImmutableArray.Create(current));
                     case ICatchClauseOperation caught:
-                        return Traces(ImmutableArray.Create<IOperation>(caught.Handler));
+                        return TracesWithin(caught, ImmutableArray.Create<IOperation>(caught.Handler));
                     case ISwitchCaseOperation section:
-                        return Traces(section.Body);
+                        return TracesWithin(section, section.Body);
                     default:
                         break;
                 }
