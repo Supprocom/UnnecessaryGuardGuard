@@ -432,6 +432,12 @@ namespace UnnecessaryGuardGuard.Limits
                 && bound is { IsLiteral: true, Origin: { } origin })
             {
                 var boundOperand = ReferenceEquals(value, left) ? right : left;
+                // The number that a sum or a difference adds to a measured value is a limit beside whatever the other side names.
+                if (!isEquality && IsOffsetOfMeasuredValue(value) && TryExtractCompositeLiteralBound(value, flow, out var offset))
+                {
+                    AddCompositeBound(offset, position, guardLocation);
+                }
+
                 var allowedKind = isEquality
                     ? IsBareIntegerLiteralOrigin(origin)
                     : (Literals.IsCountListPattern(origin) || IsRefusalBoundType(value, boundOperand, isEquality: false));
@@ -462,19 +468,25 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            if (!isEquality
-                && TryExtractCompositeBoundAgainst(left, right, flow, out var composite)
-                && composite.Origin is { } compOrigin)
+            if (!isEquality && TryExtractCompositeBoundAgainst(left, right, flow, out var composite))
+            {
+                AddCompositeBound(composite, position, guardLocation);
+            }
+        }
+
+        private void AddCompositeBound(Provenance composite, string position, Location? guardLocation)
+        {
+            if (composite.Origin is { } origin)
             {
                 _store.LiteralBounds.Add(new LiteralBoundSite(
-                    compOrigin.Syntax.GetLocation(),
-                    Literals.TextOf(compOrigin),
+                    origin.Syntax.GetLocation(),
+                    Literals.TextOf(origin),
                     position,
                     composite.PendingFields,
                     Provenance.Unknown,
                     guardLocation,
                     WrittenProperty: null,
-                    Origin: compOrigin));
+                    Origin: origin));
             }
         }
 
@@ -1119,13 +1131,12 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool TryExtractCompositeBoundAgainst(IOperation left, IOperation right, ValueFlow flow, out Provenance composite)
         {
-            // A composite expression compared with a fixed compile-time bound (such as double.Epsilon) is the value being tested, not the bound.
-            if (!SizeofBound.IsFixed(right) && TryExtractCompositeLiteralBound(left, flow, out composite))
+            if (CanHoldBound(left, right) && TryExtractCompositeLiteralBound(left, flow, out composite))
             {
                 return true;
             }
 
-            if (!SizeofBound.IsFixed(left) && TryExtractCompositeLiteralBound(right, flow, out composite))
+            if (CanHoldBound(right, left) && TryExtractCompositeLiteralBound(right, flow, out composite))
             {
                 return true;
             }
@@ -1133,6 +1144,15 @@ namespace UnnecessaryGuardGuard.Limits
             composite = Provenance.Unknown;
             return false;
         }
+
+        // A factor or a divisor of what is compared with a fixed compile-time bound (x * Scale > double.Epsilon) belongs to the value
+        // being tested. A literal added to or taken from a value that isn't fixed moves the limit, whatever is on the other side.
+        private static bool CanHoldBound(IOperation composite, IOperation other) =>
+            !SizeofBound.IsFixed(other) || IsOffsetOfMeasuredValue(composite);
+
+        private static bool IsOffsetOfMeasuredValue(IOperation value) =>
+            ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract }
+            && !SizeofBound.IsFixed(value);
 
         private static bool TryExtractCompositeLiteralBound(IOperation expression, ValueFlow flow, out Provenance literal)
         {
