@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
@@ -48,12 +49,19 @@ namespace UnnecessaryGuardGuard.Guards
         /// </summary>
         public static LoudSinkOutcome EvaluateCountLoudSink(Compilation compilation, ISymbol symbol, SyntaxNode writingStatement)
         {
-            var walk = new Traversal(compilation, followBranchWrites: false);
+            var walk = new Traversal(compilation, followBranchWrites: false, readsCount: true);
             walk.Follow(walk.Root, symbol, writingStatement, depth: 0);
             return walk.Answer();
         }
 
-        public static LoudSinkOutcome EvaluateExpressionLoudSink(Compilation compilation, SyntaxNode expressionSyntax)
+        public static LoudSinkOutcome EvaluateExpressionLoudSink(Compilation compilation, SyntaxNode expressionSyntax) =>
+            EvaluateExpression(new Traversal(compilation), compilation, expressionSyntax);
+
+        /// <summary>The same for a read of a count: a branch that runs only when the count is zero says nothing of it.</summary>
+        public static LoudSinkOutcome EvaluateCountReadSink(Compilation compilation, SyntaxNode read) =>
+            EvaluateExpression(new Traversal(compilation, readsCount: true), compilation, read);
+
+        private static LoudSinkOutcome EvaluateExpression(Traversal walk, Compilation compilation, SyntaxNode expressionSyntax)
         {
             var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, expressionSyntax.SyntaxTree);
             if (model.GetOperation(expressionSyntax) is not { } operation)
@@ -61,7 +69,6 @@ namespace UnnecessaryGuardGuard.Guards
                 return LoudSinkOutcome.ProvenSilent;
             }
 
-            var walk = new Traversal(compilation);
             EvaluateOperationSink(walk, walk.Root, operation, depth: 0);
             return walk.Answer();
         }
@@ -206,8 +213,9 @@ namespace UnnecessaryGuardGuard.Guards
 
             private readonly SortedDictionary<int, Queue<Question>> _open = new();
 
-            public Traversal(Compilation compilation, bool followBranchWrites = true)
+            public Traversal(Compilation compilation, bool followBranchWrites = true, bool readsCount = false)
             {
+                ReadsCount = readsCount;
                 Compilation = compilation;
                 FollowBranchWrites = followBranchWrites;
             }
@@ -215,6 +223,8 @@ namespace UnnecessaryGuardGuard.Guards
             public Compilation Compilation { get; }
 
             public bool FollowBranchWrites { get; }
+
+            public bool ReadsCount { get; }
 
             public Question Root { get; } = new();
 
@@ -505,6 +515,11 @@ namespace UnnecessaryGuardGuard.Guards
             int depth)
         {
             var top = ClimbValueChain(start);
+            while (walk.ReadsCount && top.Parent is IIsPatternOperation test)
+            {
+                top = ClimbValueChain(test);
+            }
+
             switch (top.Parent)
             {
                 case IThrowOperation:
@@ -514,7 +529,7 @@ namespace UnnecessaryGuardGuard.Guards
                     EvaluateArgumentSink(walk, into, argument, depth);
                     break;
                 case IConditionalOperation conditional when ReferenceEquals(conditional.Condition, top):
-                    EvaluateConditionalSink(walk, into, conditional, depth);
+                    EvaluateConditionalSink(walk, into, conditional, start, depth);
                     break;
                 case ISwitchOperation switchOp when ReferenceEquals(switchOp.Value, top):
                     EvaluateSwitchSink(walk, into, switchOp, depth);
@@ -681,14 +696,85 @@ namespace UnnecessaryGuardGuard.Guards
             Traversal walk,
             Question into,
             IConditionalOperation conditional,
+            IOperation value,
             int depth)
         {
-            EvaluateBranchSink(walk, into, conditional.WhenTrue, depth);
-            if (conditional.WhenFalse is { } whenFalse)
+            if (!walk.ReadsCount || !HoldsOnlyAtZero(conditional.Condition, value, truth: true))
+            {
+                EvaluateBranchSink(walk, into, conditional.WhenTrue, depth);
+            }
+
+            if (conditional.WhenFalse is { } whenFalse && (!walk.ReadsCount || !HoldsOnlyAtZero(conditional.Condition, value, truth: false)))
             {
                 EvaluateBranchSink(walk, into, whenFalse, depth);
             }
         }
+
+        // Whether the condition comes out as `truth` only when the count `value` is zero.
+        private static bool HoldsOnlyAtZero(IOperation condition, IOperation value, bool truth)
+        {
+            switch (condition)
+            {
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:
+                    return HoldsOnlyAtZero(negation.Operand, value, !truth);
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.And or BinaryOperatorKind.ConditionalAnd } both:
+                    return truth
+                        ? HoldsOnlyAtZero(both.LeftOperand, value, truth) || HoldsOnlyAtZero(both.RightOperand, value, truth)
+                        : HoldsOnlyAtZero(both.LeftOperand, value, truth) && HoldsOnlyAtZero(both.RightOperand, value, truth);
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Or or BinaryOperatorKind.ConditionalOr } either:
+                    return truth
+                        ? HoldsOnlyAtZero(either.LeftOperand, value, truth) && HoldsOnlyAtZero(either.RightOperand, value, truth)
+                        : HoldsOnlyAtZero(either.LeftOperand, value, truth) || HoldsOnlyAtZero(either.RightOperand, value, truth);
+                case IBinaryOperation comparison when IsValue(comparison.LeftOperand, value):
+                    return ComparisonOnlyAtZero(comparison.OperatorKind, comparison.RightOperand, truth);
+                case IBinaryOperation comparison when IsValue(comparison.RightOperand, value):
+                    return ComparisonOnlyAtZero(Mirrored(comparison.OperatorKind), comparison.LeftOperand, truth);
+                case IIsPatternOperation test when IsValue(test.Value, value):
+                    return PatternOnlyAtZero(test.Pattern, truth);
+                default:
+                    return false;
+            }
+        }
+
+        private static bool IsValue(IOperation operand, IOperation value) => ReferenceEquals(ValidityTests.StripConversions(operand), value);
+
+        private static bool PatternOnlyAtZero(IPatternOperation pattern, bool truth) =>
+            pattern switch
+            {
+                INegatedPatternOperation negated => PatternOnlyAtZero(negated.Pattern, !truth),
+                IConstantPatternOperation constant => ComparisonOnlyAtZero(BinaryOperatorKind.Equals, constant.Value, truth),
+                IRelationalPatternOperation relation => ComparisonOnlyAtZero(relation.OperatorKind, relation.Value, truth),
+                _ => false,
+            };
+
+        // `count <kind> bound`, for a count that is never below zero.
+        private static bool ComparisonOnlyAtZero(BinaryOperatorKind kind, IOperation bound, bool truth)
+        {
+            if (ValidityTests.StripConversions(bound)?.ConstantValue is not { HasValue: true, Value: int or long or uint or ulong or short or ushort or byte or sbyte } constant)
+            {
+                return false;
+            }
+
+            var limit = Convert.ToDecimal(constant.Value, CultureInfo.InvariantCulture);
+            return kind switch
+            {
+                BinaryOperatorKind.Equals or BinaryOperatorKind.LessThanOrEqual => truth && limit == decimal.Zero,
+                BinaryOperatorKind.NotEquals or BinaryOperatorKind.GreaterThan => !truth && limit == decimal.Zero,
+                BinaryOperatorKind.LessThan => truth && limit == decimal.One,
+                BinaryOperatorKind.GreaterThanOrEqual => !truth && limit == decimal.One,
+                _ => false,
+            };
+        }
+
+        private static BinaryOperatorKind Mirrored(BinaryOperatorKind kind) =>
+            kind switch
+            {
+                BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
+                BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
+                BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
+                BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
+                _ => kind,
+            };
 
         private static void EvaluateSwitchSink(
             Traversal walk,

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FlowAnalysis;
@@ -14,7 +15,8 @@ namespace UnnecessaryGuardGuard.Guards
     /// <summary>
     /// Whether a count held in a local is a record: on every path of the method's control flow graph from the count, the local is
     /// read by something loud (it is printed, logged, or thrown with or on) before it is set anew or the method ends.
-    /// A path that ends in a throw has said what it says. Anything not understood is "not recorded".
+    /// The paths run through finally regions, into the method's own catches and through its local functions.
+    /// A path that ends in a throw out of the method has said what it says. Anything not understood is "not recorded".
     /// </summary>
     internal static class RecordedCounter
     {
@@ -55,7 +57,8 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var work = PlacesAfter(count, graph, counter);
-            return work.Count > 0 && IsSaidOnEveryPath(work, said, counter);
+            return work.Count > 0
+                && new PathWalk(graph, said, counter, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default), null).Run(work) == PathOutcome.Said;
         }
 
         private static ControlFlowGraph? GraphAround(IOperation count)
@@ -157,50 +160,6 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        private static bool IsSaidOnEveryPath(Queue<(BasicBlock Block, int From)> work, HashSet<SyntaxNode> said, ILocalSymbol counter)
-        {
-            var seen = new HashSet<int>();
-            // Bounded by the graph: each block is queued from its start once.
-            while (work.Count > 0)
-            {
-                var (block, from) = work.Dequeue();
-                if (block.Kind == BasicBlockKind.Exit)
-                {
-                    return false;
-                }
-
-                var ended = false;
-                foreach (var operation in OperationsOf(block).Skip(from))
-                {
-                    if (operation.DescendantsAndSelf().Any(node => said.Contains(node.Syntax)))
-                    {
-                        ended = true;
-                        break;
-                    }
-
-                    if (operation.DescendantsAndSelf().Any(node => SetsAnew(node, counter)))
-                    {
-                        return false;
-                    }
-                }
-
-                if (ended)
-                {
-                    continue;
-                }
-
-                foreach (var next in new[] { block.ConditionalSuccessor, block.FallThroughSuccessor })
-                {
-                    if (next?.Destination is { } destination && seen.Add(destination.Ordinal))
-                    {
-                        work.Enqueue((destination, 0));
-                    }
-                }
-            }
-
-            return true;
-        }
-
         private static List<IOperation> OperationsOf(BasicBlock block) =>
             block.BranchValue is { } branch ? block.Operations.Append(branch).ToList() : block.Operations.ToList();
 
@@ -213,7 +172,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (read.FirstAncestorOrSelf<ThrowStatementSyntax>() is not null
                     || read.FirstAncestorOrSelf<ThrowExpressionSyntax>() is not null
-                    || SymbolReads.EvaluateExpressionLoudSink(compilation, read) == LoudSinkOutcome.ProvenLoud)
+                    || SymbolReads.EvaluateCountReadSink(compilation, read) == LoudSinkOutcome.ProvenLoud)
                 {
                     said.Add(read);
                 }
@@ -222,17 +181,269 @@ namespace UnnecessaryGuardGuard.Guards
             return said;
         }
 
+        // Every way the counter gets a value that doesn't come from the one it held.
         private static bool SetsAnew(IOperation node, ILocalSymbol counter) =>
             node switch
             {
                 ISimpleAssignmentOperation assignment => IsCounter(assignment.Target, counter)
                     && !assignment.Value.DescendantsAndSelf().Any(value => IsCounter(value, counter)),
+                IDeconstructionAssignmentOperation deconstruction => Assigns(deconstruction.Target, counter)
+                    && !deconstruction.Value.DescendantsAndSelf().Any(value => IsCounter(value, counter)),
                 IArgumentOperation { Parameter.RefKind: RefKind.Out } argument => IsCounter(argument.Value, counter),
+                IArgumentOperation { Parameter.RefKind: RefKind.Ref } argument => IsCounter(argument.Value, counter) && !KeepsCount(argument),
                 _ => false,
             };
 
+        private static bool Assigns(IOperation target, ILocalSymbol counter) =>
+            target is ITupleOperation tuple
+                ? tuple.Elements.Any(element => Assigns(element, counter))
+                : IsCounter(target, counter);
+
+        // The framework's atomic reads and additions leave the count a count of what it counted.
+        private static bool KeepsCount(IArgumentOperation argument)
+        {
+            if (argument.Parent is not IInvocationOperation call)
+            {
+                return false;
+            }
+
+            var method = call.TargetMethod;
+            if (WellKnown.IsSdkType(call, method.ContainingType, "System.Threading.Volatile"))
+            {
+                return string.Equals(method.Name, nameof(Volatile.Read), StringComparison.Ordinal);
+            }
+
+            return WellKnown.IsSdkType(call, method.ContainingType, "System.Threading.Interlocked")
+                && method.Name is nameof(Interlocked.Increment) or nameof(Interlocked.Decrement) or nameof(Interlocked.Add) or nameof(Interlocked.Read);
+        }
+
         private static bool IsCounter(IOperation operation, ILocalSymbol counter) =>
             ValidityTests.StripConversions(operation) is ILocalReferenceOperation local && SymbolEqualityComparer.Default.Equals(local.Local, counter);
+
+        // What the paths from some places do with the count: every one says it, one reaches the end without, or one loses it.
+        private enum PathOutcome
+        {
+            Said,
+            Passes,
+            Lost,
+        }
+
+        // The paths of one graph, or of one finally region of it.
+        private sealed class PathWalk
+        {
+            private readonly ControlFlowGraph _graph;
+            private readonly HashSet<SyntaxNode> _said;
+            private readonly ILocalSymbol _counter;
+            private readonly HashSet<IMethodSymbol> _entered;
+            private readonly ControlFlowRegion? _region;
+            private readonly Queue<(BasicBlock Block, int From)> _work = new();
+            private readonly HashSet<int> _seen = new();
+            private bool _passes;
+
+            public PathWalk(
+                ControlFlowGraph graph,
+                HashSet<SyntaxNode> said,
+                ILocalSymbol counter,
+                HashSet<IMethodSymbol> entered,
+                ControlFlowRegion? region)
+            {
+                _graph = graph;
+                _said = said;
+                _counter = counter;
+                _entered = entered;
+                _region = region;
+            }
+
+            public PathOutcome Run(IEnumerable<(BasicBlock Block, int From)> places)
+            {
+                foreach (var place in places)
+                {
+                    _work.Enqueue(place);
+                }
+
+                // Bounded by the graph: each block is queued from its start once.
+                while (_work.Count > 0)
+                {
+                    var (block, from) = _work.Dequeue();
+                    if (block.Kind == BasicBlockKind.Exit)
+                    {
+                        _passes = true;
+                    }
+                    else if (!Walk(block, from))
+                    {
+                        return PathOutcome.Lost;
+                    }
+                }
+
+                return _passes ? PathOutcome.Passes : PathOutcome.Said;
+            }
+
+            // False when a path from here loses the count.
+            private bool Walk(BasicBlock block, int from)
+            {
+                foreach (var operation in OperationsOf(block).Skip(from))
+                {
+                    var step = Step(operation, block);
+                    if (step != PathOutcome.Passes)
+                    {
+                        return step == PathOutcome.Said;
+                    }
+                }
+
+                var semantics = block.FallThroughSuccessor?.Semantics;
+                if (semantics is ControlFlowBranchSemantics.Throw or ControlFlowBranchSemantics.Rethrow && !Raise(block))
+                {
+                    return false;
+                }
+
+                if (semantics == ControlFlowBranchSemantics.StructuredExceptionHandling && !LeaveFinally(block))
+                {
+                    return false;
+                }
+
+                return Follow(block.ConditionalSuccessor) && Follow(block.FallThroughSuccessor);
+            }
+
+            private PathOutcome Step(IOperation operation, BasicBlock block)
+            {
+                var nodes = operation.DescendantsAndSelf().ToList();
+                if (nodes.Any(node => _said.Contains(node.Syntax)))
+                {
+                    return PathOutcome.Said;
+                }
+
+                foreach (var call in nodes.OfType<IInvocationOperation>())
+                {
+                    var called = LocalFunction(call.TargetMethod.OriginalDefinition);
+                    if (called != PathOutcome.Passes)
+                    {
+                        return called;
+                    }
+                }
+
+                var runsCode = nodes.Any(static node => node is IInvocationOperation or IObjectCreationOperation or IPropertyReferenceOperation or IAwaitOperation);
+                return (runsCode && !Raise(block)) || nodes.Any(node => SetsAnew(node, _counter))
+                    ? PathOutcome.Lost
+                    : PathOutcome.Passes;
+            }
+
+            // What a call of a local function does with the count before it comes back. An iterator runs nothing when called.
+            private PathOutcome LocalFunction(IMethodSymbol method)
+            {
+                if (method.MethodKind != MethodKind.LocalFunction
+                    || !_graph.LocalFunctions.Contains(method, SymbolEqualityComparer.Default)
+                    || method.DeclaringSyntaxReferences.Any(static reference => reference.GetSyntax().DescendantNodes().OfType<YieldStatementSyntax>().Any())
+                    || !_entered.Add(method))
+                {
+                    return PathOutcome.Passes;
+                }
+
+                var body = _graph.GetLocalFunctionControlFlowGraph(method);
+                var outcome = new PathWalk(body, _said, _counter, _entered, null).Run(new[] { (body.Blocks[0], 0) });
+                _entered.Remove(method);
+                return outcome;
+            }
+
+            private bool Follow(ControlFlowBranch? branch) =>
+                branch?.Destination is not { } destination || Enter(branch.FinallyRegions, destination);
+
+            // The finally regions run in order before control arrives.
+            private bool Enter(IEnumerable<ControlFlowRegion> finallyRegions, BasicBlock destination)
+            {
+                foreach (var region in finallyRegions)
+                {
+                    var walk = new PathWalk(_graph, _said, _counter, _entered, region);
+                    var outcome = walk.Run(new[] { (_graph.Blocks[region.FirstBlockOrdinal], 0) });
+                    if (outcome != PathOutcome.Passes)
+                    {
+                        return outcome == PathOutcome.Said;
+                    }
+                }
+
+                if (_seen.Add(destination.Ordinal))
+                {
+                    _work.Enqueue((destination, 0));
+                }
+
+                return true;
+            }
+
+            // An exception raised here that a catch of this graph takes goes on in that catch. One that leaves says what it says.
+            private bool Raise(BasicBlock block)
+            {
+                var finallyRegions = new List<ControlFlowRegion>();
+                for (var region = block.EnclosingRegion; region?.EnclosingRegion is { } parent; region = parent)
+                {
+                    if (region.Kind != ControlFlowRegionKind.Try)
+                    {
+                        continue;
+                    }
+
+                    var takesAll = false;
+                    foreach (var handler in parent.NestedRegions)
+                    {
+                        if (handler.Kind == ControlFlowRegionKind.Finally)
+                        {
+                            finallyRegions.Add(handler);
+                        }
+                        else if (handler.Kind is ControlFlowRegionKind.Catch or ControlFlowRegionKind.FilterAndHandler)
+                        {
+                            if (!Enter(finallyRegions, _graph.Blocks[handler.FirstBlockOrdinal]))
+                            {
+                                return false;
+                            }
+
+                            takesAll |= handler.Kind == ControlFlowRegionKind.Catch
+                                && (handler.ExceptionType?.SpecialType == SpecialType.System_Object
+                                    || WellKnown.IsLibraryType(handler.ExceptionType, "System.Exception"));
+                        }
+                    }
+
+                    if (takesAll)
+                    {
+                        break;
+                    }
+                }
+
+                return true;
+            }
+
+            // The end of a finally region: the one being walked passes on; one the count sits in goes where control was leaving to.
+            private bool LeaveFinally(BasicBlock block)
+            {
+                var ended = block.EnclosingRegion;
+                while (ended is not null && ended.Kind != ControlFlowRegionKind.Finally)
+                {
+                    ended = ended.EnclosingRegion;
+                }
+
+                if (ended is null)
+                {
+                    return true;
+                }
+
+                if (ended.FirstBlockOrdinal == _region?.FirstBlockOrdinal)
+                {
+                    _passes = true;
+                    return true;
+                }
+
+                var leaving = _graph.Blocks
+                    .SelectMany(static source => new[] { source.ConditionalSuccessor, source.FallThroughSuccessor })
+                    .OfType<ControlFlowBranch>()
+                    .Where(branch => branch.FinallyRegions.Contains(ended));
+                foreach (var branch in leaving)
+                {
+                    var rest = branch.FinallyRegions.SkipWhile(region => region != ended).Skip(1);
+                    if (branch.Destination is { } destination && !Enter(rest, destination))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+        }
 
         private sealed class CacheEntry
         {
