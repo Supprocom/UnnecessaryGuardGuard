@@ -305,5 +305,85 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-2938")]
         public Task CC2938Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2938", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source2938);
+
+        // CC-2958: the field put back to 0 is printed, but a 0 there says nothing of the reading that was passed over.
+        private const string Source2958 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_2958
+            {
+                // BEGIN_CITED
+                internal sealed class Totals
+                {
+                    private int _streak;
+
+                    private long _sum;
+
+                    public void Report() => Console.WriteLine(_streak + " " + _sum);
+
+                    public void Add(IEnumerable<int> readings)
+                    {
+                        foreach (var reading in readings)
+                        {
+                            if (reading < 0)   // <- MUST-FIRE here
+                            {
+                                _streak = 0;
+                                continue;
+                            }
+
+                            _sum += reading;
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2958")]
+        public Task CC2958Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2958", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2958);
+
+        // CC-2959: CC-2958 with one fact changed: the field counts the readings passed over, and the count is printed.
+        private const string Source2959 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+
+            namespace CanonicalCase_2959
+            {
+                // BEGIN_CITED
+                internal sealed class Totals
+                {
+                    private int _streak;
+
+                    private long _sum;
+
+                    public void Report() => Console.WriteLine(_streak + " " + _sum);
+
+                    public void Add(IEnumerable<int> readings)
+                    {
+                        foreach (var reading in readings)
+                        {
+                            if (reading < 0)   // <- MUST-NOT-FIRE here
+                            {
+                                _streak++;
+                                continue;
+                            }
+
+                            _sum += reading;
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2959")]
+        public Task CC2959Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2959", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source2959);
     }
 }
