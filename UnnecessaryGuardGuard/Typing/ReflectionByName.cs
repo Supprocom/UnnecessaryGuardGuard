@@ -67,16 +67,7 @@ namespace UnnecessaryGuardGuard.Typing
         private static IOperation? InitializerOf(ILocalSymbol local, IOperation root) =>
             root.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>().FirstOrDefault(declarator => SymbolEqualityComparer.Default.Equals(declarator.Symbol, local))?.Initializer?.Value;
 
-        private static IOperation? Skip(IOperation? operation)
-        {
-            var current = operation;
-            while (current is IConversionOperation { IsImplicit: true } or IParenthesizedOperation)
-            {
-                current = current is IConversionOperation conversion ? conversion.Operand : ((IParenthesizedOperation)current).Operand;
-            }
-
-            return current;
-        }
+        private static IOperation? Skip(IOperation? operation) => operation is null ? null : Wrappers.Bare(operation);
 
         // The lookup throws when it fails: the framework's own throwOnError argument, a coalesce with a throw, or a null test of the
         // local it is stored in that is the first thing to use it and ends in a throw.

@@ -188,7 +188,8 @@ namespace UnnecessaryGuardGuard.Typing
         // An argument that reads nothing itself.
         private static bool IsPlain(IOperation value) => value.ConstantValue.HasValue || Source(value) is not null;
 
-        private static IOperation Bare(IOperation operation)
+        /// <summary>The operation without parentheses and implicit conversions around it.</summary>
+        internal static IOperation Bare(IOperation operation)
         {
             var current = operation;
             while (true)

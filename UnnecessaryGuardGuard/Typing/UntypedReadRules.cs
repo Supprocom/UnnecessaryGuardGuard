@@ -1282,24 +1282,7 @@ namespace UnnecessaryGuardGuard.Typing
             return from is not null && from.SpecialType == SpecialType.System_IntPtr;
         }
 
-        private static IOperation? Unwrap(IOperation? operation)
-        {
-            var current = operation;
-            while (true)
-            {
-                switch (current)
-                {
-                    case IConversionOperation { IsImplicit: true } conversion:
-                        current = conversion.Operand;
-                        break;
-                    case IParenthesizedOperation parenthesized:
-                        current = parenthesized.Operand;
-                        break;
-                    default:
-                        return current;
-                }
-            }
-        }
+        private static IOperation? Unwrap(IOperation? operation) => operation is null ? null : Wrappers.Bare(operation);
 
         private static string PassedMessage(IOperation operation, PassedRead read)
         {
