@@ -850,7 +850,8 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 if ((outerHasOr && statement is IConditionalOperation { WhenFalse: null })
-                    || (statement is IExpressionStatementOperation said && HandlesNothing(compilation, outerConditional, said.Operation)))
+                    || (statement is IExpressionStatementOperation said && HandlesNothing(compilation, outerConditional, said.Operation))
+                    || OnlyPreparesAHiddenReport(compilation, statement, branch))
                 {
                     continue;
                 }
@@ -881,8 +882,26 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        // A call that handles nothing of what is skipped: one left out of this build, or text handed to a writer that the bypassed code
-        // doesn't use. Whether that text is on record is the trace rule's question.
+        // A diagnostic made into a local that the branch only reports, and nobody sees it: as little work as the report itself.
+        private static bool OnlyPreparesAHiddenReport(Compilation compilation, IOperation statement, IOperation branch) =>
+            statement is IVariableDeclarationGroupOperation group
+            && group.Declarations.SelectMany(static declaration => declaration.Declarators).All(declarator =>
+                declarator.GetVariableInitializer() is { Value: { } value }
+                && SiteColumnRules.OnlyMakesADiagnostic(compilation, value)
+                && IsOnlyReportedHidden(compilation, declarator.Symbol, branch));
+
+        private static bool IsOnlyReportedHidden(Compilation compilation, ILocalSymbol local, IOperation branch)
+        {
+            var uses = branch.DescendantsAndSelf().OfType<ILocalReferenceOperation>()
+                .Where(use => SymbolEqualityComparer.Default.Equals(use.Local, local))
+                .ToList();
+            return uses.Count > 0
+                && uses.All(use => use.Parent is IArgumentOperation { Parent: IInvocationOperation report }
+                    && SiteColumnRules.ReportsOnlyHidden(compilation, report));
+        }
+
+        // A call that handles nothing of what is skipped: one left out of this build, a report nobody sees, or text handed to a writer
+        // that the bypassed code doesn't use. Whether that text is on record is the trace rule's question.
         private static bool HandlesNothing(Compilation compilation, IConditionalOperation conditional, IOperation said)
         {
             var access = said as IConditionalAccessOperation;
@@ -891,7 +910,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            if (SiteColumnRules.IsCompiledOut(compilation, call))
+            if (SiteColumnRules.IsCompiledOut(compilation, call) || SiteColumnRules.ReportsOnlyHidden(compilation, call))
             {
                 return true;
             }

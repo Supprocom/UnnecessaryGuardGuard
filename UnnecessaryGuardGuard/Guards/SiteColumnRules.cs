@@ -1310,7 +1310,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static IOperation? FindDescriptorArgument(Compilation compilation, IInvocationOperation call) =>
             call.Arguments
                 .Select(arg => ValidityTests.StripConversions(arg.Value))
-                .FirstOrDefault(val => WellKnown.IsSdkType(compilation, val?.Type, "Microsoft.CodeAnalysis.DiagnosticDescriptor"));
+                .FirstOrDefault(val => WellKnown.IsType(val?.Type, compilation, "Microsoft.CodeAnalysis.DiagnosticDescriptor"));
 
         private static bool IsHiddenDiagnosticReport(Compilation compilation, IInvocationOperation reportCall, OuterDescriptorState outerKind) =>
             reportCall.Arguments.IsEmpty
@@ -1355,11 +1355,27 @@ namespace UnnecessaryGuardGuard.Guards
             return values.Count > 0 ? values : new[] { reported };
         }
 
+        // A member of Roslyn's Diagnostic, wherever the compilation got Roslyn from: a package as much as the SDK.
+        private static bool IsOfDiagnostic(Compilation compilation, IInvocationOperation call) =>
+            WellKnown.IsType(call.TargetMethod.ContainingType, compilation, "Microsoft.CodeAnalysis.Diagnostic");
+
+        /// <summary>True for a Roslyn report of a Hidden diagnostic, which nobody sees, where making it does nothing else.</summary>
+        internal static bool ReportsOnlyHidden(Compilation compilation, IInvocationOperation call) =>
+            IsRoslynReport(compilation, call.TargetMethod)
+            && IsHiddenDiagnosticReport(compilation, call, OuterDescriptorState.None)
+            && call.Arguments.All(argument => OnlyMakesADiagnostic(compilation, argument.Value));
+
+        /// <summary>True when nothing in <paramref name="value"/> calls, creates or writes, apart from making a Roslyn diagnostic.</summary>
+        internal static bool OnlyMakesADiagnostic(Compilation compilation, IOperation value) =>
+            value.DescendantsAndSelf().All(node =>
+                node is not (IObjectCreationOperation or IAssignmentOperation or IIncrementOrDecrementOperation)
+                && (node is not IInvocationOperation call || IsOfDiagnostic(compilation, call)));
+
         private static bool IsHiddenDiagnostic(Compilation compilation, IOperation? diagnostic, OuterDescriptorState outerKind)
         {
             IOperation? descriptorOp = null;
             if (ValidityTests.StripConversions(diagnostic) is IInvocationOperation createCall
-                && WellKnown.IsSdkType(compilation, createCall.TargetMethod.ContainingType, "Microsoft.CodeAnalysis.Diagnostic")
+                && IsOfDiagnostic(compilation, createCall)
                 && string.Equals(createCall.TargetMethod.Name, "Create", StringComparison.Ordinal)
                 && !createCall.Arguments.IsEmpty)
             {
