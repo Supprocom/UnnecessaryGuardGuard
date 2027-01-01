@@ -19,11 +19,13 @@
     <PackageReleaseNotes>Changed: no rule is an error by default any more, only a warning or info. To stop a build on them, use TreatWarningsAsErrors or WarningsAsErrors.
 New: UGG8001 warns when a method leaves without doing any of its work and nothing records it.
 New: UGG7006 (info), for a limit from configuration that says nothing when it's reached, and for a limit that is logged or throws but has its number written in the code.
+New: UGG3105 (warning) also reports a method that leaves elements out of its result and has no &lt;summary&gt;.
+New: UGG7001 (info) names a value that .NET gives a meaning, such as int.MaxValue, Timeout.Infinite or a 0 where indexes start.
 New: UGG1001 and UGG1005 name the file and line that show why the check can't fire.
 New: ugg_logger_methods in .editorconfig names the methods of your own logger.
 New: ugg report lists each project it didn't check, and why. --inject also checks projects that don't use the package.
 New: in test projects, early returns, skips and swallowed exceptions that let a test pass without testing are reported (UGG3105, UGG3106).
-Fixed: false findings on checks that are needed, on reads that are checked, on exceptions that are recorded, on bounds from Math.Min and Math.Max, on bit masks and on values that .NET defines.
+Fixed: false findings on checks that are needed, on reads that are checked, on exceptions that are recorded, on bounds from Math.Min and Math.Max, and on bit masks.
 Fixed: the same code gives the same findings, whatever order its files are read in.
 Dual-licensed: Commercial or AGPL-3.0. The Supprocom Commercial License 4.1 comes with a subscription (https://supprocom.mkn8rn.com/); see the COMMERCIAL-LICENSE file.
 This version comes with version 4.1 of the Supprocom Commercial License.

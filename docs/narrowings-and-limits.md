@@ -22,6 +22,9 @@ it did?**
   Returning `false`, `null` or a result type's failure is not a trace on its own: nothing is thrown, logged or printed,
   and the caller can ignore it. The same holds for a count or a stored reason that nothing prints, logs or throws on.
 
+  Picking elements can be all a method is for. Say that in a `<summary>` in its XML documentation: without one, each
+  element it leaves out silently is reported (UGG3105).
+
 The warning names the fixes, strongest first: throw; log it; count it or store the reason, and log, print or throw on
 that. Any one of them clears it. Only if the branch really can't do any of these does an override comment
 explain why (see Overrides): it is the last resort.
@@ -38,7 +41,8 @@ A literal limit is reported until it comes from configuration, is written as its
 `int.MaxValue`, `sizeof(T)`), or the code throws, logs or prints when the limit is reached. A limit is a number that bounds or decides something: a comparison, a loop bound, a clamp, a cap, a size, a
 step or a default. A number that only takes part in a calculation, such as a unit conversion or a hash constant, is not
 a limit. A literal 0 at the start of a range (`i > 0`, `count > 0`) is not a limit either; a 0 that picks something,
-such as a device number, is. A check on a configuration value when it is loaded stays, and a literal bound in it is
+such as a device number, is. UGG7001 names a value that .NET gives a meaning, such as `int.MaxValue`, `Timeout.Infinite`
+or a 0 where indexes start, as Information, so that you can check whether that meaning is the one you intend. A check on a configuration value when it is loaded stays, and a literal bound in it is
 treated like any other. That covers:
 - a timeout;
 - a retry count;
