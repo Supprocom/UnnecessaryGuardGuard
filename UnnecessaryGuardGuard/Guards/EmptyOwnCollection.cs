@@ -52,7 +52,7 @@ namespace UnnecessaryGuardGuard.Guards
                 .Select(node => OwnCollection(method, node))
                 .OfType<ISymbol>()
                 .ToArray();
-            return worked.Any() && worked.All(other => SymbolEqualityComparer.Default.Equals(other, member));
+            return worked.Length > 0 && worked.All(other => SymbolEqualityComparer.Default.Equals(other, member));
         }
 
         private static bool AnswersNothing(IMethodSymbol method) =>
