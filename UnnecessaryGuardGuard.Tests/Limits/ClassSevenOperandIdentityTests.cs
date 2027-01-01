@@ -457,11 +457,19 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """).ConfigureAwait(true);
 
-            Assert.True(fires == (found.Length != 0), string.Join(" ; ", found.Select(d => d.GetMessage(null) + "@" + d.Location.GetLineSpan().StartLinePosition)));
+            if (fires)
+            {
+                Assert.NotEmpty(found);
+            }
+            else
+            {
+                // A NaN fallback is a value .NET gives a meaning: an Information, never more.
+                Assert.Equal(DiagnosticSeverity.Info, Assert.Single(found).Severity);
+            }
         }
 
         [Fact]
-        public async Task NanFallbackOfAConfigurationValueIsNotAFindingAsync()
+        public async Task NanFallbackOfAConfigurationValueIsOnlyAnInformationAsync()
         {
             var found = await LimitErrorsAsync("""
                 using System;
@@ -484,7 +492,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 }
                 """).ConfigureAwait(true);
 
-            Assert.Empty(found);
+            Assert.Equal(DiagnosticSeverity.Info, Assert.Single(found).Severity);
         }
 
         [Fact]

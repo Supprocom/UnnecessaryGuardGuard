@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
@@ -65,6 +66,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 "\n",
                 diagnostics
                     .Where(d => !string.Equals(d.Id, DiagnosticIds.Summary, StringComparison.Ordinal))
+                    // The Information on the 0 of `x < 0` says nothing about what a count reaches.
+                    .Where(d => !(string.Equals(d.Id, DiagnosticIds.LiteralBound, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Info))
                     .Select(d => d.Id + "|" + d.Severity + "|" + d.GetMessage(CultureInfo.InvariantCulture))
                     .OrderBy(finding => finding, StringComparer.Ordinal));
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Xunit;
 using static UnnecessaryGuardGuard.Tests.Limits.LimitsTestSupport;
 
@@ -20,13 +21,17 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [InlineData("public float A(float f) => Math.Min(f, float.PositiveInfinity);")]
         [InlineData("public int A(int x) => x > int.MaxValue ? int.MaxValue : x;")]
         [InlineData("public double A(double d) => Math.Clamp(d, double.NegativeInfinity, double.PositiveInfinity);")]
-        public async Task AClampAtItsOwnExtremesChangesNothingAndIsNotALimitAsync(string member)
+        public async Task AClampAtItsOwnExtremesChangesNothingAndIsNoLimitErrorAsync(string member)
         {
             string ids = await IdsAsync(member).ConfigureAwait(true);
+            var diagnostics = await RunAsync(member).ConfigureAwait(true);
+            var named = diagnostics.Where(d => d.Id is "UGG7001").ToArray();
 
             Assert.Contains("UGG1001", ids, StringComparison.Ordinal);
-            Assert.DoesNotContain("UGG7001", ids, StringComparison.Ordinal);
             Assert.DoesNotContain("UGG3104", ids, StringComparison.Ordinal);
+            // The extreme is a value .NET gives a meaning: an Information, never more.
+            Assert.NotEmpty(named);
+            Assert.All(named, d => Assert.Equal(DiagnosticSeverity.Info, d.Severity));
         }
 
         [Theory]
@@ -51,9 +56,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         [Fact]
         public async Task EachSideOfAClampIsJudgedByItselfAsync()
         {
-            string ids = await IdsAsync("public int A(int x) => Math.Clamp(x, int.MinValue, 100);").ConfigureAwait(true);
+            const string member = "public int A(int x) => Math.Clamp(x, int.MinValue, 100);";
+            string ids = await IdsAsync(member).ConfigureAwait(true);
+            var diagnostics = await RunAsync(member).ConfigureAwait(true);
 
-            Assert.Equal("UGG1001 UGG3104 UGG7001", ids);
+            // One UGG7001 is the limit error on the 100, the other the Information on int.MinValue.
+            Assert.Equal("UGG1001 UGG3104 UGG7001 UGG7001", ids);
+            Assert.Single(diagnostics, d => d.Id is "UGG7001" && d.Severity == DiagnosticSeverity.Info);
         }
 
         [Fact]
