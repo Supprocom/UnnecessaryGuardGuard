@@ -1076,7 +1076,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_compilation, condition.SyntaxTree).GetOperation(condition) is { } operation)
                 {
-                    if (SiteColumnRules.ConstantTruth(operation) is not null)
+                    if (SiteColumnRules.KeptTruth(operation) is not null)
                     {
                         // A condition fixed in code (a literal, a const) is no switch: whichever way it is fixed, the branch is not a trace.
                         return Reach.Never;

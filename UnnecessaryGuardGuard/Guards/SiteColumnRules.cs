@@ -707,6 +707,12 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static readonly ConditionalWeakTable<IOperation, StrongBox<bool>> ConfigurationSwitches = new();
 
+        // ConstantTruth of a condition that is asked about once for each read it judges.
+        internal static bool? KeptTruth(IOperation condition) =>
+            ConditionTruths.GetValue(condition, key => new StrongBox<bool?>(ConstantTruth(key))).Value;
+
+        private static readonly ConditionalWeakTable<IOperation, StrongBox<bool?>> ConditionTruths = new();
+
         // The truth of the condition and of every part the walk below meets, each worked out once: the parts first, then what holds them.
         private static Dictionary<IOperation, bool?> TruthsOf(IOperation condition)
         {
