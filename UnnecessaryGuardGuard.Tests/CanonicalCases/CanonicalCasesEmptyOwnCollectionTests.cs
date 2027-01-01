@@ -135,7 +135,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2412Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2412", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2412);
 
-        // CC-2413: Twin of CC-2410: the return also depends on a flag.
+        // CC-2413: Twin of CC-2410: the return also depends on a flag, and once it is set the bytes that wait are lost with no record.
         private const string Source2413 =
             """"
             #nullable enable
@@ -166,7 +166,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2413")]
         public Task CC2413Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2413", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2413);
+            CanonicalCaseHarness.VerifyAsync("CC-2413", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2413);
 
         // CC-2414: Twin of CC-2410: the method takes a parameter that the rest uses.
         private const string Source2414 =

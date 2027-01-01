@@ -115,6 +115,7 @@ namespace UnnecessaryGuardGuard.Limits
                     return;
                 }
 
+                HandOut(parent, current, step);
                 switch (parent)
                 {
                     // An element of a collection initializer: the value goes on in what is created.
@@ -158,6 +159,23 @@ namespace UnnecessaryGuardGuard.Limits
                 }
 
                 current = parent;
+            }
+        }
+
+        // A call on what holds the value, such as a dictionary's TryGetValue, may hand it back through an `out` that takes a time.
+        private void HandOut(IOperation parent, IOperation holder, Step step)
+        {
+            if (parent is not IInvocationOperation call || !ReferenceEquals(call.Instance, holder) || TimeLimitFlow.IsOwn(call.TargetMethod, _compilation))
+            {
+                return;
+            }
+
+            foreach (var argument in call.Arguments)
+            {
+                if (argument.Parameter is { RefKind: RefKind.Out } parameter && IsTimeOrNullable(parameter.Type))
+                {
+                    AddEachStorage(argument.Value, step);
+                }
             }
         }
 

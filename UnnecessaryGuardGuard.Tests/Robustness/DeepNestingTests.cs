@@ -48,6 +48,7 @@ namespace UnnecessaryGuardGuard.Tests.Robustness
         private static readonly Dictionary<string, string> Sources = new(StringComparer.Ordinal)
         {
             ["sum chain"] = Head + "var b = (int)o + " + Join(" + ", 10000, _ => "a") + "; " + Tail + " } }",
+            ["long sum chain"] = Head + "var b = (int)o + " + Join(" + ", 50000, _ => "a") + "; " + Tail + " } }",
             ["string chain"] = Head + "var b = (string)o + " + Join(" + ", 5000, i => "s + \"part " + i + "\"") + "; " + Tail + " } }",
             ["and chain"] = Head + "if ((int)o != 0 && " + Join(" && ", 1000, i => "a != " + i) + ") return; " + Tail + " } }",
             ["or chain"] = Head + "if ((int)o == 0 || " + Join(" || ", 1000, i => "a == " + i) + ") return; " + Tail + " } }",

@@ -28,7 +28,7 @@ namespace UnnecessaryGuardGuard.Guards
         private readonly ImmutableArray<DropSite>.Builder _drops = ImmutableArray.CreateBuilder<DropSite>();
         private readonly ImmutableArray<ListedSite>.Builder _listed = ImmutableArray.CreateBuilder<ListedSite>();
         private readonly ImmutableArray<GuardSite>.Builder _narrowingOnly = ImmutableArray.CreateBuilder<GuardSite>();
-        private readonly System.Collections.Generic.HashSet<IConditionalOperation> _bareSkips = new System.Collections.Generic.HashSet<IConditionalOperation>();
+        private readonly System.Collections.Generic.Dictionary<IConditionalOperation, IOperation> _bareSkips = new System.Collections.Generic.Dictionary<IConditionalOperation, IOperation>();
         private readonly System.Collections.Generic.HashSet<ILocalSymbol> _following = new(SymbolEqualityComparer.Default);
         private ImmutableArray<LoopContext> _loops = ImmutableArray<LoopContext>.Empty;
         private IOperation? _body;
@@ -82,6 +82,7 @@ namespace UnnecessaryGuardGuard.Guards
             _resultLocal = TerminalResultLocal();
             Visit(body, ImmutableArray<LoopContext>.Empty);
             AddReplacedValues(body);
+            AddSiblingAnswers(body);
         }
 
         // The local the method hands back on its terminal return (a single local reference), or null if the method does not end
@@ -180,6 +181,60 @@ namespace UnnecessaryGuardGuard.Guards
                     columns with { Rule = TraceRule.TracelessPrefix + "replaced-value", Reported = true }));
             }
         }
+
+        // One method, one verdict: where every answer is a constant and one early return of a constant may be the method's own answer,
+        // so may each other early return of a constant that passes over nothing with an effect.
+        private void AddSiblingAnswers(IOperation body)
+        {
+            if (_containing is not IMethodSymbol method
+                || method.ReturnType.SpecialType == SpecialType.System_Boolean
+                || !_guards.Concat(_narrowingOnly).Any(IsMaybeOwnConstantAnswer)
+                || !body.DescendantsAndSelf().OfType<IReturnOperation>().All(exit => exit.ReturnedValue is { } value && IsConstantAnswer(value)))
+            {
+                return;
+            }
+
+            var siblings = body.DescendantsAndSelf().OfType<IConditionalOperation>()
+                .Where(test => ReturnsAConstantEarly(test) && !_guards.Concat(_narrowingOnly).Any(site => site.Node == test.Syntax))
+                .ToList();
+            foreach (var test in siblings)
+            {
+                var region = RegionOf(test);
+                if (test.Syntax is not IfStatementSyntax statement
+                    || region.Count == 0
+                    || !region.All(other => YesNoAnswer.HasNoEffect(_model.Compilation, other)))
+                {
+                    continue;
+                }
+
+                var columns = TraceRule.Apply(ColumnsOfIf(test, GuardKind.Replace, firesWhenConditionFalse: false, statementAfter: null), GuardKind.Replace, SiteShape.Condition, testsInput: true);
+                var span = TextSpan.FromBounds(statement.IfKeyword.SpanStart, statement.CloseParenToken.Span.End);
+                _narrowingOnly.Add(new GuardSite(
+                    statement, test, Location.Create(statement.SyntaxTree, span), statement.Condition.ToString(), GuardKind.Replace, Flatten(test.Condition),
+                    firesWhenConditionFalse: false, exceptionType: null, _containing, _insideBoundary, exempt: false,
+                    columns with { UnprovenMaybe = columns.Reported }));
+            }
+        }
+
+        private static bool IsMaybeOwnConstantAnswer(GuardSite site) =>
+            site is { Kind: GuardKind.Replace, Columns: { Reported: true, UnprovenMaybe: true }, Operation: IConditionalOperation test }
+            && ReturnsAConstantEarly(test);
+
+        // `if (c) return K;` standing directly in the method's body.
+        private static bool ReturnsAConstantEarly(IConditionalOperation test) =>
+            test is { Syntax: IfStatementSyntax, WhenFalse: null, Parent: IBlockOperation { Parent: null or IMethodBodyBaseOperation } }
+            && (test.WhenTrue is IBlockOperation block ? BlockShapes.LoneStatementOf(block) : test.WhenTrue) is IReturnOperation { ReturnedValue: { } value }
+            && ValidityTests.StripConversions(value) is { ConstantValue.HasValue: true };
+
+        private static bool IsConstantAnswer(IOperation value) =>
+            ValidityTests.StripConversions(value) switch
+            {
+                { ConstantValue.HasValue: true } => true,
+                IThrowOperation => true,
+                ISwitchExpressionOperation choice => choice.Arms.All(arm => IsConstantAnswer(arm.Value)),
+                IConditionalOperation { WhenTrue: var first, WhenFalse: { } second } => IsConstantAnswer(first) && IsConstantAnswer(second),
+                _ => false,
+            };
 
         internal static bool IsDoesNotReturn(IInvocationOperation call) =>
             call.SemanticModel?.Compilation is { } compilation && IsDoesNotReturn(compilation, call);
@@ -611,7 +666,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            if (_bareSkips.Contains(continuing))
+            if (_bareSkips.ContainsKey(continuing))
             {
                 return BypassedOnlyFeedsResult(region);
             }
@@ -1289,13 +1344,13 @@ namespace UnnecessaryGuardGuard.Guards
         private System.Collections.Generic.List<IOperation> BypassedRegionOf(IConditionalOperation conditional)
         {
             _exitStart = conditional.Syntax.SpanStart;
-            return _bareSkips.Contains(conditional) ? BlockOperationsOf(conditional.WhenTrue) : RegionOf(conditional);
+            return _bareSkips.TryGetValue(conditional, out var bare) ? BlockOperationsOf(bare) : RegionOf(conditional);
         }
 
         // How the failing side of a skip leaves, and the branch that does: a bare if has no such branch, and leaves as its twin would.
         private SkipExit? LeavesBy(IConditionalOperation conditional, bool firesWhenConditionFalse, out IOperation? exitingBranch)
         {
-            if (_bareSkips.Contains(conditional))
+            if (_bareSkips.ContainsKey(conditional))
             {
                 exitingBranch = null;
                 return InnermostLoopOf(conditional) is null ? SkipExit.Return : SkipExit.Continue;
@@ -1525,17 +1580,17 @@ namespace UnnecessaryGuardGuard.Guards
 
         // PR-M1, M2 (owner, 23 Dec): `if (C) { R }` with nothing on the other side is the same skip as `if (!C) continue; R`, and gets the
         // same verdict. It is a skip only where R does something with the input that goes anywhere but into the method's own result or the
-        // object's own fields.
+        // object's own fields. `if (!C) { } else { R }` is the same skip, with the empty side first.
         private void VisitBareSkip(IConditionalOperation conditional, IfStatementSyntax ifStatement)
         {
-            if (!IsBare(conditional)
+            if (BareBranchOf(conditional) is not { } branch
                 || ifStatement.Parent is ElseClauseSyntax
                 || ContainsMemoLookup(conditional))
             {
                 return;
             }
 
-            var region = BlockOperationsOf(conditional.WhenTrue);
+            var region = BlockOperationsOf(branch);
             var handsAny = region.Any(statement => HandsInputOn(statement, conditional.Condition));
             var testsAmount = TestsTheAmountHandedOn(conditional.Condition, region);
             if (testsAmount || (!handsAny && (FilterDocumentation.Has(_containing, _model.Compilation) || !BypassedOnlyFeedsResult(region))))
@@ -1543,7 +1598,8 @@ namespace UnnecessaryGuardGuard.Guards
                 return;
             }
 
-            _bareSkips.Add(conditional);
+            _bareSkips[conditional] = branch;
+            var firesWhenConditionFalse = ReferenceEquals(branch, conditional.WhenTrue);
             var span = TextSpan.FromBounds(ifStatement.IfKeyword.SpanStart, ifStatement.CloseParenToken.Span.End);
             AddGuard(
                 ifStatement,
@@ -1552,15 +1608,27 @@ namespace UnnecessaryGuardGuard.Guards
                 ifStatement.Condition.ToString(),
                 GuardKind.Skip,
                 Flatten(conditional.Condition),
-                firesWhenConditionFalse: true,
+                firesWhenConditionFalse,
                 exceptionType: null,
-                ColumnsOfIf(conditional, GuardKind.Skip, firesWhenConditionFalse: true, statementAfter: null),
+                ColumnsOfIf(conditional, GuardKind.Skip, firesWhenConditionFalse, statementAfter: null),
                 narrowingOnly: true);
         }
 
-        private bool IsBare(IConditionalOperation conditional) =>
-            IsEmptyOrUnrecordedCountBranch(conditional.WhenFalse)
-            && SkipExitOf(conditional.WhenTrue) is null;
+        // The one side of an if that does something, where the other side does nothing and neither one leaves.
+        private IOperation? BareBranchOf(IConditionalOperation conditional)
+        {
+            if (IsEmptyOrUnrecordedCountBranch(conditional.WhenFalse))
+            {
+                return SkipExitOf(conditional.WhenTrue) is null ? conditional.WhenTrue : null;
+            }
+
+            return conditional.WhenFalse is { } other and not IConditionalOperation
+                && SkipExitOf(other) is null
+                && ExitOf(other) is null
+                && IsEmptyOrUnrecordedCountBranch(conditional.WhenTrue)
+                    ? other
+                    : null;
+        }
 
         private bool IsEmptyOrUnrecordedCountBranch(IOperation? branch)
         {
@@ -4086,7 +4154,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (skipExit == SkipExit.Return)
             {
-                return (!RegionCallsContainingMethod(region) && IsUnprovenReturnBoundaryCondition(conditional.Condition))
+                return (!RegionCallsContainingMethod(region) && IsUnprovenBoundaryOfTheSkippedWork(conditional.Condition, region))
                     || ConditionIsCallerBoolParameterSwitch(conditional.Condition)
                     || IsEmptyOrZeroGuardForLoopOnlyRegion(conditional, firesWhenConditionFalse, region)
                     || (!firesWhenConditionFalse
@@ -5322,6 +5390,39 @@ namespace UnnecessaryGuardGuard.Guards
             _containing is IMethodSymbol self
             && region.Any(statement => statement.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call =>
                 SymbolEqualityComparer.Default.Equals((call.TargetMethod.ReducedFrom ?? call.TargetMethod).OriginalDefinition, self.OriginalDefinition)));
+
+        private bool IsUnprovenBoundaryOfTheSkippedWork(IOperation condition, System.Collections.Generic.List<IOperation> region) =>
+            IsUnprovenReturnBoundaryCondition(condition) && !TestsAnElementTheSkippedWorkNeverReads(condition, region);
+
+        // `var x = items[0]; if (x == 0) return;` before work that reads neither: the zero is a value the input holds, not a size that
+        // leaves the work nothing to do. The copies are followed to where the value comes from, however many there are.
+        private bool TestsAnElementTheSkippedWorkNeverReads(IOperation condition, System.Collections.Generic.List<IOperation> region)
+        {
+            if (ValidityTests.StripConversions(condition) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals } equals)
+            {
+                return false;
+            }
+
+            var tested = ValidityTests.StripConversions(equals.RightOperand.ConstantValue.HasValue ? equals.LeftOperand : equals.RightOperand);
+            var followed = new System.Collections.Generic.HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            while (tested is ILocalReferenceOperation local && followed.Add(local.Local) && WritesOf(local.Local) is [var only])
+            {
+                tested = ValidityTests.StripConversions(only.Value);
+            }
+
+            if (tested is not IArrayElementReferenceOperation { ArrayReference: IParameterReferenceOperation array })
+            {
+                return false;
+            }
+
+            followed.Add(array.Parameter);
+            return !region.Any(root => root.DescendantsAndSelf().Any(node => node switch
+            {
+                ILocalReferenceOperation read => followed.Contains(read.Local),
+                IParameterReferenceOperation read => followed.Contains(read.Parameter),
+                _ => false,
+            }));
+        }
 
         private bool IsUnprovenReturnBoundaryCondition(IOperation condition)
         {
