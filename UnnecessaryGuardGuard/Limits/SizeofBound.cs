@@ -492,11 +492,28 @@ namespace UnnecessaryGuardGuard.Limits
                         var beside = Measure(other);
                         return beside == SizeofVerdict.Connected ? beside : At(binary, scaled, beside);
                     case IRelationalPatternOperation or IConstantPatternOperation or INegatedPatternOperation or IBinaryPatternOperation:
+                    // The size is one of the values the expression chooses among, or the same value as another type.
+                    case IConditionalOperation choice when !ReferenceEquals(choice.Condition, current):
+                    case ISwitchExpressionArmOperation arm when ReferenceEquals(arm.Value, current):
+                    case ICoalesceOperation or IConversionOperation or IParenthesizedOperation:
+                    case ISwitchExpressionOperation when current is ISwitchExpressionArmOperation:
                         return At(current.Parent, scaled, term);
                     case IIsPatternOperation test:
                         return Unscaled(Measure(test.Value), scaled, test.Value);
                     case IArgumentOperation argument:
-                        return Passed(argument);
+                        return Passed(argument, scaled);
+                    default:
+                        return Into(current, term);
+                }
+            }
+
+            // Where the value goes: what it makes or indexes, or the symbol or method it is kept in, whose own uses answer.
+            private SizeofVerdict? Into(IOperation current, SizeofVerdict? term)
+            {
+                // What a variable added to the size counts already answers for the sum that is kept.
+                bool open = term is null or SizeofVerdict.Unshown;
+                switch (current.Parent)
+                {
                     // One slot for each member of the enum.
                     case IArrayCreationOperation when _unit == Unit.Members:
                         return SizeofVerdict.Unshown;
@@ -508,8 +525,14 @@ namespace UnnecessaryGuardGuard.Limits
                         return OfSequence(indexer.Instance?.Type);
                     case IFieldInitializerOperation initializer:
                         return Hand(initializer.InitializedFields[0]);
+                    case IPropertyInitializerOperation initializer:
+                        return Stored(initializer.InitializedProperties[0]);
                     case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:
                         return Hand(declarator.Symbol);
+                    case ISimpleAssignmentOperation assignment when open && ReferenceEquals(assignment.Value, current):
+                        return Stored(Written(assignment.Target));
+                    case IReturnOperation { Kind: OperationKind.Return } when open:
+                        return Returned(current);
                     default:
                         // stackalloc has no operation of its own: the element type is written beside the size.
                         return current.Syntax.Parent is ArrayRankSpecifierSyntax { Parent: ArrayTypeSyntax { Parent: StackAllocArrayCreationExpressionSyntax } written }
@@ -518,6 +541,34 @@ namespace UnnecessaryGuardGuard.Limits
                                 : term ?? SizeofVerdict.Unshown;
                 }
             }
+
+            private static ISymbol? Written(IOperation target) =>
+                target switch
+                {
+                    ILocalReferenceOperation local => local.Local,
+                    IParameterReferenceOperation parameter => parameter.Parameter,
+                    IFieldReferenceOperation field => field.Field,
+                    IPropertyReferenceOperation property => property.Property,
+                    _ => null,
+                };
+
+            // A member declared elsewhere, or one that another may stand in for, has uses this code doesn't show.
+            private SizeofVerdict? Stored(ISymbol? holder) =>
+                holder is ILocalSymbol or IParameterSymbol
+                || (holder is IFieldSymbol or IPropertySymbol { IsVirtual: false, IsOverride: false, IsAbstract: false }
+                    && holder.IsDeclaredIn(_compilation))
+                    ? Hand(holder)
+                    : SizeofVerdict.Unshown;
+
+            // A returned size is used where the method is called, or where the property is read.
+            private SizeofVerdict? Returned(IOperation value) =>
+                value.SemanticModel?.GetEnclosingSymbol(value.Syntax.SpanStart) switch
+                {
+                    IMethodSymbol { MethodKind: MethodKind.PropertyGet, AssociatedSymbol: IPropertySymbol property } => Stored(property),
+                    IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction, IsVirtual: false, IsOverride: false, IsAbstract: false } method
+                        => Hand(method),
+                    _ => SizeofVerdict.Unshown,
+                };
 
             private bool IsLengthOfThoseElements(IOperation length, IOperation size)
             {
@@ -677,6 +728,11 @@ namespace UnnecessaryGuardGuard.Limits
                     return SizeofVerdict.Connected;
                 }
 
+                if (_unit == Unit.Bytes && IsByteOffset(method, argument))
+                {
+                    return SizeofVerdict.Connected;
+                }
+
                 if (WellKnown.IsType(method.ContainingType, _compilation, "System.String", "System.Span`1", "System.ReadOnlySpan`1", "System.Memory`1",
                         "System.ReadOnlyMemory`1", "System.MemoryExtensions", "System.ArraySegment`1", "System.Text.StringBuilder")
                     && method.Name is "Slice" or "AsSpan" or "AsMemory" or "Substring" or "Remove")
@@ -689,7 +745,17 @@ namespace UnnecessaryGuardGuard.Limits
                     : null;
             }
 
-            private SizeofVerdict? Passed(IArgumentOperation argument)
+            // The position given to a .NET method that reads, writes or steps memory by bytes: its second parameter.
+            private bool IsByteOffset(IMethodSymbol method, IArgumentOperation argument) =>
+                argument.Parameter is { Ordinal: 1 }
+                && ((WellKnown.IsType(method.ContainingType, _compilation, "System.Runtime.InteropServices.Marshal")
+                        && method.Name is "ReadByte" or "ReadInt16" or "ReadInt32" or "ReadInt64" or "ReadIntPtr"
+                            or "WriteByte" or "WriteInt16" or "WriteInt32" or "WriteInt64" or "WriteIntPtr")
+                    || (WellKnown.IsType(method.ContainingType, _compilation, "System.Runtime.CompilerServices.Unsafe")
+                        && (method.Name is "AddByteOffset"
+                            || (method.Name is "Add" && method.TypeArguments.All(one => one.SpecialType == SpecialType.System_Byte)))));
+
+            private SizeofVerdict? Passed(IArgumentOperation argument, bool scaled)
             {
                 if (argument.Parent is IPropertyReferenceOperation { Property.IsIndexer: true } indexer)
                 {
@@ -713,9 +779,18 @@ namespace UnnecessaryGuardGuard.Limits
                 if (WellKnown.IsType(method.ContainingType, _compilation, "System.Math") && method.Name is "Min" or "Max" or "Clamp")
                 {
                     var measured = others.Where(one => !IsFixed(one)).Select(Measure).ToList();
-                    return measured.Contains(SizeofVerdict.Connected) ? SizeofVerdict.Connected
-                        : measured.Contains(SizeofVerdict.Other) ? SizeofVerdict.Other
-                        : SizeofVerdict.Unshown;
+                    if (measured.Contains(SizeofVerdict.Connected))
+                    {
+                        return SizeofVerdict.Connected;
+                    }
+
+                    if (measured.Contains(SizeofVerdict.Other))
+                    {
+                        return SizeofVerdict.Other;
+                    }
+
+                    // Nothing beside the size says what is clamped: what is done with the result does.
+                    return argument.Parent is IInvocationOperation clamped ? At(clamped, scaled, term: null) : SizeofVerdict.Unshown;
                 }
 
                 if (!method.DeclarationsIn(_compilation).IsEmpty && argument.Parameter is { } parameter)
@@ -922,19 +997,25 @@ namespace UnnecessaryGuardGuard.Limits
                     found.Stepped |= offset;
                     found.Follow(passed);
                 }
-                else
-                {
-                    found.Unknown = true;
-                }
+
+                // A call whose code isn't here shows nothing: handing a value on doesn't make it a count of bytes.
             }
 
             private IEnumerable<IOperation> References(ISymbol symbol)
             {
                 foreach (var name in SymbolReads.ReferencesTo(_compilation, symbol))
                 {
-                    SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : name;
+                    SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access
+                        : name.Parent is MemberBindingExpressionSyntax binding ? binding
+                        : name;
+                    if (symbol is IMethodSymbol && node.Parent is InvocationExpressionSyntax called && called.Expression == node)
+                    {
+                        node = called;
+                    }
+
                     var operation = CompilationModels.Of(_compilation, name.SyntaxTree).GetOperation(node);
-                    if (operation is ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation)
+                    if (operation is ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation
+                        or IPropertyReferenceOperation or IMethodReferenceOperation or IInvocationOperation)
                     {
                         yield return operation;
                     }
