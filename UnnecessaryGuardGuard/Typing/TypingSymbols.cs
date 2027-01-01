@@ -248,10 +248,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return IsWholeNumber(value) || IsFloatingPoint(value);
             }
 
-            // BitConverter's floating-point reads count on a span only.
-            return Same(owner, _bitConverter)
-                && (IsWholeNumber(value)
-                    || (IsFloatingPoint(value) && method.Parameters.FirstOrDefault()?.Type is INamedTypeSymbol source && Same(source.OriginalDefinition, _readOnlySpan)));
+            return Same(owner, _bitConverter) && (IsWholeNumber(value) || IsFloatingPoint(value));
         }
 
         /// <summary>
