@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2670")]
         public Task CC2670Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2670", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentReplace, Source2670);
+            CanonicalCaseHarness.VerifyAsync("CC-2670", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2670);
 
         // CC-2913: Twin of CC-2670: the resolver returns the zero, and the runtime goes on searching.
         private const string Source2913 =
@@ -173,7 +173,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2672")]
         public Task CC2672Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2672", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentReplace, Source2672);
+            CanonicalCaseHarness.VerifyAsync("CC-2672", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2672);
 
         // CC-2915: Twin of CC-2672: the resolver returns the zero for a text that doesn't parse.
         private const string Source2915 =
@@ -379,7 +379,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2711")]
         public Task CC2711Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2711", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentReplace, Source2711);
+            CanonicalCaseHarness.VerifyAsync("CC-2711", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2711);
 
         // CC-2918: Twin of CC-2711: the null is the type test's answer, and the search answers with a number.
         private const string Source2918 =
@@ -442,7 +442,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2712")]
         public Task CC2712Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2712", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentReplace, Source2712);
+            CanonicalCaseHarness.VerifyAsync("CC-2712", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2712);
 
         // CC-2919: Twin of CC-2712: the deconstruction writes other fields, and every write of the property is still known.
         private const string Source2919 =

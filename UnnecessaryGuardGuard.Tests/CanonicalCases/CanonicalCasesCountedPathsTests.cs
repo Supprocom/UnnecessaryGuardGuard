@@ -44,7 +44,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2730")]
         public Task CC2730Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2730", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2730);
+            CanonicalCaseHarness.VerifyAsync("CC-2730", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2730);
 
         // CC-2731: the count is printed in a finally, which every path runs.
         private const string Source2731 =
@@ -150,7 +150,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2733")]
         public Task CC2733Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2733", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2733);
+            CanonicalCaseHarness.VerifyAsync("CC-2733", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2733);
 
         // CC-2734: a ref argument sets the count anew before the print.
         private const string Source2734 =
@@ -184,7 +184,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2734")]
         public Task CC2734Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2734", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2734);
+            CanonicalCaseHarness.VerifyAsync("CC-2734", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2734);
 
         // CC-2737: the path through the catch returns without the count.
         private const string Source2737 =
@@ -226,7 +226,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2737")]
         public Task CC2737Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2737", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2737);
+            CanonicalCaseHarness.VerifyAsync("CC-2737", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2737);
 
         // CC-2834: twin of CC-2737: the catch logs that the work was broken off, as a throw out of the method would.
         private const string Source2834 =
@@ -304,7 +304,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2739")]
         public Task CC2739Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2739", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2739);
+            CanonicalCaseHarness.VerifyAsync("CC-2739", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2739);
 
         // CC-2850: twin of CC-2730: the finally clears the list, not the count, so the print says it.
         private const string Source2850 =
@@ -380,7 +380,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2851")]
         public Task CC2851Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2851", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2851);
+            CanonicalCaseHarness.VerifyAsync("CC-2851", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2851);
 
         // CC-2852: twin of CC-2732: the local function is called only on some paths.
         private const string Source2852 =
@@ -414,7 +414,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2852")]
         public Task CC2852Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2852", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2852);
+            CanonicalCaseHarness.VerifyAsync("CC-2852", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2852);
 
         // CC-2853: twin of CC-2733: the deconstruction sets another local, so the count is printed.
         private const string Source2853 =

@@ -217,7 +217,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         var seen = 0;
                         foreach (var production in productions)
                         {
-                            if (Allowed(production))
+                            if (Allowed(production))   // <- MUST-FIRE here
                                 kept.Add(production);
                         }
 
@@ -229,7 +229,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                             if (index < 0)
                                 return true;
                             var entry = entries[index];
-                            if (entry.Result != Kind.Real && !(options.AllowFlags && entry.Result == Kind.Flag))   // <- MUST-FIRE here
+                            if (entry.Result != Kind.Real && !(options.AllowFlags && entry.Result == Kind.Flag))
                                 return false;
                             seen++;
                             return entry.Trend switch
