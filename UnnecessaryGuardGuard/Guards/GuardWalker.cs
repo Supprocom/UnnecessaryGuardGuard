@@ -673,6 +673,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         // The bypassed code only puts the loop's element, or a projection of it, into the collection the method returns: an Add-style call or a store
         // into an element of that collection, an index step, a local computed on the way. Anything else (a write elsewhere, a report, a total) is more.
+        // A throw that refuses the element being read, behind a test with no effect, belongs to reading it and changes nothing for the others.
         private bool BypassedOnlyFeedsResult(System.Collections.Generic.List<IOperation> region, bool allowTerminalLocalReturn = false)
         {
             if (_body is null)
@@ -690,6 +691,8 @@ namespace UnnecessaryGuardGuard.Guards
                         case IVariableDeclarationGroupOperation:
                             continue;
                         case IReturnOperation returned when allowTerminalLocalReturn && LocalOfTerminalReturn(returned) is not null:
+                            continue;
+                        case IConditionalOperation { WhenFalse: null } refusal when IsLoneThrow(refusal.WhenTrue) && YesNoAnswer.HasNoEffect(_model.Compilation, refusal.Condition):
                             continue;
                         case IExpressionStatementOperation { Operation: IInvocationOperation { Instance: { } instance } call } when CollectionStores.IsStore(call) && !HasImpureNonSdkArgumentCall(call):
                             if (ReferencedSymbol(ValidityTests.StripConversions(instance) ?? instance) is not { } added)
@@ -718,6 +721,13 @@ namespace UnnecessaryGuardGuard.Guards
                     && value.DescendantsAndSelf().Any(read => ReferencedSymbol(read) is { } symbol && SymbolEqualityComparer.Default.Equals(symbol, holder)))
                     || IsOutputOnlyParameter(holder));
         }
+
+        private static bool IsLoneThrow(IOperation branch) => branch switch
+        {
+            IBlockOperation { Operations: [var only] } => IsLoneThrow(only),
+            IExpressionStatementOperation statement => statement.Operation is IThrowOperation,
+            _ => branch is IThrowOperation,
+        };
 
         // A parameter the method only fills: an out parameter it assigns, or a collection parameter it only adds to (an Add-style call or a store into an element).
         // Any other use (a read, a Clear, a Count) means the method also works with what the collection holds, so it is not output-only.
@@ -871,6 +881,12 @@ namespace UnnecessaryGuardGuard.Guards
                 && ReportOnlyBypass.OnlyReports(reporting, BypassedRegionOf(reporting)))
             {
                 return applied with { Rule = TraceRule.OwnMeaningPrefix + "reports-only", Reported = false };
+            }
+
+            if (operation is IConditionalOperation { Syntax: IfStatementSyntax } answers
+                && YesNoAnswer.Is(_model.Compilation, _containing, answers, RegionOf(answers)))
+            {
+                return applied with { Rule = TraceRule.OwnMeaningPrefix + "yes-no-answer", Reported = false };
             }
 
             if (IsComputedOutParameterReturn(operation, firesWhenConditionFalse))
