@@ -15,6 +15,10 @@ namespace UnnecessaryGuardGuard.Overrides
 
         private const string LinePrefix = "// ";
 
+        private const string DocumentationPrefix = "///";
+
+        private const string PlainPrefix = "////";
+
         private static readonly char[] IdSeparator = { ',' };
 
         /// <summary>
@@ -85,6 +89,12 @@ namespace UnnecessaryGuardGuard.Overrides
         private static bool IsHeader(SyntaxTrivia trivia) =>
             trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) && trivia.ToString().StartsWith(HeaderPrefix, StringComparison.Ordinal);
 
+        private static bool IsDocumentationLine(SyntaxTrivia trivia)
+        {
+            var text = trivia.ToString();
+            return text.StartsWith(DocumentationPrefix, StringComparison.Ordinal) && !text.StartsWith(PlainPrefix, StringComparison.Ordinal);
+        }
+
         private static void ScanLeadingTrivia(
             SyntaxTree tree,
             SyntaxToken token,
@@ -102,6 +112,10 @@ namespace UnnecessaryGuardGuard.Overrides
                         break;
                     case SyntaxKind.EndOfLineTrivia:
                         lineBreaks++;
+                        break;
+                    case SyntaxKind.SingleLineCommentTrivia when lines.Count == 0 && IsDocumentationLine(trivia):
+                        // A build that writes no documentation file reads a /// line as a plain comment: it starts no block there either.
+                        lineBreaks = 0;
                         break;
                     case SyntaxKind.SingleLineCommentTrivia:
                         // UGG override: UGG7001
