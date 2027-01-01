@@ -14,7 +14,7 @@ using UnnecessaryGuardGuard.Guards;
 namespace UnnecessaryGuardGuard.Limits
 {
     /// <summary>Looks at one member's bodies and stores what the limits rules need (spec 20). Nothing is reported here.</summary>
-    internal sealed class LimitsCollector
+    internal sealed partial class LimitsCollector
     {
         // UGG override: UGG7001
         // Why: the source of the 8 is the definition of an octet (8 bits per byte) used with sizeof(T) to compute a type's bit width; .NET netstandard2.0 exposes no named constant or API for bits per byte.
@@ -293,134 +293,6 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        // A number written in code that is kept or returned is used where what keeps it is read.
-        private void KeptNumber(IOperation operation, ISymbol owner)
-        {
-            (ISymbol? holder, IOperation? value) = operation switch
-            {
-                ISimpleAssignmentOperation assignment => (KeptIn(assignment.Target), assignment.Value),
-                IFieldInitializerOperation { InitializedFields: { Length: 1 } fields } field when !fields[0].IsStatic => (fields[0], field.Value),
-                IPropertyInitializerOperation { InitializedProperties: { Length: 1 } properties } property
-                    when !properties[0].IsStatic && properties[0].SetMethod is null => (properties[0], property.Value),
-                IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } returned } => (ReturnedBy(operation, owner), returned),
-                _ => (default(ISymbol), default(IOperation)),
-            };
-            if (holder is not null && value is not null)
-            {
-                RecordKeptNumber(holder, value, isOneOfSeveral: operation is IReturnOperation && !IsOnlyAnswer(operation, value));
-            }
-        }
-
-        // A method that returns this number whatever happens gives a fixed number. One that returns several tells its caller which of
-        // them holds (an order, a rank, a place or none, a status).
-        private static bool IsOnlyAnswer(IOperation returned, IOperation value)
-        {
-            var body = returned;
-            while (body.Parent is { } parent && body is not ILocalFunctionOperation)
-            {
-                body = parent;
-            }
-
-            return value.ConstantValue is { HasValue: true, Value: { } number }
-                && ReturnsOf(body).All(other => other.ReturnedValue?.ConstantValue is { HasValue: true, Value: { } also } && number.Equals(also));
-        }
-
-        // The returns of a body itself, without those of the functions inside it.
-        private static IEnumerable<IReturnOperation> ReturnsOf(IOperation body)
-        {
-            var pending = new Stack<IOperation>(body.ChildOperations);
-            while (pending.Count > 0)
-            {
-                var node = pending.Pop();
-                if (node is IReturnOperation { Kind: OperationKind.Return } exit)
-                {
-                    yield return exit;
-                }
-
-                if (node is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
-                {
-                    foreach (var child in node.ChildOperations)
-                    {
-                        pending.Push(child);
-                    }
-                }
-            }
-        }
-
-        // What a constructor hands on by ": this(..)" or ": base(..)" is kept where that constructor keeps its parameter.
-        private void HandedOnNumbers(IInvocationOperation invocation)
-        {
-            if (invocation.TargetMethod.MethodKind != MethodKind.Constructor)
-            {
-                return;
-            }
-
-            foreach (var argument in invocation.Arguments)
-            {
-                if (argument.Parameter is { } parameter && argument.ArgumentKind != ArgumentKind.DefaultValue)
-                {
-                    RecordKeptNumber(parameter, argument.Value, isOneOfSeveral: false);
-                }
-            }
-        }
-
-        // A size about bytes or bits is the source of the value; any other number is one somebody chose, as a constant's is.
-        private void RecordKeptNumber(ISymbol holder, IOperation value, bool isOneOfSeveral)
-        {
-            var number = ValidityTests.StripConversions(value) ?? value;
-            var isSize = SizeofBound.IsFixed(value)
-                && SizeofBound.FixedSizes(value).Any()
-                && !Literals.ContainsNamedSource(value, _state.Compilation);
-            if (!IsNumberLike(number)
-                || (!isSize && (isOneOfSeveral || Literals.IsZero(number) || !ContainsLiteralOrBareSize(number) || !IsLiteralInitializer(number))))
-            {
-                return;
-            }
-
-            if (holder is IMethodSymbol method
-                && Literals.IntegerValue(number) is { } returned
-                && DotNetMeaning.DefinesReturnLiteral(method, returned, _state.Compilation))
-            {
-                _store.DotNetValues.Add(value);
-                return;
-            }
-
-            var text = ConstantReads.DisplayOfOperationConstant(value) ?? value.Syntax.ToString();
-            _store.KeptNumbers.Add((holder.OriginalDefinition, value.Syntax.GetLocation(), text, value));
-        }
-
-        // A field, or a property only its constructor sets.
-        private static ISymbol? KeptIn(IOperation target) =>
-            target switch
-            {
-                IFieldReferenceOperation field => field.Field,
-                IPropertyReferenceOperation { Property: { IsIndexer: false, SetMethod: null } property } => property,
-                _ => null,
-            };
-
-        // The method, local function or property whose value a return gives; a lambda's is not followed.
-        private static ISymbol? ReturnedBy(IOperation returned, ISymbol owner)
-        {
-            for (var parent = returned.Parent; parent is not null; parent = parent.Parent)
-            {
-                switch (parent)
-                {
-                    case IAnonymousFunctionOperation:
-                        return null;
-                    case ILocalFunctionOperation local:
-                        return local.Symbol;
-                }
-            }
-
-            return owner switch
-            {
-                IMethodSymbol { MethodKind: MethodKind.PropertyGet, AssociatedSymbol: { } property } => property,
-                IMethodSymbol { MethodKind: MethodKind.Ordinary } method => method,
-                IPropertySymbol property => property,
-                _ => null,
-            };
-        }
-
         private void VisitBinary(
             IBinaryOperation binary,
             ImmutableArray<IOperation> memberBlocks,
@@ -438,7 +310,7 @@ namespace UnnecessaryGuardGuard.Limits
         private void VisitMutation(IOperation operation, ValueFlow flow, ISymbol owner)
         {
             RecordLaterWrite(operation, owner);
-            KeptNumber(operation, owner);
+            KeptNumber(operation, flow, owner);
             switch (operation)
             {
                 case IConditionalOperation { Syntax: IfStatementSyntax } stored:
@@ -1614,6 +1486,8 @@ namespace UnnecessaryGuardGuard.Limits
                 IAssignmentOperation assignment => (assignment.Target, null),
                 IIncrementOrDecrementOperation increment => (increment.Target, null),
                 IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } argument => (argument.Value, null),
+                // What a writable ref local is bound to can be written through it.
+                IVariableDeclaratorOperation { Symbol.RefKind: RefKind.Ref, Initializer.Value: { } aliased } => (aliased, null),
                 _ => (default(IOperation), default(IOperation)),
             };
             if (target is null || operation.Parent is IObjectOrCollectionInitializerOperation || IsConstructing(operation, owner))

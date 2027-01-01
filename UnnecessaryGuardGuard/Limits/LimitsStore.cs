@@ -97,5 +97,11 @@ namespace UnnecessaryGuardGuard.Limits
         /// parameter: a site once some use of what keeps them is a bound.
         /// </summary>
         public ConcurrentBag<(ISymbol Holder, Location At, string Text, IOperation Origin)> KeptNumbers { get; } = new();
+
+        /// <summary>Members that take a constructor's parameter as it is, beyond those of <see cref="CtorMemberAssignments"/>.</summary>
+        public ConcurrentBag<(ISymbol Member, IParameterSymbol Parameter)> ParametersKeptIn { get; } = new();
+
+        /// <summary>A constructor's parameter that a constructor initializer hands on to another constructor's parameter.</summary>
+        public ConcurrentBag<(IParameterSymbol From, IParameterSymbol To)> ForwardedParameters { get; } = new();
     }
 }

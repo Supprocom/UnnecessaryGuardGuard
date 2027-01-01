@@ -17,7 +17,7 @@ namespace UnnecessaryGuardGuard.Limits
     /// The end of the compilation (spec 20.5): now that every member has been seen, the configuration types and the limit
     /// properties are known, and the collected sites become UGG7001 to UGG7004 with their sibling lists.
     /// </summary>
-    internal sealed class LimitsReport
+    internal sealed partial class LimitsReport
     {
         private const string ConfiguredWithoutTraceMessage =
             "This limit comes from configuration, but nothing says when it's reached. Consider logging or throwing there.";
@@ -33,6 +33,7 @@ namespace UnnecessaryGuardGuard.Limits
         private HashSet<IPropertySymbol> _limitProperties = new(SymbolEqualityComparer.Default);
         private readonly IdentityUse _identityUse;
         private readonly BoundUse _boundUse;
+        private readonly BoundUse _keptUse;
         private readonly HashSet<ISymbol> _declaredBound = new(SymbolEqualityComparer.Default);
         private HashSet<(IParameterSymbol Parameter, long Value)> _dotNetParameters = new(DotNetMeaning.ParameterValueComparer.Instance);
         private readonly LimitResolver _resolver;
@@ -50,6 +51,7 @@ namespace UnnecessaryGuardGuard.Limits
             _resolver = new LimitResolver(state, store, configurationTypes);
             _identityUse = new IdentityUse(state.Compilation, state.GetSemanticModel);
             _boundUse = new BoundUse(state.Compilation, state.GetSemanticModel, IsInsideClassOneFinding);
+            _keptUse = _boundUse.ForKeptNumbers();
         }
 
         private bool IsInsideClassOneFinding(Location location)
@@ -835,50 +837,6 @@ namespace UnnecessaryGuardGuard.Limits
                     string.Format(CultureInfo.InvariantCulture, "This switch bound is {0}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", phrase));
             }
         }
-
-        private void ReportKeptNumbers()
-        {
-            // A number handed on to a constructor is kept where that constructor keeps the parameter.
-            var keptIn = _store.CtorMemberAssignments.ToLookup<(ISymbol Member, IParameterSymbol Parameter), ISymbol, ISymbol>(
-                pair => pair.Parameter, pair => pair.Member, SymbolEqualityComparer.Default);
-            var laterWrites = _store.LaterWrites.ToLookup(write => write.Member, write => write.Value, SymbolEqualityComparer.Default);
-            foreach (var (kept, at, text, origin) in _store.KeptNumbers.OrderBy(entry => Order(entry.At)))
-            {
-                var holders = kept is IParameterSymbol ? keptIn[kept] : new[] { kept };
-                var holder = holders.OrderBy(member => member.ToDisplayString(), StringComparer.Ordinal).FirstOrDefault(member => IsKeptBound(member, origin, laterWrites));
-                if (holder is null || HasOtherLimitFinding(at) || IsReportedAtDeclaration(origin))
-                {
-                    continue;
-                }
-
-                if (kept is IParameterSymbol parameter
-                    && Literals.IntegerValue(origin) is { } passed
-                    && IsDotNetDefinedForParameters(ImmutableArray.Create(parameter), passed))
-                {
-                    NoteDotNetValue(origin);
-                    continue;
-                }
-
-                var reach = _traced.OfHeld(holder);
-                if (reach == LimitReach.Traced)
-                {
-                    _tracedLiteralLocations.Add(at);
-                    continue;
-                }
-
-                var phrase = Literals.NounPhrase(origin, text, _store.LiteralFields);
-                Emit(UggDescriptors.LiteralBound, at, BoundMessage(reach, _boundUse.PositionOf(holder), phrase), origin: origin);
-            }
-        }
-
-        // Code outside may set a mutable field or a settable property, so a number there is a default, as a settable property's
-        // initializer is. A member that is written again after its object was made holds where the code has got to (a count, the last
-        // place, a state), and the number is where it starts. A size is one in every place.
-        private bool IsKeptBound(ISymbol holder, IOperation origin, ILookup<ISymbol, bool?> laterWrites) =>
-            !ConfigurationTypes.IsMemberOf(holder, _state.ConfigurationTypes)
-            && !(holder is IPropertySymbol property && _limitProperties.Contains(property))
-            && (SizeofBound.FixedSizes(origin).Any() || (!BoundUse.CanOtherCodeSetLater(holder) && !laterWrites.Contains(holder)))
-            && _boundUse.Of(holder) == BoundKind.Bound;
 
         private void NoteDotNetValue(IOperation? origin)
         {

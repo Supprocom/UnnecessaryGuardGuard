@@ -18,7 +18,7 @@ namespace UnnecessaryGuardGuard.Limits
     /// those, a <c>??</c> or other default, or a clamp. A value used only as an operand of a formula, hashed, formatted, or tested
     /// for identity bounds nothing, and one without a use bounds nothing (Overwatch 20 Dec, L1a).
     /// </summary>
-    internal sealed class BoundUse
+    internal sealed partial class BoundUse
     {
         // .NET APIs whose integer argument is a length, capacity, count or size, or a clamp or check against a bound: the type by its metadata
         // name resolved from the compilation's references, and the members of that type. Never matched by name text alone.
@@ -155,7 +155,10 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             var cutsBefore = cuts;
-            var result = ClassifyUses(symbol, walk, ref cuts);
+            // What is calculated from its own old value is no longer the number it started as.
+            var result = _sizes is { } sizes && IsRemixed(symbol)
+                ? sizes.Evaluate(symbol, Afresh(walk), ref cuts)
+                : ClassifyUses(symbol, walk, ref cuts);
             seen.Visiting.Remove(symbol);
             if (result.Kind == BoundKind.Bound)
             {
@@ -379,7 +382,14 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // Of a number that is followed for its size alone, only a use that allocates counts.
         private BoundAnswer Classify(ExpressionSyntax use, SemanticModel model, Walk walk, ref int cuts, bool direct = true)
+        {
+            var answer = ClassifyUse(use, model, walk, ref cuts, direct);
+            return _counting == Counting.Sizes && !answer.Allocates ? default : answer;
+        }
+
+        private BoundAnswer ClassifyUse(ExpressionSyntax use, SemanticModel model, Walk walk, ref int cuts, bool direct)
         {
             SyntaxNode node = UnwrapUseExpression(use);
 
@@ -393,9 +403,9 @@ namespace UnnecessaryGuardGuard.Limits
                     return Bound("loop");
                 case ArrayRankSpecifierSyntax:
                 case StackAllocArrayCreationExpressionSyntax:
-                    return Bound("size");
+                    return Bound("size") with { Allocates = true };
                 case ArgumentSyntax { Parent: BracketedArgumentListSyntax }:
-                    return Bound("index");
+                    return AtIndex(node, model);
                 case ArgumentSyntax { Parent: TupleExpressionSyntax tuple }:
                     return Classify(tuple, model, walk, ref cuts, direct);
                 case ArgumentSyntax argument:
@@ -416,22 +426,32 @@ namespace UnnecessaryGuardGuard.Limits
                 case ArrowExpressionClauseSyntax { Parent: MethodDeclarationSyntax or LocalFunctionStatementSyntax }:
                     return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol returningMethod ? Evaluate(returningMethod, walk with { Flowed = true }, ref cuts) : default;
                 case AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Right, node):
-                    if (node is ExpressionSyntax stepExpr && IsLoopStep(stepExpr))
-                    {
-                        return Bound("loop step");
-                    }
-
-                    if (assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression))
-                    {
-                        return Bound("default");
-                    }
-
-                    var scaled = assignment.IsKind(SyntaxKind.MultiplyAssignmentExpression) || assignment.IsKind(SyntaxKind.DivideAssignmentExpression);
-                    var reached = scaled ? Multiplied(walk) : assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ? walk : Termed(walk);
-                    return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, reached, ref cuts, direct) : default;
+                    return Assigned(assignment, node, model, walk, ref cuts, direct);
                 default:
                     return default;
             }
+        }
+
+        private BoundAnswer Assigned(AssignmentExpressionSyntax assignment, SyntaxNode node, SemanticModel model, Walk walk, ref int cuts, bool direct)
+        {
+            if (_sizes is { } sizes && Calculates(assignment))
+            {
+                return sizes.Assigned(assignment, node, model, Afresh(walk), ref cuts, direct);
+            }
+
+            if (node is ExpressionSyntax stepExpr && IsLoopStep(stepExpr))
+            {
+                return Bound("loop step");
+            }
+
+            if (assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression))
+            {
+                return Bound("default");
+            }
+
+            var scaled = assignment.IsKind(SyntaxKind.MultiplyAssignmentExpression) || assignment.IsKind(SyntaxKind.DivideAssignmentExpression);
+            var reached = scaled ? Multiplied(walk) : assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) ? walk : Termed(walk);
+            return model.GetSymbolInfo(assignment.Left).Symbol is { } target ? FollowTarget(target, reached, ref cuts, direct) : default;
         }
 
         // Overwatch 21 Dec, rows 45 and 46: a store into a target that other code can set later (a non-readonly field, or a settable property
@@ -470,8 +490,9 @@ namespace UnnecessaryGuardGuard.Limits
                 return Evaluate(target, walk, ref cuts);
             }
 
+            // A kept number is a limit only where a use of it is seen to bound.
             var own = Evaluate(target, walk, ref cuts);
-            if (own.Kind == BoundKind.Bound)
+            if (own.Kind == BoundKind.Bound || _counting != Counting.Every)
             {
                 return own;
             }
@@ -856,6 +877,11 @@ namespace UnnecessaryGuardGuard.Limits
                 || (walk.Flowed && IsEquality(binary) && IsCounted(node, model)
                     && model.GetConstantValue(ReferenceEquals(binary.Left, node) ? binary.Right : binary.Left).HasValue))
             {
+                if (_counting != Counting.Every && !IsLimitingComparison(binary, node, model))
+                {
+                    return default;
+                }
+
                 var position = ComparisonPosition(binary);
                 return IsBoundOfComparison(binary, node, model, walk, position) ? Bound(position) : default;
             }
@@ -868,7 +894,7 @@ namespace UnnecessaryGuardGuard.Limits
                         : default;
             }
 
-            if (binary.IsKind(SyntaxKind.LeftShiftExpression) && ReferenceEquals(binary.Right, node) && IsJoinedByBitwiseOr(binary))
+            if (_counting == Counting.Every && binary.IsKind(SyntaxKind.LeftShiftExpression) && ReferenceEquals(binary.Right, node) && IsJoinedByBitwiseOr(binary))
             {
                 return Bound("shift");
             }
@@ -878,7 +904,10 @@ namespace UnnecessaryGuardGuard.Limits
                 return default;
             }
 
-            return Classify(binary, model, Through(walk, binary, node, model), ref cuts, direct: false);
+            var next = Through(walk, binary, node, model);
+            return _sizes is { } sizes && !IsAddition(binary)
+                ? sizes.Classify(binary, model, Afresh(next), ref cuts, direct: false)
+                : Classify(binary, model, next, ref cuts, direct: false);
         }
 
         private static bool IsJoinedByBitwiseOr(SyntaxNode node)
@@ -1106,7 +1135,8 @@ namespace UnnecessaryGuardGuard.Limits
                         return Bound("refusal");
                     }
 
-                    return Bound(method.MethodKind == MethodKind.Constructor ? method.ContainingType.Name : method.Name);
+                    var allocates = method.MethodKind == MethodKind.Constructor || IsApi(method, AllocatingApis);
+                    return Bound(method.MethodKind == MethodKind.Constructor ? method.ContainingType.Name : method.Name) with { Allocates = allocates };
                 }
 
                 // An opaque callee outside the analysed code that is not a documented .NET size, count or bound parameter: not a site (Overwatch 21 Dec).
