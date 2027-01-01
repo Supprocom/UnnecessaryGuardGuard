@@ -637,7 +637,7 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => CountsIntoARecordedLocal(statement),
             };
 
-        // A local counter that is printed or logged later records each time it was counted.
+        // A count in a local is a record where the count is said on every path after it: the same answer a guard's count gets.
         private bool CountsIntoARecordedLocal(IOperation node)
         {
             var target = node switch
@@ -646,9 +646,7 @@ namespace UnnecessaryGuardGuard.Limits
                 ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } by => by.Target,
                 _ => null,
             };
-            return target is ILocalReferenceOperation local
-                && node.Syntax.FirstAncestorOrSelf<StatementSyntax>() is { } statement
-                && SymbolReads.EvaluateLoudSink(Compilation, local.Local, statement) == LoudSinkOutcome.ProvenLoud;
+            return target is ILocalReferenceOperation local && RecordedCounter.Holds(Compilation, node, local.Local);
         }
 
         private bool LeavesUntraced(IConditionalOperation inner) =>

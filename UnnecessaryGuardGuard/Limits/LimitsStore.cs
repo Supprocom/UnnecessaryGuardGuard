@@ -91,5 +91,11 @@ namespace UnnecessaryGuardGuard.Limits
 
         /// <summary>Non-zero literal arms of switch expressions in quantity-returning methods.</summary>
         public ConcurrentBag<(IMethodSymbol Method, Location At, string Text, IOperation Origin)> MethodReturnLiterals { get; } = new();
+
+        /// <summary>
+        /// Sizes that are kept in a field or a get-only property, or returned, and count something else than bytes or bits: a site
+        /// once some use of what keeps them is a bound.
+        /// </summary>
+        public ConcurrentBag<(ISymbol Holder, Location At, string Text, IOperation Origin)> KeptSizes { get; } = new();
     }
 }
