@@ -67,9 +67,7 @@ namespace UnnecessaryGuardGuard.Typing
         {
             switch (operation)
             {
-                case null:
-                    return Ways.Falls;
-                case ILocalFunctionOperation:
+                case null or ILocalFunctionOperation:
                     return Ways.Falls;
                 case IBlockOperation block:
                     return Sequence(block.Operations);
@@ -200,16 +198,21 @@ namespace UnnecessaryGuardGuard.Typing
             }
 
             var trace = SiteColumnRules.TraceOf(_compilation, GuardKind.Skip, ImmutableArray.Create(node), _returnType, _isValue);
-            if (!SiteColumnRules.Nodes(node).Any(IsBranching))
+            if (!SiteColumnRules.Nodes(node).Any(part => IsBranching(part) || IsThrowOnCondition(_compilation, part)))
             {
                 return TraceRule.IsTrace(trace) || SiteColumnRules.Nodes(node).Any(part => part is IThrowOperation || _looksAgain(part));
             }
 
-            // A throw found under a node that branches may be on one side only: the parts that always run are asked one by one.
+            // A throw found under a node that branches, or in a throw helper's condition, may not happen: the parts that always run
+            // are asked one by one.
             return (TraceRule.IsTrace(trace) && !string.Equals(trace, "throws", StringComparison.Ordinal))
                 || _looksAgain(node)
                 || node.ChildOperations.Any(child => child is not IAnonymousFunctionOperation && IsSaid(child));
         }
+
+        /// <summary>A call of one of .NET's ThrowIf helpers, which returns where its condition doesn't hold.</summary>
+        public static bool IsThrowOnCondition(Compilation compilation, IOperation node) =>
+            node is IInvocationOperation call && GuardWalker.IsThrowHelper(compilation, call);
 
         private static bool IsBranching(IOperation node) =>
             node is IConditionalOperation or ICoalesceOperation or ICoalesceAssignmentOperation or ISwitchExpressionOperation or IConditionalAccessOperation

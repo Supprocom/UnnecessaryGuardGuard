@@ -277,5 +277,121 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-2879")]
         public Task CC2879Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2879", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2879);
+
+        // CC-2881: the failing side holds a ThrowIf helper, which returns where its condition does not hold, and then returns with nothing said.
+        private const string Source2881 =
+            """"
+            #nullable enable
+            using System;
+            namespace CanonicalCase_2881
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static int Length(object value, string other)
+                    {
+                        if (value is not string text)   // <- MUST-FIRE here
+                        {
+                            ArgumentNullException.ThrowIfNull(other);
+                            return 0;
+                        }
+
+                        return text.Length;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2881")]
+        public Task CC2881Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2881", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2881);
+
+        // CC-2882: twin of CC-2881: the failing side throws whatever the other argument is.
+        private const string Source2882 =
+            """"
+            #nullable enable
+            using System;
+            namespace CanonicalCase_2882
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static int Length(object value)
+                    {
+                        if (value is not string text)   // <- MUST-NOT-FIRE here
+                        {
+                            throw new ArgumentException("not a string");
+                        }
+
+                        return text.Length;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2882")]
+        public Task CC2882Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2882", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2882);
+
+        // CC-2883: a yield return comes back, so what follows the check runs for a number too and says nothing about another value.
+        private const string Source2883 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2883
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static IEnumerable<int> Numbers(object value)
+                    {
+                        if (value is int number)   // <- MUST-FIRE here
+                        {
+                            yield return number;
+                        }
+
+                        Console.WriteLine("not a number");
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2883")]
+        public Task CC2883Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2883", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2883);
+
+        // CC-2884: twin of CC-2883: the branch leaves the iterator, so only another value reaches the message.
+        private const string Source2884 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2884
+            {
+                // BEGIN_CITED
+                public static class Host
+                {
+                    public static IEnumerable<int> Numbers(object value)
+                    {
+                        if (value is int number)   // <- MUST-NOT-FIRE here
+                        {
+                            Console.WriteLine(number);
+                            yield break;
+                        }
+
+                        Console.WriteLine("not a number");
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2884")]
+        public Task CC2884Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2884", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2884);
     }
 }

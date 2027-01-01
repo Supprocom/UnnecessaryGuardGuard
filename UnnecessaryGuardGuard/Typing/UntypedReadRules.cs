@@ -270,6 +270,15 @@ namespace UnnecessaryGuardGuard.Typing
         private static bool IsTracedSide(IConditionalOperation conditional, IOperation failing, IOperation? passing, bool directOnly, Compilation compilation, ISymbol containing)
         {
             var returnType = GuardWalker.EffectiveReturnType(compilation, (containing as IMethodSymbol)?.ReturnType);
+
+            // A ThrowIf helper throws only on its own condition, so a side that holds one is asked about way by way.
+            if (!directOnly
+                && SiteColumnRules.Nodes(failing).Any(node => NoticedPaths.IsThrowOnCondition(compilation, node))
+                && !new NoticedPaths(compilation, returnType, conditional.Syntax is not StatementSyntax, static _ => false).Holds(SideStatements(failing, conditional)))
+            {
+                return false;
+            }
+
             var returnedValue = ValidityTests.StripConversions(SiteColumnRules.ReturnedValueOf(failing));
             var failingKind = returnedValue is not null
                 && ((returnType?.SpecialType == SpecialType.System_Boolean && ConstantReads.IsFalse(returnedValue))
@@ -437,15 +446,16 @@ namespace UnnecessaryGuardGuard.Typing
 
         /// <summary>
         /// A trace of the failing side that needs no look into a helper: the branch itself throws (a throw statement or expression, or a
-        /// <c>ThrowIf*</c> or [DoesNotReturn] call) or logs or reports. A helper whose body throws is not looked into here.
+        /// [DoesNotReturn] call) or logs or reports. A helper whose body throws is not looked into here.
         /// </summary>
         private static bool IsDirectTrace(string trace, IOperation failing) =>
             string.Equals(trace, "logs", StringComparison.Ordinal)
             || string.Equals(trace, "reason", StringComparison.Ordinal)
             || ThrowsDirectly(failing);
 
-        // The branch throws on every path: a throw, a call to a ThrowIf* or [DoesNotReturn] method, a block holding one, or an
-        // if with both arms doing so. A throw under a condition that may be false, or inside a helper that is only read, is not one.
+        // The branch throws on every path: a throw, a call to a [DoesNotReturn] method, a block holding one, or an if with both
+        // arms doing so. A throw under a condition that may be false, as in a ThrowIf helper, or inside a helper that is only read,
+        // is not one.
         private static bool ThrowsDirectly(IOperation? branch)
         {
             switch (ValidityTests.StripConversions(branch))
@@ -453,9 +463,9 @@ namespace UnnecessaryGuardGuard.Typing
                 case IThrowOperation:
                     return true;
                 case IExpressionStatementOperation { Operation: IInvocationOperation call }:
-                    return GuardWalker.IsThrowHelper(call) || GuardWalker.IsDoesNotReturn(call);
+                    return GuardWalker.IsDoesNotReturn(call);
                 case IInvocationOperation invocation:
-                    return GuardWalker.IsThrowHelper(invocation) || GuardWalker.IsDoesNotReturn(invocation);
+                    return GuardWalker.IsDoesNotReturn(invocation);
                 case IBlockOperation block:
                     return block.Operations.Any(ThrowsDirectly);
                 case IConditionalOperation { WhenFalse: { } whenFalse } conditional:
@@ -521,7 +531,8 @@ namespace UnnecessaryGuardGuard.Typing
         private static bool ExitsFlow(IOperation? branch) =>
             branch switch
             {
-                IReturnOperation or IBranchOperation or IThrowOperation => true,
+                IReturnOperation exit => exit.Kind != OperationKind.YieldReturn,
+                IBranchOperation or IThrowOperation => true,
                 IBlockOperation block => ExitsFlow(block.Operations.LastOrDefault()),
                 _ => false,
             };
@@ -1008,7 +1019,7 @@ namespace UnnecessaryGuardGuard.Typing
 
             var unequal = unequalWhenTrue ? conditional.WhenTrue : conditional.WhenFalse;
             return unequal is not null
-                && SiteColumnRules.Nodes(unequal).Any(node => node is IReturnOperation)
+                && SiteColumnRules.Nodes(unequal).Any(node => node is IReturnOperation { Kind: not OperationKind.YieldReturn })
                 && !(kept is { } held && SiteColumnRules.Nodes(unequal).Any(node => IsSame(NamedBy(node), (held.Local, null))))
                 && !IsNoticed(unequal, subject: null, compilation, containing, conditional.Syntax is not StatementSyntax);
         }
@@ -1049,13 +1060,24 @@ namespace UnnecessaryGuardGuard.Typing
                 ILoopOperation loop => IsConditionOf(loop, child),
                 IConditionalOperation conditional when ReferenceEquals(conditional.Condition, child) => IsNoticedBranch(conditional, subject, compilation, containing),
                 ISwitchExpressionOperation expression when ReferenceEquals(expression.Value, child) =>
-                    expression.Arms.Any(arm => arm.Pattern is IDiscardPatternOperation && IsNoticed(arm.Value, subject, compilation, containing, isValue: true)),
+                    IsNoticedDefault(expression, subject, compilation, containing),
                 ISwitchOperation statement when ReferenceEquals(statement.Value, child) =>
-                    statement.Cases.Any(section => section.Clauses.Any(clause => clause.CaseKind == CaseKind.Default)
-                        && IsNoticed(section.Body, subject, compilation, containing, isValue: false)),
+                    IsNoticedDefault(statement, subject, compilation, containing),
+                // A property pattern that names the kind, as an arm or a label: the same test, made on the switched value.
+                ISwitchExpressionArmOperation { Parent: ISwitchExpressionOperation expression } arm when ReferenceEquals(arm.Pattern, child) =>
+                    IsNoticedDefault(expression, subject, compilation, containing),
+                IPatternCaseClauseOperation { Parent: ISwitchCaseOperation { Parent: ISwitchOperation statement } } clause when ReferenceEquals(clause.Pattern, child) =>
+                    IsNoticedDefault(statement, subject, compilation, containing),
                 _ => false,
             };
         }
+
+        private bool IsNoticedDefault(ISwitchExpressionOperation expression, ISymbol subject, Compilation compilation, ISymbol containing) =>
+            expression.Arms.Any(arm => arm.Pattern is IDiscardPatternOperation && IsNoticed(arm.Value, subject, compilation, containing, isValue: true));
+
+        private bool IsNoticedDefault(ISwitchOperation statement, ISymbol subject, Compilation compilation, ISymbol containing) =>
+            statement.Cases.Any(section => section.Clauses.Any(clause => clause.CaseKind == CaseKind.Default)
+                && IsNoticed(section.Body, subject, compilation, containing, isValue: false));
 
         // Read() steering a loop, or one whose false answer is noticed; with a kind test beside it, the finding belongs to that test.
         private bool IsNoticedAnswer(IOperation read, ISymbol subject, Compilation compilation, ISymbol containing)
@@ -1139,7 +1161,7 @@ namespace UnnecessaryGuardGuard.Typing
             // No else: where the branch leaves, the other kinds go on with the statements after it.
             return conditional.WhenFalse is null
                 && conditional.Parent is IBlockOperation block
-                && SiteColumnRules.Nodes(conditional.WhenTrue).Any(node => node is IReturnOperation or IBranchOperation)
+                && SiteColumnRules.Nodes(conditional.WhenTrue).Any(node => node is IReturnOperation { Kind: not OperationKind.YieldReturn } or IBranchOperation)
                 && IsNoticed(After(block, conditional), subject, compilation, containing, isValue: false);
         }
 
@@ -1175,10 +1197,13 @@ namespace UnnecessaryGuardGuard.Typing
         // Where the failing side is what follows the if, it runs on to the end of the block.
         private bool IsNoticedSide(IOperation taken, IConditionalOperation conditional, ISymbol? subject, Compilation compilation, ISymbol containing)
         {
+            return IsNoticed(SideStatements(taken, conditional), subject, compilation, containing, conditional.Syntax is not StatementSyntax);
+        }
+
+        private static IEnumerable<IOperation> SideStatements(IOperation taken, IConditionalOperation conditional)
+        {
             var isArm = ReferenceEquals(taken, conditional.WhenTrue) || ReferenceEquals(taken, conditional.WhenFalse);
-            return !isArm && conditional.Parent is IBlockOperation block
-                ? IsNoticed(After(block, conditional), subject, compilation, containing, isValue: false)
-                : IsNoticed(taken, subject, compilation, containing, conditional.Syntax is not StatementSyntax);
+            return !isArm && conditional.Parent is IBlockOperation block ? After(block, conditional) : ImmutableArray.Create(taken);
         }
 
         private bool IsNoticed(IOperation side, ISymbol? subject, Compilation compilation, ISymbol containing, bool isValue) =>
