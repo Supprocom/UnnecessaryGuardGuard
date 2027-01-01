@@ -152,11 +152,11 @@ namespace UnnecessaryGuardGuard.Guards
                 foreach (var guard in found.NarrowingOnly.IsDefault ? found.Guards : found.Guards.AddRange(found.NarrowingOnly))
                 {
                     if (guard.Kind is GuardKind.Skip or GuardKind.Swallow
-                        && (guard.Kind != GuardKind.Skip || handledIfs is null || !handledIfs.Contains(guard.Node))
-                        && guard.Columns.Reported
-                        && !guard.Exempt)
+                        && (guard.Kind != GuardKind.Skip || handledIfs is null || !handledIfs.Contains(guard.Node)))
                     {
-                        EmitTestProjectDiagnostic(CreateGuardDiagnostic(guard), isInfo: guard.Columns.UnprovenMaybe, state, reportDiagnostic);
+                        // A site that is found but not reported still takes its override, so the override is not called stale.
+                        var silent = !guard.Columns.Reported || guard.Exempt || guard.Columns.UnprovenMaybe;
+                        EmitTestProjectDiagnostic(CreateGuardDiagnostic(guard), isInfo: silent, state, reportDiagnostic);
                     }
                 }
             }
@@ -206,7 +206,7 @@ namespace UnnecessaryGuardGuard.Guards
             bool hasWhere = false;
             foreach (var node in syntax.DescendantNodesAndSelf())
             {
-                if (node is IfStatementSyntax or CatchClauseSyntax or SwitchStatementSyntax or SwitchExpressionSyntax)
+                if (node is IfStatementSyntax or CatchClauseSyntax or SwitchStatementSyntax or SwitchExpressionSyntax or WhereClauseSyntax)
                 {
                     return true;
                 }

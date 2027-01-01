@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -44,10 +43,18 @@ namespace UnnecessaryGuardGuard.Guards
             method.MethodKind == MethodKind.Ordinary
             && method.DeclaredAccessibility == Accessibility.Public
             && !method.GetAttributes().IsEmpty
+            && !method.IsOverride
+            && !ImplementsInterfaceMember(method)
             && (method.ReturnsVoid
                 || (method.ReturnType is INamedTypeSymbol { IsGenericType: false } returnType
                     && (WellKnown.IsSdkType(compilation, returnType, "System.Threading.Tasks.Task")
                         || WellKnown.IsSdkType(compilation, returnType, "System.Threading.Tasks.ValueTask"))));
+
+        // Such a method is there for its caller's sake (`using` reaches Dispose this way), so it is not a test method.
+        private static bool ImplementsInterfaceMember(IMethodSymbol method) =>
+            method.ContainingType.AllInterfaces
+                .SelectMany(face => face.GetMembers())
+                .Any(member => SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method));
 
         private static bool HasDirectIfStatement(SyntaxNode syntax) =>
             syntax.DescendantNodes(static node => node is not (LambdaExpressionSyntax or AnonymousMethodExpressionSyntax or LocalFunctionStatementSyntax))
@@ -323,13 +330,6 @@ namespace UnnecessaryGuardGuard.Guards
                         }
 
                         break;
-                    case ITryOperation { Finally: { } finallyBlock } tryOperation when ReferenceEquals(tryOperation.Body, current):
-                        if (ContainsCall(finallyBlock))
-                        {
-                            return true;
-                        }
-
-                        break;
                     case ILoopOperation:
                         if (isContinue)
                         {
@@ -405,66 +405,13 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsCalledOrTakenAsDelegate(IMethodSymbol method, UggCompilationState state)
         {
-            HashSet<IMethodSymbol> targets = CollectTargetMethods(method);
-            var namesToCheck = new HashSet<string>(StringComparer.Ordinal);
-            foreach (IMethodSymbol target in targets)
-            {
-                _ = namesToCheck.Add(target.Name);
-            }
-
-            Dictionary<string, List<SimpleNameSyntax>> index = ProgramIndex.Of(state.Compilation).Names;
-            foreach (string memberName in namesToCheck)
-            {
-                if (!index.TryGetValue(memberName, out List<SimpleNameSyntax>? occurrences))
-                {
-                    continue;
-                }
-
-                for (int i = 0; i < occurrences.Count; i++)
-                {
-                    if (IsReferenceToTarget(occurrences[i], targets, state))
-                    {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            IMethodSymbol target = method.OriginalDefinition;
+            return CollectionInitializerAdds.Calls(target, state)
+                || (ProgramIndex.Of(state.Compilation).Names.TryGetValue(target.Name, out List<SimpleNameSyntax>? occurrences)
+                    && occurrences.Any(name => IsReferenceToTarget(name, target, state)));
         }
 
-        private static HashSet<IMethodSymbol> CollectTargetMethods(IMethodSymbol method)
-        {
-            var targets = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-            for (IMethodSymbol? current = method.OriginalDefinition; current is not null; current = current.OverriddenMethod?.OriginalDefinition)
-            {
-                if (!targets.Add(current))
-                {
-                    break;
-                }
-            }
-
-            if (method.ContainingType is { TypeKind: not TypeKind.Interface } owner)
-            {
-                IMethodSymbol original = method.OriginalDefinition;
-                ImmutableArray<INamedTypeSymbol> interfaces = owner.AllInterfaces;
-                for (int i = 0; i < interfaces.Length; i++)
-                {
-                    ImmutableArray<ISymbol> members = interfaces[i].GetMembers(original.Name);
-                    for (int j = 0; j < members.Length; j++)
-                    {
-                        if (members[j] is IMethodSymbol interfaceMethod
-                            && SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(interfaceMethod)?.OriginalDefinition, original))
-                        {
-                            _ = targets.Add(interfaceMethod.OriginalDefinition);
-                        }
-                    }
-                }
-            }
-
-            return targets;
-        }
-
-        private static bool IsReferenceToTarget(SimpleNameSyntax name, HashSet<IMethodSymbol> targets, UggCompilationState state)
+        private static bool IsReferenceToTarget(SimpleNameSyntax name, IMethodSymbol target, UggCompilationState state)
         {
             if (name.IsPartOfStructuredTrivia())
             {
@@ -480,18 +427,19 @@ namespace UnnecessaryGuardGuard.Guards
 
             if (node.Parent is InvocationExpressionSyntax invocation && ReferenceEquals(invocation.Expression, node))
             {
-                return model.GetOperation(invocation) is IInvocationOperation call
-                    && targets.Contains((call.TargetMethod.ReducedFrom ?? call.TargetMethod).OriginalDefinition);
+                return model.GetOperation(invocation) is IInvocationOperation call && IsSame(call.TargetMethod, target);
             }
 
             return model.GetOperation(node) switch
             {
-                IMethodReferenceOperation methodRef => targets.Contains((methodRef.Method.ReducedFrom ?? methodRef.Method).OriginalDefinition),
-                IDelegateCreationOperation { Target: IMethodReferenceOperation delegateTarget } =>
-                    targets.Contains((delegateTarget.Method.ReducedFrom ?? delegateTarget.Method).OriginalDefinition),
+                IMethodReferenceOperation methodRef => IsSame(methodRef.Method, target),
+                IDelegateCreationOperation { Target: IMethodReferenceOperation delegateTarget } => IsSame(delegateTarget.Method, target),
                 _ => false,
             };
         }
+
+        private static bool IsSame(IMethodSymbol used, IMethodSymbol target) =>
+            SymbolEqualityComparer.Default.Equals((used.ReducedFrom ?? used).OriginalDefinition, target);
 
         private static SyntaxNode NodeForReference(SimpleNameSyntax name) =>
             name.Parent switch
