@@ -48,7 +48,8 @@ namespace UnnecessaryGuardGuard
                 return;
             }
 
-            foreach (var block in OverrideParser.Parse(context.Tree))
+            // A header under another comment line overrides nothing: UGG3004 reports it, and it isn't listed.
+            foreach (var block in OverrideParser.Parse(context.Tree).Where(block => !block.Misplaced))
             {
                 foreach (var id in block.Ids)
                 {
