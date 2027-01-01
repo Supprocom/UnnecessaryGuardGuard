@@ -17,6 +17,16 @@ namespace UnnecessaryGuardGuard.Guards
         [ThreadStatic]
         private static bool _asking;
 
+        /// <summary>What this class keeps per thread, for work that goes on on another thread while this one waits.</summary>
+        internal struct PerThread
+        {
+            private bool _wasAsking;
+
+            public static PerThread Capture() => new() { _wasAsking = _asking };
+
+            public readonly void TakeOver() => _asking = _wasAsking;
+        }
+
         /// <summary>Gives this class the facts of the compilation's methods.</summary>
         public static void Register(Compilation compilation, UggCompilationState state) => States.GetValue(compilation, _ => state);
 

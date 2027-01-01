@@ -1271,7 +1271,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && (IsNullConstant(value) || IsNullPointer(value));
 
         /// <summary>Makes an engine the owner of this thread's depths for a while, starting them at zero when it was not.</summary>
-        internal readonly struct EngineScope : System.IDisposable
+        private readonly struct EngineScope : System.IDisposable
         {
             private readonly bool _entered;
             private readonly FactAssumer? _previousOwner;
@@ -1286,17 +1286,6 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 _previousAssumeDepth = previousAssumeDepth;
                 _previousRefineDepth = previousRefineDepth;
                 _previousTruths = previousTruths;
-            }
-
-            /// <summary>The nesting of this thread, for work that goes on on another one.</summary>
-            public static EngineScope Current() => new(_owner, _assumeDepth, _refineDepth, _truths);
-
-            /// <summary>Takes over the nesting of another thread until the returned scope is disposed.</summary>
-            public static EngineScope Continue(EngineScope carried)
-            {
-                EngineScope here = Current();
-                carried.Dispose();
-                return here;
             }
 
             public static EngineScope Enter(FactAssumer engine)
@@ -1323,6 +1312,25 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     _refineDepth = _previousRefineDepth;
                     _truths = _previousTruths;
                 }
+            }
+        }
+
+        /// <summary>What this class keeps per thread, for work that goes on on another thread while this one waits.</summary>
+        internal struct PerThread
+        {
+            private FactAssumer? _engine;
+            private int _assuming;
+            private int _refining;
+            private Dictionary<TruthKey, ValueFact>? _known;
+
+            public static PerThread Capture() => new() { _engine = _owner, _assuming = _assumeDepth, _refining = _refineDepth, _known = _truths };
+
+            public readonly void TakeOver()
+            {
+                _owner = _engine;
+                _assumeDepth = _assuming;
+                _refineDepth = _refining;
+                _truths = _known;
             }
         }
 
