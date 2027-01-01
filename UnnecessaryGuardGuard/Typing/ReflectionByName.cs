@@ -50,14 +50,14 @@ namespace UnnecessaryGuardGuard.Typing
         // A dispatch is by name when what it runs on is, directly or through a local that is set once, a lookup by name.
         private bool StartsAtLookup(IOperation? source, IOperation root)
         {
-            switch (Skip(source))
+            switch (source is null ? null : Wrappers.Bare(source))
             {
                 case IInvocationOperation invocation:
                     return _symbols.IsLookupByName(invocation.TargetMethod);
                 case ICoalesceOperation coalesce:
                     return StartsAtLookup(coalesce.Value, root);
                 case ILocalReferenceOperation local:
-                    var assigned = root.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().Any(assignment => Skip(assignment.Target) is ILocalReferenceOperation target && SymbolEqualityComparer.Default.Equals(target.Local, local.Local));
+                    var assigned = root.DescendantsAndSelf().OfType<ISimpleAssignmentOperation>().Any(assignment => Wrappers.Bare(assignment.Target) is ILocalReferenceOperation target && SymbolEqualityComparer.Default.Equals(target.Local, local.Local));
                     return !assigned && InitializerOf(local.Local, root) is { } initializer && StartsAtLookup(initializer, root);
                 default:
                     return false;
@@ -66,17 +66,6 @@ namespace UnnecessaryGuardGuard.Typing
 
         private static IOperation? InitializerOf(ILocalSymbol local, IOperation root) =>
             root.DescendantsAndSelf().OfType<IVariableDeclaratorOperation>().FirstOrDefault(declarator => SymbolEqualityComparer.Default.Equals(declarator.Symbol, local))?.Initializer?.Value;
-
-        private static IOperation? Skip(IOperation? operation)
-        {
-            var current = operation;
-            while (current is IConversionOperation { IsImplicit: true } or IParenthesizedOperation)
-            {
-                current = current is IConversionOperation conversion ? conversion.Operand : ((IParenthesizedOperation)current).Operand;
-            }
-
-            return current;
-        }
 
         // The lookup throws when it fails: the framework's own throwOnError argument, a coalesce with a throw, or a null test of the
         // local it is stored in that is the first thing to use it and ends in a throw.
@@ -96,7 +85,7 @@ namespace UnnecessaryGuardGuard.Typing
             switch (node.Parent)
             {
                 case ICoalesceOperation coalesce when ReferenceEquals(coalesce.Value, node):
-                    return Skip(coalesce.WhenNull) is IThrowOperation;
+                    return Wrappers.Bare(coalesce.WhenNull) is IThrowOperation;
                 case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator }:
                     return IsRefusedAfterwards(declarator.Symbol, root);
                 default:
