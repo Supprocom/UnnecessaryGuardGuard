@@ -446,8 +446,34 @@ namespace UnnecessaryGuardGuard.Limits
         // The tested side: it throws, logs or prints, or it leaves an entry or a value that says so to whoever reads it.
         private bool ArmTells(IConditionalOperation conditional, Signal signal)
         {
-            var arm = ArmOf(conditional, signal.Past);
-            return TracesBranch(conditional, arm) || Carries(conditional, arm);
+            var arm = ArmOf(conditional, signal.Past, signal.Kind);
+            return (TracesBranch(conditional, arm) && !WorksBelow(conditional, signal)) || Carries(conditional, arm);
+        }
+
+        private static bool IsBelow(BinaryOperatorKind kind) => kind is BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual;
+
+        // A lone arm under "below" that stays and does more than record or put a value right is the side within the limit: what it
+        // prints says nothing of what was left out.
+        private bool WorksBelow(IConditionalOperation conditional, Signal signal) =>
+            signal.Past is null && IsBelow(signal.Kind) && conditional.WhenFalse is null && !Diverts(conditional.WhenTrue)
+            && !(conditional.WhenTrue is IBlockOperation block ? block.Operations : ImmutableArray.Create(conditional.WhenTrue))
+                .All(statement => statement is IExpressionStatementOperation { Operation: IAssignmentOperation }
+                    || Traces(ImmutableArray.Create(statement)));
+
+        // The arm adds to the collection that was counted, counts the compared value on, or reads at the compared place.
+        private bool UsesTheRoom(IOperation arm, IOperation compared)
+        {
+            var value = ValidityTests.StripConversions(compared) ?? compared;
+            var counted = value is IPropertyReferenceOperation { Instance: { } held } size && IsCount(size.Property) ? held : null;
+            return arm.DescendantsAndSelf().Any(node => node switch
+            {
+                IInvocationOperation { Instance: { } filled } call => counted is not null && call.TargetMethod.ReturnsVoid
+                    && IsSame(filled, counted) && !_state.Facts.NeverChangesALength(call.TargetMethod),
+                IIncrementOrDecrementOperation { Kind: OperationKind.Increment } step => IsSame(step.Target, value),
+                IArrayElementReferenceOperation element => element.Indices.Any(index => IsSame(index, value)),
+                IPropertyReferenceOperation element => element.Arguments.Any(argument => IsSame(argument.Value, value)),
+                _ => false,
+            });
         }
 
         // `x when bound => ..`: the arm traces, or the bound is what keeps the value in the arm and the arm for all else traces.
@@ -457,9 +483,22 @@ namespace UnnecessaryGuardGuard.Limits
                 && choice.Arms.Any(other => other is { Guard: null, Pattern: IDiscardPatternOperation } && Traces(ImmutableArray.Create(other.Value))));
 
         // The side past the limit; where the comparison doesn't say, the one that leaves, or the only one there is. With one arm that
-        // only leaves and a throw after it, the throw is that side.
-        private static bool ArmOf(IConditionalOperation conditional, bool? past) =>
-            past ?? (conditional.WhenFalse is null ? !LeavesForAThrow(conditional) : Diverts(conditional.WhenTrue) || !Diverts(conditional.WhenFalse));
+        // only leaves and a throw after it, the throw is that side. With two alike, the one past "below" is the false one.
+        private static bool ArmOf(IConditionalOperation conditional, bool? past, BinaryOperatorKind kind = BinaryOperatorKind.Equals)
+        {
+            if (past is { } known)
+            {
+                return known;
+            }
+
+            if (conditional.WhenFalse is not { } otherwise)
+            {
+                return !LeavesForAThrow(conditional);
+            }
+
+            var leaves = Diverts(conditional.WhenTrue);
+            return leaves == Diverts(otherwise) ? !IsBelow(kind) : leaves;
+        }
 
         // `if (ok) return; throw ..;`
         private static bool LeavesForAThrow(IConditionalOperation conditional)
