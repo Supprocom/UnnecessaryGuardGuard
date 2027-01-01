@@ -370,13 +370,7 @@ namespace UnnecessaryGuardGuard.Typing
                 _ => Named(first) is { } name && SymbolEqualityComparer.Default.Equals(name, Named(second)) && IsSameObject(Owner(first), Owner(second)),
             };
 
-        private static IOperation? Unwrapped(IOperation? operation) =>
-            operation switch
-            {
-                IParenthesizedOperation parenthesized => Unwrapped(parenthesized.Operand),
-                IConversionOperation { IsImplicit: true } conversion => Unwrapped(conversion.Operand),
-                _ => operation,
-            };
+        private static IOperation? Unwrapped(IOperation? operation) => operation is null ? null : Wrappers.Bare(operation);
 
         private static ISymbol? Named(IOperation? operation) =>
             Unwrapped(operation) is IPropertyReferenceOperation { Arguments.Length: 0 } property ? property.Property : KindFacts.Subject(operation);
