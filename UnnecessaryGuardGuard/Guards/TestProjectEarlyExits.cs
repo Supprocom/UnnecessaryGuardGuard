@@ -164,6 +164,8 @@ namespace UnnecessaryGuardGuard.Guards
                     IsLocalAssignmentTarget(compound.Target),
                 IExpressionStatementOperation { Operation: ICoalesceAssignmentOperation coalesce } =>
                     IsLocalAssignmentTarget(coalesce.Target),
+                IExpressionStatementOperation { Operation: IIncrementOrDecrementOperation step } =>
+                    IsLocalAssignmentTarget(step.Target),
                 IExpressionStatementOperation { Operation: IDeconstructionAssignmentOperation deconstruction } =>
                     IsLocalAssignmentTarget(deconstruction.Target),
                 _ => false,
@@ -233,6 +235,7 @@ namespace UnnecessaryGuardGuard.Guards
                 or IRaiseEventOperation
                 or IObjectCreationOperation
                 or IAnonymousObjectCreationOperation
+                or IWithOperation
                 or IArrayCreationOperation
                 or ICollectionExpressionOperation
                 or IDelegateCreationOperation
