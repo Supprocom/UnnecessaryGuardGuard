@@ -55,7 +55,7 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
 
                 Assert.True(exit == 0, log.ToString());
                 var found = await File.ReadAllLinesAsync(findings, TestContext.Current.CancellationToken).ConfigureAwait(true);
-                Assert.All(ExpectedIds, id => Assert.Contains(id, found));
+                Assert.All(ExpectedIds, id => Assert.Contains(id, found, StringComparer.Ordinal));
             }
             finally
             {
