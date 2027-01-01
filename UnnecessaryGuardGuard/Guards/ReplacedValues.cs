@@ -143,21 +143,9 @@ namespace UnnecessaryGuardGuard.Guards
             // nothing says nothing of a value that was replaced.
             private bool WritesWhatIsReported(IOperation part, ISymbol? target) =>
                 part.DescendantsAndSelf().Any(node => Written(node) is { } symbol
-                    && !PutsNothing(node)
+                    && !NothingWritten.Puts(node)
                     && !SymbolEqualityComparer.Default.Equals(symbol, target)
                     && SymbolReads.ReferencesTo(_compilation, symbol).Any(IsReportedRead));
-
-            // `n = 0`, `name = null`, `list = []`, `x = default`. A false is an answer, so it is not among them.
-            private static bool PutsNothing(IOperation node)
-            {
-                if (node is not ISimpleAssignmentOperation assignment)
-                {
-                    return false;
-                }
-
-                var value = Strip(assignment.Value);
-                return value is IDefaultValueOperation || IsEmpty(value) || ConstantReads.IsNull(value) || ConstantReads.IsZero(value);
-            }
 
             private static ISymbol? Written(IOperation node) => node switch
             {
@@ -211,7 +199,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 var constant = Strip(side);
                 var data = Strip(other);
-                if (constant is IObjectCreationOperation made && !IsEmpty(made))
+                if (constant is IObjectCreationOperation made && !NothingWritten.IsEmpty(made))
                 {
                     if (data is not IObjectCreationOperation full || !SymbolEqualityComparer.Default.Equals(made.Constructor, full.Constructor)
                         || !Reads(condition).Any())
@@ -254,7 +242,7 @@ namespace UnnecessaryGuardGuard.Guards
             // A constant other than null and other than a negative number (the not-found answer), an empty value, or default.
             private static bool IsConstant(IOperation value)
             {
-                if (IsEmpty(value))
+                if (NothingWritten.IsEmpty(value))
                 {
                     return true;
                 }
@@ -266,20 +254,6 @@ namespace UnnecessaryGuardGuard.Guards
 
                 return value.ConstantValue is { HasValue: true, Value: { } held } && !(AsNumber(held) is < 0);
             }
-
-            private static bool IsEmpty(IOperation value) => value switch
-            {
-                ICollectionExpressionOperation collection => collection.Elements.IsEmpty,
-                IObjectCreationOperation creation => creation.Arguments.IsEmpty && creation.Initializer is null or { Initializers.IsEmpty: true }
-                    && creation.Type is INamedTypeSymbol type && type.AllInterfaces.Any(face => face.SpecialType == SpecialType.System_Collections_IEnumerable),
-                IInvocationOperation { TargetMethod: { IsStatic: true, Name: "Empty", Parameters.IsEmpty: true } method } =>
-                    method.ContainingType.SpecialType == SpecialType.System_Array || IsLinq(method),
-                IFieldReferenceOperation { Field: { IsStatic: true, Name: "Empty", ContainingType.SpecialType: SpecialType.System_String } } => true,
-                _ => value.ConstantValue is { HasValue: true, Value: string { Length: 0 } },
-            };
-
-            private static bool IsLinq(IMethodSymbol method) =>
-                method.ContainingType is { Name: "Enumerable", ContainingNamespace: { Name: "Linq", ContainingNamespace.Name: "System" } };
 
             private static double? AsNumber(object held) => held switch
             {
@@ -354,7 +328,7 @@ namespace UnnecessaryGuardGuard.Guards
                             return equal && SymbolOf(left) is { } symbol ? (symbol, Known.Of(number)) : null;
                         }
 
-                    case IInvocationOperation call when IsLinq(call.TargetMethod) && string.Equals(call.TargetMethod.Name, "Any", StringComparison.Ordinal) && call.Arguments.Length == 1:
+                    case IInvocationOperation call when NothingWritten.IsLinq(call.TargetMethod) && string.Equals(call.TargetMethod.Name, "Any", StringComparison.Ordinal) && call.Arguments.Length == 1:
                         return !holds && SymbolOf(Strip(call.Arguments[0].Value)) is { } any ? (any, Known.Nothing) : null;
                     case IInvocationOperation { TargetMethod: { Name: "IsNullOrEmpty", ContainingType.SpecialType: SpecialType.System_String } } text:
                         return holds && SymbolOf(Strip(text.Arguments[0].Value)) is { } empty ? (empty, Known.Nothing) : null;
@@ -381,7 +355,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 if (given.Empty)
                 {
-                    return !IsEmpty(constant);
+                    return !NothingWritten.IsEmpty(constant);
                 }
 
                 return given.Number is { } number
@@ -431,7 +405,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return held is string { Length: 0 } ? Known.Nothing : AsNumber(held) is { } literal ? Known.Of(literal) : default;
                 }
 
-                if (IsEmpty(operation))
+                if (NothingWritten.IsEmpty(operation))
                 {
                     return Known.Nothing;
                 }
@@ -474,7 +448,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 var method = call.TargetMethod;
                 var first = call.Instance ?? call.Arguments.FirstOrDefault()?.Value;
-                if (IsLinq(method) && first is not null && Work(first, bound, entered).Empty)
+                if (NothingWritten.IsLinq(method) && first is not null && Work(first, bound, entered).Empty)
                 {
                     return method.Name switch
                     {

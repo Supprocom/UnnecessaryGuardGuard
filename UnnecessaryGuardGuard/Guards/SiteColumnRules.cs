@@ -841,7 +841,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static LoudSinkOutcome EvaluateReasonWritesOutcome(Compilation compilation, List<IOperation> nodes, List<IInvocationOperation> calls)
         {
             var best = LoudSinkOutcome.ProvenSilent;
-            foreach (var node in nodes)
+            foreach (var node in nodes.Where(static node => !NothingWritten.Puts(node)))
             {
                 best = SymbolReads.Max(best, ElementWriteOutcome(compilation, node));
                 best = SymbolReads.Max(best, WriteOutcome(compilation, node));
