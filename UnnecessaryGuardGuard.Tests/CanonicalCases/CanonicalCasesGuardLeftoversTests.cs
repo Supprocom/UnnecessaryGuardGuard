@@ -344,7 +344,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2958")]
         public Task CC2958Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2958", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2958);
+            CanonicalCaseHarness.VerifyAsync("CC-2958", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2958);
 
         // CC-2959: CC-2958 with one fact changed: the field counts the readings passed over, and the count is printed.
         private const string Source2959 =

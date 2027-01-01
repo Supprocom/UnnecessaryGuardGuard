@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Guards
 {
@@ -423,6 +424,8 @@ namespace UnnecessaryGuardGuard.Guards
                         return Work(instance, bound, entered).Empty ? Known.Of(0) : default;
                     case IArrayElementReferenceOperation element:
                         return Work(element.ArrayReference, bound, entered).Empty ? Known.Thrown : default;
+                    case IPropertyReferenceOperation { Property.IsIndexer: true, Instance: { } indexed } place when IsPlaceInCollection(place.Property):
+                        return Work(indexed, bound, entered).Empty ? Known.Thrown : default;
                     case IBinaryOperation { OperatorMethod: null } binary:
                         {
                             var (left, right) = (Work(binary.LeftOperand, bound, entered).Number, Work(binary.RightOperand, bound, entered).Number);
@@ -443,6 +446,12 @@ namespace UnnecessaryGuardGuard.Guards
                         return default;
                 }
             }
+
+            // `list[0]`, `text[0]`: .NET's generic collections and strings throw where there is no such place.
+            private static bool IsPlaceInCollection(IPropertySymbol indexer) =>
+                (indexer.ContainingType.IsGenericType || indexer.ContainingType.SpecialType == SpecialType.System_String)
+                && indexer.Parameters is [{ Type.SpecialType: SpecialType.System_Int32 }]
+                && DotNetAssemblies.IsSignedAsDotNet(indexer);
 
             private Known Called(IInvocationOperation call, Dictionary<ISymbol, Known> bound, HashSet<ISymbol> entered)
             {

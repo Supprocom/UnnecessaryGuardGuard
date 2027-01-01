@@ -92,7 +92,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2989")]
         public Task CC2989Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2989", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2989);
+            CanonicalCaseHarness.VerifyAsync("CC-2989", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2989);
 
         // CC-2981: A catch only reports a Hidden diagnostic, which reaches nobody: nothing records the failure.
         private const string Source2981 =
@@ -126,7 +126,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2981")]
         public Task CC2981Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2981", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSwallow, Source2981, roslynReferences: true);
+            CanonicalCaseHarness.VerifyAsync("CC-2981", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2981, roslynReferences: true);
 
         // CC-2990: CC-2981 with one fact changed: the descriptor is a Warning, so the report records the failure.
         private const string Source2990 =
@@ -268,7 +268,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2983")]
         public Task CC2983Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2983", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2983);
+            CanonicalCaseHarness.VerifyAsync("CC-2983", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2983);
 
         // CC-2992: CC-2983 with one fact changed: the fields are set to 1, which records the reading.
         private const string Source2992 =
@@ -353,7 +353,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2984")]
         public Task CC2984Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2984", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2984);
+            CanonicalCaseHarness.VerifyAsync("CC-2984", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2984);
 
         // CC-2993: CC-2984 with one fact changed: the new set is filled from another collection.
         private const string Source2993 =
@@ -435,7 +435,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2985")]
         public Task CC2985Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2985", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2985);
+            CanonicalCaseHarness.VerifyAsync("CC-2985", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2985);
 
         // CC-2994: CC-2985 with one fact changed: the new array holds the reading.
         private const string Source2994 =
@@ -517,7 +517,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2986")]
         public Task CC2986Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2986", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2986);
+            CanonicalCaseHarness.VerifyAsync("CC-2986", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2986);
 
         // CC-2995: CC-2986 with one fact changed: the char written is one that says something.
         private const string Source2995 =
