@@ -32,7 +32,8 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             Assert.Equal(
                 new[] { "UGG7001 Info: This is " + named + ", a value .NET gives a meaning here; consider whether that meaning is the one you intend." },
-                found);
+                found,
+                StringComparer.Ordinal);
         }
 
         [Theory]
