@@ -13,7 +13,7 @@ namespace UnnecessaryGuardGuard.Guards
 {
     /// <summary>
     /// Whether a count held in a local is a record: on every path of the method's control flow graph from the count, the local is
-    /// read by something loud (it is printed, logged, thrown with or on, or handed back) before it is set anew or the method ends.
+    /// read by something loud (it is printed, logged, or thrown with or on) before it is set anew or the method ends.
     /// A path that ends in a throw has said what it says. Anything not understood is "not recorded".
     /// </summary>
     internal static class RecordedCounter
@@ -48,7 +48,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
-            var said = Said(compilation, counter, allowHandedOut: IsNonZeroConstantStep(count));
+            var said = Said(compilation, counter);
             if (said.Count == 0)
             {
                 return false;
@@ -204,54 +204,22 @@ namespace UnnecessaryGuardGuard.Guards
         private static List<IOperation> OperationsOf(BasicBlock block) =>
             block.BranchValue is { } branch ? block.Operations.Append(branch).ToList() : block.Operations.ToList();
 
-        // The reads of the counter that say it: what follows the value to a loud sink, a throw that carries it, or a return from a member
-        // that is visible outside the assembly and that nothing here calls.
-        private static HashSet<SyntaxNode> Said(Compilation compilation, ILocalSymbol counter, bool allowHandedOut)
+        // The reads of the counter that say it: what follows the value to a loud sink, or a throw that carries it. A count
+        // that is only stored or returned is said by nothing.
+        private static HashSet<SyntaxNode> Said(Compilation compilation, ILocalSymbol counter)
         {
             var said = new HashSet<SyntaxNode>();
             foreach (var read in SymbolReads.ReferencesTo(compilation, counter))
             {
                 if (read.FirstAncestorOrSelf<ThrowStatementSyntax>() is not null
                     || read.FirstAncestorOrSelf<ThrowExpressionSyntax>() is not null
-                    || SymbolReads.EvaluateExpressionLoudSink(compilation, read) == LoudSinkOutcome.ProvenLoud
-                    || (allowHandedOut && IsHandedOut(compilation, read)))
+                    || SymbolReads.EvaluateExpressionLoudSink(compilation, read) == LoudSinkOutcome.ProvenLoud)
                 {
                     said.Add(read);
                 }
             }
 
             return said;
-        }
-
-        // Only a step by a non-zero constant counts how many times a branch ran; summing a variable (total += i) mixes values, so returning total does not record the branch.
-        private static bool IsNonZeroConstantStep(IOperation count) =>
-            count switch
-            {
-                IIncrementOrDecrementOperation => true,
-                ICompoundAssignmentOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } compound =>
-                    IsNonZeroConstant(compound.Value),
-                ISimpleAssignmentOperation assignment
-                    when ValidityTests.StripConversions(assignment.Value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum =>
-                    IsNonZeroConstant(sum.LeftOperand) || IsNonZeroConstant(sum.RightOperand),
-                _ => false,
-            };
-
-        private static bool IsNonZeroConstant(IOperation operation) =>
-            ValidityTests.StripConversions(operation) is { ConstantValue: { HasValue: true, Value: { } value } }
-            && ConstantReads.CompareNumbers(value, 0) is not (null or 0);
-
-        private static bool IsHandedOut(Compilation compilation, SimpleNameSyntax read)
-        {
-            var returned = read.Ancestors().FirstOrDefault(node => node is ReturnStatementSyntax or StatementSyntax or LambdaExpressionSyntax);
-            if (returned is not ReturnStatementSyntax)
-            {
-                return false;
-            }
-
-            var model = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, read.SyntaxTree);
-            return model.GetEnclosingSymbol(read.SpanStart) is IMethodSymbol { MethodKind: MethodKind.Ordinary } method
-                && SymbolReads.IsExposed(method)
-                && SymbolReads.CallSitesOf(compilation, method.OriginalDefinition).Count == 0;
         }
 
         private static bool SetsAnew(IOperation node, ILocalSymbol counter) =>

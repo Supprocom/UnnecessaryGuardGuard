@@ -7,7 +7,7 @@ using Xunit;
 
 namespace UnnecessaryGuardGuard.Tests.Guards
 {
-    /// <summary>A counter in a local is a record of a skip, or of a default taken, when every path after the count prints, throws or hands it on before it is set anew.</summary>
+    /// <summary>A counter in a local is a record of a skip, or of a default taken, when every path after the count prints or throws on it before it is set anew.</summary>
     public sealed class LocalCounterTests
     {
         private static async Task<Diagnostic[]> ReportedAsync(string body, string id)
@@ -25,12 +25,13 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("if (dropped > 0) Console.Error.WriteLine($\"{dropped} left out.\");")]
         [InlineData("if (dropped > 0) throw new InvalidOperationException(\"left out\");")]
         [InlineData("if (dropped != 0) throw new InvalidOperationException($\"{dropped} left out\");")]
-        [InlineData("return sum + dropped;")]
         public async Task ACountedSkipWhoseCountIsSaidIsRecordedAsync(string after) =>
             Assert.Empty(await ReportedAsync(Skip("var dropped = 0;", after), "UGG3105").ConfigureAwait(true));
 
         [Theory]
         [InlineData("")]
+        // Returned is not printed, logged or thrown on.
+        [InlineData("return sum + dropped;")]
         [InlineData("dropped = 0; Console.Error.WriteLine($\"{dropped} left out.\");")]
         [InlineData("if (verbose) Console.Error.WriteLine($\"{dropped} left out.\");")]
         [InlineData("if (verbose) return sum; Console.Error.WriteLine($\"{dropped} left out.\");")]

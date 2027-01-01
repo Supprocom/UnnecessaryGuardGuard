@@ -539,11 +539,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             Assert.NotEmpty(found);
         }
 
-        // The twin: where the comparison is counted and the count handed out, the number is recorded when it is reached.
-        [Fact]
-        public async Task LoopModulusWhoseMatchesAreCountedIsOnlyAskedForConfigurationAsync()
+        // A count that is only returned records nothing; one that is printed does.
+        [Theory]
+        [InlineData("return hits;", "UGG7001")]
+        [InlineData("System.Console.WriteLine(hits); return hits;", "UGG7006")]
+        public async Task LoopModulusWhoseMatchesAreCountedIsRecordedOnlyWhereTheCountIsSaidAsync(string after, string id)
         {
-            const string Source = """
+            var source = $$"""
                 public static class Fill
                 {
                     public static int Count(int length)
@@ -557,13 +559,13 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                             }
                         }
 
-                        return hits;
+                        {{after}}
                     }
                 }
                 """;
 
-            Assert.Empty(await LimitErrorsAsync(Source).ConfigureAwait(true));
-            Assert.NotEmpty(await FindingsAsync(Source, "UGG7006").ConfigureAwait(true));
+            Assert.NotEmpty(await FindingsAsync(source, id).ConfigureAwait(true));
+            Assert.Empty(await FindingsAsync(source, string.Equals(id, "UGG7001", StringComparison.Ordinal) ? "UGG7006" : "UGG7001").ConfigureAwait(true));
         }
 
         [Fact]
