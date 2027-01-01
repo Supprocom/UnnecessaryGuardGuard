@@ -113,6 +113,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
             /// <summary>UGG7001 (>= Warning) on the target line and no UGG7006 at any severity on the cited lines.</summary>
             LiteralLimitWithoutMissingHalf,
+
+            /// <summary>UGG7001 at Information and no Class 7 Warning or Error on the target line; a narrowing finding beside it is allowed.</summary>
+            InfoLimitBesideNarrowing,
         }
 
         private static readonly Lazy<PortableExecutableReference> AliasHelperReference = new(BuildAliasHelperReference);
@@ -450,6 +453,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 Expectation.NoThrownAwayWorkOrSkip => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG8001") || IsId(d, "UGG3105")) ? "Expected no UGG8001 and no UGG3105 on target line." : null,
                 Expectation.StaleOverride => HasId(diagnostics, exactFireLines, "UGG3004", includeIfBody) ? null : "Expected UGG3004 on the cited lines.",
                 Expectation.NoStaleOverride => HasOn(diagnostics, forbidLines, d => IsId(d, "UGG3004")) ? "Expected no UGG3004 on the cited lines." : null,
+                Expectation.InfoLimitBesideNarrowing => HasOn(diagnostics, exactFireLines, d => IsId(d, "UGG7001") && d.Severity == DiagnosticSeverity.Info, includeIfBody)
+                    && !HasOn(diagnostics, exactFireLines, d => IsClass(d, "UGG7") && AtLeastWarning(d), includeIfBody)
+                        ? null
+                        : "Expected UGG7001 (Information) and no Class 7 Warning/Error on target line.",
                 _ => EvaluateUntypedNumber(expectation, diagnostics, exactFireLines, forbidLines, wholeRegion),
             };
 

@@ -305,7 +305,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2481Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2481", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2481);
 
-        // CC-2482: every place that creates the type is in a project that is not packed, and it checks.
+        // CC-2482: every place that creates the type is in a project that is not packed, and it checks. The constructor is private and its
+        // one caller refuses more than 100, so the later test is never true; it is not a value that can be made from outside.
         private const string Source2482 =
             """"
             #nullable enable
@@ -329,7 +330,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 {
                     public static void Check(Widget widget)
                     {
-                        if (widget.Limit > 100) throw new InvalidOperationException();   // <- MUST-NOT-FIRE here
+                        if (widget.Limit > 100) throw new InvalidOperationException();   // <- MUST-FIRE here
                     }
                 }
                 // END_CITED
@@ -338,7 +339,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2482")]
         public Task CC2482Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2482", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass1Or2, Source2482);
+            CanonicalCaseHarness.VerifyAsync("CC-2482", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.Class1NeverTrue, Source2482);
 
         // CC-2483: twin of CC-2482: the place that creates the type does not check.
         private const string Source2483 =

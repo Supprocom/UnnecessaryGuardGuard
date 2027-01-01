@@ -858,7 +858,7 @@ namespace UnnecessaryGuardGuard.Guards
                 // A counter is a trace only where something prints, logs or throws on it, which the trace rule reads: it is no work here.
                 if (statement is IExpressionStatementOperation counted
                     && SiteColumnRules.IsCount(compilation, counted.Operation)
-                    && (returnsFromALoop || IsUnrecordedLocalCount(compilation, counted.Operation)))
+                    && (returnsFromALoop || IsUnrecordedCount(compilation, counted.Operation)))
                 {
                     continue;
                 }
@@ -881,9 +881,24 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
-        private static bool IsUnrecordedLocalCount(Compilation compilation, IOperation operation) =>
-            SiteColumnRules.CountedTarget(operation) is ILocalReferenceOperation local
-            && !RecordedCounter.Holds(compilation, operation, local.Local);
+        private static bool IsUnrecordedCount(Compilation compilation, IOperation operation) =>
+            (SiteColumnRules.CountedTarget(operation) is ILocalReferenceOperation local
+                && !RecordedCounter.Holds(compilation, operation, local.Local))
+            || IsFieldCountOnlyBranchedOn(compilation, operation);
+
+        // A private field's count that only the conditions of `if`s read, and that none of those branches says, records nothing.
+        private static bool IsFieldCountOnlyBranchedOn(Compilation compilation, IOperation operation)
+        {
+            if (SiteColumnRules.CountedTarget(operation) is not IFieldReferenceOperation { Field: { DeclaredAccessibility: Accessibility.Private } field }
+                || SiteColumnRules.CountNodeOutcome(compilation, operation).Level != LoudLevel.ProvenSilent)
+            {
+                return false;
+            }
+
+            var reads = SymbolReads.ReferencesTo(compilation, field).Where(name => !SymbolReads.IsOnlyWritten(compilation, name)).ToList();
+            return reads.Count > 0
+                && reads.All(static name => name.AncestorsAndSelf().Any(static node => node.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax branch && branch.Condition == node));
+        }
 
         private static bool DeclaredInside(ISymbol symbol, IOperation branch) =>
             symbol is ILocalSymbol && symbol.DeclaringSyntaxReferences.Any(reference => branch.Syntax.Span.Contains(reference.Span));
