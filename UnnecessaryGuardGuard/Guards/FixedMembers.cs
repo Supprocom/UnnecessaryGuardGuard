@@ -87,8 +87,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static IOperation? OperationOf(Compilation compilation, SimpleNameSyntax name)
         {
-            SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
-            return UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, name.SyntaxTree).GetOperation(node);
+            return UnnecessaryGuardGuard.Analysis.CompilationModels.Of(compilation, name.SyntaxTree).GetOperation(UnnecessaryGuardGuard.Facts.Engine.WriteTargets.Naming(name));
         }
 
         // The reference is the target of an assignment, an increment, a ref or out argument, a deconstruction, or has its address taken.
