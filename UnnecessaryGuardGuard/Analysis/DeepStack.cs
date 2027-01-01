@@ -64,7 +64,17 @@ namespace UnnecessaryGuardGuard.Analysis
         }
 
         /// <summary>Reports whether the current thread has enough execution stack to continue recursing.</summary>
-        internal static bool HasSufficientExecutionStack() => StackCheck();
+        internal static bool HasSufficientExecutionStack()
+        {
+            var enough = StackCheck();
+            if (enough && _justHopped)
+            {
+                // A fresh thread that got this far may hop again when its own stack runs low.
+                _justHopped = false;
+            }
+
+            return enough;
+        }
 
         /// <summary>Runs <paramref name="action"/> on the current thread when enough stack remains, or on a fresh worker thread otherwise.</summary>
         internal static void RunOnSufficientStack(Action action) => RunOnSufficientStack(action, StackCheck);
@@ -163,7 +173,16 @@ namespace UnnecessaryGuardGuard.Analysis
             var receipt = SolveReceipt.Current;
             var current = _current;
             using ExecutionContext? executionContext = ExecutionContext.Capture();
-            var work = new WorkItem(current, limits, dials, footprint, receipt, executionContext, action);
+            var nesting = FactAssumer.EngineScope.Current();
+
+            // The assumer's depth dial counts on from here, so a hop changes no verdict.
+            void Continued()
+            {
+                using var nestingScope = FactAssumer.EngineScope.Continue(nesting);
+                action();
+            }
+
+            var work = new WorkItem(current, limits, dials, footprint, receipt, executionContext, Continued);
             var worker = Interlocked.Exchange(ref _idleWorker, null) ?? new Worker();
             try
             {

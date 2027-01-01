@@ -220,6 +220,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return constant == truth ? state : state.AsBottom();
             }
 
+            if (!Analysis.DeepStack.HasSufficientExecutionStack())
+            {
+                return AssumeCoreOnFreshStack(state, condition, truth);
+            }
+
             switch (condition)
             {
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
@@ -240,6 +245,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return AssumeBooleanValue(state, condition, truth);
             }
         }
+
+        // Apart from AssumeCore, so the closure is only allocated when the stack is low.
+        private FactState AssumeCoreOnFreshStack(FactState state, IOperation condition, bool truth) =>
+            Analysis.DeepStack.RunOnSufficientStack(() => AssumeCore(state, condition, truth));
+
+        private FactState AssumePatternOnFreshStack(FactState state, IOperation value, IPatternOperation pattern, bool truth) =>
+            Analysis.DeepStack.RunOnSufficientStack(() => AssumePattern(state, value, pattern, truth));
 
         private FactState AssumeBinary(FactState state, IBinaryOperation binary, bool truth)
         {
@@ -573,6 +585,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumePattern(FactState state, IOperation value, IPatternOperation pattern, bool truth)
         {
+            if (!Analysis.DeepStack.HasSufficientExecutionStack())
+            {
+                return AssumePatternOnFreshStack(state, value, pattern, truth);
+            }
+
             switch (pattern)
             {
                 case IConstantPatternOperation constant when IsNullConstant(constant.Value):
@@ -1254,7 +1271,7 @@ namespace UnnecessaryGuardGuard.Facts.Engine
             && (IsNullConstant(value) || IsNullPointer(value));
 
         /// <summary>Makes an engine the owner of this thread's depths for a while, starting them at zero when it was not.</summary>
-        private readonly struct EngineScope : System.IDisposable
+        internal readonly struct EngineScope : System.IDisposable
         {
             private readonly bool _entered;
             private readonly FactAssumer? _previousOwner;
@@ -1269,6 +1286,17 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 _previousAssumeDepth = previousAssumeDepth;
                 _previousRefineDepth = previousRefineDepth;
                 _previousTruths = previousTruths;
+            }
+
+            /// <summary>The nesting of this thread, for work that goes on on another one.</summary>
+            public static EngineScope Current() => new(_owner, _assumeDepth, _refineDepth, _truths);
+
+            /// <summary>Takes over the nesting of another thread until the returned scope is disposed.</summary>
+            public static EngineScope Continue(EngineScope carried)
+            {
+                EngineScope here = Current();
+                carried.Dispose();
+                return here;
             }
 
             public static EngineScope Enter(FactAssumer engine)
