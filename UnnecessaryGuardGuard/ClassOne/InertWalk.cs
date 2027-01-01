@@ -248,9 +248,18 @@ namespace UnnecessaryGuardGuard.ClassOne
             }
         }
 
+        // Apart from Value, so the closure is only allocated when the stack is low.
+        private Known? ValueOnFreshStack(IOperation operation, Dictionary<ISymbol, Known> values) =>
+            DeepStack.RunOnSufficientStack(() => Value(operation, values));
+
         // What is known of the value, or null when evaluating it may do more than read.
         private Known? Value(IOperation operation, Dictionary<ISymbol, Known> values)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                return ValueOnFreshStack(operation, values);
+            }
+
             if (operation.ConstantValue.HasValue)
             {
                 return ConstantReads.IsNull(operation) ? Known.Null : ConstantReads.IsFalse(operation) ? Known.False : Known.NotNull;
@@ -376,9 +385,18 @@ namespace UnnecessaryGuardGuard.ClassOne
             };
         }
 
+        private static void RefineOnFreshStack(IOperation condition, Dictionary<ISymbol, Known> values) =>
+            DeepStack.RunOnSufficientStack(() => Refine(condition, values));
+
         // Past "x is not null &&" and the like, x is there.
         private static void Refine(IOperation condition, Dictionary<ISymbol, Known> values)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                RefineOnFreshStack(condition, values);
+                return;
+            }
+
             if (condition is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } both)
             {
                 Refine(both.LeftOperand, values);

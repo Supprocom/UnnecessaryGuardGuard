@@ -123,8 +123,18 @@ namespace UnnecessaryGuardGuard.Contracts
                 return _contract.HasRange && _lower && _upper && (!_isFloat || _nan);
             }
 
+            // Apart from Add, so the closure is only allocated when the stack is low.
+            private void AddOnFreshStack(IOperation? condition, bool refusesWhenTrue, IParameterSymbol parameter) =>
+                DeepStack.RunOnSufficientStack(() => Add(condition, refusesWhenTrue, parameter));
+
             public void Add(IOperation? condition, bool refusesWhenTrue, IParameterSymbol parameter)
             {
+                if (!DeepStack.HasSufficientExecutionStack())
+                {
+                    AddOnFreshStack(condition, refusesWhenTrue, parameter);
+                    return;
+                }
+
                 switch (ValidityTests.StripConversions(condition))
                 {
                     case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } negation:

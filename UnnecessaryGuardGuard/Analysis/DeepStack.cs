@@ -64,7 +64,17 @@ namespace UnnecessaryGuardGuard.Analysis
         }
 
         /// <summary>Reports whether the current thread has enough execution stack to continue recursing.</summary>
-        internal static bool HasSufficientExecutionStack() => StackCheck();
+        internal static bool HasSufficientExecutionStack()
+        {
+            var enough = StackCheck();
+            if (enough && _justHopped)
+            {
+                // A fresh thread that got this far may hop again when its own stack runs low.
+                _justHopped = false;
+            }
+
+            return enough;
+        }
 
         /// <summary>Runs <paramref name="action"/> on the current thread when enough stack remains, or on a fresh worker thread otherwise.</summary>
         internal static void RunOnSufficientStack(Action action) => RunOnSufficientStack(action, StackCheck);
@@ -163,7 +173,25 @@ namespace UnnecessaryGuardGuard.Analysis
             var receipt = SolveReceipt.Current;
             var current = _current;
             using ExecutionContext? executionContext = ExecutionContext.Capture();
-            var work = new WorkItem(current, limits, dials, footprint, receipt, executionContext, action);
+            var engine = EngineThread.Capture();
+
+            // The engine goes on where it was, and what it counted there comes back, so a hop changes no verdict.
+            void Continued()
+            {
+                var own = EngineThread.Capture();
+                engine.TakeOver();
+                try
+                {
+                    action();
+                }
+                finally
+                {
+                    engine = EngineThread.Capture();
+                    own.TakeOver();
+                }
+            }
+
+            var work = new WorkItem(current, limits, dials, footprint, receipt, executionContext, Continued);
             var worker = Interlocked.Exchange(ref _idleWorker, null) ?? new Worker();
             try
             {
@@ -171,10 +199,33 @@ namespace UnnecessaryGuardGuard.Analysis
             }
             finally
             {
+                engine.TakeOver();
                 if (Interlocked.CompareExchange(ref _idleWorker, worker, null) is not null)
                 {
                     worker.Stop();
                 }
+            }
+        }
+
+        // What the engine's classes keep per thread.
+        private struct EngineThread
+        {
+            private FactAssumer.PerThread _assumer;
+            private CompilationFacts.PerThread _facts;
+            private Guards.ImpliedThrows.PerThread _throws;
+
+            public static EngineThread Capture() => new()
+            {
+                _assumer = FactAssumer.PerThread.Capture(),
+                _facts = CompilationFacts.PerThread.Capture(),
+                _throws = Guards.ImpliedThrows.PerThread.Capture(),
+            };
+
+            public readonly void TakeOver()
+            {
+                _assumer.TakeOver();
+                _facts.TakeOver();
+                _throws.TakeOver();
             }
         }
 

@@ -220,6 +220,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 return constant == truth ? state : state.AsBottom();
             }
 
+            if (!Analysis.DeepStack.HasSufficientExecutionStack())
+            {
+                return AssumeCoreOnFreshStack(state, condition, truth);
+            }
+
             switch (condition)
             {
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not:
@@ -240,6 +245,13 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     return AssumeBooleanValue(state, condition, truth);
             }
         }
+
+        // Apart from AssumeCore, so the closure is only allocated when the stack is low.
+        private FactState AssumeCoreOnFreshStack(FactState state, IOperation condition, bool truth) =>
+            Analysis.DeepStack.RunOnSufficientStack(() => AssumeCore(state, condition, truth));
+
+        private FactState AssumePatternOnFreshStack(FactState state, IOperation value, IPatternOperation pattern, bool truth) =>
+            Analysis.DeepStack.RunOnSufficientStack(() => AssumePattern(state, value, pattern, truth));
 
         private FactState AssumeBinary(FactState state, IBinaryOperation binary, bool truth)
         {
@@ -573,6 +585,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
 
         private FactState AssumePattern(FactState state, IOperation value, IPatternOperation pattern, bool truth)
         {
+            if (!Analysis.DeepStack.HasSufficientExecutionStack())
+            {
+                return AssumePatternOnFreshStack(state, value, pattern, truth);
+            }
+
             switch (pattern)
             {
                 case IConstantPatternOperation constant when IsNullConstant(constant.Value):
@@ -1295,6 +1312,25 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                     _refineDepth = _previousRefineDepth;
                     _truths = _previousTruths;
                 }
+            }
+        }
+
+        /// <summary>What this class keeps per thread, for work that goes on on another thread while this one waits.</summary>
+        internal struct PerThread
+        {
+            private FactAssumer? _engine;
+            private int _assuming;
+            private int _refining;
+            private Dictionary<TruthKey, ValueFact>? _known;
+
+            public static PerThread Capture() => new() { _engine = _owner, _assuming = _assumeDepth, _refining = _refineDepth, _known = _truths };
+
+            public readonly void TakeOver()
+            {
+                _owner = _engine;
+                _assumeDepth = _assuming;
+                _refineDepth = _refining;
+                _truths = _known;
             }
         }
 

@@ -209,8 +209,17 @@ namespace UnnecessaryGuardGuard.ClassOne
             return null;
         }
 
+        // Apart from Value, so the closure is only allocated when the stack is low.
+        private static Ends? ValueOnFreshStack(CompilationFacts compilation, IOperation operation, Dictionary<ISymbol, Ends> values, HashSet<IMethodSymbol> inProgress) =>
+            DeepStack.RunOnSufficientStack(() => Value(compilation, operation, values, inProgress));
+
         private static Ends? Value(CompilationFacts compilation, IOperation operation, Dictionary<ISymbol, Ends> values, HashSet<IMethodSymbol> inProgress)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                return ValueOnFreshStack(compilation, operation, values, inProgress);
+            }
+
             if (operation.Type?.SpecialType != SpecialType.System_Double)
             {
                 return null;

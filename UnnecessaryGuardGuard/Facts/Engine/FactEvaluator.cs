@@ -52,6 +52,11 @@ namespace UnnecessaryGuardGuard.Facts.Engine
         /// <summary>The fact of an expression. Anything the engine does not model is Top of its type.</summary>
         public ValueFact Evaluate(FactState state, IOperation operation)
         {
+            if (!DeepStack.HasSufficientExecutionStack())
+            {
+                return EvaluateOnFreshStack(state, operation);
+            }
+
             IOperation current = operation;
             System.Collections.Generic.List<EvalFrame>? frames = null;
             while (true)
@@ -84,6 +89,10 @@ namespace UnnecessaryGuardGuard.Facts.Engine
                 }
             }
         }
+
+        // Apart from Evaluate, so the closure is only allocated when the stack is low.
+        private ValueFact EvaluateOnFreshStack(FactState state, IOperation operation) =>
+            DeepStack.RunOnSufficientStack(() => Evaluate(state, operation));
 
         private bool TryEvaluateDirectOrStep(
             FactState state,
