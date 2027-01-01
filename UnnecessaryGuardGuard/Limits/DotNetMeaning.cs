@@ -134,7 +134,8 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        public static HashSet<(IParameterSymbol Parameter, long Value)> ResolveDotNetDefinedParameters(LimitsStore store, int maxDepth)
+        // Every parameter handed on to one of these is one of these too; a parameter is added once, so the walk ends.
+        public static HashSet<(IParameterSymbol Parameter, long Value)> ResolveDotNetDefinedParameters(LimitsStore store)
         {
             var resolved = new HashSet<(IParameterSymbol Parameter, long Value)>(store.DotNetDefinedParameters, ParameterValueComparer.Instance);
             var callersOf = store.ParameterForwardings
@@ -143,7 +144,7 @@ namespace UnnecessaryGuardGuard.Limits
                     IParameterSymbol,
                     IParameterSymbol>(edge => edge.To, edge => edge.From, SymbolEqualityComparer.Default);
             var frontier = resolved.ToList();
-            for (var depth = 0; depth < maxDepth && frontier.Count > 0; depth++)
+            while (frontier.Count > 0)
             {
                 var next = new List<(IParameterSymbol Parameter, long Value)>();
                 foreach (var (callee, value) in frontier)

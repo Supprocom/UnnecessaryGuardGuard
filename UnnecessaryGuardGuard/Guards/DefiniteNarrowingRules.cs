@@ -70,33 +70,9 @@ namespace UnnecessaryGuardGuard.Guards
             TypeTestNull,
         }
 
-        private readonly struct ProducerKey : IEquatable<ProducerKey>
-        {
-            private readonly ISymbol _symbol;
-            private readonly int _depth;
-
-            public ProducerKey(ISymbol symbol, int depth)
-            {
-                _symbol = symbol;
-                _depth = depth;
-            }
-
-            public bool Equals(ProducerKey other) =>
-                _depth == other._depth && SymbolEqualityComparer.Default.Equals(_symbol, other._symbol);
-
-            public override bool Equals(object? obj) => obj is ProducerKey other && Equals(other);
-
-            public override int GetHashCode() =>
-                unchecked((SymbolEqualityComparer.Default.GetHashCode(_symbol) * 397) ^ _depth);
-        }
-
         private sealed class ProducerState
         {
-            public HashSet<ISymbol> Visited { get; } = new(SymbolEqualityComparer.Default);
-
-            public Dictionary<ProducerKey, ProducerOrigin> Memo { get; } = new();
-
-            public bool HitCycle { get; set; }
+            public Dictionary<ISymbol, ProducerOrigin> Memo { get; } = new(SymbolEqualityComparer.Default);
         }
 
         /// <summary>
@@ -200,14 +176,14 @@ namespace UnnecessaryGuardGuard.Guards
             var unwrapped = ValidityTests.StripConversions(value);
             if (unwrapped is IConditionalAccessOperation access)
             {
-                var left = ClassifyProducer(compilation, access.Operation, isPackable, state, depth: 0);
-                var right = ClassifyConditionalAccessMember(compilation, access.WhenNotNull, isPackable, state, depth: 0);
+                var left = ClassifyProducer(compilation, access.Operation, isPackable, state);
+                var right = ClassifyConditionalAccessMember(compilation, access.WhenNotNull, isPackable, state);
                 return left != ProducerOrigin.Unknown
                     && right != ProducerOrigin.Unknown
                     && (left == ProducerOrigin.TypeTestNull || right == ProducerOrigin.TypeTestNull);
             }
 
-            return ClassifyProducer(compilation, unwrapped, isPackable, state, depth: 0) == ProducerOrigin.TypeTestNull;
+            return ClassifyProducer(compilation, unwrapped, isPackable, state) == ProducerOrigin.TypeTestNull;
         }
 
         /// <summary>
@@ -600,53 +576,32 @@ namespace UnnecessaryGuardGuard.Guards
             return false;
         }
 
+        // Each symbol is classified once. One met again before it is answered comes round to itself: it has no origin to name.
         private static ProducerOrigin ClassifyMemoized(
             ProducerState state,
             ISymbol symbol,
-            int depth,
             Func<ProducerOrigin> compute)
         {
-            var key = new ProducerKey(symbol, depth);
-            if (state.Memo.TryGetValue(key, out var cached))
+            if (state.Memo.TryGetValue(symbol, out var known))
             {
-                return cached;
+                return known;
             }
 
-            if (!state.Visited.Add(symbol))
-            {
-                state.HitCycle = true;
-                return ProducerOrigin.Unknown;
-            }
-
-            var outerCycle = state.HitCycle;
-            state.HitCycle = false;
-            try
-            {
-                var result = compute();
-                if (!state.HitCycle)
-                {
-                    state.Memo[key] = result;
-                }
-
-                return result;
-            }
-            finally
-            {
-                state.HitCycle = outerCycle || state.HitCycle;
-                state.Visited.Remove(symbol);
-            }
+            state.Memo[symbol] = ProducerOrigin.Unknown;
+            var result = DeepStack.RunOnSufficientStack(compute);
+            state.Memo[symbol] = result;
+            return result;
         }
 
         private static ProducerOrigin ClassifyConditionalAccessMember(
             Compilation compilation,
             IOperation member,
             bool isPackable,
-            ProducerState state,
-            int depth) =>
+            ProducerState state) =>
             ValidityTests.StripConversions(member) switch
             {
-                IInvocationOperation call => ClassifyMethodReturns(compilation, call.TargetMethod, isPackable, state, depth + 1),
-                IPropertyReferenceOperation property => ClassifyProperty(compilation, property.Property, isPackable, state, depth + 1),
+                IInvocationOperation call => ClassifyMethodReturns(compilation, call.TargetMethod, isPackable, state),
+                IPropertyReferenceOperation property => ClassifyProperty(compilation, property.Property, isPackable, state),
                 _ => ProducerOrigin.Unknown,
             };
 
@@ -654,14 +609,8 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             IOperation? operation,
             bool isPackable,
-            ProducerState state,
-            int depth)
+            ProducerState state)
         {
-            if (depth > AnalysisLimits.Current.CrossMethodDepth)
-            {
-                return ProducerOrigin.Unknown;
-            }
-
             var stripped = ValidityTests.StripConversions(operation);
             if (stripped is null)
             {
@@ -675,11 +624,11 @@ namespace UnnecessaryGuardGuard.Guards
 
             return stripped switch
             {
-                IInvocationOperation call => ClassifyMethodReturns(compilation, call.TargetMethod, isPackable, state, depth + 1),
-                IPropertyReferenceOperation property => ClassifyProperty(compilation, property.Property, isPackable, state, depth + 1),
-                ILocalReferenceOperation local => ClassifyLocal(compilation, local.Local, isPackable, state, depth + 1),
-                IConditionalOperation conditional => ClassifyConditional(compilation, conditional, isPackable, state, depth + 1),
-                ISwitchExpressionOperation switchExpr => ClassifySwitchExpression(compilation, switchExpr, isPackable, state, depth + 1),
+                IInvocationOperation call => ClassifyMethodReturns(compilation, call.TargetMethod, isPackable, state),
+                IPropertyReferenceOperation property => ClassifyProperty(compilation, property.Property, isPackable, state),
+                ILocalReferenceOperation local => ClassifyLocal(compilation, local.Local, isPackable, state),
+                IConditionalOperation conditional => ClassifyConditional(compilation, conditional, isPackable, state),
+                ISwitchExpressionOperation switchExpr => ClassifySwitchExpression(compilation, switchExpr, isPackable, state),
                 _ => ProducerOrigin.Unknown,
             };
         }
@@ -719,21 +668,20 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             IConditionalOperation conditional,
             bool isPackable,
-            ProducerState state,
-            int depth)
+            ProducerState state)
         {
             if (conditional.WhenFalse is not { } whenFalse)
             {
                 return ProducerOrigin.Unknown;
             }
 
-            var whenTrue = ClassifyConditionalArm(compilation, conditional.Condition, conditional.WhenTrue, armIsTrue: true, isPackable, state, depth);
+            var whenTrue = ClassifyConditionalArm(compilation, conditional.Condition, conditional.WhenTrue, armIsTrue: true, isPackable, state);
             if (whenTrue == ProducerOrigin.Unknown)
             {
                 return ProducerOrigin.Unknown;
             }
 
-            var other = ClassifyConditionalArm(compilation, conditional.Condition, whenFalse, armIsTrue: false, isPackable, state, depth);
+            var other = ClassifyConditionalArm(compilation, conditional.Condition, whenFalse, armIsTrue: false, isPackable, state);
             return JoinOrigins(whenTrue, other);
         }
 
@@ -743,8 +691,7 @@ namespace UnnecessaryGuardGuard.Guards
             IOperation arm,
             bool armIsTrue,
             bool isPackable,
-            ProducerState state,
-            int depth)
+            ProducerState state)
         {
             var stripped = ValidityTests.StripConversions(arm);
             if (ValidityTests.IsNullConstant(stripped))
@@ -752,15 +699,14 @@ namespace UnnecessaryGuardGuard.Guards
                 return ConditionImpliesTypeTest(condition, armIsTrue) ? ProducerOrigin.TypeTestNull : ProducerOrigin.Unknown;
             }
 
-            return ClassifyProducer(compilation, stripped, isPackable, state, depth);
+            return ClassifyProducer(compilation, stripped, isPackable, state);
         }
 
         private static ProducerOrigin ClassifySwitchExpression(
             Compilation compilation,
             ISwitchExpressionOperation switchExpr,
             bool isPackable,
-            ProducerState state,
-            int depth)
+            ProducerState state)
         {
             if (switchExpr.Arms.IsEmpty)
             {
@@ -794,7 +740,7 @@ namespace UnnecessaryGuardGuard.Guards
                     allNonNullAreTypePatterns = false;
                 }
 
-                result = JoinOrigins(result, ClassifyProducer(compilation, value, isPackable, state, depth));
+                result = JoinOrigins(result, ClassifyProducer(compilation, value, isPackable, state));
                 if (result == ProducerOrigin.Unknown)
                 {
                     return ProducerOrigin.Unknown;
@@ -808,8 +754,7 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             ILocalSymbol local,
             bool isPackable,
-            ProducerState state,
-            int depth)
+            ProducerState state)
         {
             if (local.IsRef || local.DeclaringSyntaxReferences.IsEmpty)
             {
@@ -835,7 +780,6 @@ namespace UnnecessaryGuardGuard.Guards
             return ClassifyMemoized(
                 state,
                 local,
-                depth,
                 () =>
                 {
                     var writes = new List<IOperation>();
@@ -847,7 +791,7 @@ namespace UnnecessaryGuardGuard.Guards
                     var joined = ProducerOrigin.NonNull;
                     for (var i = 0; i < writes.Count; i++)
                     {
-                        joined = JoinOrigins(joined, ClassifyProducer(compilation, writes[i], isPackable, state, depth));
+                        joined = JoinOrigins(joined, ClassifyProducer(compilation, writes[i], isPackable, state));
                         if (joined == ProducerOrigin.Unknown)
                         {
                             return ProducerOrigin.Unknown;
@@ -942,12 +886,10 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             IMethodSymbol method,
             bool isPackable,
-            ProducerState state,
-            int depth)
+            ProducerState state)
         {
             var definition = method.OriginalDefinition;
-            if (depth > AnalysisLimits.Current.CrossMethodDepth
-                || definition.ContainingType is not { } owner
+            if (definition.ContainingType is not { } owner
                 || definition.IsAbstract
                 || definition.IsVirtual
                 || (definition.IsOverride && !definition.IsSealed && !owner.IsSealed && !owner.IsValueType)
@@ -964,7 +906,6 @@ namespace UnnecessaryGuardGuard.Guards
             return ClassifyMemoized(
                 state,
                 definition,
-                depth,
                 () =>
                 {
                     var syntax = definition.DeclarationsIn(compilation)[0].GetSyntax();
@@ -972,7 +913,7 @@ namespace UnnecessaryGuardGuard.Guards
                     if (ExpressionBodyOf(syntax) is { } arrowExpr)
                     {
                         var exprOp = model.GetOperation(arrowExpr);
-                        return ClassifyProducer(compilation, exprOp, isPackable, state, depth);
+                        return ClassifyProducer(compilation, exprOp, isPackable, state);
                     }
 
                     if (BlockBodyOf(syntax) is not { } blockSyntax || model.GetOperation(blockSyntax) is not { } body)
@@ -980,7 +921,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return ProducerOrigin.Unknown;
                     }
 
-                    return ClassifyBodyReturns(compilation, body, isPackable, state, depth);
+                    return ClassifyBodyReturns(compilation, body, isPackable, state);
                 });
         }
 
@@ -988,8 +929,7 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             IOperation body,
             bool isPackable,
-            ProducerState state,
-            int depth)
+            ProducerState state)
         {
             var returns = new List<IReturnOperation>();
             foreach (var node in NodesWithoutNestedFunctions(body))
@@ -1026,7 +966,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
                 else
                 {
-                    joined = JoinOrigins(joined, ClassifyProducer(compilation, stripped, isPackable, state, depth));
+                    joined = JoinOrigins(joined, ClassifyProducer(compilation, stripped, isPackable, state));
                 }
 
                 if (joined == ProducerOrigin.Unknown)
@@ -1042,12 +982,10 @@ namespace UnnecessaryGuardGuard.Guards
             Compilation compilation,
             IPropertySymbol property,
             bool isPackable,
-            ProducerState state,
-            int depth)
+            ProducerState state)
         {
             var definition = property.OriginalDefinition;
-            if (depth > AnalysisLimits.Current.CrossMethodDepth
-                || definition.IsIndexer
+            if (definition.IsIndexer
                 || definition.ContainingType is not { } owner
                 || definition.IsAbstract
                 || definition.IsVirtual
@@ -1062,14 +1000,13 @@ namespace UnnecessaryGuardGuard.Guards
             return ClassifyMemoized(
                 state,
                 definition,
-                depth,
                 () =>
                 {
                     var declaration = definition.DeclarationsIn(compilation)[0].GetSyntax();
                     if (declaration is PropertyDeclarationSyntax propSyntax && !IsAutoPropertyDeclaration(propSyntax))
                     {
                         return definition.GetMethod is { } getter
-                            ? ClassifyMethodReturns(compilation, getter, isPackable, state, depth)
+                            ? ClassifyMethodReturns(compilation, getter, isPackable, state)
                             : ProducerOrigin.Unknown;
                     }
 
@@ -1078,7 +1015,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return ProducerOrigin.Unknown;
                     }
 
-                    return ClassifyAutoPropertyWrites(compilation, definition, owner, declaration, isPackable, state, depth);
+                    return ClassifyAutoPropertyWrites(compilation, definition, owner, declaration, isPackable, state);
                 });
         }
 
@@ -1088,8 +1025,7 @@ namespace UnnecessaryGuardGuard.Guards
             INamedTypeSymbol owner,
             SyntaxNode declaration,
             bool isPackable,
-            ProducerState state,
-            int depth)
+            ProducerState state)
         {
             var sawWrite = false;
             var result = ProducerOrigin.NonNull;
@@ -1097,7 +1033,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (declaration is PropertyDeclarationSyntax { Initializer.Value: { } initExpr })
             {
                 var initOp = CompilationModels.Of(compilation, initExpr.SyntaxTree).GetOperation(initExpr);
-                result = JoinOrigins(result, ClassifyProducer(compilation, initOp, isPackable, state, depth));
+                result = JoinOrigins(result, ClassifyProducer(compilation, initOp, isPackable, state));
                 if (result == ProducerOrigin.Unknown)
                 {
                     return ProducerOrigin.Unknown;
@@ -1114,7 +1050,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return ProducerOrigin.Unknown;
                 }
 
-                var ctorWrites = ClassifyRecordParameterWrites(compilation, owner, ctorParam, isPackable, state, depth, ref sawWrite);
+                var ctorWrites = ClassifyRecordParameterWrites(compilation, owner, ctorParam, isPackable, state, ref sawWrite);
                 result = JoinOrigins(result, ctorWrites);
                 if (result == ProducerOrigin.Unknown)
                 {
@@ -1126,7 +1062,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return ProducerOrigin.Unknown;
             }
 
-            var refWrites = ClassifyExplicitPropertyWrites(compilation, property, isPackable, state, depth, ref sawWrite);
+            var refWrites = ClassifyExplicitPropertyWrites(compilation, property, isPackable, state, ref sawWrite);
             result = JoinOrigins(result, refWrites);
             return sawWrite ? result : ProducerOrigin.Unknown;
         }
@@ -1137,7 +1073,6 @@ namespace UnnecessaryGuardGuard.Guards
             IParameterSymbol primaryParameter,
             bool isPackable,
             ProducerState state,
-            int depth,
             ref bool sawWrite)
         {
             if (primaryParameter.ContainingSymbol is not IMethodSymbol primaryCtor)
@@ -1172,7 +1107,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return ProducerOrigin.Unknown;
                 }
 
-                result = JoinOrigins(result, ClassifyProducer(compilation, argument.Value, isPackable, state, depth));
+                result = JoinOrigins(result, ClassifyProducer(compilation, argument.Value, isPackable, state));
                 if (result == ProducerOrigin.Unknown)
                 {
                     return ProducerOrigin.Unknown;
@@ -1205,7 +1140,6 @@ namespace UnnecessaryGuardGuard.Guards
             IPropertySymbol property,
             bool isPackable,
             ProducerState state,
-            int depth,
             ref bool sawWrite)
         {
             var result = ProducerOrigin.NonNull;
@@ -1221,7 +1155,7 @@ namespace UnnecessaryGuardGuard.Guards
                         return ProducerOrigin.Unknown;
                     }
 
-                    result = JoinOrigins(result, ClassifyProducer(compilation, simple.Value, isPackable, state, depth));
+                    result = JoinOrigins(result, ClassifyProducer(compilation, simple.Value, isPackable, state));
                     if (result == ProducerOrigin.Unknown)
                     {
                         return ProducerOrigin.Unknown;

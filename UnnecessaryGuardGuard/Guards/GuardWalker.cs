@@ -997,7 +997,7 @@ namespace UnnecessaryGuardGuard.Guards
                 && OutermostLoopOf(conditional) is { } topLoop
                 && !LoopWritesExternalState(topLoop)
                 && StatementsAfter(topLoop).FirstOrDefault() is { } afterLoop
-                && (IsBareBoolReturn(afterLoop, expected: true) || AlwaysThrows(afterLoop, depth: 0, out _));
+                && (IsBareBoolReturn(afterLoop, expected: true) || AlwaysThrows(afterLoop, out_));
         }
 
         private static bool IsBareBoolReturn(IOperation operation, bool expected) =>
@@ -1189,39 +1189,21 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // The entry: a read that starts at the operation itself, before any local was followed.
-        private bool ReadsParameterOrDestroyedField(IOperation operation) => ReadsParameterOrDestroyedFieldAt(operation, 0);
+        private bool ReadsParameterOrDestroyedField(IOperation operation) =>
+            ReadsParameterOrDestroyedField(operation, direct: true, new System.Collections.Generic.HashSet<ILocalSymbol>(SymbolEqualityComparer.Default));
 
-        private bool ReadsParameterOrDestroyedFieldAt(IOperation operation, int depth)
-        {
-            if (depth >= AnalysisLimits.Current.InputDepth)
-            {
-                return false;
-            }
-
-            return operation.DescendantsAndSelf().Any(node => node switch
+        private bool ReadsParameterOrDestroyedField(IOperation operation, bool direct, System.Collections.Generic.HashSet<ILocalSymbol> followed) =>
+            operation.DescendantsAndSelf().Any(node => node switch
             {
                 IParameterReferenceOperation => true,
-                ILocalReferenceOperation local => LocalReadsParameter(local.Local, depth) || (depth == 0 && LocalCarriesDestroyedField(local.Local)),
+                ILocalReferenceOperation local => LocalReadsParameter(local.Local, followed) || (direct && LocalCarriesDestroyedField(local.Local)),
                 _ => false,
             });
-        }
 
-        private bool LocalReadsParameter(ILocalSymbol local, int depth)
-        {
-            if (!_following.Add(local))
-            {
-                return false;
-            }
-
-            try
-            {
-                return WritesOf(local).Any(write => ReadsParameterOrDestroyedFieldAt(write.Value, depth + 1));
-            }
-            finally
-            {
-                _following.Remove(local);
-            }
-        }
+        // Each local is followed once, so the walk ends however long the chain of locals is.
+        private bool LocalReadsParameter(ILocalSymbol local, System.Collections.Generic.HashSet<ILocalSymbol> followed) =>
+            followed.Add(local)
+            && DeepStack.RunOnSufficientStack(() => WritesOf(local).Any(write => ReadsParameterOrDestroyedField(write.Value, direct: false, followed)));
 
         private System.Collections.Generic.IReadOnlyList<(IOperation Operation, IOperation Value)> WritesOf(ILocalSymbol local)
         {
@@ -2908,7 +2890,7 @@ namespace UnnecessaryGuardGuard.Guards
                     && helperBody is not null
                     && helperBody.DescendantsAndSelf().OfType<IConditionalOperation>().Any(guard =>
                         guard.Condition.DescendantsAndSelf().OfType<INegatedPatternOperation>().Any()
-                        && AlwaysThrows(guard.WhenTrue, depth: 0, out _)))
+                        && AlwaysThrows(guard.WhenTrue, out_)))
                 {
                     return true;
                 }
@@ -3445,7 +3427,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 if (stmt is IReturnOperation { Kind: OperationKind.Return }
                     || stmt is IBranchOperation { BranchKind: BranchKind.Break }
-                    || AlwaysThrows(stmt, depth: 0, out _))
+                    || AlwaysThrows(stmt, out_))
                 {
                     return true;
                 }
@@ -5470,7 +5452,7 @@ namespace UnnecessaryGuardGuard.Guards
         // values below a bound or between arms, NaN, every member of an enum already listed, and string keys are not.
         private bool IsHardcodedDefaultArm(ISwitchExpressionOperation dispatch) =>
             dispatch.Arms.FirstOrDefault(arm => arm.Guard is null && CoversAll(arm.Pattern)) is { } fallback
-            && IsHardcodedValue(fallback.Value, depth: 0)
+            && IsHardcodedValue(fallback.Value)
             && DefaultArmReaches.Of(dispatch, fallback, _symbolFacts) is DefaultArmReach.Unlisted or DefaultArmReach.EveryMemberListed
             && !DownstreamUse.Of(dispatch, _containing, _symbolFacts);
 
@@ -5483,7 +5465,7 @@ namespace UnnecessaryGuardGuard.Guards
 
             var body = BodyWithoutClosingBreak(defaultSection, dispatch);
             return body is [IReturnOperation { ReturnedValue: { } returned }]
-                && IsHardcodedValue(returned, depth: 0)
+                && IsHardcodedValue(returned)
                 && DefaultArmReaches.OfStatement(dispatch, defaultSection, _symbolFacts) is DefaultArmReach.Unlisted or DefaultArmReach.EveryMemberListed
                 && !DownstreamUse.ReturnedValueIsUsed(returned, _containing, _symbolFacts);
         }
@@ -5660,24 +5642,28 @@ namespace UnnecessaryGuardGuard.Guards
 
         // "x ?? 0": the right side is a hardcoded default, so the replace is a loss by rule.
         private bool IsHardcodedDefaultCoalesce(IOperation operation) =>
-            operation is ICoalesceOperation coalesce && IsHardcodedValue(coalesce.WhenNull, depth: 0);
+            operation is ICoalesceOperation coalesce && IsHardcodedValue(coalesce.WhenNull);
 
         // Built only from compile-time knowns: a read of a parameter, local, instance field or instance property is not hardcoded.
-        private bool IsHardcodedValue(IOperation? value, int depth)
+        private bool IsHardcodedValue(IOperation? value) =>
+            IsHardcodedValue(value, new System.Collections.Generic.HashSet<IPropertySymbol>(SymbolEqualityComparer.Default));
+
+        // The whole expression is read, however deep; `read` holds the properties whose initialiser was already looked at.
+        private bool IsHardcodedValue(IOperation? value, System.Collections.Generic.HashSet<IPropertySymbol> read)
         {
-            if (value is null || depth > AnalysisLimits.Current.HardcodedValueDepth)
+            if (value is null)
             {
                 return false;
             }
 
             value = ValidityTests.StripConversions(value);
-            bool Known(IOperation? operand) => IsHardcodedValue(operand, depth + 1);
+            bool Known(IOperation? operand) => DeepStack.RunOnSufficientStack(() => IsHardcodedValue(operand, read));
             return value switch
             {
                 ILiteralOperation => true,
                 IDefaultValueOperation => true,
                 IFieldReferenceOperation field => field.Field.IsConst || (field.Field.IsStatic && field.Field.IsReadOnly),
-                IPropertyReferenceOperation property => IsStaticGetOnlyHardcodedProperty(property.Property, depth),
+                IPropertyReferenceOperation property => IsStaticGetOnlyHardcodedProperty(property.Property, read),
                 ICollectionExpressionOperation collection => collection.Elements.All(Known),
                 IArrayCreationOperation array => array.DimensionSizes.All(Known)
                     && (array.Initializer is null || array.Initializer.ElementValues.All(Known)),
@@ -5689,11 +5675,17 @@ namespace UnnecessaryGuardGuard.Guards
         }
 
         // "static T P { get; } = <hardcoded>;" declared in source: no setter, so the initializer is the only value it ever holds.
-        private bool IsStaticGetOnlyHardcodedProperty(IPropertySymbol property, int depth)
+        private bool IsStaticGetOnlyHardcodedProperty(IPropertySymbol property, System.Collections.Generic.HashSet<IPropertySymbol> read)
         {
             if (!property.IsStatic || property.SetMethod is not null)
             {
                 return false;
+            }
+
+            // Every part of an expression has to be hardcoded, so a property met again changes nothing: a part that isn't has already answered.
+            if (!read.Add(property))
+            {
+                return true;
             }
 
             foreach (var declarationReference in property.DeclarationsIn(_model.Compilation))
@@ -5710,7 +5702,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var initializerOperation = UnnecessaryGuardGuard.Analysis.CompilationModels.Of(_model.Compilation, initializer.SyntaxTree).GetOperation(initializer.Value);
-                return IsHardcodedValue(initializerOperation, depth + 1);
+                return DeepStack.RunOnSufficientStack(() => IsHardcodedValue(initializerOperation, read));
             }
 
             return false;
@@ -6538,7 +6530,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             foreach (var statement in statementsAfter)
             {
-                if (AlwaysThrows(statement, depth: 0, out var exceptionType))
+                if (AlwaysThrows(statement, outvar exceptionType))
                 {
                     return (statement, new ExitInfo(GuardKind.Refuse, exceptionType));
                 }
@@ -6552,20 +6544,26 @@ namespace UnnecessaryGuardGuard.Guards
             return null;
         }
 
-        private bool AlwaysThrows(IOperation? operation, int depth, out ITypeSymbol? exceptionType)
+        private bool AlwaysThrows(IOperation? operation, out ITypeSymbol? exceptionType) =>
+            AlwaysThrows(operation, new System.Collections.Generic.Dictionary<IMethodSymbol, (bool Throws, ITypeSymbol? Type)>(SymbolEqualityComparer.Default), out exceptionType);
+
+        private bool AlwaysThrows(
+            IOperation? operation,
+            System.Collections.Generic.Dictionary<IMethodSymbol, (bool Throws, ITypeSymbol? Type)> followed,
+            out ITypeSymbol? exceptionType)
         {
             exceptionType = null;
             switch (operation)
             {
                 case IExpressionStatementOperation exprStmt:
-                    return AlwaysThrows(exprStmt.Operation, depth, out exceptionType);
+                    return AlwaysThrows(exprStmt.Operation, followed, out exceptionType);
                 case IThrowOperation thrown:
                     exceptionType = ThrownType(thrown);
                     return true;
                 case IBlockOperation block:
                     foreach (var stmt in block.Operations)
                     {
-                        if (AlwaysThrows(stmt, depth, out exceptionType))
+                        if (AlwaysThrows(stmt, followed, out exceptionType))
                         {
                             return true;
                         }
@@ -6578,7 +6576,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                     return false;
                 case IConditionalOperation conditional when conditional.WhenFalse is not null:
-                    if (AlwaysThrows(conditional.WhenTrue, depth, out var thenType) && AlwaysThrows(conditional.WhenFalse, depth, out var elseType))
+                    if (AlwaysThrows(conditional.WhenTrue, followed, out var thenType) && AlwaysThrows(conditional.WhenFalse, followed, out var elseType))
                     {
                         exceptionType = SymbolEqualityComparer.Default.Equals(thenType, elseType) ? thenType : null;
                         return true;
@@ -6589,25 +6587,45 @@ namespace UnnecessaryGuardGuard.Guards
                     var method = invocation.TargetMethod;
                     if (IsDoesNotReturn(invocation))
                     {
-                        TryInspectHelperThrowType(method, depth + 1, out exceptionType);
+                        TryInspectHelperThrowType(method, out exceptionType);
                         return true;
                     }
 
-                    // UGG override: UGG4003
-                    // Why: TryGetCompilationMethodBody sets body only on its path to `return true;` (`body = op switch { ..., _ => op }` after `if (op is null) return false;`), and the `&&` reaches the `!` only after a true.
-                    return depth < AnalysisLimits.Current.ThrowHelperDepth
-                        && TryGetCompilationMethodBody(method, out var helperBody)
-                        && !ContainsNormalReturn(helperBody!)
-                        && AlwaysThrows(helperBody, depth + 1, out exceptionType);
+                    return HelperAlwaysThrows(method, followed, out exceptionType);
                 default:
                     return false;
             }
         }
 
-        private bool TryInspectHelperThrowType(IMethodSymbol method, int depth, out ITypeSymbol? exceptionType)
+        // Each helper is followed once. One met again before it is answered calls itself, and that call alone doesn't throw.
+        private bool HelperAlwaysThrows(
+            IMethodSymbol method,
+            System.Collections.Generic.Dictionary<IMethodSymbol, (bool Throws, ITypeSymbol? Type)> followed,
+            out ITypeSymbol? exceptionType)
+        {
+            if (followed.TryGetValue(method.OriginalDefinition, out var known))
+            {
+                exceptionType = known.Type;
+                return known.Throws;
+            }
+
+            followed[method.OriginalDefinition] = (Throws: false, Type: null);
+            ITypeSymbol? thrown = null;
+
+            // UGG override: UGG4003
+            // Why: TryGetCompilationMethodBody sets body only on its path to `return true;` (`body = op switch { ..., _ => op }` after `if (op is null) return false;`), and the `&&` reaches the `!` only after a true.
+            var throws = TryGetCompilationMethodBody(method, out var helperBody)
+                && !ContainsNormalReturn(helperBody!)
+                && DeepStack.RunOnSufficientStack(() => AlwaysThrows(helperBody, followed, out thrown));
+            followed[method.OriginalDefinition] = (throws, thrown);
+            exceptionType = thrown;
+            return throws;
+        }
+
+        private bool TryInspectHelperThrowType(IMethodSymbol method, out ITypeSymbol? exceptionType)
         {
             exceptionType = null;
-            if (depth > AnalysisLimits.Current.ThrowHelperDepth || !TryGetCompilationMethodBody(method, out var body) || body is null)
+            if (!TryGetCompilationMethodBody(method, out var body) || body is null)
             {
                 return false;
             }

@@ -21,7 +21,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<INamedTypeSymbol, bool>> RegistersOperationActionCache = new();
         private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<INamedTypeSymbol, ImmutableArray<(IMethodSymbol Method, bool Reached, ImmutableArray<ISymbol> Kinds)>>> HandledKindsCache = new();
         /// <summary>The way other code handles the input the exit of <paramref name="conditional"/> skips, or <see cref="HandledBy.None"/>.</summary>
-        /// <param name="compilation">The compilation, to follow callees to the cross-method depth.</param>
+        /// <param name="compilation">The compilation, to follow callees.</param>
         /// <param name="conditional">The if whose branch exits.</param>
         /// <param name="exitingBranch">The branch (arm) that leaves: a return, continue or break, with whatever precedes it.</param>
         /// <param name="bypassedRegion">What the exit bypasses (<c>GuardWalker.RegionOf</c>).</param>
@@ -767,7 +767,7 @@ namespace UnnecessaryGuardGuard.Guards
             };
         }
 
-        // The field or property is written by a method this method calls (followed to the cross-method depth).
+        // The field or property is written by a method this method calls, however far down; each method is looked at once.
         private static bool CalleeWrites(Compilation compilation, IOperation scope, IOperation condition, ISymbol symbol)
         {
             if (symbol is not (IFieldSymbol or IPropertySymbol))
@@ -778,13 +778,12 @@ namespace UnnecessaryGuardGuard.Guards
             var visited = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
             return scope.DescendantsAndSelf().OfType<IInvocationOperation>()
                 .Where(call => !StateWrites.IsInside(call, condition))
-                .Any(call => CalleeWrites(compilation, call.TargetMethod, symbol, 0, visited));
+                .Any(call => CalleeWrites(compilation, call.TargetMethod, symbol, visited));
         }
 
-        private static bool CalleeWrites(Compilation compilation, IMethodSymbol method, ISymbol symbol, int depth, HashSet<IMethodSymbol> visited)
+        private static bool CalleeWrites(Compilation compilation, IMethodSymbol method, ISymbol symbol, HashSet<IMethodSymbol> visited)
         {
-            if (depth >= Analysis.AnalysisLimits.Current.CrossMethodDepth
-                || !visited.Add(method.OriginalDefinition)
+            if (!visited.Add(method.OriginalDefinition)
                 || !SiteColumnRules.CanInspectHelperBody(compilation, method, out var body)
                 || body is null)
             {
@@ -792,7 +791,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return StateWrites.Of(body, null).Any(write => SymbolEqualityComparer.Default.Equals(write.Symbol, symbol))
-                || body.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call => CalleeWrites(compilation, call.TargetMethod, symbol, depth + 1, visited));
+                || body.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call => Analysis.DeepStack.RunOnSufficientStack(() => CalleeWrites(compilation, call.TargetMethod, symbol, visited)));
         }
 
         // The condition calls a method that writes state, with a parameter or local of this method: the test is the processing (a TryAdopt).
@@ -804,16 +803,15 @@ namespace UnnecessaryGuardGuard.Guards
                 !StateWrites.ChangesItsReceiver(call)
                 && (call.Arguments.Any(argument => argument.Value is not IDeclarationExpressionOperation && ReadsLocalOrParameter(argument.Value))
                     || (call.Instance is not null && ReadsLocalOrParameter(call.Instance)))
-                && MutatesExternalState(compilation, call, call.TargetMethod, 0, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))));
+                && MutatesExternalState(compilation, call, call.TargetMethod, direct: true, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default))));
         }
 
         private static bool ReadsLocalOrParameter(IOperation operation) =>
             operation.DescendantsAndSelf().Any(node => node is ILocalReferenceOperation or IParameterReferenceOperation);
 
-        private static bool MutatesExternalState(Compilation compilation, IInvocationOperation rootCall, IMethodSymbol method, int depth, HashSet<IMethodSymbol> visited)
+        private static bool MutatesExternalState(Compilation compilation, IInvocationOperation rootCall, IMethodSymbol method, bool direct, HashSet<IMethodSymbol> visited)
         {
-            if (depth >= Analysis.AnalysisLimits.Current.CrossMethodDepth
-                || !visited.Add(method.OriginalDefinition)
+            if (!visited.Add(method.OriginalDefinition)
                 || !SiteColumnRules.CanInspectHelperBody(compilation, method, out var body)
                 || body is null)
             {
@@ -825,9 +823,9 @@ namespace UnnecessaryGuardGuard.Guards
                     || (write.Symbol is IParameterSymbol parameter
                         && (write.Content
                             || (parameter.RefKind != RefKind.None
-                                && !(depth == 0
+                                && !(direct
                                     && rootCall.Arguments.FirstOrDefault(a => a.Parameter?.Ordinal == parameter.Ordinal)?.Value is IDeclarationExpressionOperation)))))
-                || body.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call => MutatesExternalState(compilation, rootCall, call.TargetMethod, depth + 1, visited));
+                || body.DescendantsAndSelf().OfType<IInvocationOperation>().Any(call => Analysis.DeepStack.RunOnSufficientStack(() => MutatesExternalState(compilation, rootCall, call.TargetMethod, direct: false, visited)));
         }
 
         // What precedes the exit in the branch: a call, or a write to something the branch did not declare. The returned value counts when it calls.
