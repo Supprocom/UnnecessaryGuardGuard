@@ -80,7 +80,8 @@ namespace UnnecessaryGuardGuard.Tests.CrossMethod
             Assert.True((plain.Exit == 0) == (analyzed.Exit == 0), analyzed.Log);
             Assert.Equal(
                 plain.Written.Where(line => !line.StartsWith(Finding, StringComparison.Ordinal)),
-                analyzed.Written.Where(line => !line.StartsWith(Finding, StringComparison.Ordinal)));
+                analyzed.Written.Where(line => !line.StartsWith(Finding, StringComparison.Ordinal)),
+                StringComparer.Ordinal);
         }
 
         /// <summary>The body of the child process; without the variables there is nothing to do.</summary>

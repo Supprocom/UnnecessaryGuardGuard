@@ -157,7 +157,7 @@ namespace UnnecessaryGuardGuard.Tests.OverrideComments
                 public static int Open(int value) => System.Math.Min(value, 64);
                 """);
             var parse = new CSharpParseOptions(LanguageVersion.Latest, mode);
-            var tree = CSharpSyntaxTree.ParseText(source, parse, path: "/src/File0.cs", encoding: Encoding.UTF8);
+            var tree = CSharpSyntaxTree.ParseText(source, parse, path: "/src/File0.cs", encoding: Encoding.UTF8, cancellationToken: TestContext.Current.CancellationToken);
             var compilation = AnalyzerHarness.CompileTrees(HarnessOptions.Default, new[] { tree });
             var diagnostics = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, new UggAnalyzer()).ConfigureAwait(true);
 
