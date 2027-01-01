@@ -3811,7 +3811,8 @@ namespace UnnecessaryGuardGuard.Guards
         private void TryRecordFixedFieldBoolSwitchArmSkip(ISwitchExpressionOperation switchExpression)
         {
             if (switchExpression.Type?.SpecialType != SpecialType.System_Boolean
-                || !switchExpression.Arms.Any(arm => ValidityTests.StripConversions(arm.Value) is { ConstantValue: { HasValue: true, Value: bool } }))
+                || !switchExpression.Arms.Any(arm => ValidityTests.StripConversions(arm.Value) is { ConstantValue: { HasValue: true, Value: bool } })
+                || (_body is not null && YesNoAnswer.IsReturnedSwitch(_model.Compilation, _containing, switchExpression, _body)))
             {
                 return;
             }

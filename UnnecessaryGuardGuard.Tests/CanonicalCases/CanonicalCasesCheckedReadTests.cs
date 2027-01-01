@@ -692,7 +692,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC1989Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-1989", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source1989);
 
-        // CC-2060: OSN-2: the ruling is for whole numbers, not a double.
+        // CC-2060: OSN-2: a double read throws on a short span, and every bit pattern is a double.
         private const string Source2060 =
             """"
             #nullable enable
@@ -703,7 +703,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static double Score(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadDoubleLittleEndian(bytes);   // <- MUST-FIRE here
+                    public static double Score(ReadOnlySpan<byte> bytes) => BinaryPrimitives.ReadDoubleLittleEndian(bytes);   // <- MUST-NOT-FIRE here
                 }
                 // END_CITED
             }
@@ -711,7 +711,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2060")]
         public Task CC2060Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2060", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2060);
+            CanonicalCaseHarness.VerifyAsync("CC-2060", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2060);
 
         // CC-2061: a Try read's answer is lost in an or.
         private const string Source2061 =
@@ -2266,7 +2266,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2133Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2133", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2133);
 
-        // CC-2134: twin of CC-1924: the same array read as a double.
+        // CC-2134: a double read throws on a short array, and every bit pattern is a double.
         private const string Source2134 =
             """"
             #nullable enable
@@ -2276,7 +2276,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class Host
                 {
-                    public static double Low(byte[] bytes) => BitConverter.ToDouble(bytes, 0);   // <- MUST-FIRE here
+                    public static double Low(byte[] bytes) => BitConverter.ToDouble(bytes, 0);   // <- MUST-NOT-FIRE here
                 }
                 // END_CITED
             }
@@ -2284,7 +2284,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2134")]
         public Task CC2134Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2134", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2134);
+            CanonicalCaseHarness.VerifyAsync("CC-2134", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2134);
 
         // CC-2135: twin of CC-1934: the kind tested is a number.
         private const string Source2135 =
@@ -2859,7 +2859,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2233Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2233", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2233);
 
-        // CC-2234: twin of CC-2077: the checked bytes are read as a double.
+        // CC-2234: twin of CC-2077: a double is read from the checked bytes, and every bit pattern is a double.
         private const string Source2234 =
             """"
             #nullable enable
@@ -2873,7 +2873,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public static double Read(ReadOnlySpan<byte> table)
                     {
                         if (table.Length < sizeof(double)) throw new ArgumentException("short");
-                        return BinaryPrimitives.ReadDoubleLittleEndian(table);   // <- MUST-FIRE here
+                        return BinaryPrimitives.ReadDoubleLittleEndian(table);   // <- MUST-NOT-FIRE here
                     }
                 }
                 // END_CITED
@@ -2882,7 +2882,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2234")]
         public Task CC2234Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2234", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.RightUntypedReadError, Source2234);
+            CanonicalCaseHarness.VerifyAsync("CC-2234", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass4, Source2234);
 
         // CC-2235: twin of CC-2080: the other way reads a number without a test.
         private const string Source2235 =

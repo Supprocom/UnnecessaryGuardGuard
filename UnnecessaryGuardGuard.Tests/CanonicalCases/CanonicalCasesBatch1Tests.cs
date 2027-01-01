@@ -1256,11 +1256,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     return true;
                 var value2 = value3[value1.Name3];
                 if (value2.Name4 != Name5.Name6)
-                    return false;   // <- MUST-FIRE here
+                    return false;   // <- MUST-NOT-FIRE here
                 return value2.Name7 switch
                 {
                     Name8.Name9 => false,
-                    Name8.Name10 => !value4.Name11,   // <- MUST-FIRE here
+                    Name8.Name10 => !value4.Name11,   // <- MUST-NOT-FIRE here
                     _ => true
                 };
             }
@@ -5579,8 +5579,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0013Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0013",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.Class3Narrowing,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0013);
 
         [Fact(DisplayName = "CC-0014")]
