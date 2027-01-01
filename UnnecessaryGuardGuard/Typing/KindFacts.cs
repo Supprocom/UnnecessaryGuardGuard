@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Facts.Engine;
 
 namespace UnnecessaryGuardGuard.Typing
 {
@@ -64,6 +67,11 @@ namespace UnnecessaryGuardGuard.Typing
                         && PathConditions.StillHolds(expression.Value, read, subject, this):
                         possible &= InArm(expression, arm, _every[kind]);
                         break;
+                    case ISwitchExpressionOperation expression when child is ISwitchExpressionArmOperation arm
+                        && SymbolEqualityComparer.Default.Equals(Subject(expression.Value), subject)
+                        && PathConditions.StillHolds(expression.Value, read, subject, this):
+                        possible &= ByProperties(arm.Pattern);
+                        break;
                     case ISwitchOperation statement when child is ISwitchCaseOperation section && KindOf(statement.Value, subject) is { } kind
                         && PathConditions.StillHolds(statement.Value, read, subject, this):
                         possible &= InSection(statement, section, _every[kind]);
@@ -90,8 +98,31 @@ namespace UnnecessaryGuardGuard.Typing
                     .Aggregate(0L, (named, earlier) => named | (earlier.Guard is null ? Matches(earlier.Pattern, every) ?? 0L : 0L))
                 : Matches(arm.Pattern, every) ?? every;
 
-        // The kinds a section's labels name; the default section takes what no other section names.
+        // The kinds a section is entered with: those of its labels, and of every section that gets to it by goto case or goto default.
         private static long InSection(ISwitchOperation statement, ISwitchCaseOperation section, long every)
+        {
+            var entries = new List<ISwitchCaseOperation> { section };
+            var possible = 0L;
+            for (var index = 0; index < entries.Count; index++)
+            {
+                possible |= ByLabels(statement, entries[index], every);
+                var entry = entries[index];
+                entries.AddRange(statement.Cases.Where(other => !entries.Contains(other) && GoesTo(statement, other, entry, every)));
+            }
+
+            return possible;
+        }
+
+        private static bool GoesTo(ISwitchOperation statement, ISwitchCaseOperation from, ISwitchCaseOperation to, long every) =>
+            from.Body.SelectMany(Guards.SiteColumnRules.Nodes).Any(node => node is IBranchOperation { BranchKind: BranchKind.GoTo } jump
+                && jump.Syntax is GotoStatementSyntax syntax
+                && (syntax.CaseOrDefaultKeyword.IsKind(SyntaxKind.DefaultKeyword)
+                    ? to.Clauses.Any(static clause => clause.CaseKind == CaseKind.Default)
+                    : syntax.Expression is { } label && jump.SemanticModel?.GetConstantValue(label) is { HasValue: true, Value: { } value }
+                        && (Named(to, every, sure: true) & Bit(value)) != 0));
+
+        // The kinds a section's labels name; the default section takes what no other section names.
+        private static long ByLabels(ISwitchOperation statement, ISwitchCaseOperation section, long every)
         {
             if (!section.Clauses.Any(static clause => clause.CaseKind == CaseKind.Default))
             {
@@ -235,17 +266,18 @@ namespace UnnecessaryGuardGuard.Typing
                 truth = !truth;
             }
 
-            if (!truth || !SymbolEqualityComparer.Default.Equals(Subject(test.Value), subject) || tested is not IRecursivePatternOperation recursive)
-            {
-                return ~0L;
-            }
-
-            return recursive.PropertySubpatterns
-                .Select(part => part.Member is IPropertyReferenceOperation member && IsKind(member.Property)
-                    ? Matches(part.Pattern, _every[member.Property.OriginalDefinition]) ?? ~0L
-                    : ~0L)
-                .Aggregate(~0L, (kinds, next) => kinds & next);
+            return truth && SymbolEqualityComparer.Default.Equals(Subject(test.Value), subject) ? ByProperties(tested) : ~0L;
         }
+
+        // The kinds a value that matches a property pattern can have.
+        private long ByProperties(IPatternOperation pattern) =>
+            pattern is IRecursivePatternOperation recursive
+                ? recursive.PropertySubpatterns
+                    .Select(part => part.Member is IPropertyReferenceOperation member && IsKind(member.Property)
+                        ? Matches(part.Pattern, _every[member.Property.OriginalDefinition]) ?? ~0L
+                        : ~0L)
+                    .Aggregate(~0L, (kinds, next) => kinds & next)
+                : ~0L;
 
         // The kinds a pattern on the kind accepts, or null where it isn't made of constants.
         private static long? Matches(IPatternOperation pattern, long every)
@@ -278,6 +310,14 @@ namespace UnnecessaryGuardGuard.Typing
                 current = conversion.Operand;
             }
 
+            if (current is ILocalReferenceOperation kept)
+            {
+                // A kind kept in a local is that kind while neither the local nor the value changes.
+                return InitialValue(kept) is { } initial && KindOf(initial, subject) is { } held && PathConditions.StillHolds(initial, operand, subject, this)
+                    ? held
+                    : null;
+            }
+
             if (PassedBy?.Invoke(current) is { Read: { Comparison: null } passed, Instance: var handed })
             {
                 return IsKind(passed.Member) && SymbolEqualityComparer.Default.Equals(Subject(handed), subject) ? passed.Member.OriginalDefinition : null;
@@ -286,6 +326,17 @@ namespace UnnecessaryGuardGuard.Typing
             return current is IPropertyReferenceOperation read && IsKind(read.Property) && SymbolEqualityComparer.Default.Equals(Subject(read.Instance), subject)
                 ? read.Property.OriginalDefinition
                 : null;
+        }
+
+        /// <summary>The value a local is declared with, where nothing writes it afterwards; null otherwise.</summary>
+        internal static IOperation? InitialValue(ILocalReferenceOperation reference)
+        {
+            var nodes = PathConditions.Root(reference).DescendantsAndSelf().ToList();
+            var declarator = nodes.OfType<IVariableDeclaratorOperation>()
+                .FirstOrDefault(declared => SymbolEqualityComparer.Default.Equals(declared.Symbol, reference.Local));
+            var written = nodes.SelectMany(WriteTargets.TargetsOf)
+                .Any(target => SymbolEqualityComparer.Default.Equals(Subject(target), reference.Local));
+            return written ? null : declarator?.Initializer?.Value;
         }
 
         // A constant of one of the two JSON kind enums, as a bit.
