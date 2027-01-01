@@ -44,10 +44,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 {
                     float value = opcode switch
                     {
-                        {|UGG7001:2|} => a[i] - b[i],
-                        {|UGG7001:26|} => a[i] + b[i],
-                        {|UGG7001:47|} => a[i] * b[i],
-                        {|UGG7001:9|} => a[i] / b[i],
+                        2 => a[i] - b[i],
+                        26 => a[i] + b[i],
+                        47 => a[i] * b[i],
+                        9 => a[i] / b[i],
                         _ => throw new ArgumentException("opcode"),
                     };
                     result[i] = value;
@@ -171,7 +171,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task AnImpliedPartOfTheSameConditionIsCoveredAsync() => VerifyAsync("""
             public void M(int x)
             {
-                if ({|UGG1002:x > 10|} || x > 5) throw new ArgumentException();
+                if ({|UGG1002:x > 10|} || x > {|UGG7006:5|}) throw new ArgumentException();
             }
             """);
 
@@ -198,7 +198,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             {
                 if ({|UGG1002:x > 100|}) throw new ArgumentException();
                 int doubled = x * 2;
-                if (x > 10) throw new ArgumentException();
+                if (x > {|UGG7006:10|}) throw new ArgumentException();
             }
             """);
 
@@ -206,7 +206,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task TwoIdenticalGuardsGiveOneReportOnTheSecondAsync() => VerifyAsync("""
             public void M(int x)
             {
-                if (x > 10) throw new ArgumentException();
+                if (x > {|UGG7006:10|}) throw new ArgumentException();
                 if ({|UGG1001:x > 10|}) throw new ArgumentException();
             }
             """);
@@ -215,7 +215,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ThreeIdenticalGuardsGiveOneReportOnTheSecondAsync() => VerifyAsync("""
             public void M(int x)
             {
-                if (x > 10) throw new ArgumentException();
+                if (x > {|UGG7006:10|}) throw new ArgumentException();
                 if ({|UGG1001:x > 10|}) throw new ArgumentException();
                 if ({|UGG1001:x > 10|}) throw new ArgumentException();
             }
@@ -225,8 +225,8 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ALaterGuardWithAnotherActionDoesNotCoverAsync() => VerifyAsync("""
             public void M(int x)
             {
-                if (x > 100) throw new ArgumentException();
-                if (x > 10) throw new InvalidOperationException();
+                if (x > {|UGG7006:100|}) throw new ArgumentException();
+                if (x > {|UGG7006:10|}) throw new InvalidOperationException();
             }
             """);
 
@@ -234,9 +234,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ACallBetweenTheGuardsEndsTheCoverageAsync() => VerifyAsync("""
             public void M(int x)
             {
-                if (x > 100) throw new ArgumentException();
+                if (x > {|UGG7006:100|}) throw new ArgumentException();
                 Use();
-                if (x > 10) throw new ArgumentException();
+                if (x > {|UGG7006:10|}) throw new ArgumentException();
             }
             """);
 
@@ -244,9 +244,9 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task ARiskyOperationBetweenTheGuardsEndsTheCoverageAsync() => VerifyAsync("""
             public void M(int x, int[] data)
             {
-                if (x > 100) throw new ArgumentException();
+                if (x > {|UGG7006:100|}) throw new ArgumentException();
                 int first = data[0];
-                if (x > 10) throw new ArgumentException();
+                if (x > {|UGG7006:10|}) throw new ArgumentException();
             }
             """);
 
@@ -254,7 +254,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
         public Task AClampThatNeverClampsIsNeverTrueAsync() => VerifyAsync("""
             public void M(int x)
             {
-                if (x > 5) throw new ArgumentException();
+                if (x > {|UGG7006:5|}) throw new ArgumentException();
                 Use();
                 int y = {|UGG1001:Math.Min(x, 10)|};
             }
@@ -489,7 +489,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             public void M(int x)
             {
             {{OverrideAbove}}
-                if (x > 10 || x > 5) throw new ArgumentException();
+                if (x > {|UGG7006:10|} || x > {|UGG7006:5|}) throw new ArgumentException();
             }
             """);
 

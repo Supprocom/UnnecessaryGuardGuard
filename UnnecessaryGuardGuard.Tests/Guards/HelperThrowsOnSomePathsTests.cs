@@ -78,13 +78,17 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
         // The implied condition records nothing where the call may not run or what it throws is dropped.
         [Theory]
-        [InlineData("if (x < 0) { for (var i = 0; i < y; i++) { Check(x); } return; }")]
-        [InlineData("if (x < 0) { try { Check(x); } catch (InvalidOperationException) { } return; }")]
-        [InlineData("try { if (x < 0) { Check(x); return; } } catch (InvalidOperationException) { }")]
-        public async Task AnImpliedThrowThatMayNotRecordStaysAnInfoAsync(string branch)
+        [InlineData("if (x < 0) { for (var i = 0; i < y; i++) { Check(x); } return; }", 0)]
+        [InlineData("if (x < 0) { try { Check(x); } catch (InvalidOperationException) { } return; }", 1)]
+        [InlineData("try { if (x < 0) { Check(x); return; } } catch (InvalidOperationException) { }", 1)]
+        public async Task AnImpliedThrowThatMayNotRecordStaysAnInfoAsync(string branch, int emptyCatches)
         {
-            var guard = Assert.Single(await GuardsAsync(Implied(branch, "if (value < 0)")).ConfigureAwait(true));
+            var found = await GuardsAsync(Implied(branch, "if (value < 0)")).ConfigureAwait(true);
+
+            var guard = Assert.Single(found, d => string.Equals(d.Id, "UGG3105", StringComparison.Ordinal));
             Assert.Equal(DiagnosticSeverity.Info, guard.Severity);
+            Assert.Equal(emptyCatches, found.Count(d => string.Equals(d.Id, "UGG3106", StringComparison.Ordinal)));
+            Assert.Equal(1 + emptyCatches, found.Length);
         }
 
         private static string Implied(string branch, string test) =>

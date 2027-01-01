@@ -227,9 +227,9 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             const string helperChain = """
                 public static class HelperChain
                 {
-                    public static int Top(int x) => First(x);
-                    private static int First(int x) => Second(x);
-                    private static int Second(int x) => Third(x);
+                    public static int Top(int x) => First(x) + 1;
+                    private static int First(int x) => Second(x) + 1;
+                    private static int Second(int x) => Third(x) + 1;
                     private static int Third(int x) => x + 1;
                 }
                 """;

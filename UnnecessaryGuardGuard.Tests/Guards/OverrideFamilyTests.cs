@@ -52,7 +52,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task RowClassOneClampWithoutOverrideReportsOnlyClassOneAsync()
         {
             var text = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
-            Assert.True(text.StartsWith("diagnostics: [UGG1001 Warning", StringComparison.Ordinal) && !text.Contains("UGG7001", StringComparison.Ordinal), "row 2 " + text);
+            // Line 10 is the Information for the zero .NET gives a meaning; the clamp on line 12 has no limit finding of its own.
+            Assert.True(text.StartsWith("diagnostics: [UGG7001 Info line 10; UGG1001 Warning line 12]", StringComparison.Ordinal), "row 2 " + text);
         }
 
         [Fact]
@@ -63,8 +64,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 + "        if (x < 0) { throw new ArgumentException(); }\n        Use();\n"
                 + OverrideOf1001
                 + "        int y = Math.Max(x, 0);\n        return y;\n    }\n").ConfigureAwait(true);
+            // The UGG7001 Informations are for the zeros, which .NET gives a meaning.
             Assert.True(
-                text.StartsWith("diagnostics: [UGG3104 Info", StringComparison.Ordinal)
+                text.StartsWith("diagnostics: [UGG7001 Info line 10; UGG3104 Info line 14; UGG7001 Info line 14]", StringComparison.Ordinal)
                 && text.Contains("reported as suggestion", StringComparison.Ordinal)
                 && !text.Contains("UGG3004", StringComparison.Ordinal),
                 "row 3a " + text);
@@ -74,16 +76,16 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task RowClassOneLiteralClampBehindAThrowingCheckLeavesOnlyUgg3104Async()
         {
             var onlyClassOneOverridden = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n" + OverrideOf1001 + "        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
+            // The check above the clamp traces its limit, so the clamp's 1 is only a number in the code (UGG7006); line 10 is the zero .NET defines.
             Assert.True(
-                !onlyClassOneOverridden.Contains("UGG7001", StringComparison.Ordinal)
-                && onlyClassOneOverridden.Contains("UGG3104 Info", StringComparison.Ordinal)
+                onlyClassOneOverridden.StartsWith("diagnostics: [UGG7001 Info line 10; UGG3104 Info line 14; UGG7006 Info line 14]", StringComparison.Ordinal)
                 && onlyClassOneOverridden.Contains("reported as suggestion", StringComparison.Ordinal),
                 "row 3b " + onlyClassOneOverridden);
 
             var bothOverridden = await RunAsync("    public int M(int x)\n    {\n        if (x <= 0) { throw new ArgumentException(); }\n        Use();\n" + OverrideOf1001And7001 + "        int y = Math.Max(x, 1);\n        return y;\n    }\n").ConfigureAwait(true);
             // The throwing check above the clamp traces its limit, so there is no UGG7001 and the override that names it is stale.
             Assert.True(
-                bothOverridden.StartsWith("diagnostics: [UGG3004 Warning line 12; UGG3104 Info", StringComparison.Ordinal)
+                bothOverridden.StartsWith("diagnostics: [UGG7001 Info line 10; UGG3004 Warning line 12; UGG3104 Info line 14; UGG7006 Info line 14]", StringComparison.Ordinal)
                 && bothOverridden.Contains("reported as suggestion", StringComparison.Ordinal),
                 "row 3c " + bothOverridden);
         }
@@ -101,8 +103,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
                 + "        if (x < 0) { throw new ArgumentException(); }\n"
                 + "        Use();\n"
                 + "    }\n").ConfigureAwait(true);
+            // The UGG7001 Informations are for the zeros, which .NET gives a meaning; the third check is the second Class 1 finding.
             Assert.True(
-                text.StartsWith("diagnostics: [UGG1001 Warning", StringComparison.Ordinal)
+                text.StartsWith("diagnostics: [UGG7001 Info line 10; UGG7001 Info line 14; UGG1001 Warning line 16]", StringComparison.Ordinal)
                 && !text.Contains("UGG3004", StringComparison.Ordinal),
                 "row 4 " + text);
         }
