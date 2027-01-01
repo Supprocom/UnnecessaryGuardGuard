@@ -570,7 +570,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
                     return model.GetDeclaredSymbol(declarator) is ILocalSymbol local && IsEveryTupleCalculated(local, symbol, visited);
                 case AssignmentExpressionSyntax { Left: DeclarationExpressionSyntax { Designation: ParenthesizedVariableDesignationSyntax parts } }:
-                    return parts.Variables.All(part => part is DiscardDesignationSyntax || IsHeldToCalculate(model.GetDeclaredSymbol(part), visited));
+                    return parts.Variables.All(part => part is DiscardDesignationSyntax || (part is SingleVariableDesignationSyntax single && IsHeldToCalculate(model.GetDeclaredSymbol(single), visited)));
                 case ReturnStatementSyntax:
                 case ArrowExpressionClauseSyntax:
                     return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol method && IsCalledOnlyByName(method)
