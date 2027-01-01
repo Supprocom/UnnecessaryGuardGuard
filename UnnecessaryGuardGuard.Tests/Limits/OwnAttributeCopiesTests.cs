@@ -53,19 +53,24 @@ namespace UnnecessaryGuardGuard.Tests.Limits
         public async Task ATypeMarkedWithTheProjectsOwnDeclarationIsConfigurationAsync() =>
             Assert.Empty(await LimitsAsync("[UnnecessaryGuardGuard.Configuration]", ImmutableArray<MetadataReference>.Empty, Declaration).ConfigureAwait(true));
 
-        // A referenced project: an editor has it with its source, a build as an emitted image.
+        // A referenced project, as an editor has it with its source or a build as an emitted image, is not declared here.
         private const string Marking = Declaration + "\n[UnnecessaryGuardGuard.Configuration] public sealed class Settings { public int Max { get; set; } }";
 
         [Fact]
-        public void AMarkedTypeOfAProjectReferencedWithItsSourceIsAConfigurationType()
+        public void AMarkedTypeOfAProjectReferencedWithItsSourceGivesNoConfigurationType()
         {
             var project = AnalyzerHarness.Compile(new HarnessOptions { AssemblyName = "Marking" }, Marking).ToMetadataReference();
 
-            Assert.Equal("Settings", Assert.Single(Resolved(project)).Name);
+            Assert.Empty(Resolved(project));
         }
 
         [Fact]
         public void TheSameProjectReferencedAsAnImageGivesNoConfigurationType() => Assert.Empty(Resolved(InMemoryLibrary.Build("Marking", Marking)));
+
+        // The twin: the same type declared in the analysed project itself.
+        [Fact]
+        public void TheSameTypeDeclaredInTheProjectIsAConfigurationType() =>
+            Assert.Equal("Settings", Assert.Single(ConfigurationTypes.Resolve(AnalyzerHarness.Compile(HarnessOptions.Default, Marking), [], [])).Name);
 
         private static ImmutableHashSet<INamedTypeSymbol> Resolved(MetadataReference reference) =>
             ConfigurationTypes.Resolve(AnalyzerHarness.Compile(HarnessOptions.Default with { ExtraReferences = new[] { reference } }, "class C { }"), [], []);
