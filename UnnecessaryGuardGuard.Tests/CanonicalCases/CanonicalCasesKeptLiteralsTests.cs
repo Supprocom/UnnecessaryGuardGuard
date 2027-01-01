@@ -220,6 +220,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             using System;
             using System.Collections.Generic;
 
+            namespace UnnecessaryGuardGuard
+            {
+                [AttributeUsage(AttributeTargets.Class)]
+                internal sealed class ConfigurationAttribute : Attribute { }
+            }
+
             namespace CanonicalCase_2953
             {
                 // BEGIN_CITED
