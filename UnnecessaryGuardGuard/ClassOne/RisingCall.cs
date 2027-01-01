@@ -67,7 +67,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 || method.Parameters.Any(static parameter => parameter.RefKind != RefKind.None)
                 || _compilation.BodyRootOf(method) is not { } root
                 || _compilation.RemovedConditionsIn(root) is not null
-                || BlockOf(root) is not { } block)
+                || InertWalk.BlockOf(root) is not { } block)
             {
                 return null;
             }
@@ -305,14 +305,6 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return entered.Count == 0 ? Bounds.Unknown : new Bounds(true, 0, 0, 0);
         }
-
-        private static IBlockOperation? BlockOf(IOperation root) =>
-            root switch
-            {
-                IMethodBodyOperation method => method.BlockBody ?? method.ExpressionBody,
-                IBlockOperation block => block,
-                _ => null,
-            };
 
         // The least and the most an integer can be, where known, and whether it grows with the rising argument. Added is null for
         // a value with no recursive result in it; else the most one trip round the cycle adds to that result.

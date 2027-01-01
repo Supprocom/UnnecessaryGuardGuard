@@ -47,7 +47,7 @@ namespace UnnecessaryGuardGuard.ClassOne
                 || facts.Context.CompilationFacts is not { } compilation
                 || compilation.BodyRootOf(callee) is not { } root
                 || compilation.RemovedConditionsIn(root) is not null
-                || BlockOf(root) is not { } block)
+                || InertWalk.BlockOf(root) is not { } block)
             {
                 return false;
             }
@@ -219,14 +219,6 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             return false;
         }
-
-        private static IBlockOperation? BlockOf(IOperation root) =>
-            root switch
-            {
-                IMethodBodyOperation method => method.BlockBody ?? method.ExpressionBody,
-                IBlockOperation block => block,
-                _ => null,
-            };
 
         // The condition's body, read for a walked string that is null, or not null and strictly shorter than a bound that is not null.
         // Only ifs, returns and the tests below are read; anything else that would run ends the reading with "not proven".
