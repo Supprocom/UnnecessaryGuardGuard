@@ -465,12 +465,7 @@ namespace UnnecessaryGuardGuard.Guards
             // The answer is returned unchanged by a resolver, or by a method that is one in the same sense.
             private bool HandedToResolver(SemanticModel model, IOperation call, ref bool hitCycle)
             {
-                var current = call;
-                while (current.Parent is IConversionOperation or IParenthesizedOperation)
-                {
-                    current = current.Parent;
-                }
-
+                var current = ValidityTests.WithConversions(call);
                 if (current.Parent is not IReturnOperation returned)
                 {
                     return false;

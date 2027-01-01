@@ -155,12 +155,7 @@ namespace UnnecessaryGuardGuard.Guards
         // The local that receives the value of the coalesce (var v = p ?? 0; v = p ?? 0;), or null when it is used where it is produced.
         private static ILocalSymbol? ResultLocal(IOperation node)
         {
-            IOperation current = node;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
+            var current = ValidityTests.WithConversions(node);
             return current.Parent switch
             {
                 IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator } => declarator.Symbol,

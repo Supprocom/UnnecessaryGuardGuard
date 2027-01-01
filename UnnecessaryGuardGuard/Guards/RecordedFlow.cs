@@ -324,13 +324,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return false;
                 }
 
-                var current = operation.Parent;
-                while (current is IConversionOperation or IParenthesizedOperation)
-                {
-                    current = current.Parent;
-                }
-
-                return current is IArgumentOperation;
+                return ValidityTests.WithConversions(operation).Parent is IArgumentOperation;
             }
 
             private Flow? InstanceCall(IInvocationOperation call, SlotFrame? slot, int depth)

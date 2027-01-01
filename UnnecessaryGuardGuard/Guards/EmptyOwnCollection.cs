@@ -155,12 +155,7 @@ namespace UnnecessaryGuardGuard.Guards
         // Enumerated, indexed, handed to a call, or asked by a call that answers with something or goes through the elements.
         private static bool IsWorkedThrough(IOperation read)
         {
-            var use = read;
-            while (use.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                use = use.Parent;
-            }
-
+            var use = ValidityTests.WithConversions(read);
             return use.Parent switch
             {
                 IArgumentOperation => true,

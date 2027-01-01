@@ -690,13 +690,8 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsConditionalSwitchedParameterClamp(IInvocationOperation invocation, IParameterSymbol parameter)
         {
-            IOperation? current = invocation;
-            while (current?.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
-            if (current?.Parent is not IConditionalOperation ternary)
+            var current = ValidityTests.WithConversions(invocation);
+            if (current.Parent is not IConditionalOperation ternary)
             {
                 return false;
             }
@@ -778,13 +773,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsSdkConstructorCapacityArgument(IInvocationOperation invocation)
         {
-            IOperation? current = invocation;
-            while (current?.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
-            return current?.Parent is IArgumentOperation { Parent: IObjectCreationOperation { Constructor: { } ctor } }
+            return ValidityTests.WithConversions(invocation).Parent is IArgumentOperation { Parent: IObjectCreationOperation { Constructor: { } ctor } }
                 && invocation.SemanticModel?.Compilation is { } compilation
                 && UnnecessaryGuardGuard.Facts.Engine.DotNetAssemblies.ShipsWithSdk(compilation, ctor.ContainingAssembly);
         }
