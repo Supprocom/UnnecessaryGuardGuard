@@ -324,7 +324,7 @@ namespace UnnecessaryGuardGuard.Guards
                 // implementation can live outside the compilation: an interface that code of another assembly can see declines.
                 if (declared.ContainingType.TypeKind == TypeKind.Interface)
                 {
-                    if (!IsSealedOffInterface(declared.ContainingType))
+                    if (!GuardWalker.IsSealedOffFromOutsideAssemblies(_compilation, declared.ContainingType))
                     {
                         Why = "the interface can be implemented outside this compilation: " + declared.ContainingType.Name;
                         return false;
@@ -376,28 +376,6 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 return true;
-            }
-
-            // The interface cannot be seen from another assembly: private (or private protected) at any level of its containing types, or
-            // internal at the first level that is not public, and no other assembly is let in to the internals (InternalsVisibleTo).
-            private bool IsSealedOffInterface(INamedTypeSymbol type)
-            {
-                var internalsShared = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_compilation, "System.Runtime.CompilerServices.InternalsVisibleToAttribute") is { } shared
-                    && _compilation.Assembly.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, shared));
-                for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
-                {
-                    switch (current.DeclaredAccessibility)
-                    {
-                        case Accessibility.Private or Accessibility.ProtectedAndInternal:
-                            return true;
-                        case Accessibility.Internal:
-                            return !internalsShared;
-                        default:
-                            break;
-                    }
-                }
-
-                return false;
             }
 
             private List<IMethodSymbol> ImplementationsOf(IMethodSymbol interfaceMethod)

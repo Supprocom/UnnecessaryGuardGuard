@@ -1190,12 +1190,9 @@ namespace UnnecessaryGuardGuard.Guards
             ISimpleAssignmentOperation { Target: var target, Value: var value }
                 when target.Type?.SpecialType != SpecialType.System_String
                     && ValidityTests.StripConversions(value) is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract } sum
-                    && (IsSameExpression(sum.LeftOperand, target) || (sum.OperatorKind == BinaryOperatorKind.Add && IsSameExpression(sum.RightOperand, target))) => target,
+                    && (GuardWalker.SameExpression(sum.LeftOperand, target) || (sum.OperatorKind == BinaryOperatorKind.Add && GuardWalker.SameExpression(sum.RightOperand, target))) => target,
             _ => null,
         };
-
-        private static bool IsSameExpression(IOperation operand, IOperation target) =>
-            ValidityTests.StripConversions(operand) is { } read && read.Syntax.IsEquivalentTo(target.Syntax);
 
         /// <summary>True when the operation only moves a count: one <see cref="CountedTarget"/> knows, or an <c>Interlocked</c> add.</summary>
         internal static bool IsCount(Compilation compilation, IOperation operation) =>

@@ -326,7 +326,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             var candidates = new Dictionary<ILocalSymbol, IOperation>(SymbolEqualityComparer.Default);
             var multiple = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-            foreach (var node in NodesWithoutNestedFunctions(root))
+            foreach (var node in SiteColumnRules.Nodes(root))
             {
                 switch (node)
                 {
@@ -497,7 +497,7 @@ namespace UnnecessaryGuardGuard.Guards
             while (queue.Count > 0)
             {
                 var current = queue.Dequeue();
-                foreach (var node in NodesWithoutNestedFunctions(current))
+                foreach (var node in SiteColumnRules.Nodes(current))
                 {
                     if (node is IParameterReferenceOperation parameter && testedParameters.Contains(parameter.Parameter))
                     {
@@ -514,38 +514,6 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return false;
-        }
-
-        private static IEnumerable<IOperation> NodesWithoutNestedFunctions(IOperation root)
-        {
-            var pending = new List<IOperation> { root };
-            while (pending.Count > 0)
-            {
-                int last = pending.Count - 1;
-                var current = pending[last];
-                pending.RemoveAt(last);
-                yield return current;
-                if (current.ChildOperations.Count == 0)
-                {
-                    continue;
-                }
-
-                int start = pending.Count;
-                foreach (var child in current.ChildOperations)
-                {
-                    if (child is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
-                    {
-                        pending.Add(child);
-                    }
-                }
-
-                for (int lo = start, hi = pending.Count - 1; lo < hi; lo++, hi--)
-                {
-                    var temp = pending[lo];
-                    pending[lo] = pending[hi];
-                    pending[hi] = temp;
-                }
-            }
         }
 
         private static bool IsBuiltInStringComparerInstance(Compilation compilation, IOperation? instance) =>
@@ -804,7 +772,7 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool CollectDirectLocalWrites(IOperation scope, ILocalSymbol local, List<IOperation> writes)
         {
-            foreach (var node in NodesWithoutNestedFunctions(scope))
+            foreach (var node in SiteColumnRules.Nodes(scope))
             {
                 switch (node)
                 {
@@ -932,7 +900,7 @@ namespace UnnecessaryGuardGuard.Guards
             ProducerState state)
         {
             var returns = new List<IReturnOperation>();
-            foreach (var node in NodesWithoutNestedFunctions(body))
+            foreach (var node in SiteColumnRules.Nodes(body))
             {
                 if (node is IReturnOperation ret)
                 {
@@ -1378,7 +1346,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 // A statement that can return, a search say, decides too: what follows it answers for what it did not find.
-                if (NodesWithoutNestedFunctions(statements[i]).Any(node => node is IReturnOperation))
+                if (SiteColumnRules.Nodes(statements[i]).Any(node => node is IReturnOperation))
                 {
                     return false;
                 }
@@ -1491,13 +1459,13 @@ namespace UnnecessaryGuardGuard.Guards
                         }
 
                         break;
-                    case IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol declared } when PatternSource(operation) is { } source:
+                    case IDeclarationPatternOperation { DeclaredSymbol: ILocalSymbol declared } when GuardWalker.PatternSource(operation) is { } source:
                         AddLocalWrite(writes, declared, source);
                         break;
-                    case IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol recursive } when PatternSource(operation) is { } source:
+                    case IRecursivePatternOperation { DeclaredSymbol: ILocalSymbol recursive } when GuardWalker.PatternSource(operation) is { } source:
                         AddLocalWrite(writes, recursive, source);
                         break;
-                    case IListPatternOperation { DeclaredSymbol: ILocalSymbol listed } when PatternSource(operation) is { } source:
+                    case IListPatternOperation { DeclaredSymbol: ILocalSymbol listed } when GuardWalker.PatternSource(operation) is { } source:
                         AddLocalWrite(writes, listed, source);
                         break;
                     case IForEachLoopOperation forEach:
@@ -1542,26 +1510,6 @@ namespace UnnecessaryGuardGuard.Guards
             list.Add(value);
         }
 
-        private static IOperation? PatternSource(IOperation pattern)
-        {
-            for (var parent = pattern.Parent; parent is not null; parent = parent.Parent)
-            {
-                switch (parent)
-                {
-                    case IIsPatternOperation isPattern:
-                        return isPattern.Value;
-                    case ISwitchOperation switchStatement:
-                        return switchStatement.Value;
-                    case ISwitchExpressionOperation switchExpression:
-                        return switchExpression.Value;
-                    default:
-                        break;
-                }
-            }
-
-            return null;
-        }
-
         private static bool ScanForInput(
             IOperation root,
             ImmutableArray<LoopContext> loops,
@@ -1578,7 +1526,7 @@ namespace UnnecessaryGuardGuard.Guards
 
                 for (var i = 0; i < loops.Length; i++)
                 {
-                    if (ReadsElementOf(node, loops[i]))
+                    if (GuardWalker.ReadsElementOf(node, loops[i]))
                     {
                         return true;
                     }
@@ -1603,23 +1551,5 @@ namespace UnnecessaryGuardGuard.Guards
 
             return false;
         }
-
-        private static bool ReadsElementOf(IOperation operation, LoopContext loop)
-        {
-            if (loop.IsForEach)
-            {
-                return operation is ILocalReferenceOperation reference && loop.Declares(reference.Local);
-            }
-
-            return operation switch
-            {
-                IArrayElementReferenceOperation element => element.Indices.Any(index => ReferencesAny(index, loop)),
-                IPropertyReferenceOperation { Property.IsIndexer: true } indexer => indexer.Arguments.Any(argument => ReferencesAny(argument.Value, loop)),
-                _ => false,
-            };
-        }
-
-        private static bool ReferencesAny(IOperation operation, LoopContext loop) =>
-            operation.DescendantsAndSelf().OfType<ILocalReferenceOperation>().Any(reference => loop.Declares(reference.Local));
     }
 }

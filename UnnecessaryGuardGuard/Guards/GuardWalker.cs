@@ -444,7 +444,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool ReadsForOrForEachElement(IOperation condition, ImmutableArray<LoopContext> loops) =>
             condition.DescendantsAndSelf().Any(operation => loops.Any(loop => !loop.IsWhileOrDo && ReadsElementOf(operation, loop)));
 
-        private static bool ReadsElementOf(IOperation operation, LoopContext loop)
+        internal static bool ReadsElementOf(IOperation operation, LoopContext loop)
         {
             if (loop.IsForEach)
             {
@@ -1267,7 +1267,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
         }
 
-        private static IOperation? PatternSource(IOperation pattern)
+        internal static IOperation? PatternSource(IOperation pattern)
         {
             for (var parent = pattern.Parent; parent is not null; parent = parent.Parent)
             {
@@ -2212,7 +2212,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static bool ReadsSymbol(IOperation operation, ISymbol symbol) =>
             operation.DescendantsAndSelf().Any(node => SymbolOf(node) is { } found && SymbolEqualityComparer.Default.Equals(found, symbol));
 
-        private static bool SameExpression(IOperation? first, IOperation? second)
+        internal static bool SameExpression(IOperation? first, IOperation? second)
         {
             var left = ValidityTests.StripConversions(first);
             var right = ValidityTests.StripConversions(second);
@@ -3728,7 +3728,7 @@ namespace UnnecessaryGuardGuard.Guards
         {
             if (member.ContainingType is not { } owner
                 || !SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, _model.Compilation.Assembly)
-                || !IsSealedOffFromOutsideAssemblies(owner))
+                || !IsSealedOffFromOutsideAssemblies(_model.Compilation, owner))
             {
                 return false;
             }
@@ -3746,10 +3746,12 @@ namespace UnnecessaryGuardGuard.Guards
             return !written.Contains(member.OriginalDefinition);
         }
 
-        private bool IsSealedOffFromOutsideAssemblies(INamedTypeSymbol type)
+        // Private (or private protected) at any level of its containing types, or internal at the first level that is not public, and no
+        // other assembly is let in to the internals (InternalsVisibleTo).
+        internal static bool IsSealedOffFromOutsideAssemblies(Compilation compilation, INamedTypeSymbol type)
         {
-            var internalsShared = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(_model.Compilation, "System.Runtime.CompilerServices.InternalsVisibleToAttribute") is { } shared
-                && _model.Compilation.Assembly.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, shared));
+            var internalsShared = UnnecessaryGuardGuard.Facts.Engine.WellKnown.ResolveType(compilation, "System.Runtime.CompilerServices.InternalsVisibleToAttribute") is { } shared
+                && compilation.Assembly.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, shared));
             for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
             {
                 switch (current.DeclaredAccessibility)
