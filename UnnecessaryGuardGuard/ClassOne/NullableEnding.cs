@@ -116,25 +116,12 @@ namespace UnnecessaryGuardGuard.ClassOne
                     IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not => Tells(not.Operand, !result),
                     IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr } either => !result && (Tells(either.LeftOperand, result) || Tells(either.RightOperand, result)),
                     IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } both => result && (Tells(both.LeftOperand, result) || Tells(both.RightOperand, result)),
-                    IBinaryOperation comparison => Compares(comparison, result),
+                    IBinaryOperation comparison => Compares(comparison, result, Is),
                     IIsPatternOperation pattern => Is(pattern.Value) && NotNullWhenPatternGives(pattern.Pattern) == result,
                     IIsTypeOperation type => Is(type.ValueOperand) && result != type.IsNegated,
                     IInvocationOperation call => call.Arguments.Any(argument => Is(argument.Value) && Promises(argument.Parameter, result)),
                     _ => false,
                 };
-            }
-
-            // `x != null`, and `x?.Member` compared with a constant that a null `x` cannot give.
-            bool Compares(IBinaryOperation comparison, bool result)
-            {
-                bool Sides(IOperation side, IOperation other) =>
-                    IsNull(other)
-                        ? Is(side) && comparison.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals
-                            && result == (comparison.OperatorKind == BinaryOperatorKind.NotEquals)
-                        : Unconverted(side) is IConditionalAccessOperation access && Is(access.Operation) && other.ConstantValue.HasValue
-                            && result == (comparison.OperatorKind != BinaryOperatorKind.NotEquals);
-
-                return Sides(comparison.LeftOperand, comparison.RightOperand) || Sides(comparison.RightOperand, comparison.LeftOperand);
             }
 
             var guard = kept.Guard;
@@ -148,6 +135,19 @@ namespace UnnecessaryGuardGuard.ClassOne
 
             // A kept guard on a later line leaves the lines before it without the test.
             return tells && (kept.After is null || !NamedBetween(kept.After, guard.Node, symbol, state));
+        }
+
+        // `x != null`, and `x?.Member` compared with a constant that a null `x` cannot give.
+        private static bool Compares(IBinaryOperation comparison, bool result, Func<IOperation, bool> isValue)
+        {
+            bool Sides(IOperation side, IOperation other) =>
+                IsNull(other)
+                    ? isValue(side) && comparison.OperatorKind is BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals
+                        && result == (comparison.OperatorKind == BinaryOperatorKind.NotEquals)
+                    : Unconverted(side) is IConditionalAccessOperation access && isValue(access.Operation) && other.ConstantValue.HasValue
+                        && result == (comparison.OperatorKind != BinaryOperatorKind.NotEquals);
+
+            return Sides(comparison.LeftOperand, comparison.RightOperand) || Sides(comparison.RightOperand, comparison.LeftOperand);
         }
 
         // The result of the pattern that says the value is not null, or null when neither does.
