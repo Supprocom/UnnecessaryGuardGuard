@@ -19,13 +19,7 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>The parameter or property a value is handed to directly, or null.</summary>
         public static ISymbol? TargetOf(IOperation value)
         {
-            var current = value;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
-            return current.Parent switch
+            return ValidityTests.WithConversions(value).Parent switch
             {
                 IArgumentOperation argument => argument.Parameter,
                 ISimpleAssignmentOperation assignment when ValidityTests.StripConversions(assignment.Target) is IPropertyReferenceOperation target => target.Property,

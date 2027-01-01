@@ -25,7 +25,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         // Everything done with the kept items (the operation) is a question the whole would answer alike.
         private static bool OnlyAsked(IOperation items, Term taken, bool fromStart, bool stored) =>
-            Above(items) switch
+            ValidityTests.WithConversions(items).Parent switch
             {
                 IArgumentOperation { Parent: IInvocationOperation call } => OnlyAskedBy(call, taken, fromStart, stored),
                 IPropertyReferenceOperation property when IsSizeOfAll(property) => OnlyCompared(property, taken, stored),
@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         private static bool OnlyCompared(IOperation count, Term taken, bool stored) =>
-            Above(count) switch
+            ValidityTests.WithConversions(count).Parent switch
             {
                 IBinaryOperation binary => AnswersAlike(binary, count, taken, stored),
                 IIsPatternOperation isPattern => taken.Of is null && AnswersAlike(isPattern.Pattern, taken.Plus),
@@ -143,17 +143,6 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static IOperation? ArgumentOf(IInvocationOperation invocation, string parameter) =>
             invocation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
-
-        private static IOperation? Above(IOperation operation)
-        {
-            var above = operation.Parent;
-            while (above is IConversionOperation or IParenthesizedOperation)
-            {
-                above = above.Parent;
-            }
-
-            return above;
-        }
 
         // Both sides are compared as a constant, or as the same symbol with a constant; a stored count only with a constant.
         private static bool AnswersAlike(IBinaryOperation binary, IOperation count, Term taken, bool stored)

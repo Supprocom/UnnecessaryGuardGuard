@@ -22,12 +22,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return null;
             }
 
-            var operand = literal;
-            while (operand.Parent is IParenthesizedOperation or IConversionOperation)
-            {
-                operand = operand.Parent;
-            }
-
+            var operand = ValidityTests.WithConversions(literal);
             if (operand.Parent is not IBinaryOperation binary)
             {
                 return null;

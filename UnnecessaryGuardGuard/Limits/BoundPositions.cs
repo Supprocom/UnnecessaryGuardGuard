@@ -440,12 +440,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsDirectParallelOrForeachRange(IInvocationOperation range)
         {
-            var current = (IOperation)range;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
+            var current = ValidityTests.WithConversions(range);
             if (current.Parent is IForEachLoopOperation forEach && ReferenceEquals(ValidityTests.StripConversions(forEach.Collection), range))
             {
                 return true;

@@ -1085,12 +1085,8 @@ namespace UnnecessaryGuardGuard.Limits
 
         private BoundAnswer ClassifyArgument(ArgumentSyntax argument, SemanticModel model, Walk walk, ref int cuts)
         {
-            var passed = model.GetOperation(argument.Expression)?.Parent;
-            while (passed is IConversionOperation or IParenthesizedOperation)
-            {
-                passed = passed.Parent;
-            }
-
+            var operation = model.GetOperation(argument.Expression);
+            var passed = operation is null ? null : ValidityTests.WithConversions(operation).Parent;
             if (passed is not IArgumentOperation { Parameter: { } parameter } || parameter.ContainingSymbol is not IMethodSymbol method
                 || (passed.Parent is IInvocationOperation taking && TakenCounts.LosesNothing(taking)))
             {
