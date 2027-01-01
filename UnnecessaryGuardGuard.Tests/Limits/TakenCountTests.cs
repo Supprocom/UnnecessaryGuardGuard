@@ -80,13 +80,14 @@ namespace UnnecessaryGuardGuard.Tests.Limits
                 ",",
                 found.Where(d => d.Id.StartsWith("UGG7", StringComparison.Ordinal) && d.Severity >= DiagnosticSeverity.Warning)
                     .OrderBy(d => d.Location.SourceSpan.Start)
-                    .Select(d => Named(source, d.Location.SourceSpan.Start, d.Location.SourceSpan.Length)));
+                    .Select(d => d.Location.IsInSource ? Named(source, d.Location.SourceSpan.Start, d.Location.SourceSpan.Length) : d.Id + " in no source"));
         }
 
         // The reported text, marked when it stands inside the argument of the source's Take.
         private static string Named(string source, int start, int length)
         {
-            var open = source.IndexOf('(', source.IndexOf(".Take", StringComparison.Ordinal));
+            var take = source.IndexOf(".Take", StringComparison.Ordinal);
+            var open = take >= 0 ? source.IndexOf('(', take) : take;
             var taken = open >= 0 && start > open && start < source.IndexOf(')', open);
             return string.Concat(taken ? "take " : string.Empty, source.AsSpan(start, length));
         }
