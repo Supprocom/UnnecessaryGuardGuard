@@ -67,7 +67,7 @@ By default:
 
 ## Your own logger
 
-A call to `ILogger`, the console, `Trace` or `Debug` counts as a trace of a skipped or replaced value. For another logging library, name its methods in `.editorconfig` or a global config, by documentation ID, separated by `|`:
+A call to `ILogger`, the console or `Trace` counts as a trace of a skipped or replaced value. So does one to `Debug`, in builds that define `DEBUG`. For another logging library, name its methods in `.editorconfig` or a global config, by documentation ID, separated by `|`:
 
 ```
 ugg_logger_methods = M:Serilog.Log.Warning(System.String)|M:Serilog.Log.Error(System.String)
