@@ -151,7 +151,7 @@ namespace UnnecessaryGuardGuard.Limits
                     or IInterpolationOperation or IInterpolatedStringOperation:
                     return null;
                 case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } when signal.Sign == Sign.Answer:
-                    signal = signal with { Past = !signal.Past, Kind = Negated(signal.Kind) };
+                    signal = signal with { Past = !signal.Past, Kind = FactRelations.Negate(signal.Kind) };
                     return null;
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr } logical
                     when signal.Sign == Sign.Answer:
@@ -242,7 +242,7 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             // Only the comparisons that part an empty collection from every filled one.
-            return (countOnTheLeft ? comparison.OperatorKind : Turned(comparison.OperatorKind), number) switch
+            return (countOnTheLeft ? comparison.OperatorKind : FactRelations.Mirror(comparison.OperatorKind), number) switch
             {
                 (BinaryOperatorKind.NotEquals or BinaryOperatorKind.GreaterThan, 0) => true,
                 (BinaryOperatorKind.Equals or BinaryOperatorKind.LessThanOrEqual, 0) => false,
@@ -355,16 +355,16 @@ namespace UnnecessaryGuardGuard.Limits
         // used nowhere else; null when the answer is used in another way.
         private IMethodSymbol? PassedOnBy(IInvocationOperation call)
         {
-            var current = Unwrapped(call);
+            var current = ValidityTests.WithConversions(call);
             if (current.Parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator })
             {
                 var uses = UsesOf(declarator.Symbol).ToList();
-                if (uses.Count != 1 || !IsReturnedNext(declarator, Unwrapped(uses[0].Use)))
+                if (uses.Count != 1 || !IsReturnedNext(declarator, ValidityTests.WithConversions(uses[0].Use)))
                 {
                     return null;
                 }
 
-                current = Unwrapped(uses[0].Use);
+                current = ValidityTests.WithConversions(uses[0].Use);
             }
 
             if (current.Parent is not IReturnOperation { Kind: OperationKind.Return } returned)
@@ -381,16 +381,6 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             return MethodOf(returned);
-        }
-
-        private static IOperation Unwrapped(IOperation value)
-        {
-            while (value.Parent is IParenthesizedOperation or IConversionOperation)
-            {
-                value = value.Parent;
-            }
-
-            return value;
         }
 
         // `var r = Ask(); return r;`: nothing stands between the two that could decide against handing it on.

@@ -439,15 +439,8 @@ namespace UnnecessaryGuardGuard.Limits
                 return null;
             }
 
-            var operand = origin;
-            var parent = origin.Parent;
-            while (parent is IParenthesizedOperation or IConversionOperation)
-            {
-                operand = parent;
-                parent = parent.Parent;
-            }
-
-            return parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide } binary
+            var operand = ValidityTests.WithConversions(origin);
+            return operand.Parent is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Subtract or BinaryOperatorKind.Multiply or BinaryOperatorKind.Divide } binary
                 ? (ReferenceEquals(binary.LeftOperand, operand) ? binary.RightOperand : binary.LeftOperand)
                 : null;
         }

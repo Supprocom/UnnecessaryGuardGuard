@@ -780,13 +780,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsReturnedSwitchExpression(ISwitchExpressionOperation switchExpression)
         {
-            IOperation? current = switchExpression.Parent;
-            while (current is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
-            return current is IReturnOperation;
+            return ValidityTests.WithConversions(switchExpression).Parent is IReturnOperation;
         }
 
         private void VisitSwitchStatement(ISwitchOperation switchStatement, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
@@ -1084,16 +1078,8 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private static bool IsOmittedArgument(IOperation value)
-        {
-            var current = value;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
-            return current.Parent is IArgumentOperation { ArgumentKind: ArgumentKind.DefaultValue };
-        }
+        private static bool IsOmittedArgument(IOperation value) =>
+            ValidityTests.WithConversions(value).Parent is IArgumentOperation { ArgumentKind: ArgumentKind.DefaultValue };
 
         // "timeout" is the position of any TimeSpan by its type: whether it is a time limit depends on what takes it. Returns true when
         // the candidate is a zero of a TimeSpan, or a parameter whose default is one, and nothing more is to be done with it here.
@@ -1242,12 +1228,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsDirectBoundOrComparisonTimeSpan(IOperation timeSpanOp, IOperation root, ValueFlow flow)
         {
-            var current = timeSpanOp;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
+            var current = ValidityTests.WithConversions(timeSpanOp);
             return current.Parent switch
             {
                 IBinaryOperation or ICoalesceOperation or IPatternOperation => true,
@@ -1345,18 +1326,8 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // The literal is written as the operand itself (through parentheses and conversions), not reached through a "?? 0" or a local.
-        private static bool IsDirectOperand(IOperation? origin, IBinaryOperation binary)
-        {
-            var current = origin?.Parent;
-            var operand = origin;
-            while (current is IParenthesizedOperation or IConversionOperation)
-            {
-                operand = current;
-                current = current.Parent;
-            }
-
-            return ReferenceEquals(current, binary) && operand is not null;
-        }
+        private static bool IsDirectOperand(IOperation? origin, IBinaryOperation binary) =>
+            origin is not null && ReferenceEquals(ValidityTests.WithConversions(origin).Parent, binary);
 
         private static bool TryExtractMultiplyBound(IBinaryOperation binary, ValueFlow flow, out Provenance literal)
         {
@@ -1504,12 +1475,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         internal static bool IsCollectionAddElement(IOperation value, Compilation compilation)
         {
-            var current = value;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
+            var current = ValidityTests.WithConversions(value);
             return current.Parent is IArgumentOperation { Parent: IInvocationOperation { TargetMethod: { Name: "Add", ReturnsVoid: true, Parameters.Length: 1 } method } }
                 && UnnecessaryGuardGuard.Facts.Engine.WellKnown.ImplementsSdkInterface(compilation, method, "System.Collections.Generic.ICollection`1");
         }
@@ -1691,12 +1657,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private static bool IsWordCountCeiling(IOperation value)
         {
-            var current = value;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
+            var current = ValidityTests.WithConversions(value);
             if (current.Parent is not IArrayCreationOperation { Type: IArrayTypeSymbol array, DimensionSizes.Length: 1 })
             {
                 return false;
@@ -1723,11 +1684,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            var parent = binary.Parent;
-            while (parent is IParenthesizedOperation or IConversionOperation)
-            {
-                parent = parent.Parent;
-            }
+            var parent = ValidityTests.WithConversions(binary).Parent;
 
             // A mask whose result is only compared is an operand, not a limit, in every comparison.
             if (parent is IIsPatternOperation
@@ -1835,12 +1792,7 @@ namespace UnnecessaryGuardGuard.Limits
                 return;
             }
 
-            var parent = operation.Parent;
-            while (parent is IConversionOperation or IParenthesizedOperation)
-            {
-                parent = parent.Parent;
-            }
-
+            var parent = ValidityTests.WithConversions(operation).Parent;
             if (parent is not (ISimpleAssignmentOperation or IPropertyInitializerOperation or IArgumentOperation))
             {
                 return;

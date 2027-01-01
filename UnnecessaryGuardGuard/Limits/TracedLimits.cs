@@ -221,7 +221,7 @@ namespace UnnecessaryGuardGuard.Limits
         private LimitReach Compared(IBinaryOperation comparison, IOperation limit, bool anyPlace)
         {
             var limitOnTheRight = ReferenceEquals(comparison.RightOperand, limit);
-            var kind = limitOnTheRight ? comparison.OperatorKind : Turned(comparison.OperatorKind);
+            var kind = limitOnTheRight ? comparison.OperatorKind : FactRelations.Mirror(comparison.OperatorKind);
             return Decided(comparison, kind, limitOnTheRight ? comparison.LeftOperand : comparison.RightOperand, anyPlace);
         }
 
@@ -235,7 +235,7 @@ namespace UnnecessaryGuardGuard.Limits
                 var outer = current.Parent;
                 if (outer is INegatedPatternOperation)
                 {
-                    kind = Negated(kind);
+                    kind = FactRelations.Negate(kind);
                 }
 
                 current = outer;
@@ -327,7 +327,7 @@ namespace UnnecessaryGuardGuard.Limits
                     case IConversionOperation or IParenthesizedOperation:
                         break;
                     case IUnaryOperation { OperatorKind: UnaryOperatorKind.Not }:
-                        kind = Negated(kind);
+                        kind = FactRelations.Negate(kind);
                         (sufficient, necessary) = (necessary, sufficient);
                         break;
                     case IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And } both:
@@ -1005,7 +1005,7 @@ namespace UnnecessaryGuardGuard.Limits
                 case IBinaryOperation comparison when IsSizeOf(comparison.LeftOperand, source):
                     return PastLimit(comparison.OperatorKind, comparison.RightOperand, limit, above);
                 case IBinaryOperation comparison when IsSizeOf(comparison.RightOperand, source):
-                    return PastLimit(Turned(comparison.OperatorKind), comparison.LeftOperand, limit, above);
+                    return PastLimit(FactRelations.Mirror(comparison.OperatorKind), comparison.LeftOperand, limit, above);
                 case IIsPatternOperation test when IsSizeOf(test.Value, source):
                     return ForcedPattern(test.Pattern, limit, above);
                 default:
@@ -1028,7 +1028,7 @@ namespace UnnecessaryGuardGuard.Limits
         private static bool? PastLimit(BinaryOperatorKind kind, IOperation checkedAt, IOperation limit, bool above)
         {
             // Below a limit is above it with every number negated and every comparison turned.
-            var turned = above ? kind : Turned(kind);
+            var turned = above ? kind : FactRelations.Mirror(kind);
             if (ConstantReads.DecimalOf(checkedAt) is not { } k || ConstantReads.DecimalOf(limit) is not { } n)
             {
                 // The same symbol: nothing is known about the two numbers but that they are equal.
@@ -1059,28 +1059,6 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => null,
             };
         }
-
-        private static BinaryOperatorKind Turned(BinaryOperatorKind kind) =>
-            kind switch
-            {
-                BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
-                BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
-                BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
-                BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
-                _ => kind,
-            };
-
-        private static BinaryOperatorKind Negated(BinaryOperatorKind kind) =>
-            kind switch
-            {
-                BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThanOrEqual,
-                BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThan,
-                BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThanOrEqual,
-                BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThan,
-                BinaryOperatorKind.Equals => BinaryOperatorKind.NotEquals,
-                BinaryOperatorKind.NotEquals => BinaryOperatorKind.Equals,
-                _ => kind,
-            };
 
         // For a cap the operand is the source's count or length; for a value held to a bound it is the value itself.
         private static bool IsSizeOf(IOperation operand, IOperation source)

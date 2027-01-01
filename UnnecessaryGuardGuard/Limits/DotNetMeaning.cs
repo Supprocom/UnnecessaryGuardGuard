@@ -68,12 +68,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         public static bool IsDirectDotNetBound(IOperation candidateValue, IOperation literalOrigin, Compilation compilation)
         {
-            var current = candidateValue;
-            while (current.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
+            var current = ValidityTests.WithConversions(candidateValue);
             if (current.Parent is IArgumentOperation { Parameter: { } timeSpanParameter }
                 && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(timeSpanParameter.Type, "System.TimeSpan"))
             {

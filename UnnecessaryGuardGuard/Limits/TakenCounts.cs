@@ -25,7 +25,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         // Everything done with the kept items (the operation) is a question the whole would answer alike.
         private static bool OnlyAsked(IOperation items, Term taken, bool fromStart, bool stored) =>
-            Above(items) switch
+            ValidityTests.WithConversions(items).Parent switch
             {
                 IArgumentOperation { Parent: IInvocationOperation call } => OnlyAskedBy(call, taken, fromStart, stored),
                 IPropertyReferenceOperation property when IsSizeOfAll(property) => OnlyCompared(property, taken, stored),
@@ -70,7 +70,7 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         private static bool OnlyCompared(IOperation count, Term taken, bool stored) =>
-            Above(count) switch
+            ValidityTests.WithConversions(count).Parent switch
             {
                 IBinaryOperation binary => AnswersAlike(binary, count, taken, stored),
                 IIsPatternOperation isPattern => taken.Of is null && AnswersAlike(isPattern.Pattern, taken.Plus),
@@ -144,17 +144,6 @@ namespace UnnecessaryGuardGuard.Limits
         private static IOperation? ArgumentOf(IInvocationOperation invocation, string parameter) =>
             invocation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
 
-        private static IOperation? Above(IOperation operation)
-        {
-            var above = operation.Parent;
-            while (above is IConversionOperation or IParenthesizedOperation)
-            {
-                above = above.Parent;
-            }
-
-            return above;
-        }
-
         // Both sides are compared as a constant, or as the same symbol with a constant; a stored count only with a constant.
         private static bool AnswersAlike(IBinaryOperation binary, IOperation count, Term taken, bool stored)
         {
@@ -162,7 +151,7 @@ namespace UnnecessaryGuardGuard.Limits
             return TermOf(countIsLeft ? binary.RightOperand : binary.LeftOperand) is { } number
                 && SymbolEqualityComparer.Default.Equals(number.Of, taken.Of)
                 && !(stored && taken.Of is not null)
-                && AnswersAlike(countIsLeft ? binary.OperatorKind : Turned(binary.OperatorKind), number.Plus, taken.Plus);
+                && AnswersAlike(countIsLeft ? binary.OperatorKind : FactRelations.Mirror(binary.OperatorKind), number.Plus, taken.Plus);
         }
 
         private static bool AnswersAlike(IPatternOperation pattern, long taken) =>
@@ -185,17 +174,6 @@ namespace UnnecessaryGuardGuard.Limits
                 BinaryOperatorKind.GreaterThan or BinaryOperatorKind.LessThanOrEqual
                     or BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals => number < taken,
                 _ => false,
-            };
-
-        // The kind with its sides changed over: "number < count" is "count > number".
-        private static BinaryOperatorKind Turned(BinaryOperatorKind kind) =>
-            kind switch
-            {
-                BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
-                BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
-                BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
-                BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
-                _ => kind,
             };
     }
 }

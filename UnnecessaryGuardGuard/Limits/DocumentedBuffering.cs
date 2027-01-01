@@ -1,6 +1,7 @@
 using System;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Limits
 {
@@ -18,13 +19,7 @@ namespace UnnecessaryGuardGuard.Limits
         /// <summary>True when the number is passed as a buffer size that switches buffering off.</summary>
         public static bool IsNoBuffer(IOperation number)
         {
-            IOperation? current = number;
-            while (current?.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                current = current.Parent;
-            }
-
-            return current?.Parent is IArgumentOperation { Parameter: { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { } owner } } parameter }
+            return ValidityTests.WithConversions(number).Parent is IArgumentOperation { Parameter: { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { } owner } } parameter }
                 && string.Equals(parameter.Name, "bufferSize", StringComparison.Ordinal)
                 && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.IO.FileStream")
                 && Literals.IntegerValue(number) is NoBuffer or AlsoNoBuffer;
