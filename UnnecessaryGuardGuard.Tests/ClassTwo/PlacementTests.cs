@@ -658,7 +658,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 public int Limit { get; }
 
-                public Gadget() { Limit = 3; }
+                public Gadget() { Limit = {|UGG7006:3|}; }
 
                 [UnnecessaryGuardGuard.GuardBoundary]
                 public static Gadget Make() => new Gadget();
@@ -678,7 +678,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassTwo
             {
                 public int Limit { get; }
 
-                public Gadget() { Limit = 3; }
+                public Gadget() { Limit = {|UGG7006:3|}; }
 
                 [UnnecessaryGuardGuard.GuardBoundary]
                 public static Gadget Make() => new Gadget();
