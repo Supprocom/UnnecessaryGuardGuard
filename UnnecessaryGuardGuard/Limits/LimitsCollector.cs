@@ -561,12 +561,7 @@ namespace UnnecessaryGuardGuard.Limits
                 && bound is { IsLiteral: true, Origin: { } origin })
             {
                 var boundOperand = ReferenceEquals(value, left) ? right : left;
-                // The number that a sum or a difference adds to a measured value is a limit beside whatever the other side names.
-                if (!isEquality && IsOffsetOfMeasuredValue(value) && TryExtractCompositeLiteralBound(value, flow, out var offset))
-                {
-                    AddCompositeBound(offset, position, guardLocation);
-                }
-
+                AddOffsetBound(value, isEquality, position, guardLocation, flow);
                 var allowedKind = isEquality
                     ? IsBareIntegerLiteralOrigin(origin)
                     : (Literals.IsCountListPattern(origin) || IsRefusalBoundType(value, boundOperand, isEquality: false));
@@ -600,6 +595,15 @@ namespace UnnecessaryGuardGuard.Limits
             if (!isEquality && TryExtractCompositeBoundAgainst(left, right, flow, out var composite))
             {
                 AddCompositeBound(composite, position, guardLocation);
+            }
+        }
+
+        // The number that a sum or a difference adds to a measured value is a limit beside whatever the other side names.
+        private void AddOffsetBound(IOperation value, bool isEquality, string position, Location? guardLocation, ValueFlow flow)
+        {
+            if (!isEquality && IsOffsetOfMeasuredValue(value) && TryExtractCompositeLiteralBound(value, flow, out var offset))
+            {
+                AddCompositeBound(offset, position, guardLocation);
             }
         }
 
@@ -2487,11 +2491,7 @@ namespace UnnecessaryGuardGuard.Limits
                 var quantity = IsQuantity(value, guard.Operation);
                 if (bound is { IsLiteral: true, Origin: { } origin })
                 {
-                    if (!isEquality && IsOffsetOfMeasuredValue(value) && TryExtractCompositeLiteralBound(value, flow, out var offset))
-                    {
-                        AddCompositeBound(offset, position, guard.Location);
-                    }
-
+                    AddOffsetBound(value, isEquality, position, guard.Location, flow);
                     var (zeroExempt, zeroUnproven) = ZeroBound(value, origin, isEquality, guard.Operation);
                     if (zeroExempt)
                     {
@@ -2541,10 +2541,9 @@ namespace UnnecessaryGuardGuard.Limits
             }
 
             if (!isEquality
-                && (TryExtractCompositeLiteralBound(left, flow, out var composite) || TryExtractCompositeLiteralBound(right, flow, out composite))
-                && composite.Origin is { } compOrigin)
+                && (TryExtractCompositeLiteralBound(left, flow, out var composite) || TryExtractCompositeLiteralBound(right, flow, out composite)))
             {
-                _store.LiteralBounds.Add(new LiteralBoundSite(compOrigin.Syntax.GetLocation(), Literals.TextOf(compOrigin), position, composite.PendingFields, Provenance.Unknown, guard.Location, WrittenProperty: null, Origin: compOrigin));
+                AddCompositeBound(composite, position, guard.Location);
             }
         }
 
