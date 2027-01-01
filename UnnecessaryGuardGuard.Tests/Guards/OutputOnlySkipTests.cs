@@ -87,6 +87,11 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         public async Task AZeroCountThatSkipsAWriteOfFieldsIsANarrowingAsync() =>
             Assert.NotEmpty(await SkipsAsync("private static int _used; private static int _last; public static void Add(int count) { if (count == 0) return; (_used, _last) = (_used + 1, count); }").ConfigureAwait(true));
 
+        // No narrowing: what a count of zero skips writes only locals, by deconstruction, so nothing is lost.
+        [Fact]
+        public async Task AZeroCountThatSkipsOnlyAWriteOfLocalsIsNoNarrowingAsync() =>
+            Assert.Empty(await SkipsAsync("public static void Add(int count) { if (count == 0) return; int used; int last; (used, last) = (1, count); _ = used + last; }").ConfigureAwait(true));
+
         // A narrowing: the deconstruction writes only locals, but a count of zero also skips the print of them.
         [Fact]
         public async Task AZeroCountThatSkipsAPrintOfLocalsIsANarrowingAsync() =>
