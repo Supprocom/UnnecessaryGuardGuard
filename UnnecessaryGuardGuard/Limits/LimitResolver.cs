@@ -225,46 +225,90 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
+        // A caller whose parameter is only handed on to this call is no level: those are walked here, in a loop.
         private void CollectLiterals(IParameterSymbol parameter, int depth, List<CallerLiteral> found)
         {
             _cut |= depth > _state.Facts.MaxDepth;
-            if (depth > _state.Facts.MaxDepth
-                || parameter.ContainingSymbol is not IMethodSymbol method
-                || CallersOfForLiterals(method) is not { } callers
-                || !_active.Add(parameter))
+            if (depth > _state.Facts.MaxDepth || !_active.Add(parameter))
             {
                 return;
             }
 
+            var walked = new List<IParameterSymbol> { parameter };
+            var pending = new Stack<(IParameterSymbol Parameter, int Counted)>();
+            pending.Push((parameter, depth));
             try
             {
-                foreach (var (site, byOrdinal) in callers)
+                while (pending.Count > 0)
                 {
-                    if (ArgumentOf(site, parameter, byOrdinal) is not { } argument || argument.ArgumentKind == ArgumentKind.DefaultValue)
+                    var (current, counted) = pending.Pop();
+                    if (current.ContainingSymbol is not IMethodSymbol method || CallersOfForLiterals(method) is not { } callers)
                     {
+                        // The chain ends at a method with unknown callers, which is not the plain form: every level counts.
+                        _cut |= counted > _state.Facts.MaxDepth;
                         continue;
                     }
 
-                    var passed = FlowOf(site).Classify(argument.Value);
-                    if (passed.IsLiteral && passed.Origin is { } origin && Literals.IsQuantityType(argument.Value.Type))
+                    foreach (var next in callers.SelectMany(caller => PassedToCaller(caller.Site, current, caller.ByOrdinal, found)))
                     {
-                        found.Add(new CallerLiteral(origin, passed.PendingFields));
-                    }
-                    else if (ValidityTests.StripConversions(argument.Value) is IInvocationOperation helperCall)
-                    {
-                        CollectHelperReturnedLiterals(site, helperCall, found);
-                    }
-
-                    foreach (var next in passed.Parameters)
-                    {
-                        CollectLiterals(next, depth + 1, found);
+                        if (!IsOnlyHandedOn(next))
+                        {
+                            CollectLiterals(next, depth + 1, found);
+                        }
+                        else if (_active.Add(next))
+                        {
+                            walked.Add(next);
+                            pending.Push((next, counted + 1));
+                        }
+                        else
+                        {
+                            _cut = true;
+                        }
                     }
                 }
             }
             finally
             {
-                _active.Remove(parameter);
+                _active.ExceptWith(walked);
             }
+        }
+
+        // Notes the literals one call site passes to the parameter, and gives the caller's parameters the argument comes from.
+        private IEnumerable<IParameterSymbol> PassedToCaller(CallSite site, IParameterSymbol parameter, bool byOrdinal, List<CallerLiteral> found)
+        {
+            if (ArgumentOf(site, parameter, byOrdinal) is not { } argument || argument.ArgumentKind == ArgumentKind.DefaultValue)
+            {
+                return Enumerable.Empty<IParameterSymbol>();
+            }
+
+            var passed = FlowOf(site).Classify(argument.Value);
+            if (passed.IsLiteral && passed.Origin is { } origin && Literals.IsQuantityType(argument.Value.Type))
+            {
+                found.Add(new CallerLiteral(origin, passed.PendingFields));
+            }
+            else if (ValidityTests.StripConversions(argument.Value) is IInvocationOperation helperCall)
+            {
+                CollectHelperReturnedLiterals(site, helperCall, found);
+            }
+
+            return passed.Parameters;
+        }
+
+        // The parameter's only use in its method is being the argument, unchanged, of one call.
+        private bool IsOnlyHandedOn(IParameterSymbol parameter)
+        {
+            if (parameter.RefKind != RefKind.None
+                || parameter.ContainingSymbol is not IMethodSymbol method
+                || _state.Facts.BodyRootOf(method) is not { } body)
+            {
+                return false;
+            }
+
+            var uses = body.DescendantsAndSelf()
+                .OfType<IParameterReferenceOperation>()
+                .Where(use => SymbolEqualityComparer.Default.Equals(use.Parameter.OriginalDefinition, parameter.OriginalDefinition))
+                .ToList();
+            return uses is [{ Parent: IArgumentOperation { Parent: IInvocationOperation } }];
         }
 
         // Includes calls made through internal, unescaped interfaces of this compilation whose members this method implements.
