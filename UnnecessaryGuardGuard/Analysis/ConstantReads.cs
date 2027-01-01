@@ -45,6 +45,10 @@ namespace UnnecessaryGuardGuard.Analysis
             };
         }
 
+        /// <summary>True for the constant <c>'\0'</c>. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
+        [GuardBoundary]
+        public static bool IsNulCharacter(IOperation operation) => operation.ConstantValue.HasValue && operation.ConstantValue.Value is '\0';
+
         /// <summary>The integer value of a constant, when it is one. The compiler gives the value as an untyped object (IOperation.ConstantValue), and this is where it is read.</summary>
         [GuardBoundary]
         public static long? IntegerOf(IOperation operation) =>
