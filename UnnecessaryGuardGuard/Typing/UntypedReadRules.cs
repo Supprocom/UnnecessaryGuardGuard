@@ -713,12 +713,7 @@ namespace UnnecessaryGuardGuard.Typing
         // The kind itself is returned, passed on or written into a text: nothing is decided on it here.
         private static bool IsHandedOnKind(IOperation read)
         {
-            var child = read;
-            while (child.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                child = child.Parent;
-            }
-
+            var child = ValidityTests.WithConversions(read);
             return child.Parent is IReturnOperation or IArgumentOperation or IInterpolationOperation
                 or IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, Type.SpecialType: SpecialType.System_String };
         }
@@ -828,12 +823,7 @@ namespace UnnecessaryGuardGuard.Typing
                 return false;
             }
 
-            var child = use;
-            while (child.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                child = child.Parent;
-            }
-
+            var child = ValidityTests.WithConversions(use);
             return child.Parent is IIsPatternOperation or IBinaryOperation or ICoalesceOperation or IArgumentOperation
                 && AlwaysRuns(child.Parent, later)
                 && IsTestedForNull(use, compilation, containing);
@@ -991,11 +981,11 @@ namespace UnnecessaryGuardGuard.Typing
         // said: a wrong value goes unnoticed.
         private bool IsSilentlyRejected(IOperation read, Compilation compilation, ISymbol containing)
         {
-            var child = Converted(read);
+            var child = ValidityTests.WithConversions(read);
             var kept = KeptIn(child);
             if (kept is { } local)
             {
-                child = Converted(local.Use);
+                child = ValidityTests.WithConversions(local.Use);
             }
 
             if (child.Parent is not IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } compare
@@ -1022,18 +1012,6 @@ namespace UnnecessaryGuardGuard.Typing
                 && SiteColumnRules.Nodes(unequal).Any(node => node is IReturnOperation { Kind: not OperationKind.YieldReturn })
                 && !(kept is { } held && SiteColumnRules.Nodes(unequal).Any(node => IsSame(NamedBy(node), (held.Local, null))))
                 && !IsNoticed(unequal, subject: null, compilation, containing, conditional.Syntax is not StatementSyntax);
-        }
-
-        // The outermost conversion or parentheses around a value.
-        private static IOperation Converted(IOperation value)
-        {
-            var child = value;
-            while (child.Parent is IConversionOperation or IParenthesizedOperation)
-            {
-                child = child.Parent;
-            }
-
-            return child;
         }
 
         // A kind test whose other side is noticed, one that only steers a loop, or a kind written into a thrown message. A kind kept
@@ -1170,18 +1148,7 @@ namespace UnnecessaryGuardGuard.Typing
             IsNoticed(stop.WhenTrue, subject: null, compilation, containing, isValue: false)
             || SiteColumnRules.Nodes(stop.WhenTrue).Any(node => node is ILocalReferenceOperation local
                 && SymbolEqualityComparer.Default.Equals(local.Local, reason)
-                && Given(local) is IReturnOperation or IArgumentOperation);
-
-        private static IOperation? Given(IOperation value)
-        {
-            var parent = value.Parent;
-            while (parent is IConversionOperation or IParenthesizedOperation)
-            {
-                parent = parent.Parent;
-            }
-
-            return parent;
-        }
+                && ValidityTests.WithConversions(local).Parent is IReturnOperation or IArgumentOperation);
 
         private static int Count(long kinds)
         {
