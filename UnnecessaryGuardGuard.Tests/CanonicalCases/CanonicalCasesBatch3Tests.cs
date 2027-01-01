@@ -2249,6 +2249,81 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             }
             """";
 
+        // CC-2998: CC-0120 with its ranking handed on: the five nearest stand for all of them, and nothing says so.
+        private const string Source2998 =
+            """"
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+            using System.Linq;
+            namespace CanonicalCase_2998
+            {
+                internal sealed class Entry { public List<int> Name5 = new(); public string Name6 = ""; }
+                internal sealed class Node { public bool Name11; public string Name12 = ""; }
+                internal sealed class HolderNode { public Node? Name10; }
+                internal sealed class Cand { public string Name17 = ""; }
+                internal static class Name13 { public static Cand Name14(Node n) => new(); }
+                internal sealed class Src4 { public List<HolderNode> Name9 = new(); }
+                internal sealed class Src6 { public List<Cand> Name15 = new(); }
+                internal static class Name4
+                {
+            // BEGIN_CITED
+            internal const int Name1 = 5;   // <- MUST-FIRE here
+            internal const int Name2 = 128;
+            // END_CITED
+                    private static string Name8() => "";
+                    private static double Name16(int a, Cand b) => 0.0;
+                    public static void Check(List<Entry> Name3, string Name7)
+                    {
+            // BEGIN_CITED
+                if (Name3.Count > Name4.Name2 ||
+                    Name3.Select(value => value.Name5.Count).Distinct().Count() > 1 ||
+                    Name3.Select(value => value.Name6)
+                        .Distinct(StringComparer.Ordinal).Count() != Name3.Count ||
+                    !global::System.String.Equals(Name7, Name8(), global::System.StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException(
+                        "…");
+                }
+            // END_CITED
+                    }
+                    public static void AddIf(List<int> value1, int value2)
+                    {
+            // BEGIN_CITED
+                if (value1.Count < Name4.Name2)
+                {
+                    value1.Add(value2);
+                    return;
+                }
+            // END_CITED
+                    }
+                    public static string[] Rank(Src4 value4, Node value5, Src6 value6, int value7)
+                    {
+            // BEGIN_CITED
+            var value3 = value4.Name9
+                .Select(value => value.Name10)
+                .Where(value => value?.Name11 == true &&
+                    !global::System.String.Equals(value.Name12, value5.Name12, global::System.StringComparison.Ordinal))
+                .Select(value => Name13.Name14(value!))
+                .Concat(value6.Name15)
+                .Select(value => new
+                {
+                    Value = value,
+                    Distance = Name16(value7, value)
+                })
+                .OrderBy(value => value.Distance)
+                .ThenBy(value => value.Value.Name17, StringComparer.Ordinal)
+                .Take(Name4.Name1)
+                .ToArray();
+            if (value3.Length == 0)
+                throw new InvalidDataException("…");
+            return value3.Select(value => value.Value.Name17).ToArray();
+            // END_CITED
+                    }
+                }
+            }
+            """";
+
         private const string Source0121 =
             """"
             using System;
@@ -5188,6 +5263,14 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 CanonicalCaseHarness.Verdict.MustNotFire,
                 CanonicalCaseHarness.Expectation.NoLimitAtAnySeverity,
                 Source0120);
+
+        [Fact(DisplayName = "CC-2998")]
+        public Task CC2998Async() =>
+            CanonicalCaseHarness.VerifyAsync(
+                "CC-2998",
+                CanonicalCaseHarness.Verdict.MustFire,
+                CanonicalCaseHarness.Expectation.LimitOrChoice,
+                Source2998);
 
         [Fact(DisplayName = "CC-0121")]
         public Task CC0121Async() =>
