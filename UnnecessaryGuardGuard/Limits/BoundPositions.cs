@@ -358,11 +358,9 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 Add(found, millisecondsArgument.Value, "new CancellationTokenSource");
             }
-            else if (IsOwner(type, SpanLikeTypes) && creation.Constructor?.Parameters.FirstOrDefault()?.Type is IArrayTypeSymbol)
+            else if (CutOfArray(creation) is { } cut)
             {
-                var parameter = IsOwner(type, "System.ArraySegment`1") ? "count" : "length";
-                var value = creation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
-                Add(found, value, "new " + creation.Type?.Name);
+                Add(found, cut.Length, "new " + creation.Type?.Name);
             }
             else if (IsOwner(type, "System.Threading.Timer"))
             {
@@ -382,6 +380,21 @@ namespace UnnecessaryGuardGuard.Limits
                     Add(found, argument.Value, "new " + creation.Type?.Name);
                 }
             }
+        }
+
+        // The array and the length of a span, memory or segment made over a part of an array.
+        internal static (IOperation Array, IOperation Length)? CutOfArray(IObjectCreationOperation creation)
+        {
+            var type = creation.Type;
+            if (!IsOwner(type, SpanLikeTypes) || creation.Constructor?.Parameters.FirstOrDefault()?.Type is not IArrayTypeSymbol)
+            {
+                return null;
+            }
+
+            var parameter = IsOwner(type, "System.ArraySegment`1") ? "count" : "length";
+            var length = creation.Arguments.FirstOrDefault(argument => string.Equals(argument.Parameter?.Name, parameter, StringComparison.Ordinal))?.Value;
+            var array = creation.Arguments.FirstOrDefault(argument => argument.Parameter is { Ordinal: 0 })?.Value;
+            return array is not null && length is not null ? (array, length) : null;
         }
 
         // The interval of a Timer, as a constructor argument or as Timer.Change: a limit of the caller's own unless the documentation gives the value a meaning.

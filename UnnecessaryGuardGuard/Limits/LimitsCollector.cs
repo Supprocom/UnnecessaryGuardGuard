@@ -312,6 +312,9 @@ namespace UnnecessaryGuardGuard.Limits
             RecordLaterWrite(operation, owner);
             switch (operation)
             {
+                case IConditionalOperation { Syntax: IfStatementSyntax } stored:
+                    ConditionalFallback(stored, flow);
+                    break;
                 case ISimpleAssignmentOperation assignment:
                     LiteralWrite(assignment, flow);
                     RecordPropertyWrite(assignment.Target, assignment.Value, flow);
@@ -343,6 +346,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void VisitNonGuardIf(IConditionalOperation conditional, IfStatementSyntax syntax, ImmutableArray<IOperation> memberBlocks, ValueFlow flow, ISymbol owner)
         {
+            ConditionalFallback(conditional, flow);
             var location = Location.Create(syntax.SyntaxTree, Microsoft.CodeAnalysis.Text.TextSpan.FromBounds(syntax.IfKeyword.SpanStart, syntax.CloseParenToken.Span.End));
             if (IsDirectNonAssertionThrow(conditional.WhenTrue) != IsDirectNonAssertionThrow(conditional.WhenFalse))
             {
@@ -406,7 +410,9 @@ namespace UnnecessaryGuardGuard.Limits
         // A zero that bounds an integer from the side where indexes start.
         private void NoteIndexStart(IOperation value, IOperation origin)
         {
-            if (Literals.IsZero(origin) && IsIntegerType(value.Type) && IsBareIntegerLiteralOrigin(origin))
+            // What is compared with the result of a bitwise & tests bits and is no index.
+            if (Literals.IsZero(origin) && IsIntegerType(value.Type) && IsBareIntegerLiteralOrigin(origin)
+                && ValidityTests.StripConversions(value) is not IBinaryOperation { OperatorKind: BinaryOperatorKind.And })
             {
                 _store.IndexStarts.Add(origin);
             }
@@ -1812,6 +1818,12 @@ namespace UnnecessaryGuardGuard.Limits
         // x == 0 ? K : x, x <= 0 ? K : x, x ?? K and the mirror forms. The compared zero is exempt (E3), the replacement K never.
         private void ConditionalFallback(IConditionalOperation conditional, ValueFlow flow)
         {
+            NoteDotNetNamedArms(conditional);
+            if (conditional.Syntax is not ConditionalExpressionSyntax)
+            {
+                return;
+            }
+
             ConditionalLiteralChoice(conditional, flow);
             var whenTrue = ValidityTests.StripConversions(conditional.WhenTrue);
             var whenFalse = ValidityTests.StripConversions(conditional.WhenFalse);
@@ -1837,6 +1849,42 @@ namespace UnnecessaryGuardGuard.Limits
                     return;
                 }
             }
+        }
+
+        // A value .NET names that a conditional hands out, as an arm or as what a branch stores, is named where it stands, as after ??. One that the
+        // condition itself names is named there.
+        private void NoteDotNetNamedArms(IConditionalOperation conditional)
+        {
+            var asked = Literals.DotNetValuesIn(conditional.Condition).OfType<IMemberReferenceOperation>().Select(named => named.Member).ToList();
+            foreach (var handed in HandedOut(conditional, conditional.WhenTrue).Concat(HandedOut(conditional, conditional.WhenFalse)))
+            {
+                var repeated = Literals.DotNetValuesIn(handed).OfType<IMemberReferenceOperation>()
+                    .Any(named => asked.Contains(named.Member, SymbolEqualityComparer.Default));
+                if (!repeated && IsNumberLike(handed))
+                {
+                    NoteDotNetNamed(handed);
+                }
+            }
+        }
+
+        // The arm of a ?:, or the values that the statements of an if's branch store.
+        private static IEnumerable<IOperation> HandedOut(IConditionalOperation conditional, IOperation? branch)
+        {
+            if (branch is null)
+            {
+                return Enumerable.Empty<IOperation>();
+            }
+
+            if (conditional.Syntax is ConditionalExpressionSyntax)
+            {
+                return new[] { branch };
+            }
+
+            var statements = branch is IBlockOperation block ? block.Operations : ImmutableArray.Create(branch);
+            return statements.OfType<IExpressionStatementOperation>()
+                .Select(statement => statement.Operation)
+                .OfType<ISimpleAssignmentOperation>()
+                .Select(assignment => assignment.Value);
         }
 
         private void ConditionalLiteralChoice(IConditionalOperation conditional, ValueFlow flow)
