@@ -212,9 +212,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         {
                             target.Flush();
                         }
-                        catch (IOException error)
+                        catch (IOException)
                         {
-                            Console.Error.WriteLine(error);
                             return;
                         }
 
@@ -228,6 +227,49 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-2737")]
         public Task CC2737Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2737", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2737);
+
+        // CC-2834: twin of CC-2737: the catch logs that the work was broken off, as a throw out of the method would.
+        private const string Source2834 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.IO;
+
+            namespace CanonicalCase_2834
+            {
+                // BEGIN_CITED
+                internal static class Loader
+                {
+                    public static void Load(IEnumerable<int> items, List<int> kept, TextWriter target)
+                    {
+                        var skipped = 0;
+                        foreach (var item in items)
+                        {
+                            if (item > 100) { skipped++; continue; }   // <- MUST-NOT-FIRE here
+                            kept.Add(item);
+                        }
+
+                        try
+                        {
+                            target.Flush();
+                        }
+                        catch (IOException error)
+                        {
+                            Console.Error.WriteLine(error);
+                            return;
+                        }
+
+                        Console.WriteLine($"{skipped} items were skipped.");
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2834")]
+        public Task CC2834Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2834", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source2834);
 
         // CC-2739: the branch that logs runs only when the count is zero.
         private const string Source2739 =

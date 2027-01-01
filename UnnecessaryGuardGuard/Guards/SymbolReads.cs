@@ -728,7 +728,7 @@ namespace UnnecessaryGuardGuard.Guards
                 case IBinaryOperation comparison when IsValue(comparison.LeftOperand, value):
                     return ComparisonOnlyAtZero(comparison.OperatorKind, comparison.RightOperand, truth);
                 case IBinaryOperation comparison when IsValue(comparison.RightOperand, value):
-                    return ComparisonOnlyAtZero(Mirrored(comparison.OperatorKind), comparison.LeftOperand, truth);
+                    return ComparisonOnlyAtZero(FactRelations.Mirror(comparison.OperatorKind), comparison.LeftOperand, truth);
                 case IIsPatternOperation test when IsValue(test.Value, value):
                     return PatternOnlyAtZero(test.Pattern, truth);
                 default:
@@ -765,16 +765,6 @@ namespace UnnecessaryGuardGuard.Guards
                 _ => false,
             };
         }
-
-        private static BinaryOperatorKind Mirrored(BinaryOperatorKind kind) =>
-            kind switch
-            {
-                BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
-                BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
-                BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
-                BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
-                _ => kind,
-            };
 
         private static void EvaluateSwitchSink(
             Traversal walk,

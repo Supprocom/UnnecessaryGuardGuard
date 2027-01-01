@@ -16,7 +16,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// Whether a count held in a local is a record: on every path of the method's control flow graph from the count, the local is
     /// read by something loud (it is printed, logged, or thrown with or on) before it is set anew or the method ends.
     /// The paths run through finally regions, into the method's own catches and through its local functions.
-    /// A path that ends in a throw out of the method has said what it says. Anything not understood is "not recorded".
+    /// A path that ends in a throw out of the method, or in a catch that logs, has said what it says. Anything not understood is "not recorded".
     /// </summary>
     internal static class RecordedCounter
     {
@@ -56,6 +56,7 @@ namespace UnnecessaryGuardGuard.Guards
                 return false;
             }
 
+            said.UnionWith(LogsInCatches(compilation, count));
             var work = PlacesAfter(count, graph, counter);
             return work.Count > 0
                 && new PathWalk(graph, said, counter, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default), null).Run(work) == PathOutcome.Said;
@@ -179,6 +180,23 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return said;
+        }
+
+        // A catch that logs has said that the work was broken off, as a throw out of the method does.
+        private static IEnumerable<SyntaxNode> LogsInCatches(Compilation compilation, IOperation count)
+        {
+            var root = count;
+            while (root.Parent is { } parent)
+            {
+                root = parent;
+            }
+
+            return root.DescendantsAndSelf()
+                .OfType<ICatchClauseOperation>()
+                .SelectMany(static clause => clause.Handler.DescendantsAndSelf())
+                .OfType<IInvocationOperation>()
+                .Where(call => SiteColumnRules.IsLogging(compilation, call))
+                .Select(static call => call.Syntax);
         }
 
         // Every way the counter gets a value that doesn't come from the one it held.
