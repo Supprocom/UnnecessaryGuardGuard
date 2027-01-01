@@ -22,11 +22,18 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [Theory]
         [InlineData("public int M() => Take(\"x\") + Take<string>(null!);")]
         [InlineData("public int M() => C.Take(\"x\") + C.Take<string>(null!);")]
-        [InlineData("public int M() => Take<string>(null!);")]
         public async Task ACallWithTypeArgumentsThatPassesNullKeepsTheCheckAsync(string caller)
         {
             var diagnostics = await AllDiagnosticsAsync(Checked + caller).ConfigureAwait(true);
             Assert.DoesNotContain(diagnostics, static d => d.Id.StartsWith("UGG1", StringComparison.Ordinal));
+        }
+
+        // The only call passes null: the check always throws, and it is found through the same name.
+        [Fact]
+        public async Task ACallWithTypeArgumentsThatIsTheOnlyOneAndPassesNullMakesTheCheckAlwaysTrueAsync()
+        {
+            var diagnostics = await AllDiagnosticsAsync(Checked + "public int M() => Take<string>(null!);").ConfigureAwait(true);
+            Assert.Equal("UGG1005", Assert.Single(diagnostics, static d => d.Id.StartsWith("UGG1", StringComparison.Ordinal)).Id);
         }
 
         [Fact]

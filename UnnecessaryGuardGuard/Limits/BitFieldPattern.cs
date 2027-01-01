@@ -4,12 +4,13 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace UnnecessaryGuardGuard.Limits
 {
-    // One block of a masked value's bits, such as the exponent of a float, is a pattern to test for and no bound.
+    // `(value & mask) > field`, where the field is all of the mask's bits from some bit up: the masked value is never more than the mask,
+    // so the comparison asks whether all of those bits are set, and the number is a pattern and no bound.
     internal static class BitFieldPattern
     {
         /// <summary>
-        /// True when <paramref name="masked"/> is <c>value &amp; mask</c> and <paramref name="compared"/> is one run of set bits of
-        /// that mask that starts above the lowest bit.
+        /// True when <paramref name="masked"/> is <c>value &amp; mask</c> and <paramref name="compared"/> is the mask without its
+        /// lowest bits.
         /// </summary>
         public static bool Is(SyntaxNode masked, SyntaxNode compared, SemanticModel? model)
         {
@@ -27,11 +28,9 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            return bits != 0 && (bits & 1) == 0 && (bits & ~mask) == 0 && IsOneRun(bits);
+            var below = unchecked((bits & (~bits + 1)) - 1);
+            return bits != 0 && below != 0 && (mask & ~below) == bits;
         }
-
-        // Adding the lowest set bit carries through one run and leaves none of it.
-        private static bool IsOneRun(ulong bits) => (unchecked(bits + (bits & (~bits + 1))) & bits) == 0;
 
         private static ulong? BitsOf(SyntaxNode node, SemanticModel model) =>
             model.GetConstantValue(node).Value switch

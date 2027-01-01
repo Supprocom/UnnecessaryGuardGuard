@@ -195,7 +195,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
             && type.DeclarationsIn(_compilation).Any(r => _compilation.ContainsSyntaxTree(r.SyntaxTree));
 
         /// <summary>
-        /// Reasons naming every uncertain open-to-outside entry (method caller , property setter or field in a non-packable project,
+        /// Reasons naming every uncertain open-to-outside entry (method caller, property setter or field in a non-packable project,
         /// or internal entry in an assembly with <c>[InternalsVisibleTo]</c>) that a closed-entries proof consulted.
         /// </summary>
         public IReadOnlyList<string> OpenEntriesConsulted(QueriedSymbols queried, CompilationFacts closedFacts)
