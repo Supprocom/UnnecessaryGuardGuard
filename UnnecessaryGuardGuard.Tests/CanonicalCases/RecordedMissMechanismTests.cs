@@ -78,7 +78,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 .Select(a => a.DisplayName)
                 .Where(n => n is not null && n.StartsWith("CC-", StringComparison.Ordinal))
                 .ToHashSet(StringComparer.Ordinal);
-            var unknown = CanonicalCaseHarness.RecordedMissIds.Value.Where(id => !ids.Contains(id)).ToList();
+            // The cases above stay in their classes; the others are files.
+            var unknown = CanonicalCaseHarness.RecordedMissIds.Value
+                .Where(id => !ids.Contains(id) && !CanonicalCaseFolder.Output.Contains(id.Replace("CC-", string.Empty, StringComparison.Ordinal)))
+                .ToList();
             Assert.Empty(unknown);
         }
     }

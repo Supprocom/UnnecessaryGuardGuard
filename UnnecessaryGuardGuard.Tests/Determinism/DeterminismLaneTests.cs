@@ -480,13 +480,8 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
         private static readonly string[] CanonicalNumbers =
             ["0344", "0357", "1282", "1480", "0353", "0365", "0762", "1335", "0252", "0324", "0254", "1247", "0352", "1501"];
 
-        // The source of a canonical case, taken from the test that holds it by the case's number.
-        private static string CanonicalSource(string number) =>
-            (string)typeof(DeterminismLaneTests).Assembly.GetTypes()
-                .Where(type => string.Equals(type.Namespace, typeof(CanonicalCases.CanonicalCaseHarness).Namespace, StringComparison.Ordinal))
-                .Select(type => type.GetField("Source" + number, BindingFlags.Static | BindingFlags.NonPublic))
-                .Single(field => field is not null)!
-                .GetRawConstantValue()!;
+        // The source of a canonical case, read from its file by the case's number.
+        private static string CanonicalSource(string number) => CanonicalCases.CanonicalCaseFolder.Output.Read(number).Source;
 
         // For the rules with no canonical case known by number.
         private static readonly string[] WrittenSources =

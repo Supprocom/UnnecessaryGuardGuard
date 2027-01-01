@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using System.Reflection;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Guards;
+using UnnecessaryGuardGuard.Tests.CanonicalCases;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
@@ -130,25 +130,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             System.IO.File.WriteAllLines(path, lines);
         }
 
-        private static IEnumerable<Type> LoadableTypes()
-        {
-            try
-            {
-                return typeof(OtherCodeTwinTests).Assembly.GetTypes();
-            }
-            catch (ReflectionTypeLoadException exception)
-            {
-                return exception.Types.OfType<Type>();
-            }
-        }
-
-        private static string SourceOf(string id)
-        {
-            var field = LoadableTypes()
-                .SelectMany(type => type.GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
-                .First(candidate => string.Equals(candidate.Name, "Source" + id[3..], StringComparison.Ordinal));
-            return (string)field.GetRawConstantValue()!;
-        }
+        private static string SourceOf(string id) =>
+            CanonicalCaseFolder.Output.Read(id.Replace("CC-", string.Empty, StringComparison.Ordinal)).Source;
 
         private static (string, string, string) Run(string id)
         {

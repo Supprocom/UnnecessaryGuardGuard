@@ -10,11 +10,23 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
     /// <summary>A canonical case ID names one case, and a recorded miss names a MUST-FIRE case that exists (a duplicate ID passed silently once).</summary>
     public sealed partial class CanonicalIdUniquenessTests
     {
-        [GeneratedRegex("DisplayName = \"(?<id>CC-\\d+)\"\\)\\]\\s*public\\s+Task\\s+\\w+\\(\\)\\s*=>\\s*CanonicalCaseHarness\\.VerifyAsync\\(\\s*\"CC-\\d+\",\\s*CanonicalCaseHarness\\.Verdict\\.(?<verdict>\\w+)", RegexOptions.CultureInvariant, 2000)]
-        private static partial Regex CasePattern();
+        // A case that stays in its class: a test named by the case's ID alone, and the call that states its verdict.
+        [GeneratedRegex("DisplayName = \"(?<id>CC-\\d+)\"\\)", RegexOptions.CultureInvariant, 2000)]
+        private static partial Regex TestPattern();
 
+        [GeneratedRegex("\"(?<id>CC-\\d+)\",\\s*CanonicalCaseHarness\\.Verdict\\.(?<verdict>\\w+)", RegexOptions.CultureInvariant, 2000)]
+        private static partial Regex CallPattern();
+
+        /// <summary>One entry for each test in the sources that is named by a case ID; the verdict is empty where no call states one.</summary>
         internal static IReadOnlyList<(string Id, string Verdict)> CasesIn(IEnumerable<string> sources) =>
-            sources.SelectMany(source => CasePattern().Matches(source).Select(match => (match.Groups["id"].Value, match.Groups["verdict"].Value))).ToList();
+            sources.SelectMany(static source =>
+            {
+                var verdicts = CallPattern().Matches(source)
+                    .DistinctBy(static call => call.Groups["id"].Value, StringComparer.Ordinal)
+                    .ToDictionary(static call => call.Groups["id"].Value, static call => call.Groups["verdict"].Value, StringComparer.Ordinal);
+                return TestPattern().Matches(source)
+                    .Select(test => (test.Groups["id"].Value, verdicts.GetValueOrDefault(test.Groups["id"].Value, string.Empty)));
+            }).ToList();
 
         internal static IReadOnlyList<string> Problems(IReadOnlyList<(string Id, string Verdict)> cases, IEnumerable<string> recordedMisses)
         {
@@ -52,7 +64,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public void EveryCanonicalIdOccursOnceAndEveryRecordedMissNamesAMustFireCase()
         {
             var folder = CasesFolder();
-            var cases = CasesIn(Directory.GetFiles(folder, "*.cs").Select(File.ReadAllText));
+            var files = new CanonicalCaseFolder(Path.Combine(folder, "Cases")).ReadAll();
+            var cases = CasesIn(Directory.GetFiles(folder, "*.cs").Select(File.ReadAllText))
+                .Concat(files.Select(static file => (file.Id, file.Verdict.ToString())))
+                .ToList();
             var recorded = File.ReadAllLines(Path.Combine(folder, "RecordedMisses.txt"))
                 .Select(line => line.Trim())
                 .Where(line => line.Length > 0 && !line.StartsWith('#'));

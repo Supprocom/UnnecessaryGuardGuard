@@ -304,6 +304,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         {
             var report = new StringBuilder();
             report.AppendLine(CultureInfo.InvariantCulture, $"[{caseId}] ({verdict} / {expectation}) EXPECTATION_FAILED: {failureReason}");
+            report.AppendLine(CultureInfo.InvariantCulture, $"See the source: dotnet UnnecessaryGuardGuard.Tests.dll case {caseId.Replace("CC-", string.Empty, StringComparison.Ordinal)}");
             report.AppendLine(CultureInfo.InvariantCulture, $"MustFire lines: [{string.Join(", ", mustFireLines.OrderBy(x => x))}] | MustNotFire lines: [{string.Join(", ", mustNotFireLines.OrderBy(x => x))}] | Cited lines: [{string.Join(", ", citedLines.OrderBy(x => x))}]");
             if (diagnostics.IsEmpty)
             {
