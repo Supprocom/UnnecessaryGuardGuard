@@ -551,14 +551,7 @@ namespace UnnecessaryGuardGuard.Guards
                     if (r is IParameterReferenceOperation && l is not null && l.ConstantValue.HasValue)
                     {
                         (l, r) = (r, l);
-                        kind = kind switch
-                        {
-                            BinaryOperatorKind.LessThan => BinaryOperatorKind.GreaterThan,
-                            BinaryOperatorKind.LessThanOrEqual => BinaryOperatorKind.GreaterThanOrEqual,
-                            BinaryOperatorKind.GreaterThan => BinaryOperatorKind.LessThan,
-                            BinaryOperatorKind.GreaterThanOrEqual => BinaryOperatorKind.LessThanOrEqual,
-                            _ => kind,
-                        };
+                        kind = FactRelations.Mirror(kind);
                     }
 
                     if (l is not IParameterReferenceOperation { Parameter: var tested }
