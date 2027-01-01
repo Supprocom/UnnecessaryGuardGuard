@@ -58,7 +58,8 @@ namespace UnnecessaryGuardGuard.Tests.Guards
         [InlineData("public int M(object? o) { if (o == null) { _quietProblems.Add(\"none\"); return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o, out string error) { error = string.Empty; if (o == null) { error = \"none\"; return 0; } return 1; } public void Caller(object? o) { M(o, out var e); Console.WriteLine(e); }", "reason")]
         [InlineData("public int M(object? o, out string error) { error = string.Empty; if (o == null) { error = \"none\"; return 0; } return 1; }", "none")]
-        [InlineData("public int M(object? o, Slot output) { if (o == null) { output.valid = 0; return 0; } return 1; }", "reason")]
+        [InlineData("public int M(object? o, Slot output) { if (o == null) { output.valid = -1; return 0; } return 1; }", "reason")]
+        [InlineData("public int M(object? o, Slot output) { if (o == null) { output.valid = 0; return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o, QuietSlot output) { if (o == null) { output.valid = 0; return 0; } return 1; }", "none")]
         [InlineData("public int M(object? o) { if (o == null) { return 0; } return 1; }", "none")]
         public async Task TheTraceColumnAsync(string member, string expected) =>

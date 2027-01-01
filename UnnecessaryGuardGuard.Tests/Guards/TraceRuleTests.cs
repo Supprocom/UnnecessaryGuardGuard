@@ -56,7 +56,9 @@ namespace UnnecessaryGuardGuard.Tests.Guards
             // reason: only a stored reason that the code then logs, prints or throws on
             { "public int M(object? o) { if (o == null) { _reason = \"none\"; return 0; } return 1; }", "", "trace:reason" },
             { "public int M(object? o) { if (o == null) { _storedOnly = \"none\"; return 0; } return 1; }", "UGG3103", "traceless:constant" },
-            { "public int M(object? o, Slot output) { if (o == null) { output.valid = 0; return 0; } return 1; }", "", "trace:reason" },
+            { "public int M(object? o, Slot output) { if (o == null) { output.valid = -1; return 0; } return 1; }", "", "trace:reason" },
+            // Nothing was ever there but 0: what is printed looks the same with and without the failure.
+            { "public int M(object? o, Slot output) { if (o == null) { output.valid = 0; return 0; } return 1; }", "UGG3103", "traceless:constant" },
             { "public int M(object? o, QuietSlot output) { if (o == null) { output.valid = 0; return 0; } return 1; }", "UGG3103", "traceless:constant" },
             // shape 1: a constant, default or empty value in place; a computed one only in a default or discard arm
             { "public int M(object? o) { if (o == null) return 0; return 1; }", "UGG3103", "traceless:constant" },

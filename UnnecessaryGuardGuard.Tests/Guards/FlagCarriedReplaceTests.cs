@@ -60,7 +60,7 @@ namespace UnnecessaryGuardGuard.Tests.Guards
 
                 public static bool AllSame(IReadOnlyList<int> steps, out int first)
                 {
-                    first = steps.Count > 0 ? steps[0] : 0;
+                    first = steps[0];
                     bool same = true;
                     foreach (int candidate in steps)
                     {
