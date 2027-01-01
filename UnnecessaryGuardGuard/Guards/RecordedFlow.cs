@@ -569,7 +569,7 @@ namespace UnnecessaryGuardGuard.Guards
                     return Loud("reported diagnostic", call.Syntax);
                 }
 
-                if (WellKnown.IsSdkType(_compilation, method.ReturnType, "Microsoft.CodeAnalysis.Diagnostic"))
+                if (WellKnown.IsType(method.ReturnType, _compilation, "Microsoft.CodeAnalysis.Diagnostic"))
                 {
                     // The arguments of a diagnostic are its message: what reports the diagnostic reports them.
                     return Value(call, depth + 1);
