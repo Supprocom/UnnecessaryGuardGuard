@@ -601,6 +601,40 @@ namespace UnnecessaryGuardGuard.Tests.Determinism
                 public static float Lost([PropagatesNonFinite] float p) => 0f;
             }
             """,
+
+            // UGG8001: a main path that throws away all its work.
+            """
+            using System.Collections.Generic;
+
+            public sealed class Item
+            {
+                public string Name { get; set; } = string.Empty;
+            }
+
+            public sealed class Collector
+            {
+                private string? _last;
+                private float[]? _kept;
+
+                private void Store(string name, float[] data)
+                {
+                    _last = name;
+                    _kept = data;
+                }
+
+                public void Collect(IReadOnlyList<Item> items, float[] data)
+                {
+                    string? first = null;
+                    foreach (var item in items)
+                    {
+                        if (first is null) first = item.Name;
+                        else if (first != item.Name) return;
+                    }
+
+                    if (first is not null) Store(first, data);
+                }
+            }
+            """,
         ];
 
         // UGG1004, 7002, 7003 and 7004: limits around a configured value, beside the configuration type and loader of the limit tests.

@@ -44,10 +44,10 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
                 {
                     float value = opcode switch
                     {
-                        {|UGG7001:2|} => a[i] - b[i],
-                        {|UGG7001:26|} => a[i] + b[i],
-                        {|UGG7001:47|} => a[i] * b[i],
-                        {|UGG7001:9|} => a[i] / b[i],
+                        2 => a[i] - b[i],
+                        26 => a[i] + b[i],
+                        47 => a[i] * b[i],
+                        9 => a[i] / b[i],
                         _ => throw new ArgumentException("opcode"),
                     };
                     result[i] = value;
