@@ -11,7 +11,7 @@ namespace UnnecessaryGuardGuard.Guards
     /// <summary>
     /// A method without parameters that returns because its own collection is empty narrows nothing: what it passes over would only go
     /// through that collection, so no element is lost. Asked only of a skip: a void, Task or ValueTask method whose body holds the
-    /// <c>if</c>, with nothing done before it, one emptiness test as its condition and the same member read after it.
+    /// <c>if</c>, with nothing done before it, one emptiness test as its condition and, after it, work through that member and no other collection.
     /// </summary>
     internal static class EmptyOwnCollection
     {
@@ -37,11 +37,22 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return body.Operations.TakeWhile(statement => !ReferenceEquals(statement, guard)).All(OnlyPrepares)
-                && body.Operations
-                    .SkipWhile(statement => !ReferenceEquals(statement, guard))
-                    .Where(statement => !ReferenceEquals(statement, guard))
-                    .SelectMany(statement => statement.DescendantsAndSelf())
-                    .Any(node => SymbolEqualityComparer.Default.Equals(OwnCollection(method, node), member) && IsWorkedThrough(node));
+                && WorksThroughOnly(method, body, guard, member);
+        }
+
+        // After the test the rest works through the tested member, and through no other collection of the object: another one's elements
+        // would be passed over.
+        private static bool WorksThroughOnly(IMethodSymbol method, IBlockOperation body, IOperation guard, ISymbol member)
+        {
+            var worked = body.Operations
+                .SkipWhile(statement => !ReferenceEquals(statement, guard))
+                .Where(statement => !ReferenceEquals(statement, guard))
+                .SelectMany(statement => statement.DescendantsAndSelf())
+                .Where(IsWorkedThrough)
+                .Select(node => OwnCollection(method, node))
+                .OfType<ISymbol>()
+                .ToArray();
+            return worked.Any() && worked.All(other => SymbolEqualityComparer.Default.Equals(other, member));
         }
 
         private static bool AnswersNothing(IMethodSymbol method) =>
@@ -144,8 +155,11 @@ namespace UnnecessaryGuardGuard.Guards
             };
         }
 
+        // A set's Add answers whether the element is new: that puts one in and goes through none.
         private static bool GoesThrough(IMethodSymbol called) =>
-            !called.ReturnsVoid
+            (!called.ReturnsVoid
+                && !(called.Name is nameof(System.Collections.Generic.ISet<object>.Add)
+                    && WellKnown.IsLibraryType(called.ContainingType, "System.Collections.Generic.HashSet`1", "System.Collections.Generic.SortedSet`1", "System.Collections.Generic.ISet`1")))
             || (called.Name is nameof(System.Collections.Generic.List<object>.Sort) or nameof(System.Collections.Generic.List<object>.ForEach) or nameof(System.Collections.Generic.List<object>.CopyTo)
                 && WellKnown.IsLibraryType(called.ContainingType, "System.Collections.Generic.List`1"));
 
