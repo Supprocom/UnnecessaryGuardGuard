@@ -360,7 +360,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             public void Dispose() => Original.Dispose();
         }
 
-        private static async Task CheckBatchAsync(List<ProgramSpec> batch, SoundnessRandom inputRandom, LaneTally tally)
+        internal static async Task CheckBatchAsync(List<ProgramSpec> batch, SoundnessRandom inputRandom, LaneTally tally)
         {
             // Class 1 reports one finding per body, so a later guard is hidden until the earlier one is removed. Round 0 checks
             // what is reported; each next round analyses the program with every part that passed removed, and checks the new reports.
