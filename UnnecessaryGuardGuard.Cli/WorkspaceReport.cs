@@ -263,7 +263,7 @@ namespace UnnecessaryGuardGuard.Cli
         {
             var ordered = OrderByDependencies(solution);
             var needTfmByProject = BuildNeedTfmMap(ordered);
-            var prepared = await PrepareProjectsAsync(solution, ordered, workspaceProperties, forceTargets: inject, needTfmByProject, cancellationToken).ConfigureAwait(false);
+            var prepared = await PrepareProjectsAsync(solution, ordered, workspaceProperties, forceTargets: inject, needTfmByProject, ProcessRunner.FolderOf(targetFile), cancellationToken).ConfigureAwait(false);
             var findings = new List<ReportFinding>();
             var analyzedProjects = new SortedSet<string>(StringComparer.Ordinal);
             var unreported = new SortedDictionary<string, UnreportedGuards>(StringComparer.Ordinal);
@@ -394,6 +394,7 @@ namespace UnnecessaryGuardGuard.Cli
             IReadOnlyDictionary<string, string> workspaceProperties,
             bool forceTargets,
             IReadOnlyDictionary<ProjectId, bool>? needTfmByProject,
+            string givenFolder,
             CancellationToken cancellationToken)
         {
             var configTasks = ordered
@@ -403,7 +404,7 @@ namespace UnnecessaryGuardGuard.Cli
             var loadedConfigs = (await Task.WhenAll(configTasks).ConfigureAwait(false))
                 .ToDictionary(item => item.Id, item => item.Configs);
 
-            var queriedByFile = await LoadMissingBuildPropertiesAsync(ordered, loadedConfigs, workspaceProperties, needTfmByProject, cancellationToken).ConfigureAwait(false);
+            var queriedByFile = await LoadMissingBuildPropertiesAsync(ordered, loadedConfigs, workspaceProperties, needTfmByProject, givenFolder, cancellationToken).ConfigureAwait(false);
 
             var compilations = new Dictionary<ProjectId, Compilation>();
             var prepared = new Dictionary<ProjectId, PreparedWorkspaceProject>();
@@ -425,6 +426,7 @@ namespace UnnecessaryGuardGuard.Cli
                     needTfm,
                     loadedConfigs[project.Id],
                     queried,
+                    givenFolder,
                     cancellationToken).ConfigureAwait(false);
                 if (ready is null)
                 {
@@ -443,6 +445,7 @@ namespace UnnecessaryGuardGuard.Cli
             Dictionary<ProjectId, AnalyzerConfigSet> loadedConfigs,
             IReadOnlyDictionary<string, string> workspaceProperties,
             IReadOnlyDictionary<ProjectId, bool>? needTfmByProject,
+            string givenFolder,
             CancellationToken cancellationToken)
         {
             var propertyFiles = new HashSet<string>(StringComparer.Ordinal);
@@ -462,7 +465,7 @@ namespace UnnecessaryGuardGuard.Cli
             }
 
             var propertyTasks = propertyFiles
-                .Select(async file => (File: file, Properties: await ReadMsBuildPropertiesAsync(file, workspaceProperties, cancellationToken).ConfigureAwait(false)))
+                .Select(async file => (File: file, Properties: await ReadMsBuildPropertiesAsync(file, workspaceProperties, givenFolder, cancellationToken).ConfigureAwait(false)))
                 .ToArray();
             return (await Task.WhenAll(propertyTasks).ConfigureAwait(false))
                 .ToDictionary(item => item.File, item => item.Properties, StringComparer.Ordinal);
@@ -476,7 +479,7 @@ namespace UnnecessaryGuardGuard.Cli
             bool forceTargets,
             bool needTfm,
             CancellationToken cancellationToken) =>
-            PrepareProjectCoreAsync(project, solution, compilations, workspaceProperties, forceTargets, needTfm, preloadedConfigs: null, preloadedProperties: null, cancellationToken);
+            PrepareProjectCoreAsync(project, solution, compilations, workspaceProperties, forceTargets, needTfm, preloadedConfigs: null, preloadedProperties: null, solution.FilePath is { } solutionFile ? ProcessRunner.FolderOf(solutionFile) : null, cancellationToken);
 
         private static async Task<PreparedWorkspaceProject?> PrepareProjectCoreAsync(
             Project project,
@@ -487,6 +490,7 @@ namespace UnnecessaryGuardGuard.Cli
             bool needTfm,
             AnalyzerConfigSet? preloadedConfigs,
             ImmutableDictionary<string, string>? preloadedProperties,
+            string? queryFolder,
             CancellationToken cancellationToken)
         {
             if (project.FilePath is not { } projectFile
@@ -497,7 +501,7 @@ namespace UnnecessaryGuardGuard.Cli
 
             var configs = preloadedConfigs ?? await LoadConfigSetAsync(project, cancellationToken).ConfigureAwait(false);
             var hasGeneratedConfig = HasTargetsVersion(configs);
-            var (overlays, tfm) = await BuildOverlaysAsync(project, solution, configs, workspaceProperties, forceTargets, needTfm, preloadedProperties, cancellationToken).ConfigureAwait(false);
+            var (overlays, tfm) = await BuildOverlaysAsync(project, solution, configs, workspaceProperties, forceTargets, needTfm, preloadedProperties, queryFolder, cancellationToken).ConfigureAwait(false);
             var compilation = WithWorkspaceReferences(rawCompilation, project, compilations);
             if (compilation.Options.SyntaxTreeOptionsProvider is null)
             {
@@ -586,6 +590,7 @@ namespace UnnecessaryGuardGuard.Cli
             bool forceTargets,
             bool needTfm,
             ImmutableDictionary<string, string>? preloadedProperties,
+            string? queryFolder,
             CancellationToken cancellationToken)
         {
             var baseGlobal = configs.GlobalConfigOptions.AnalyzerOptions;
@@ -595,7 +600,7 @@ namespace UnnecessaryGuardGuard.Cli
 
             if ((!hasTargets || needTfm) && project.FilePath is { } projectFile)
             {
-                var queried = preloadedProperties ?? await ReadMsBuildPropertiesAsync(projectFile, workspaceProperties, cancellationToken).ConfigureAwait(false);
+                var queried = preloadedProperties ?? await ReadMsBuildPropertiesAsync(projectFile, workspaceProperties, queryFolder, cancellationToken).ConfigureAwait(false);
                 queried.TryGetValue("TargetFramework", out var readTfm);
                 tfm = readTfm ?? string.Empty;
                 CopyProperty(queried, "UnnecessaryGuardGuardTargets", BuildProperties.TargetsVersionKey, builder);
@@ -667,6 +672,7 @@ namespace UnnecessaryGuardGuard.Cli
         private static async Task<ImmutableDictionary<string, string>> ReadMsBuildPropertiesAsync(
             string projectPath,
             IReadOnlyDictionary<string, string> workspaceProperties,
+            string? queryFolder,
             CancellationToken cancellationToken)
         {
             var args = new List<string> { "msbuild", projectPath, "-nologo" };
@@ -677,7 +683,7 @@ namespace UnnecessaryGuardGuard.Cli
 
             args.AddRange(PropertyArgs);
             using var text = new StringWriter(CultureInfo.InvariantCulture);
-            var exitCode = await ProcessRunner.RunAsync("dotnet", args, text, cancellationToken).ConfigureAwait(false);
+            var exitCode = await ProcessRunner.RunAsync("dotnet", args, text, cancellationToken, workingDirectory: queryFolder).ConfigureAwait(false);
             return PropertiesOfQuery(projectPath, exitCode, text.ToString());
         }
 

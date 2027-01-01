@@ -272,7 +272,7 @@ namespace UnnecessaryGuardGuard.Cli
             // The variable is for the build's own children (a project that runs another dotnet build); the build's projects get it as the property =0 (BuildArguments).
             var childEnvironment = new Dictionary<string, string>(StringComparer.Ordinal) { [WorkspaceReport.ChildExecSkipVariable] = "1" };
             using var log = new StreamWriter(logFile, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            return await ProcessRunner.RunAsync("dotnet", BuildArguments(fullPath, targetsFile, inject), log, cancellationToken, childEnvironment).ConfigureAwait(false);
+            return await ProcessRunner.RunAsync("dotnet", BuildArguments(fullPath, targetsFile, inject), log, cancellationToken, childEnvironment, ProcessRunner.FolderOf(fullPath)).ConfigureAwait(false);
         }
 
         private static async Task<(WorkspaceAnalysisResult? Result, string? Problem)> TryAnalyzeWorkspaceAsync(

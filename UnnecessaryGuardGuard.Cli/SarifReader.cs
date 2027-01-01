@@ -183,6 +183,12 @@ namespace UnnecessaryGuardGuard.Cli
                 return null;
             }
 
+            // The compiler writes a diagnostic's own properties one level down, under customProperties.
+            if (properties.TryGetProperty("customProperties", out var custom) && custom.ValueKind == JsonValueKind.Object)
+            {
+                properties = custom;
+            }
+
             if (!TryReadCount(properties, DiagnosticProperties.UnreportedCoalesceDefaults, out var coalesce)
                 || !TryReadCount(properties, DiagnosticProperties.UnreportedConditionalAccesses, out var access)
                 || !TryReadCount(properties, DiagnosticProperties.UnreportedWhereCalls, out var where)
