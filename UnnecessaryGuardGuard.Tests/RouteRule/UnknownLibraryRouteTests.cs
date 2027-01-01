@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading.Tasks;
 using UnnecessaryGuardGuard.Tests.Harness;
@@ -165,7 +166,9 @@ namespace UnnecessaryGuardGuard.Tests.RouteRule
             var library = await AnalyzerHarness.RunAsync(options, null, Code("new ThirdParty.Yaml.Deserializer().Deserialize<Settings>(text);")).ConfigureAwait(true);
             string Describe(System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.Diagnostic> all) =>
                 string.Join("\n", all.Select(d => d.Id + " " + d.Severity + " " + d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
-            Assert.Equal(Describe(framework), Describe(library));
+            // JsonSerializer.Deserialize also gives null for the word null, which is its own finding and says nothing of the route.
+            Assert.Single(framework, d => string.Equals(d.Id, "UGG4002", StringComparison.Ordinal));
+            Assert.Equal(Describe(framework.Where(d => !string.Equals(d.Id, "UGG4002", StringComparison.Ordinal)).ToImmutableArray()), Describe(library));
         }
     }
 }
