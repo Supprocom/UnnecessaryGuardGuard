@@ -189,7 +189,7 @@ namespace UnnecessaryGuardGuard.Limits
                 || (UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsLibraryType(owner, "System.Threading.Tasks.Dataflow.DataflowBlockOptions")
                     && property.Name is "BoundedCapacity" or "MaxMessagesPerTask"));
 
-        private static bool DefinesReturnLiteral(IMethodSymbol method, long literalValue, Compilation compilation) =>
+        public static bool DefinesReturnLiteral(IMethodSymbol method, long literalValue, Compilation compilation) =>
             literalValue == Minus1Sentinel
             && method.ReturnType.SpecialType == SpecialType.System_Int32
             && EnumerateSelfAndBaseMethods(method, compilation)

@@ -93,9 +93,9 @@ namespace UnnecessaryGuardGuard.Limits
         public ConcurrentBag<(IMethodSymbol Method, Location At, string Text, IOperation Origin)> MethodReturnLiterals { get; } = new();
 
         /// <summary>
-        /// Sizes that are kept in a field or a get-only property, or returned, and count something else than bytes or bits: a site
-        /// once some use of what keeps them is a bound.
+        /// Numbers written in code that are kept in a field or a get-only property, returned, or handed on to a constructor's
+        /// parameter: a site once some use of what keeps them is a bound.
         /// </summary>
-        public ConcurrentBag<(ISymbol Holder, Location At, string Text, IOperation Origin)> KeptSizes { get; } = new();
+        public ConcurrentBag<(ISymbol Holder, Location At, string Text, IOperation Origin)> KeptNumbers { get; } = new();
     }
 }

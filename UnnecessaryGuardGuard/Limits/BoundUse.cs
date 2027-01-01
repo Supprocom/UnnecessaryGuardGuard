@@ -723,19 +723,26 @@ namespace UnnecessaryGuardGuard.Limits
                 return false;
             }
 
-            return UsesOf(held).Any(use => use.Node.Parent switch
-            {
-                PrefixUnaryExpressionSyntax step => step.IsKind(SyntaxKind.PreIncrementExpression) || step.IsKind(SyntaxKind.PreDecrementExpression),
-                PostfixUnaryExpressionSyntax step => step.IsKind(SyntaxKind.PostIncrementExpression) || step.IsKind(SyntaxKind.PostDecrementExpression),
-                AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Left, use.Node) =>
-                    !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && !assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)
-                    || assignment.Right.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name =>
-                        SymbolEqualityComparer.Default.Equals(use.Model.GetSymbolInfo(name).Symbol, held)),
-                BinaryExpressionSyntax sum when sum.IsKind(SyntaxKind.AddExpression) || sum.IsKind(SyntaxKind.SubtractExpression) =>
-                    use.Model.GetConstantValue(ReferenceEquals(sum.Left, use.Node) ? sum.Right : sum.Left).HasValue,
-                _ => false,
-            });
+            return UsesOf(held).Any(use => IsStep(use.Node, use.Model, held)
+                || (use.Node.Parent is BinaryExpressionSyntax sum
+                    && (sum.IsKind(SyntaxKind.AddExpression) || sum.IsKind(SyntaxKind.SubtractExpression))
+                    && use.Model.GetConstantValue(ReferenceEquals(sum.Left, use.Node) ? sum.Right : sum.Left).HasValue));
         }
+
+        /// <summary>Whether some code counts the value up or down: it is stepped, passed by ref, or written from its own old value.</summary>
+        public bool IsStepped(ISymbol held) => UsesOf(held.OriginalDefinition).Any(use => IsStep(use.Node, use.Model, held.OriginalDefinition));
+
+        private static bool IsStep(SyntaxNode node, SemanticModel model, ISymbol held) => node.Parent switch
+        {
+            PrefixUnaryExpressionSyntax step => step.IsKind(SyntaxKind.PreIncrementExpression) || step.IsKind(SyntaxKind.PreDecrementExpression),
+            PostfixUnaryExpressionSyntax step => step.IsKind(SyntaxKind.PostIncrementExpression) || step.IsKind(SyntaxKind.PostDecrementExpression),
+            ArgumentSyntax argument => argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword),
+            AssignmentExpressionSyntax assignment when ReferenceEquals(assignment.Left, node) =>
+                !assignment.IsKind(SyntaxKind.SimpleAssignmentExpression) && !assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)
+                || assignment.Right.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name =>
+                    SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, held.OriginalDefinition)),
+            _ => false,
+        };
 
         // A member that nothing outside the assembly sees, that is compared for equality with a named constant and of which every
         // read is known to be harmless. Its own uses then decide whether something bounds.
@@ -987,7 +994,7 @@ namespace UnnecessaryGuardGuard.Limits
                 _ => false,
             };
 
-        private static bool CanOtherCodeSetLater(ISymbol target) =>
+        internal static bool CanOtherCodeSetLater(ISymbol target) =>
             target switch
             {
                 IFieldSymbol field => !field.IsConst && !field.IsReadOnly && !IsEffectivelyPrivate(field),

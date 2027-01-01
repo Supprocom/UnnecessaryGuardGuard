@@ -628,8 +628,10 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // The owner's sentence for a bound that has a moment at which it is reached; a bound with none keeps the other one.
-        private string BoundMessage(Location at, string position, string phrase) =>
-            _traced.Of(at) == LimitReach.Silent
+        private string BoundMessage(Location at, string position, string phrase) => BoundMessage(_traced.Of(at), position, phrase);
+
+        private static string BoundMessage(LimitReach reach, string position, string phrase) =>
+            reach == LimitReach.Silent
                 ? string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}, and nothing records when it's reached. Take it from configuration, write it as its source, or throw or log when it's reached. Only if it really can't be any of these, explain it with '// UGG override: UGG7001' and Why:.", position, phrase)
                 : string.Format(CultureInfo.InvariantCulture, "This {0} bound is {1}. Take it from configuration, or write it as its source. Only if it really can't be either, explain it with '// UGG override: UGG7001' and Why:.", position, phrase);
 
@@ -763,7 +765,7 @@ namespace UnnecessaryGuardGuard.Limits
         {
             ReportPropertyInitializers();
             ReportMethodReturnLiterals();
-            ReportKeptSizes();
+            ReportKeptNumbers();
         }
 
         private void ReportPropertyInitializers()
@@ -834,21 +836,48 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        private void ReportKeptSizes()
+        private void ReportKeptNumbers()
         {
-            foreach (var (holder, at, text, origin) in _store.KeptSizes.OrderBy(entry => Order(entry.At)))
+            // A number handed on to a constructor is kept where that constructor keeps the parameter.
+            var keptIn = _store.CtorMemberAssignments.ToLookup<(ISymbol Member, IParameterSymbol Parameter), ISymbol, ISymbol>(
+                pair => pair.Parameter, pair => pair.Member, SymbolEqualityComparer.Default);
+            foreach (var (kept, at, text, origin) in _store.KeptNumbers.OrderBy(entry => Order(entry.At)))
             {
-                if (ConfigurationTypes.IsMemberOf(holder, _state.ConfigurationTypes)
-                    || _boundUse.Of(holder) != BoundKind.Bound
-                    || IsReportedAtDeclaration(origin))
+                var holders = kept is IParameterSymbol ? keptIn[kept] : new[] { kept };
+                var holder = holders.OrderBy(member => member.ToDisplayString(), StringComparer.Ordinal).FirstOrDefault(member => IsKeptBound(member, origin));
+                if (holder is null || HasOtherLimitFinding(at) || IsReportedAtDeclaration(origin))
                 {
                     continue;
                 }
 
+                if (kept is IParameterSymbol parameter
+                    && Literals.IntegerValue(origin) is { } passed
+                    && IsDotNetDefinedForParameters(ImmutableArray.Create(parameter), passed))
+                {
+                    NoteDotNetValue(origin);
+                    continue;
+                }
+
+                var reach = _traced.OfHeld(holder);
+                if (reach == LimitReach.Traced)
+                {
+                    _tracedLiteralLocations.Add(at);
+                    continue;
+                }
+
                 var phrase = Literals.NounPhrase(origin, text, _store.LiteralFields);
-                Emit(UggDescriptors.LiteralBound, at, BoundMessage(at, _boundUse.PositionOf(holder), phrase), origin: origin);
+                Emit(UggDescriptors.LiteralBound, at, BoundMessage(reach, _boundUse.PositionOf(holder), phrase), origin: origin);
             }
         }
+
+        // Code outside may set a mutable field or a settable property, so a number there is a default, as a settable property's
+        // initializer is; a size is reported there too. A member that is counted up or down holds a count and no limit.
+        private bool IsKeptBound(ISymbol holder, IOperation origin) =>
+            !ConfigurationTypes.IsMemberOf(holder, _state.ConfigurationTypes)
+            && !(holder is IPropertySymbol property && _limitProperties.Contains(property))
+            && (!BoundUse.CanOtherCodeSetLater(holder) || SizeofBound.FixedSizes(origin).Any())
+            && _boundUse.Of(holder) == BoundKind.Bound
+            && !_boundUse.IsStepped(holder);
 
         private void NoteDotNetValue(IOperation? origin)
         {

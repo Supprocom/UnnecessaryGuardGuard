@@ -68,6 +68,9 @@ namespace UnnecessaryGuardGuard.Limits
             return operation is null ? LimitReach.NoMoment : UseOf(operation, anyPlace);
         }
 
+        /// <summary>The limit that <paramref name="holder"/> keeps or returns: what the code does at the uses of it that bound.</summary>
+        public LimitReach OfHeld(ISymbol holder) => OfBoundUses(holder);
+
         private static ISymbol? ConstantDeclaredAt(SyntaxNode node, SemanticModel model)
         {
             // The finding of a constant stands on its name, which is the declarator itself; a literal further in is its own use.
@@ -123,6 +126,12 @@ namespace UnnecessaryGuardGuard.Limits
                 if (SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol?.OriginalDefinition, symbol))
                 {
                     SyntaxNode node = name.Parent is MemberAccessExpressionSyntax access && ReferenceEquals(access.Name, name) ? access : name;
+                    // A method's value is used where it is called.
+                    if (symbol is IMethodSymbol && node.Parent is InvocationExpressionSyntax call && ReferenceEquals(call.Expression, node))
+                    {
+                        node = call;
+                    }
+
                     if (model.GetOperation(node) is { } use)
                     {
                         yield return (use, name, model);
