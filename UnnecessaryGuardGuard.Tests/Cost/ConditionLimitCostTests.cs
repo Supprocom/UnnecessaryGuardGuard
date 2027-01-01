@@ -3,7 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
-using UnnecessaryGuardGuard.Limits;
+using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Tests.Harness;
 using Xunit;
 
@@ -50,14 +50,14 @@ namespace UnnecessaryGuardGuard.Tests.Cost
             }
 
             Action<IOperation> counter = Count;
-            TracedLimits.Reading += counter;
+            WalkMeter.Reading += counter;
             try
             {
                 _ = await AnalyzerHarness.RunOnAsync(compilation, options, new UggAnalyzer()).ConfigureAwait(true);
             }
             finally
             {
-                TracedLimits.Reading -= counter;
+                WalkMeter.Reading -= counter;
             }
 
             return reads;

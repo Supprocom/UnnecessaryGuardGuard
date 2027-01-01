@@ -725,7 +725,7 @@ namespace UnnecessaryGuardGuard.Guards
             var truths = new Dictionary<IOperation, bool?>(OperationReferenceComparer.Instance);
             for (var index = parts.Count - 1; index >= 0; index--)
             {
-                Limits.TracedLimits.Reading?.Invoke(parts[index]);
+                WalkMeter.Reading?.Invoke(parts[index]);
                 truths[parts[index]] = TruthOfPart(parts[index], truths);
             }
 

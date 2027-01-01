@@ -529,7 +529,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private bool ReadsCarried(IConditionalOperation conditional, bool arm)
         {
-            Reading?.Invoke(conditional);
+            WalkMeter.Reading?.Invoke(conditional);
             if ((arm ? conditional.WhenTrue : conditional.WhenFalse) is not { } branch)
             {
                 return false;

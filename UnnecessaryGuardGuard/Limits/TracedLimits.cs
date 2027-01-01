@@ -37,9 +37,6 @@ namespace UnnecessaryGuardGuard.Limits
         // In the order written, with where each starts.
         private readonly Dictionary<IOperation, (ImmutableArray<IOperation> Nodes, ImmutableArray<int> Starts)> _changers = new();
 
-        // A test sets this to count what is read for the limits of a condition.
-        internal static Action<IOperation>? Reading;
-
         public TracedLimits(UggCompilationState state, LimitsStore store)
         {
             _state = state;
@@ -498,7 +495,7 @@ namespace UnnecessaryGuardGuard.Limits
                 found = root.DescendantsAndSelf()
                     .Where(node =>
                     {
-                        Reading?.Invoke(node);
+                        WalkMeter.Reading?.Invoke(node);
                         return node is IIncrementOrDecrementOperation or ICompoundAssignmentOperation;
                     })
                     .ToImmutableArray();
@@ -571,7 +568,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private bool ReadsTracedBranch(IConditionalOperation conditional, bool conditionIs)
         {
-            Reading?.Invoke(conditional);
+            WalkMeter.Reading?.Invoke(conditional);
             if ((conditionIs ? conditional.WhenTrue : conditional.WhenFalse) is { } arm)
             {
                 return Traces(ImmutableArray.Create(conditionIs ? PastRepeats(conditional, arm) : arm));
@@ -905,7 +902,7 @@ namespace UnnecessaryGuardGuard.Limits
                 var nodes = root.DescendantsAndSelf()
                     .Where(node =>
                     {
-                        Reading?.Invoke(node);
+                        WalkMeter.Reading?.Invoke(node);
                         return MayChange(node);
                     })
                     .OrderBy(node => node.Syntax.SpanStart)
