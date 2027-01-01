@@ -293,8 +293,8 @@ namespace UnnecessaryGuardGuard.Limits
             }
         }
 
-        // A size that is kept or returned is used where what keeps it is read. A size about bytes or bits is the source of the value.
-        private void KeptSize(IOperation operation, ISymbol owner)
+        // A number written in code that is kept or returned is used where what keeps it is read.
+        private void KeptNumber(IOperation operation, ISymbol owner)
         {
             (ISymbol? holder, IOperation? value) = operation switch
             {
@@ -305,18 +305,52 @@ namespace UnnecessaryGuardGuard.Limits
                 IReturnOperation { Kind: OperationKind.Return, ReturnedValue: { } returned } => (ReturnedBy(operation, owner), returned),
                 _ => (default(ISymbol), default(IOperation)),
             };
-            if (holder is null
-                || value is null
-                || !IsNumberLike(value)
-                || !SizeofBound.IsFixed(value)
-                || !SizeofBound.FixedSizes(value).Any()
-                || Literals.ContainsNamedSource(value, _state.Compilation))
+            if (holder is not null && value is not null)
+            {
+                RecordKeptNumber(holder, value);
+            }
+        }
+
+        // What a constructor hands on by ": this(..)" or ": base(..)" is kept where that constructor keeps its parameter.
+        private void HandedOnNumbers(IInvocationOperation invocation)
+        {
+            if (invocation.TargetMethod.MethodKind != MethodKind.Constructor)
             {
                 return;
             }
 
+            foreach (var argument in invocation.Arguments)
+            {
+                if (argument.Parameter is { } parameter && argument.ArgumentKind != ArgumentKind.DefaultValue)
+                {
+                    RecordKeptNumber(parameter, argument.Value);
+                }
+            }
+        }
+
+        // A size about bytes or bits is the source of the value; any other number is one somebody chose, as a constant's is.
+        private void RecordKeptNumber(ISymbol holder, IOperation value)
+        {
+            var number = ValidityTests.StripConversions(value) ?? value;
+            var isSize = SizeofBound.IsFixed(value)
+                && SizeofBound.FixedSizes(value).Any()
+                && !Literals.ContainsNamedSource(value, _state.Compilation);
+            if (!IsNumberLike(number)
+                || (!isSize && (Literals.IsZero(number) || !ContainsLiteralOrBareSize(number) || !IsLiteralInitializer(number))))
+            {
+                return;
+            }
+
+            if (holder is IMethodSymbol method
+                && Literals.IntegerValue(number) is { } returned
+                && DotNetMeaning.DefinesReturnLiteral(method, returned, _state.Compilation))
+            {
+                _store.DotNetValues.Add(value);
+                return;
+            }
+
             var text = ConstantReads.DisplayOfOperationConstant(value) ?? value.Syntax.ToString();
-            _store.KeptSizes.Add((holder.OriginalDefinition, value.Syntax.GetLocation(), text, value));
+            _store.KeptNumbers.Add((holder.OriginalDefinition, value.Syntax.GetLocation(), text, value));
         }
 
         // A field, or a property only its constructor sets.
@@ -368,7 +402,7 @@ namespace UnnecessaryGuardGuard.Limits
         private void VisitMutation(IOperation operation, ValueFlow flow, ISymbol owner)
         {
             RecordLaterWrite(operation, owner);
-            KeptSize(operation, owner);
+            KeptNumber(operation, owner);
             switch (operation)
             {
                 case IConditionalOperation { Syntax: IfStatementSyntax } stored:
@@ -903,6 +937,7 @@ namespace UnnecessaryGuardGuard.Limits
 
         private void VisitInvocation(IInvocationOperation invocation, IOperation root, ValueFlow flow, ISymbol owner)
         {
+            HandedOnNumbers(invocation);
             RecordCall(owner, invocation);
             RecordDepthEdges(invocation);
             RecursionBound(invocation, flow);
