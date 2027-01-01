@@ -222,7 +222,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             }
 
             if (asked >= FullLanePrograms
-                && tally.RowsBelow(MinimumProgramsPerRow).Where(row => !RowCoverageTests.StandaloneCoveredRows.ContainsKey(row)).ToList() is { Count: > 0 } below)
+                && tally.RowsBelow(MinimumProgramsPerRow).ToList() is { Count: > 0 } below)
             {
                 return string.Create(CultureInfo.InvariantCulture, $"{below.Count} catalog row(s) have fewer than {MinimumProgramsPerRow} programs in {asked}: {string.Join(", ", below)}.");
             }
@@ -402,7 +402,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 return null;
             }
 
-            round.Facts = new Lazy<FullFacts>(() => new FullFacts(AnalyzerHarness.Compile(HarnessOptions.Default, source)));
+            round.Facts = new Lazy<FullFacts>(() => new FullFacts(AnalyzerHarness.Compile(GeneratedLibraries.Options, source)));
 
             // Load the instrumented original so PairedCheck records which guards ran; let the compilation and full diagnostic list go out of scope before executing paired variants.
             LoadedProgram original = LoadedProgram.Load(ProgramRenderer.RenderBatch(batch, new List<PartSpan>(), null, round.Removed, instrument: true));
@@ -436,7 +436,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
         private static async Task<(CSharpCompilation Compilation, List<Diagnostic> Diagnostics)> AnalyzeAsync(string source, List<ProgramSpan> programSpans)
         {
-            CSharpCompilation compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
+            CSharpCompilation compilation = AnalyzerHarness.Compile(GeneratedLibraries.Options, source);
             if (!programSpans.Any(span => span.Program.Packable))
             {
                 ImmutableArray<Diagnostic> only = await RunOnCompilationAsync(compilation, HarnessOptions.Default).ConfigureAwait(false);

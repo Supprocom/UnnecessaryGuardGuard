@@ -53,7 +53,7 @@ namespace UnnecessaryGuardGuard.Tests.ClassOne
             int addedContracts = 0;
             foreach (string source in Corpus())
             {
-                CSharpCompilation compilation = AnalyzerHarness.Compile(HarnessOptions.Default, source);
+                CSharpCompilation compilation = AnalyzerHarness.Compile(GeneratedLibraries.Options, source);
                 var fullDiagnostics = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, new UggAnalyzer()).ConfigureAwait(true);
                 var cutDiagnostics = await AnalyzerHarness.RunOnAsync(compilation, HarnessOptions.Default, cutAnalyzer).ConfigureAwait(true);
 

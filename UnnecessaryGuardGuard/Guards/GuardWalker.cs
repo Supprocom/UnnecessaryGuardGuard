@@ -571,7 +571,7 @@ namespace UnnecessaryGuardGuard.Guards
             {
                 // Owner, 20 Dec (via Overwatch 18:59Z): "no branching paths, no narrowing". What the skip bypasses only puts the element, or a projection of it, into the method's result.
                 // Owner, 20 Dec 21:05Z: such a method says what it picks in its documentation, which counts as the trace.
-                if (FilterDocumentation.Has(_containing))
+                if (FilterDocumentation.Has(_containing, _model.Compilation))
                 {
                     return false;
                 }
@@ -1535,7 +1535,7 @@ namespace UnnecessaryGuardGuard.Guards
             var region = BlockOperationsOf(conditional.WhenTrue);
             var handsAny = region.Any(statement => HandsInputOn(statement, conditional.Condition));
             var testsAmount = TestsTheAmountHandedOn(conditional.Condition, region);
-            if (testsAmount || (!handsAny && (FilterDocumentation.Has(_containing) || !BypassedOnlyFeedsResult(region))))
+            if (testsAmount || (!handsAny && (FilterDocumentation.Has(_containing, _model.Compilation) || !BypassedOnlyFeedsResult(region))))
             {
                 return;
             }
@@ -1711,7 +1711,7 @@ namespace UnnecessaryGuardGuard.Guards
                 && IsBareExitBranch(dropBranch)
                 && BypassedOnlyFeedsResult(region))
             {
-                if (!FilterDocumentation.Has(_containing))
+                if (!FilterDocumentation.Has(_containing, _model.Compilation))
                 {
                     VisitExitOnlySkip(conditional, ifStatement, thenExit, elseExit);
                 }
@@ -2980,7 +2980,7 @@ namespace UnnecessaryGuardGuard.Guards
             _loops = outer;
             var undocumentedOutputOnly = !handsOn
                 && (rejected is null || IsBareExitBranch(rejected))
-                && !FilterDocumentation.Has(_containing)
+                && !FilterDocumentation.Has(_containing, _model.Compilation)
                 && BypassedOnlyFeedsResult(loopBody);
             if (!handsOn && !undocumentedOutputOnly)
             {

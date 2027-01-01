@@ -117,7 +117,7 @@ namespace UnnecessaryGuardGuard.Guards
             // another writer. A setter that is some interface's also takes writes that don't name this property.
             private bool IsAutoProperty(IPropertySymbol property) =>
                 !property.IsAbstract && !property.IsVirtual && !property.IsOverride
-                && property.DeclaringSyntaxReferences.All(reference => !HasWrittenAccessor(reference.GetSyntax()))
+                && property.DeclarationsIn(_compilation).All(reference => !HasWrittenAccessor(reference.GetSyntax()))
                 && (property.SetMethod is not { } setter || !InterfaceImplementations.Includes(_compilation, setter))
                 && property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property));
 
@@ -147,11 +147,12 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             // The writes of a primary constructor's parameter are looked for in the part that declares it; another part may write it too.
-            private static bool IsPartialPrimaryConstructor(IMethodSymbol method) =>
-                method.ContainingType.DeclaringSyntaxReferences.Length > 1
-                && method.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax() is TypeDeclarationSyntax);
+            private bool IsPartialPrimaryConstructor(IMethodSymbol method) =>
+                method.ContainingType.DeclarationsIn(_compilation).Length > 1
+                && method.DeclarationsIn(_compilation).Any(reference => reference.GetSyntax() is TypeDeclarationSyntax);
 
-            // A field or property that code outside the compilation can reach may be given anything there.
+            // A field or property that code outside the compilation can reach may be given anything there, and one declared in a
+            // referenced assembly is written where this compilation can't look.
             private bool Member(ISymbol member)
             {
                 var definition = member.OriginalDefinition;
@@ -160,7 +161,10 @@ namespace UnnecessaryGuardGuard.Guards
                     return true;
                 }
 
-                return Callers.TryGetValue(_compilation, out var facts) && !facts.IsOpenToOutside(definition) && Variable(definition);
+                return definition.IsDeclaredIn(_compilation)
+                    && Callers.TryGetValue(_compilation, out var facts)
+                    && !facts.IsOpenToOutside(definition)
+                    && Variable(definition);
             }
 
             // The initializer of the declaration and every write.
@@ -172,7 +176,7 @@ namespace UnnecessaryGuardGuard.Guards
                 }
 
                 var initialized = symbol is ILocalSymbol;
-                foreach (var reference in symbol.DeclaringSyntaxReferences)
+                foreach (var reference in symbol.DeclarationsIn(_compilation))
                 {
                     var declaration = reference.GetSyntax();
 

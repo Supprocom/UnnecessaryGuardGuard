@@ -48,6 +48,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
             "outside-null", "outside-null",
             "always-true", "always-true", "private-state", "private-state", "caller-member", "caller-member", "default-arm", "default-arm",
             "silent-callee", "silent-callee", "half-relation", "half-relation", "shift-division", "shift-division",
+            "referenced-contract", "referenced-contract",
         };
 
         public ProgramSpec Next(string name, string type, int shape)
@@ -89,6 +90,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
                 33 => _missing.Members(name, type),
                 37 or 38 => _missing.OutsideNull(name, type),
                 >= 39 and <= 52 => BatchTwo(name, type, (shape - 39) / 2),
+                53 or 54 => _factSources.ReferencedContract(name, type),
                 _ => _missing.PatternsTests(name, type),
             };
             return ApplyCoverage(shape, spec);

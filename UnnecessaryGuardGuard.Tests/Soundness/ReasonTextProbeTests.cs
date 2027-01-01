@@ -191,7 +191,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         {
             var batchReasons = new ConcurrentQueue<ProofReason>();
             string source = ProgramRenderer.RenderBatch(batch, new List<PartSpan>());
-            var diagnostics = await AnalyzerHarness.RunAsync(HarnessOptions.Default, new UggAnalyzer(batchReasons.Enqueue), source).ConfigureAwait(false);
+            var diagnostics = await AnalyzerHarness.RunAsync(GeneratedLibraries.Options, new UggAnalyzer(batchReasons.Enqueue), source).ConfigureAwait(false);
 
             int nullnessTotal = 0;
             int nullnessCount = 0;

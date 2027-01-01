@@ -46,7 +46,7 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
         }
 
         public static LoadedProgram Load(string source) =>
-            Load(AnalyzerHarness.Compile(HarnessOptions.Default, source));
+            Load(AnalyzerHarness.Compile(GeneratedLibraries.Options, source));
 
         public static LoadedProgram Load(CSharpCompilation compilation)
         {
@@ -63,6 +63,12 @@ namespace UnnecessaryGuardGuard.Tests.Soundness
 
             stream.Position = 0;
             var context = new CollectibleContext();
+            foreach (byte[] image in GeneratedLibraries.Images)
+            {
+                using var library = new MemoryStream(image);
+                _ = context.LoadFromStream(library);
+            }
+
             Assembly assembly = context.LoadFromStream(stream);
             return new LoadedProgram(context, assembly.GetType("Generated") ?? throw new InvalidOperationException("No Generated class."));
         }
