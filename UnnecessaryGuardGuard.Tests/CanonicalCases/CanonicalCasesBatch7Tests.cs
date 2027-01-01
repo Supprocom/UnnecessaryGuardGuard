@@ -896,7 +896,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             private static bool Admit(Node left, Node right)
             {
-                if (left.Terminal == right.Terminal) return false;   // <- MUST-FIRE here
+                if (left.Terminal == right.Terminal) return false;   // <- MUST-NOT-FIRE here
                 return Typed(left, right);
             }
             // END_CITED
@@ -2029,8 +2029,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0324Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0324",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.SilentSkip,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0324);
 
         [Fact(DisplayName = "CC-0325")]

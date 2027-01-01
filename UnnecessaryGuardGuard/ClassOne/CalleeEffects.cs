@@ -533,6 +533,9 @@ namespace UnnecessaryGuardGuard.ClassOne
                     return true;
                 case IConditionalOperation:
                     return true;
+                // Reading an auto-property of the analysed code only reads its backing field.
+                case IPropertyReferenceOperation read when FactCalls.IsPlainAutoProperty(read.Property, compilation):
+                    return true;
                 case IPropertyReferenceOperation { Instance: IParameterReferenceOperation or ILocalReferenceOperation } property:
                     return property.Arguments.IsEmpty && IsLengthOfSpanOrArray(property.Property, compilation);
                 case IFieldReferenceOperation { Instance: IInstanceReferenceOperation }:

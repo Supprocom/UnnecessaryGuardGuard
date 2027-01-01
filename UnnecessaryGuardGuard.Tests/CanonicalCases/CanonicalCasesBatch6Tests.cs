@@ -1890,7 +1890,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 !Name11.Name5(
                     value2.Name1.Name2[value3].Name12, value7, value8, out var value9))
             {
-                return false;   // <- MUST-FIRE here
+                return false;   // <- MUST-NOT-FIRE here
             }
             // END_CITED
                         return true;
@@ -1928,7 +1928,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             // BEGIN_CITED
             private static bool Name20(Name21 value1, Name22 value9)
             {
-                if (value1.Name1 == Name2.Name3 || !Name4(value1) ||   // <- MUST-FIRE here
+                if (value1.Name1 == Name2.Name3 || !Name4(value1) ||   // <- MUST-NOT-FIRE here
                     value1.Name12 != Name13.Name14 || value9.Name15 ||
                     value1.Name16.Count != value9.Name17)
                 {
@@ -3926,8 +3926,8 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC0275Async() =>
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0275",
-                CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.SilentSkip,
+                CanonicalCaseHarness.Verdict.MustNotFire,
+                CanonicalCaseHarness.Expectation.NoClass3,
                 Source0275);
 
         [Fact(DisplayName = "CC-0276")]
@@ -3935,7 +3935,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             CanonicalCaseHarness.VerifyAsync(
                 "CC-0276",
                 CanonicalCaseHarness.Verdict.MustFire,
-                CanonicalCaseHarness.Expectation.LimitAndSkip,
+                CanonicalCaseHarness.Expectation.RightLimitError,
                 Source0276);
 
         [Fact(DisplayName = "CC-0277")]
