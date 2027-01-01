@@ -849,7 +849,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var own = false;
-            foreach (var inner in Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp)))
+            foreach (var inner in Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp) && !IsLeftOutCall(compilation, inner)))
             {
                 if (inner is IThrowOperation || (inner is IInvocationOperation helper && ThrowsByItself(compilation, helper)))
                 {
@@ -863,6 +863,9 @@ namespace UnnecessaryGuardGuard.Guards
 
             return (own, callees);
         }
+
+        private static bool IsLeftOutCall(Compilation compilation, IOperation node) =>
+            node is IInvocationOperation call && IsCompiledOut(compilation, call);
 
         private static bool ThrowsByItself(Compilation compilation, IInvocationOperation call) =>
             GuardWalker.IsThrowHelper(compilation, call) || GuardWalker.IsDoesNotReturn(compilation, call);
@@ -880,7 +883,7 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             var own = false;
-            foreach (var inner in Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp)))
+            foreach (var inner in Nodes(helperOp).Where(inner => !ReferenceEquals(inner, helperOp) && !IsLeftOutCall(compilation, inner)))
             {
                 if (inner is IThrowOperation || IsThrowing(compilation, inner))
                 {
@@ -943,6 +946,7 @@ namespace UnnecessaryGuardGuard.Guards
         private static HelperRead? ReadHelperChain(Compilation compilation, IOperation node)
         {
             if (node is not IInvocationOperation call
+                || IsCompiledOut(compilation, call)
                 || GuardWalker.IsThrowHelper(compilation, call)
                 || GuardWalker.IsDoesNotReturn(compilation, call))
             {
@@ -1179,6 +1183,11 @@ namespace UnnecessaryGuardGuard.Guards
 
         private static bool IsDiagnosticReportCore(Compilation compilation, IInvocationOperation call, OuterDescriptorState outerKind)
         {
+            if (IsCompiledOut(compilation, call))
+            {
+                return false;
+            }
+
             if (IsRoslynReport(compilation, call.TargetMethod))
             {
                 return !IsHiddenDiagnosticReport(compilation, call, outerKind);
@@ -1197,7 +1206,7 @@ namespace UnnecessaryGuardGuard.Guards
             var own = false;
             if (CanInspectHelperBody(compilation, method, out var helperBody) && helperBody is { } helperOp)
             {
-                foreach (var inner in Nodes(helperOp).OfType<IInvocationOperation>())
+                foreach (var inner in Nodes(helperOp).OfType<IInvocationOperation>().Where(inner => !IsCompiledOut(compilation, inner)))
                 {
                     if (IsRoslynReport(compilation, inner.TargetMethod))
                     {

@@ -24,8 +24,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class C
                 {
-                    private static void Use() { }
-                    private static void Run(TextWriter error, int x) { if (x < 0) { error.WriteLine(x); return; } Use(); }   // <- MUST-NOT-FIRE here
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
+                    private static void Run(TextWriter error, int x) { if (x < 0) { error.WriteLine(x); return; } Use(x); }   // <- MUST-NOT-FIRE here
                     public static void Start(int x, int y) { Run(Console.Error, x); Run(Console.Out, y); }
                 }
                 // END_CITED
@@ -48,8 +50,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class C
                 {
-                    private static void Use() { }
-                    private static void Run(TextWriter error, int x) { if (x < 0) { error.WriteLine(x); return; } Use(); }   // <- MUST-FIRE here
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
+                    private static void Run(TextWriter error, int x) { if (x < 0) { error.WriteLine(x); return; } Use(x); }   // <- MUST-FIRE here
                     public static void Start(int x, int y) { Run(Console.Error, x); Run(new StringWriter(), y); }
                 }
                 // END_CITED
@@ -72,8 +76,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class C
                 {
-                    private static void Use() { }
-                    public static void Run(TextWriter error, int x) { if (x < 0) { error.WriteLine(x); return; } Use(); }   // <- MUST-FIRE here
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
+                    public static void Run(TextWriter error, int x) { if (x < 0) { error.WriteLine(x); return; } Use(x); }   // <- MUST-FIRE here
                     public static void Start(int x) => Run(Console.Error, x);
                 }
                 // END_CITED
@@ -96,8 +102,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class C
                 {
-                    private static void Use() { }
-                    private static void Run(TextWriter error, int x) { if (x > 9) error = new StringWriter(); if (x < 0) { error.WriteLine(x); return; } Use(); }   // <- MUST-FIRE here
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
+                    private static void Run(TextWriter error, int x) { if (x > 9) error = new StringWriter(); if (x < 0) { error.WriteLine(x); return; } Use(x); }   // <- MUST-FIRE here
                     public static void Start(int x) => Run(Console.Error, x);
                 }
                 // END_CITED
@@ -120,10 +128,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class C
                 {
-                    private static void Use() { }
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
                     private static TextWriter? _log;
                     public static void On() => _log = Console.Out;
-                    public static void Run(int x) { if (x < 0) { _log?.WriteLine(x); return; } Use(); }   // <- MUST-FIRE here
+                    public static void Run(int x) { if (x < 0) { _log?.WriteLine(x); return; } Use(x); }   // <- MUST-FIRE here
                 }
                 // END_CITED
             }
@@ -145,8 +155,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 public static class C
                 {
                     private static int _skipped;
-                    private static void Use() { }
-                    public static void Run(int x) { if (x < 0) { _skipped++; return; } Use(); }   // <- MUST-NOT-FIRE here
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
+                    public static void Run(int x) { if (x < 0) { _skipped++; return; } Use(x); }   // <- MUST-NOT-FIRE here
                     public static void Show() => Take(_skipped);
                     private static void Take(int count) => Console.WriteLine(count);
                 }
@@ -170,9 +182,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 public static class C
                 {
                     private static int _skipped;
-                    private static void Use() { }
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
                     public static int Last;
-                    public static void Run(int x) { if (x < 0) { _skipped++; return; } Use(); }   // <- MUST-FIRE here
+                    public static void Run(int x) { if (x < 0) { _skipped++; return; } Use(x); }   // <- MUST-FIRE here
                     public static void Show() => Take(_skipped);
                     private static void Take(int count) => Last = count;
                 }
@@ -195,9 +209,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class C
                 {
-                    private static void Use() { }
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
                     private static void Check(int value) { if (value < 0) { throw new InvalidOperationException("low"); } }
-                    public static void Run(int x) { if (x < 0) { Check(x); return; } Use(); }   // <- MUST-NOT-FIRE here
+                    public static void Run(int x) { if (x < 0) { Check(x); return; } Use(x); }   // <- MUST-NOT-FIRE here
                 }
                 // END_CITED
             }
@@ -218,9 +234,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class C
                 {
-                    private static void Use() { }
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
                     private static void Check(int value) { if (value < -5) { throw new InvalidOperationException("low"); } }
-                    public static void Run(int x) { if (x < 0) { Check(x); return; } Use(); }   // <- MUST-FIRE here
+                    public static void Run(int x) { if (x < 0) { Check(x); return; } Use(x); }   // <- MUST-FIRE here
                 }
                 // END_CITED
             }
@@ -251,9 +269,11 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class C
                 {
-                    private static void Use() { }
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
                     [System.Diagnostics.Conditional("DEBUG")] private static void Check(int value) { if (value < 0) { throw new InvalidOperationException("low"); } }
-                    public static void Run(int x) { if (x < 0) { Check(x); return; } Use(); }   // <- MUST-FIRE here
+                    public static void Run(int x) { if (x < 0) { Check(x); return; } Use(x); }   // <- MUST-FIRE here
                 }
                 // END_CITED
             }
@@ -274,8 +294,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                 // BEGIN_CITED
                 public static class C
                 {
-                    private static void Use() { }
-                    public static void Run(int x) { if (x < 0) { System.Diagnostics.Debug.WriteLine(x); return; } Use(); }   // <- MUST-FIRE here
+                    private static int _total;
+                    private static void Use(int value) => _total += value;
+                    public static int Total => _total;
+                    public static void Run(int x) { if (x < 0) { System.Diagnostics.Debug.WriteLine(x); return; } Use(x); }   // <- MUST-FIRE here
                 }
                 // END_CITED
             }

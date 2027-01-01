@@ -41,7 +41,7 @@ namespace UnnecessaryGuardGuard.Guards
                 && new Search(compilation, neverNull: true).Always(accesses[0].Operation);
         }
 
-        private static bool IsTextWriterWrite(Compilation compilation, IMethodSymbol method)
+        internal static bool IsTextWriterWrite(Compilation compilation, IMethodSymbol method)
         {
             var slot = method;
             while (slot.OverriddenMethod is { } overridden)

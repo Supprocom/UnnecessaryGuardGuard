@@ -850,7 +850,8 @@ namespace UnnecessaryGuardGuard.Guards
                     continue;
                 }
 
-                if (outerHasOr && statement is IConditionalOperation { WhenFalse: null })
+                if ((outerHasOr && statement is IConditionalOperation { WhenFalse: null })
+                    || (statement is IExpressionStatementOperation said && HandlesNothing(compilation, outerConditional, said.Operation)))
                 {
                     continue;
                 }
@@ -858,7 +859,7 @@ namespace UnnecessaryGuardGuard.Guards
                 // A counter is a trace only where something prints, logs or throws on it, which the trace rule reads: it is no work here.
                 if (statement is IExpressionStatementOperation counted
                     && SiteColumnRules.IsCount(compilation, counted.Operation)
-                    && (returnsFromALoop || IsUnrecordedLocalCount(compilation, counted.Operation)))
+                    && (returnsFromALoop || IsUnrecordedLocalCount(compilation, counted.Operation) || IsUnrecordedStep(compilation, outerConditional, counted.Operation)))
                 {
                     continue;
                 }
@@ -879,6 +880,49 @@ namespace UnnecessaryGuardGuard.Guards
             }
 
             return false;
+        }
+
+        // A call that handles nothing of what is skipped: one left out of this build, or text handed to a writer that the bypassed code
+        // doesn't use. Whether that text is on record is the trace rule's question.
+        private static bool HandlesNothing(Compilation compilation, IConditionalOperation conditional, IOperation said)
+        {
+            var access = said as IConditionalAccessOperation;
+            if ((access is null ? said : access.WhenNotNull) is not IInvocationOperation call)
+            {
+                return false;
+            }
+
+            if (SiteColumnRules.IsCompiledOut(compilation, call))
+            {
+                return true;
+            }
+
+            if ((access is null ? call.Instance : access.Operation) is not { } writer
+                || !ConsoleWriters.IsTextWriterWrite(compilation, call.TargetMethod)
+                || call.Arguments.Any(argument => argument.Value.DescendantsAndSelf().Any(node => node is IInvocationOperation or IObjectCreationOperation or IAssignmentOperation or IIncrementOrDecrementOperation)))
+            {
+                return false;
+            }
+
+            var symbols = StateWrites.Referenced(writer).ToList();
+            return symbols.Count > 0 && !BypassedCodeUses(compilation, conditional, symbols);
+        }
+
+        // `_n++` on a field that nothing prints, logs or throws on, and that the bypassed code doesn't use either.
+        private static bool IsUnrecordedStep(Compilation compilation, IConditionalOperation conditional, IOperation operation) =>
+            operation is IIncrementOrDecrementOperation { Target: IFieldReferenceOperation counter }
+            && SiteColumnRules.CountNodeOutcome(compilation, operation).Level == LoudLevel.ProvenSilent
+            && !BypassedCodeUses(compilation, conditional, new List<ISymbol> { counter.Field });
+
+        // In the bypassed statements, or in the body of a method they call.
+        private static bool BypassedCodeUses(Compilation compilation, IConditionalOperation conditional, List<ISymbol> symbols)
+        {
+            var region = GuardWalker.RegionOf(conditional);
+            var called = region
+                .SelectMany(root => root.DescendantsAndSelf().OfType<IInvocationOperation>())
+                .Select(call => SiteColumnRules.CanInspectHelperBody(compilation, call.TargetMethod, out var body) ? body : null)
+                .OfType<IOperation>();
+            return region.Concat(called).Any(root => StateWrites.Referenced(root).Any(symbol => symbols.Contains(symbol, SymbolEqualityComparer.Default)));
         }
 
         private static bool IsUnrecordedLocalCount(Compilation compilation, IOperation operation) =>
