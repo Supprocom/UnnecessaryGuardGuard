@@ -75,7 +75,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             {
                 internal sealed class Mailbox
                 {
-                    private const int Capacity = int.MaxValue;
+                    private const int Capacity = 4096;
                     private readonly Queue<string> _queued = new();
 
                     // BEGIN_CITED

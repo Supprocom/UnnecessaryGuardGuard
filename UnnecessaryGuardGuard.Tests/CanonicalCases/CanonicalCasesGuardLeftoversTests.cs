@@ -27,9 +27,9 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                         {
                             return int.Parse(text, CultureInfo.InvariantCulture);
                         }
-                        catch (ArgumentNullException error) when (string.Equals(error.ParamName, "s", StringComparison.Ordinal))
+                        catch (ArgumentNullException error) when (string.Equals(error.ParamName, "s", StringComparison.Ordinal))   // <- MUST-FIRE here
                         {
-                            return -1;   // <- MUST-FIRE here
+                            return -1;
                         }
                     }
                 }
@@ -39,7 +39,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2735")]
         public Task CC2735Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2735", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentReject, Source2735);
+            CanonicalCaseHarness.VerifyAsync("CC-2735", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentReplace, Source2735);
 
         // CC-2935: CC-2735 with one fact changed: the filter hands the name to a set that keeps it, so it is no mere question.
         private const string Source2935 =
@@ -140,11 +140,12 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2936Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2936", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source2936);
 
-        // CC-2738: the field put back to 0 is printed elsewhere, but a 0 there says nothing of an average that was replaced.
+        // CC-2738: the field put back to 0 is printed elsewhere, but a 0 there says nothing of a reading that was missing.
         private const string Source2738 =
             """"
             #nullable enable
             using System;
+            using System.Collections.Generic;
 
             namespace CanonicalCase_2738
             {
@@ -157,20 +158,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     public void Count() => _streak++;
 
-                    public void Average(int total, int count)
+                    public void First(IReadOnlyList<int> readings)
                     {
-                        int average;
-                        if (count == 0)
+                        int first;
+                        if (readings.Count == 0)   // <- MUST-FIRE here
                         {
                             _streak = 0;
-                            average = 0;   // <- MUST-FIRE here
+                            first = 0;
                         }
                         else
                         {
-                            average = total / count;
+                            first = readings[0];
                         }
 
-                        Use(average);
+                        Use(first);
                     }
 
                     private static void Use(int value) => GC.KeepAlive(value);
@@ -188,6 +189,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
             """"
             #nullable enable
             using System;
+            using System.Collections.Generic;
 
             namespace CanonicalCase_2937
             {
@@ -200,20 +202,20 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
                     public void Count() => _streak++;
 
-                    public void Average(int total, int count)
+                    public void First(IReadOnlyList<int> readings)
                     {
-                        int average;
-                        if (count == 0)
+                        int first;
+                        if (readings.Count == 0)   // <- MUST-NOT-FIRE here
                         {
                             _streak++;
-                            average = 0;   // <- MUST-NOT-FIRE here
+                            first = 0;
                         }
                         else
                         {
-                            average = total / count;
+                            first = readings[0];
                         }
 
-                        Use(average);
+                        Use(first);
                     }
 
                     private static void Use(int value) => GC.KeepAlive(value);
@@ -226,7 +228,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         public Task CC2937Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2937", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoClass3AtAnySeverity, Source2937);
 
-        // CC-2740: the report is no part of the input, so publishing to it is lost where the walk ends.
+        // CC-2740: the report is no part of the input, so the end of the walk also passes over a call that is not about the node: nothing shows a loss, and an Information says so.
         private const string Source2740 =
             """"
             #nullable enable
@@ -263,7 +265,7 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
 
         [Fact(DisplayName = "CC-2740")]
         public Task CC2740Async() =>
-            CanonicalCaseHarness.VerifyAsync("CC-2740", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.SilentSkip, Source2740);
+            CanonicalCaseHarness.VerifyAsync("CC-2740", CanonicalCaseHarness.Verdict.MustFire, CanonicalCaseHarness.Expectation.InfoOnlyClass3, Source2740);
 
         // CC-2938: CC-2740 with one fact changed: what is published is the node, so where there is no node nothing is passed over.
         private const string Source2938 =

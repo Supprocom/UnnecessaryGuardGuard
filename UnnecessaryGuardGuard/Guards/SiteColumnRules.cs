@@ -1681,6 +1681,7 @@ namespace UnnecessaryGuardGuard.Guards
             if (followed.Level == CallSink.Every
                 || IsKnownLoggingApi(compilation, call)
                 || IsCompiledOut(compilation, call)
+                || IsOfDiagnostic(compilation, call)
                 || IsSdkOperationWalkerDispatch(compilation, method)
                 || HasInspectableBody(compilation, method))
             {

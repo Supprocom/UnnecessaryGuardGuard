@@ -307,7 +307,43 @@ namespace UnnecessaryGuardGuard.Limits
             };
             if (holder is not null && value is not null)
             {
-                RecordKeptNumber(holder, value);
+                RecordKeptNumber(holder, value, isOneOfSeveral: operation is IReturnOperation && !IsOnlyAnswer(operation, value));
+            }
+        }
+
+        // A method that returns this number whatever happens gives a fixed number. One that returns several tells its caller which of
+        // them holds (an order, a rank, a place or none, a status).
+        private static bool IsOnlyAnswer(IOperation returned, IOperation value)
+        {
+            var body = returned;
+            while (body.Parent is { } parent && body is not ILocalFunctionOperation)
+            {
+                body = parent;
+            }
+
+            return value.ConstantValue is { HasValue: true, Value: { } number }
+                && ReturnsOf(body).All(other => other.ReturnedValue?.ConstantValue is { HasValue: true, Value: { } also } && number.Equals(also));
+        }
+
+        // The returns of a body itself, without those of the functions inside it.
+        private static IEnumerable<IReturnOperation> ReturnsOf(IOperation body)
+        {
+            var pending = new Stack<IOperation>(body.ChildOperations);
+            while (pending.Count > 0)
+            {
+                var node = pending.Pop();
+                if (node is IReturnOperation { Kind: OperationKind.Return } exit)
+                {
+                    yield return exit;
+                }
+
+                if (node is not (IAnonymousFunctionOperation or ILocalFunctionOperation))
+                {
+                    foreach (var child in node.ChildOperations)
+                    {
+                        pending.Push(child);
+                    }
+                }
             }
         }
 
@@ -323,20 +359,20 @@ namespace UnnecessaryGuardGuard.Limits
             {
                 if (argument.Parameter is { } parameter && argument.ArgumentKind != ArgumentKind.DefaultValue)
                 {
-                    RecordKeptNumber(parameter, argument.Value);
+                    RecordKeptNumber(parameter, argument.Value, isOneOfSeveral: false);
                 }
             }
         }
 
         // A size about bytes or bits is the source of the value; any other number is one somebody chose, as a constant's is.
-        private void RecordKeptNumber(ISymbol holder, IOperation value)
+        private void RecordKeptNumber(ISymbol holder, IOperation value, bool isOneOfSeveral)
         {
             var number = ValidityTests.StripConversions(value) ?? value;
             var isSize = SizeofBound.IsFixed(value)
                 && SizeofBound.FixedSizes(value).Any()
                 && !Literals.ContainsNamedSource(value, _state.Compilation);
             if (!IsNumberLike(number)
-                || (!isSize && (Literals.IsZero(number) || !ContainsLiteralOrBareSize(number) || !IsLiteralInitializer(number))))
+                || (!isSize && (isOneOfSeveral || Literals.IsZero(number) || !ContainsLiteralOrBareSize(number) || !IsLiteralInitializer(number))))
             {
                 return;
             }
@@ -2451,6 +2487,11 @@ namespace UnnecessaryGuardGuard.Limits
                 var quantity = IsQuantity(value, guard.Operation);
                 if (bound is { IsLiteral: true, Origin: { } origin })
                 {
+                    if (!isEquality && IsOffsetOfMeasuredValue(value) && TryExtractCompositeLiteralBound(value, flow, out var offset))
+                    {
+                        AddCompositeBound(offset, position, guard.Location);
+                    }
+
                     var (zeroExempt, zeroUnproven) = ZeroBound(value, origin, isEquality, guard.Operation);
                     if (zeroExempt)
                     {

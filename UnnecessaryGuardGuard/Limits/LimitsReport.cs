@@ -841,10 +841,11 @@ namespace UnnecessaryGuardGuard.Limits
             // A number handed on to a constructor is kept where that constructor keeps the parameter.
             var keptIn = _store.CtorMemberAssignments.ToLookup<(ISymbol Member, IParameterSymbol Parameter), ISymbol, ISymbol>(
                 pair => pair.Parameter, pair => pair.Member, SymbolEqualityComparer.Default);
+            var laterWrites = _store.LaterWrites.ToLookup(write => write.Member, write => write.Value, SymbolEqualityComparer.Default);
             foreach (var (kept, at, text, origin) in _store.KeptNumbers.OrderBy(entry => Order(entry.At)))
             {
                 var holders = kept is IParameterSymbol ? keptIn[kept] : new[] { kept };
-                var holder = holders.OrderBy(member => member.ToDisplayString(), StringComparer.Ordinal).FirstOrDefault(member => IsKeptBound(member, origin));
+                var holder = holders.OrderBy(member => member.ToDisplayString(), StringComparer.Ordinal).FirstOrDefault(member => IsKeptBound(member, origin, laterWrites));
                 if (holder is null || HasOtherLimitFinding(at) || IsReportedAtDeclaration(origin))
                 {
                     continue;
@@ -871,13 +872,13 @@ namespace UnnecessaryGuardGuard.Limits
         }
 
         // Code outside may set a mutable field or a settable property, so a number there is a default, as a settable property's
-        // initializer is; a size is reported there too. A member that is counted up or down holds a count and no limit.
-        private bool IsKeptBound(ISymbol holder, IOperation origin) =>
+        // initializer is. A member that is written again after its object was made holds where the code has got to (a count, the last
+        // place, a state), and the number is where it starts. A size is one in every place.
+        private bool IsKeptBound(ISymbol holder, IOperation origin, ILookup<ISymbol, bool?> laterWrites) =>
             !ConfigurationTypes.IsMemberOf(holder, _state.ConfigurationTypes)
             && !(holder is IPropertySymbol property && _limitProperties.Contains(property))
-            && (!BoundUse.CanOtherCodeSetLater(holder) || SizeofBound.FixedSizes(origin).Any())
-            && _boundUse.Of(holder) == BoundKind.Bound
-            && !_boundUse.IsStepped(holder);
+            && (SizeofBound.FixedSizes(origin).Any() || (!BoundUse.CanOtherCodeSetLater(holder) && !laterWrites.Contains(holder)))
+            && _boundUse.Of(holder) == BoundKind.Bound;
 
         private void NoteDotNetValue(IOperation? origin)
         {

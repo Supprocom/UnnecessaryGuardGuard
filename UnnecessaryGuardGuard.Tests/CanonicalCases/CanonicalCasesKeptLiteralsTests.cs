@@ -314,5 +314,70 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
         [Fact(DisplayName = "CC-2955")]
         public Task CC2955Async() =>
             CanonicalCaseHarness.VerifyAsync("CC-2955", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2955);
+
+        // CC-2956: twin of CC-2947: the method returns one of several numbers, which tells the caller the order of the two.
+        private const string Source2956 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2956
+            {
+                // BEGIN_CITED
+                public static class Sorter
+                {
+                    private static int Compare(string a, string b)
+                    {
+                        if (a.Length == b.Length) return 0;
+                        if (a.Length > b.Length) return 1;   // <- MUST-NOT-FIRE here
+                        return -1;
+                    }
+
+                    public static void Sort(List<string> items)
+                    {
+                        for (var i = 1; i < items.Count; i++)
+                        {
+                            for (var j = i; j > 0 && Compare(items[j - 1], items[j]) > 0; j--)
+                            {
+                                (items[j - 1], items[j]) = (items[j], items[j - 1]);
+                            }
+                        }
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2956")]
+        public Task CC2956Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2956", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2956);
+
+        // CC-2957: twin of CC-2949: the field holds the last place taken, and the number is where it starts.
+        private const string Source2957 =
+            """"
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            namespace CanonicalCase_2957
+            {
+                // BEGIN_CITED
+                public sealed class Ordered
+                {
+                    private int _last = -1;   // <- MUST-NOT-FIRE here
+
+                    public bool Take(int place)
+                    {
+                        if (place <= _last) return false;
+                        _last = place;
+                        return true;
+                    }
+                }
+                // END_CITED
+            }
+            """";
+
+        [Fact(DisplayName = "CC-2957")]
+        public Task CC2957Async() =>
+            CanonicalCaseHarness.VerifyAsync("CC-2957", CanonicalCaseHarness.Verdict.MustNotFire, CanonicalCaseHarness.Expectation.NoLimit, Source2957);
     }
 }
