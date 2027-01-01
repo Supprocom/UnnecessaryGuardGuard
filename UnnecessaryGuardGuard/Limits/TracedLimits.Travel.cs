@@ -315,11 +315,12 @@ namespace UnnecessaryGuardGuard.Limits
             var told = false;
             for (var index = 0; index < members.Count; index++)
             {
-                if (CallsOf(members[index]) is not { Count: > 0 } calls)
+                if (CallsOf(members[index]) is not { } calls || (calls.Count == 0 && !LeftToUnseenCallers(members[index], signal)))
                 {
                     return false;
                 }
 
+                told |= calls.Count == 0;
                 foreach (var call in calls)
                 {
                     if (PassedOnBy(call) is { } next)
@@ -342,6 +343,13 @@ namespace UnnecessaryGuardGuard.Limits
 
             return told;
         }
+
+        // A message a packable library hands to callers this build doesn't have: what they do with it is unknown.
+        private bool LeftToUnseenCallers(IMethodSymbol method, Signal signal) =>
+            signal.Sign == Sign.Present
+            && method.ReturnType.SpecialType == SpecialType.System_String
+            && _state.Build.IsPackable
+            && FactContext.IsExternallyVisible(method);
 
         // The method that returns this call's answer unchanged, at once or through a local that is returned by the next statement and
         // used nowhere else; null when the answer is used in another way.
