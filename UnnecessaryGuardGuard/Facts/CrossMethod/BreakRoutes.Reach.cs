@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -160,7 +161,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
                 var types = new List<INamedTypeSymbol>(own.Types);
                 types.AddRange(DerivedFrom(named));
-                bool exposed = _isPackable && own.Types.Count > 0 && IsExternallyVisible(named);
+                bool exposed = _isPackable && own.Types.Count > 0 && GuardFinder.IsExternallyVisible(named);
                 return new TypeReach(types, exposed, unknown: false);
             }
 
@@ -218,19 +219,6 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 }
 
                 list.Add(type);
-            }
-
-            internal static bool IsExternallyVisible(INamedTypeSymbol type)
-            {
-                for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
-                {
-                    if (current.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Protected or Accessibility.ProtectedOrInternal))
-                    {
-                        return false;
-                    }
-                }
-
-                return true;
             }
 
             private static (MemberKinds Kinds, bool Plural) ApiOf(string method) =>
