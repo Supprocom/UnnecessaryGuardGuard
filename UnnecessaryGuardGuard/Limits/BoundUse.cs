@@ -484,8 +484,10 @@ namespace UnnecessaryGuardGuard.Limits
             return HasNonIdentityRead(target) ? Bound("default") : default;
         }
 
-        // A value handed to a constructor for a member is a limit where a use of the member bounds or decides something. It stays a
-        // default unless every read of the member is seen to calculate, hash or compare and nothing else.
+        // A value handed to a constructor for a member is a limit where a use of the member bounds or decides something: something is
+        // compared with it, counted up to it or sized by it. It stays a default unless every read of the member is seen to calculate,
+        // hash, compare or encode and nothing else, because where the value goes unseen (given to Console.WriteLine, say) UGG can't
+        // say that none of those happens to it.
         private BoundAnswer OfConstructedMember(ISymbol member, Walk walk, ref int cuts)
         {
             if (ConfigurationTypes.IsMemberOf(member, ConfigurationTypes.Of(_compilation)))
@@ -532,6 +534,8 @@ namespace UnnecessaryGuardGuard.Limits
                     return IsCalculationRead(binary, model, symbol, visited);
                 case PrefixUnaryExpressionSyntax prefix:
                     return IsCalculationRead(prefix, model, symbol, visited);
+                case ArgumentSyntax { Parent: TupleExpressionSyntax tuple }:
+                    return IsTupleCalculated(tuple, model, symbol, visited);
                 case ArgumentSyntax argument when !IsHarmlessRead(node, model, symbol):
                     return IsPassedToCalculation(argument, model, visited);
                 case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
@@ -550,12 +554,75 @@ namespace UnnecessaryGuardGuard.Limits
         private bool IsHeldToCalculate(ISymbol? holder, HashSet<ISymbol> visited) =>
             holder is not null && !holder.OriginalDefinition.DeclarationsIn(_compilation).IsEmpty && OnlyCalculates(holder, visited);
 
-        // Given to a parameter of the analysed code, and for a positional record to the property that it sets.
+        // A tuple holds its elements unchanged, so what is done with the tuple decides: an element that is read, a local it is taken
+        // apart into, and the same at every call where it is returned. Anything else hands the value on unseen.
+        private bool IsTupleCalculated(SyntaxNode tuple, SemanticModel model, ISymbol symbol, HashSet<ISymbol> visited)
+        {
+            var node = Read(tuple);
+            switch (node.Parent)
+            {
+                case ArgumentSyntax { Parent: TupleExpressionSyntax outer }:
+                    return IsTupleCalculated(outer, model, symbol, visited);
+                case MemberAccessExpressionSyntax access when ReferenceEquals(access.Expression, node):
+                    return IsCalculationRead(access, model, symbol, visited);
+                case BinaryExpressionSyntax binary when IsEquality(binary):
+                    return true;
+                case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax declarator }:
+                    return model.GetDeclaredSymbol(declarator) is ILocalSymbol local && IsEveryTupleCalculated(local, symbol, visited);
+                case AssignmentExpressionSyntax { Left: DeclarationExpressionSyntax { Designation: ParenthesizedVariableDesignationSyntax parts } }:
+                    return parts.Variables.All(part => part is DiscardDesignationSyntax || IsHeldToCalculate(model.GetDeclaredSymbol(part), visited));
+                case ReturnStatementSyntax:
+                case ArrowExpressionClauseSyntax:
+                    return model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol method && IsCalledOnlyByName(method)
+                        && IsEveryTupleCalculated(method, symbol, visited);
+                default:
+                    return false;
+            }
+        }
+
+        // Every local that holds the tuple, or every call that returns it.
+        private bool IsEveryTupleCalculated(ISymbol carrier, ISymbol symbol, HashSet<ISymbol> visited) =>
+            !visited.Add(carrier.OriginalDefinition)
+            || UsesOf(carrier.OriginalDefinition).All(use => TupleAt(use.Node, carrier) is { } tuple && IsTupleCalculated(tuple, use.Model, symbol, visited));
+
+        // A method named without being called goes where its calls aren't seen.
+        private static SyntaxNode? TupleAt(SyntaxNode use, ISymbol carrier)
+        {
+            if (carrier is not IMethodSymbol)
+            {
+                return use;
+            }
+
+            return use.Parent is InvocationExpressionSyntax call && ReferenceEquals(call.Expression, use) ? call : null;
+        }
+
+        // No call reaches it through a base type, an interface or an extension's receiver.
+        private static bool IsCalledOnlyByName(IMethodSymbol method) =>
+            method is
+            {
+                MethodKind: MethodKind.Ordinary or MethodKind.LocalFunction,
+                IsVirtual: false,
+                IsOverride: false,
+                IsAbstract: false,
+                IsExtensionMethod: false,
+            }
+            && !method.ContainingType.AllInterfaces
+                .SelectMany(contract => contract.GetMembers())
+                .Any(member => SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method));
+
+        // Given to a parameter of the analysed code, and for a positional record to the property that it sets; or written out as bytes.
         private bool IsPassedToCalculation(ArgumentSyntax argument, SemanticModel model, HashSet<ISymbol> visited) =>
             model.GetOperation(argument) is IArgumentOperation { Parameter: { } parameter }
-            && !parameter.ContainingSymbol.OriginalDefinition.DeclarationsIn(_compilation).IsEmpty
-            && OnlyCalculates(parameter, visited)
-            && (RecordPropertyOf(parameter.OriginalDefinition) is not { } property || OnlyCalculates(property, visited));
+            && (IsWrittenAsBytes(parameter)
+                || (!parameter.ContainingSymbol.OriginalDefinition.DeclarationsIn(_compilation).IsEmpty
+                    && OnlyCalculates(parameter, visited)
+                    && (RecordPropertyOf(parameter.OriginalDefinition) is not { } property || OnlyCalculates(property, visited))));
+
+        // The value that BinaryPrimitives puts into a span as its bytes: an encoding of the number, like a hash of it, where nothing
+        // is compared with it, counted up to it or sized by it.
+        private bool IsWrittenAsBytes(IParameterSymbol parameter) =>
+            parameter.Ordinal > 0
+            && UnnecessaryGuardGuard.Facts.Engine.WellKnown.IsType(parameter.ContainingSymbol.ContainingType, _compilation, "System.Buffers.Binary.BinaryPrimitives");
 
         private static bool IsBitwise(BinaryExpressionSyntax binary) =>
             binary.IsKind(SyntaxKind.ExclusiveOrExpression) || binary.IsKind(SyntaxKind.BitwiseAndExpression)
