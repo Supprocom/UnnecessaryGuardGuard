@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -56,24 +57,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 "System.Runtime.CompilerServices.ConfiguredCancelableAsyncEnumerable`1",
                 "System.Runtime.CompilerServices.ConfiguredAsyncDisposable");
 
-        private static IOperation Strip(IOperation operation)
-        {
-            IOperation current = operation;
-            while (true)
-            {
-                switch (current)
-                {
-                    case IConversionOperation conversion:
-                        current = conversion.Operand;
-                        break;
-                    case IParenthesizedOperation parenthesized:
-                        current = parenthesized.Operand;
-                        break;
-                    default:
-                        return current;
-                }
-            }
-        }
+        private static IOperation Strip(IOperation operation) => ValidityTests.StripConversions(operation) ?? operation;
 
         private static IOperation StripDelegate(IOperation operation)
         {
@@ -348,12 +332,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                 IOperation current = invocation;
                 while (true)
                 {
+                    current = ValidityTests.WithConversions(current);
                     IOperation? parent = current.Parent;
-                    while (parent is IParenthesizedOperation or IConversionOperation)
-                    {
-                        current = parent;
-                        parent = parent.Parent;
-                    }
 
                     if (parent is IInvocationOperation { TargetMethod: { Name: "ConfigureAwait" } configureMethod } configure
                         && IsConfiguredAwaitable(configureMethod.ReturnType, configure.SemanticModel?.Compilation)

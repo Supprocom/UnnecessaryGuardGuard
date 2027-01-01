@@ -6,6 +6,7 @@ using UnnecessaryGuardGuard.Analysis;
 using UnnecessaryGuardGuard.Facts;
 using UnnecessaryGuardGuard.Facts.CrossMethod;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Contracts
 {
@@ -56,16 +57,7 @@ namespace UnnecessaryGuardGuard.Contracts
             }
         }
 
-        private static IOperation Strip(IOperation operation)
-        {
-            var current = operation;
-            while (current is IConversionOperation conversion)
-            {
-                current = conversion.Operand;
-            }
-
-            return current;
-        }
+        private static IOperation Strip(IOperation operation) => ValidityTests.StripConversions(operation) ?? operation;
 
         private static bool IsCreation(IOperation operation) =>
             operation is IArrayCreationOperation || operation.Syntax is StackAllocArrayCreationExpressionSyntax;
@@ -116,11 +108,7 @@ namespace UnnecessaryGuardGuard.Contracts
                 return true;
             }
 
-            var parent = use.Parent;
-            while (parent is IConversionOperation)
-            {
-                parent = parent.Parent;
-            }
+            var parent = ValidityTests.WithConversions(use).Parent;
 
             switch (parent)
             {

@@ -6,6 +6,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Operations;
 using UnnecessaryGuardGuard.Facts.Engine;
+using UnnecessaryGuardGuard.Guards;
 
 namespace UnnecessaryGuardGuard.Facts.CrossMethod
 {
@@ -295,11 +296,7 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
                     return new Values(elements.Select(ConstantOf).ToList(), null, function, root);
                 }
 
-                IOperation? parent = call.Parent;
-                while (parent is IParenthesizedOperation or IConversionOperation)
-                {
-                    parent = parent.Parent;
-                }
+                IOperation? parent = ValidityTests.WithConversions(call).Parent;
 
                 if (parent is IArgumentOperation { Parent: IInvocationOperation { TargetMethod: { Name: "Assign" } assignMethod } assign } argument
                     && Engine.WellKnown.IsType(assignMethod.ContainingType, assign.SemanticModel?.Compilation, "System.Linq.Expressions.Expression") && assign.Arguments.Length == 2 && ReferenceEquals(assign.Arguments[0], argument))

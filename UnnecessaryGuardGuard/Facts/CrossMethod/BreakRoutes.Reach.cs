@@ -372,14 +372,8 @@ namespace UnnecessaryGuardGuard.Facts.CrossMethod
 
             private bool IsReceiverOfValueCall(IOperation call)
             {
-                IOperation child = call;
-                IOperation? parent = call.Parent;
-                while (parent is IParenthesizedOperation or IConversionOperation)
-                {
-                    child = parent;
-                    parent = parent.Parent;
-                }
-
+                IOperation child = ValidityTests.WithConversions(call);
+                IOperation? parent = child.Parent;
                 return parent is IInvocationOperation { Instance: { } receiver } invocation && ReferenceEquals(receiver, child) && IsValueCall(invocation.TargetMethod);
             }
 
