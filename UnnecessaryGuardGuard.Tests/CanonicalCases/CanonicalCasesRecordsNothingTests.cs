@@ -582,10 +582,10 @@ namespace UnnecessaryGuardGuard.Tests.CanonicalCases
                     public void First(IReadOnlyList<int> readings)
                     {
                         int first;
-                        if (readings.Count == 0)   // <- MUST-FIRE here
+                        if (readings.Count == 0)
                         {
                             _recent = ImmutableArray<int>.Empty;
-                            first = 0;
+                            first = 0;   // <- MUST-FIRE here
                         }
                         else
                         {
