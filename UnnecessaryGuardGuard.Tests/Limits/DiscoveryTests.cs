@@ -16,7 +16,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void Use(Probe p, IEnumerable<int> seq)
             {
-                var r = seq.Take(p.V);
+                var r = seq.Take({|UGG7006:p.V|});
                 p.V = {|UGG7003:5|};
                 p.Other = 6;
             }
@@ -85,10 +85,10 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void Use(Inner inner, Item item, Entry entry, Stranger stranger, Unrelated unrelated, IEnumerable<int> seq)
             {
-                var a = seq.Take(inner.V);
-                var b = seq.Take(item.W);
-                var d = seq.Take(entry.X);
-                var e = seq.Take(stranger.Y);
+                var a = seq.Take({|UGG7006:inner.V|});
+                var b = seq.Take({|UGG7006:item.W|});
+                var d = seq.Take({|UGG7006:entry.X|});
+                var e = seq.Take({|UGG7006:stranger.Y|});
                 var f = seq.Take(unrelated.Z);
                 inner.V = {|UGG7003:1|};
                 item.W = {|UGG7003:2|};
@@ -113,7 +113,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void Use(Probe p, IEnumerable<int> seq)
             {
-                var r = seq.Take(p.V);
+                var r = seq.Take({|UGG7006:p.V|});
                 p.V = {|UGG7003:5|};
             }
             """);
@@ -125,7 +125,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void Use(Marked m, IEnumerable<int> seq)
             {
-                var r = seq.Take(m.V);
+                var r = seq.Take({|UGG7006:m.V|});
                 m.V = {|UGG7003:5|};
             }
             """);
@@ -141,7 +141,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
 
             public void Use(Probe p, IEnumerable<int> seq)
             {
-                var r = seq.Take(p.V);
+                var r = seq.Take({|UGG7006:p.V|});
             }
             """);
 
@@ -157,7 +157,7 @@ namespace UnnecessaryGuardGuard.Tests.Limits
             public void Use(Probe p, IEnumerable<int> seq)
             {
                 var n = p.V * 2;
-                var r = seq.Take(n);
+                var r = seq.Take({|UGG7006:n|});
                 p.V = {|UGG7003:5|};
             }
             """);
