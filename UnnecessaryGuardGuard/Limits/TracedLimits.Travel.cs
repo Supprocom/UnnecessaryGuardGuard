@@ -471,8 +471,26 @@ namespace UnnecessaryGuardGuard.Limits
                 && EndsInThrow(block.Operations[^1]);
         }
 
+        // Kept only when no question is open: an answer given inside a circle of questions may rest on one not yet settled.
         private bool Carries(IConditionalOperation conditional, bool arm)
         {
+            if (_carriedSides.TryGetValue((conditional, arm), out var known))
+            {
+                return known;
+            }
+
+            var carries = ReadsCarried(conditional, arm);
+            if (_depth == 0)
+            {
+                _carriedSides[(conditional, arm)] = carries;
+            }
+
+            return carries;
+        }
+
+        private bool ReadsCarried(IConditionalOperation conditional, bool arm)
+        {
+            Reading?.Invoke(conditional);
             if ((arm ? conditional.WhenTrue : conditional.WhenFalse) is not { } branch)
             {
                 return false;

@@ -703,17 +703,71 @@ namespace UnnecessaryGuardGuard.Guards
         // A condition the code base's configuration holds: every non-constant leaf it reads (through !, &&, ||, comparisons,
         // parentheses and conversions) is a member of a configuration type. A condition that is constant as a whole is not.
         internal static bool IsConfigurationSwitch(Compilation compilation, IOperation condition) =>
-            ConstantTruth(condition) is null && ReadsOnlyConfiguration(compilation, condition);
+            ConfigurationSwitches.GetValue(condition, key => new StrongBox<bool>(ReadsOnlyConfiguration(compilation, key))).Value;
+
+        private static readonly ConditionalWeakTable<IOperation, StrongBox<bool>> ConfigurationSwitches = new();
+
+        // The truth of the condition and of every part the walk below meets, each worked out once: the parts first, then what holds them.
+        private static Dictionary<IOperation, bool?> TruthsOf(IOperation condition)
+        {
+            var parts = new List<IOperation> { condition };
+            for (var index = 0; index < parts.Count; index++)
+            {
+                parts.AddRange(PartsOf(parts[index]));
+            }
+
+            var truths = new Dictionary<IOperation, bool?>(OperationReferenceComparer.Instance);
+            for (var index = parts.Count - 1; index >= 0; index--)
+            {
+                Limits.TracedLimits.Reading?.Invoke(parts[index]);
+                truths[parts[index]] = TruthOfPart(parts[index], truths);
+            }
+
+            return truths;
+        }
+
+        private static IEnumerable<IOperation> PartsOf(IOperation node) =>
+            ValidityTests.StripConversions(node) switch
+            {
+                IParenthesizedOperation parenthesized => new[] { parenthesized.Operand },
+                IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not => new[] { not.Operand },
+                IBinaryOperation binary => new[] { binary.LeftOperand, binary.RightOperand },
+                _ => Array.Empty<IOperation>(),
+            };
+
+        // As ConstantTruth answers, from the truths of the parts.
+        private static bool? TruthOfPart(IOperation node, Dictionary<IOperation, bool?> truths)
+        {
+            if (node.ConstantValue is { HasValue: true, Value: bool constant })
+            {
+                return constant;
+            }
+
+            return ValidityTests.StripConversions(node) switch
+            {
+                IParenthesizedOperation parenthesized => truths[parenthesized.Operand],
+                IUnaryOperation { OperatorKind: UnaryOperatorKind.Not } not => !truths[not.Operand],
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.And } and => truths[and.LeftOperand] & truths[and.RightOperand],
+                IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalOr or BinaryOperatorKind.Or } or => truths[or.LeftOperand] | truths[or.RightOperand],
+                _ => null,
+            };
+        }
 
         private static bool ReadsOnlyConfiguration(Compilation compilation, IOperation operation)
         {
+            var truths = TruthsOf(operation);
+            if (truths[operation] is not null)
+            {
+                return false;
+            }
+
             var pending = new List<IOperation> { operation };
             while (pending.Count > 0)
             {
                 int last = pending.Count - 1;
                 var current = pending[last];
                 pending.RemoveAt(last);
-                if (current.ConstantValue.HasValue || ConstantTruth(current) is not null)
+                if (current.ConstantValue.HasValue || truths[current] is not null)
                 {
                     continue;
                 }

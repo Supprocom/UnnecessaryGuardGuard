@@ -27,6 +27,16 @@ namespace UnnecessaryGuardGuard.Limits
 
         private readonly LimitsStore _store;
 
+        // What the code does around a condition is the same for every limit in it, so each is read once.
+        private readonly Dictionary<(IConditionalOperation Conditional, bool Side), bool> _tracedSides = new();
+        private readonly Dictionary<(IConditionalOperation Conditional, bool Side), bool> _carriedSides = new();
+        private readonly Dictionary<ILoopOperation, bool> _tracedEnds = new();
+        private readonly Dictionary<IOperation, bool> _tracedBranches = new();
+        private readonly Dictionary<IOperation, ImmutableArray<IOperation>> _steppers = new();
+
+        // A test sets this to count what is read for the limits of a condition.
+        internal static Action<IOperation>? Reading;
+
         public TracedLimits(UggCompilationState state, LimitsStore store)
         {
             _state = state;
@@ -328,6 +338,9 @@ namespace UnnecessaryGuardGuard.Limits
         // The statement after the loop says that the bound was reached only when the loop can also leave before it and not come past that
         // statement: a return in the body, and no jump that lands on it. It then has to throw, log or print.
         private bool EndsTraced(ILoopOperation loop) =>
+            _tracedEnds.TryGetValue(loop, out var known) ? known : _tracedEnds[loop] = ReadsTracedEnd(loop);
+
+        private bool ReadsTracedEnd(ILoopOperation loop) =>
             !loop.Body.DescendantsAndSelf().OfType<IBranchOperation>().Any(jump => jump.BranchKind != BranchKind.Continue && Leaves(jump, loop))
             && loop.Body.DescendantsAndSelf().OfType<IReturnOperation>().Any(left => ReturnsFrom(left, loop))
             && TracedExit.NextStatementTraces(Compilation, loop);
@@ -424,7 +437,7 @@ namespace UnnecessaryGuardGuard.Limits
             LastOf(branch) is IReturnOperation { ReturnedValue: { ConstantValue.HasValue: false } };
 
         // Whether the member the value belongs to counts it up or down.
-        private static (bool Up, bool Down) Steps(IOperation compared)
+        private (bool Up, bool Down) Steps(IOperation compared)
         {
             var value = ValidityTests.StripConversions(compared) ?? compared;
             if (value is IIncrementOrDecrementOperation stepped)
@@ -437,11 +450,29 @@ namespace UnnecessaryGuardGuard.Limits
                 return (false, false);
             }
 
-            var nodes = RootOf(compared).DescendantsAndSelf().ToList();
+            var nodes = SteppersIn(RootOf(compared));
             bool Counted(OperationKind step, BinaryOperatorKind compound) => nodes.Any(node =>
                 (node is IIncrementOrDecrementOperation one && one.Kind == step && IsSame(one.Target, value))
                 || (node is ICompoundAssignmentOperation by && by.OperatorKind == compound && IsSame(by.Target, value) && Repeats(by)));
             return (Counted(OperationKind.Increment, BinaryOperatorKind.Add), Counted(OperationKind.Decrement, BinaryOperatorKind.Subtract));
+        }
+
+        // Everything under the root that steps a value, read once for all the values compared there.
+        private ImmutableArray<IOperation> SteppersIn(IOperation root)
+        {
+            if (!_steppers.TryGetValue(root, out var found))
+            {
+                found = root.DescendantsAndSelf()
+                    .Where(node =>
+                    {
+                        Reading?.Invoke(node);
+                        return node is IIncrementOrDecrementOperation or ICompoundAssignmentOperation;
+                    })
+                    .ToImmutableArray();
+                _steppers[root] = found;
+            }
+
+            return found;
         }
 
         // `x += y` counts where the step is a fixed number or comes again in a loop. A single sum of two values of unknown sign
@@ -500,8 +531,14 @@ namespace UnnecessaryGuardGuard.Limits
             branch is IBlockOperation { Operations.IsEmpty: false } block ? block.Operations[^1] : branch;
 
         // What runs when the condition has the given answer: its arm, or, where it has none and the other arm leaves, what follows.
-        private bool TracesBranch(IConditionalOperation conditional, bool conditionIs)
+        private bool TracesBranch(IConditionalOperation conditional, bool conditionIs) =>
+            _tracedSides.TryGetValue((conditional, conditionIs), out var known)
+                ? known
+                : _tracedSides[(conditional, conditionIs)] = ReadsTracedBranch(conditional, conditionIs);
+
+        private bool ReadsTracedBranch(IConditionalOperation conditional, bool conditionIs)
         {
+            Reading?.Invoke(conditional);
             if ((conditionIs ? conditional.WhenTrue : conditional.WhenFalse) is { } arm)
             {
                 return Traces(ImmutableArray.Create(conditionIs ? PastRepeats(conditional, arm) : arm));
@@ -590,6 +627,10 @@ namespace UnnecessaryGuardGuard.Limits
                 && arm.DescendantsAndSelf().Any(node => node is IReturnOperation { Kind: OperationKind.Return } or IBranchOperation)
                 && !HasTrace(ImmutableArray.Create(arm)));
 
+        // One read for all the limits of a branch.
+        private bool TracesWithin(IOperation branch, ImmutableArray<IOperation> statements) =>
+            _tracedBranches.TryGetValue(branch, out var known) ? known : _tracedBranches[branch] = Traces(statements);
+
         // A default handed out inside a branch or a catch: whether that same branch traces, or null outside any branch.
         private bool? InTracedBranch(IOperation value)
         {
@@ -598,11 +639,11 @@ namespace UnnecessaryGuardGuard.Limits
                 switch (parent)
                 {
                     case IConditionalOperation conditional when !ReferenceEquals(conditional.Condition, current):
-                        return Traces(ImmutableArray.Create(current));
+                        return TracesWithin(current, ImmutableArray.Create(current));
                     case ICatchClauseOperation caught:
-                        return Traces(ImmutableArray.Create<IOperation>(caught.Handler));
+                        return TracesWithin(caught, ImmutableArray.Create<IOperation>(caught.Handler));
                     case ISwitchCaseOperation section:
-                        return Traces(section.Body);
+                        return TracesWithin(section, section.Body);
                     default:
                         break;
                 }
